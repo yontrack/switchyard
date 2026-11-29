@@ -1,7 +1,7 @@
 {
   "name": "resume",
   "description": "Follows happy-path (its `resume` field names this file). Resume launch of that session: SessionStart with source resume and no model, a status line carrying the model, a prompt, Stop. Check --resume, --add-dir, --model and --permission-mode in the recorded argv.",
-  "rows": ["T52", "T02"],
+  "rows": ["T52", "T03", "T45"],
   "steps": [
     {"id": "started", "do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"id": "status", "do": "statusLine", "afterMs": 60},

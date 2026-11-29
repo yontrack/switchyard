@@ -171,7 +171,7 @@ Every row of `state-machine.md` §5.3 is covered by at least one scenario, or is
 | `killed` | SessionStart, `killSelf SIGKILL` | T28a |
 | `app-stop` | SessionStart, prompt, `hang`; harness calls `session_stop`; default SIGTERM handler: SessionEnd `other` (in running), exit 143 | T27, T26, T28 |
 | `app-quit` | Two cards with `hang`; harness quits with confirmation (`quit`), then `relaunch`; both `ended` and resumable. Variant `app-quit-crash`: `crash` instead of quit, then `relaunch`; both `ended` with `sessionEndReason: 'appExited'` | T27, T28, T29 |
-| `resume` | First run of `happy-path`, then resume: SessionStart `resume` without `model`, status line with model, prompt, Stop. Checks `--resume`, `--add-dir` re-passed, `--model` only when the card has one, `--permission-mode` per adapter.md §6 | T52, T02 |
+| `resume` | First run of `happy-path`, then resume: SessionStart `resume` without `model`, status line with model, prompt, Stop. Checks `--resume`, `--add-dir` re-passed, `--model` only when the card has one, `--permission-mode` per adapter.md §6 | T52, T03, T45 |
 | `clear` (docs only) | SessionEnd `clear`, SessionStart `clear` with a new `session_id` | T32 |
 | `cost` | Status line costs 0.01, 0.02; costState twice with 0.025; assistant records sharing a `message.id`. Checks card cost 0.025 final, tokens deduplicated | metadata, not a row |
 | `untested-version` | Run with a copied fake whose sidecar `version` is `2.1.400` (§2) | notice `cliVersionUntested` |
