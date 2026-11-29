@@ -69,3 +69,17 @@ The owner approved Gate 0 and every recommendation in `docs/spike-report.md`:
 - TypeScript stays on 6.0 because typescript-eslint does not support 7 yet.
 - `ui/.npmrc` sets `legacy-peer-deps=true` to work around an npm 10.9 crash while resolving Vitest's optional peers.
 - CI uses Node 24. Node 23 on the owner's machine works but is outside Vitest's supported range.
+
+## 2026-11-29: CI and security scan choices
+
+- `ci.yml` validates every push to `main`: checks on Linux, Tauri builds on macOS arm64, Linux and Windows, and an end-to-end job that says plainly when no suite exists.
+- `security.yml` runs on every push and weekly: cargo-deny, `npm audit`, an npm licence check, gitleaks over the full history, and CodeQL for Actions, JavaScript/TypeScript and Rust. A `codeql-gate` job fails on open alerts of high or critical severity, because CodeQL alone does not fail a run.
+- cargo-deny fails on a vulnerability of any severity, stricter than the rule, because most RustSec records carry no severity score.
+- The minimum Rust version is raised to 1.100, the pinned toolchain, so `time` can move to 0.3.55 and clear RUSTSEC-2026-0009.
+
+### Findings silenced, with reasons
+
+- **RUSTSEC-2026-0194 and RUSTSEC-2026-0195** (`quick-xml` 0.38, denial of service on untrusted XML), ignored in `deny.toml`. The crate comes only through `plist`, a Tauri dependency that pins it, so it cannot be upgraded here. Tauri parses only the app's own bundle metadata, never untrusted XML. Remove both entries when `plist` allows `quick-xml` 0.41 or later. Revisit if the app ever parses plists from untrusted input.
+- **MPL-2.0 exceptions** in `deny.toml` for `selectors`, `cssparser`, `cssparser-macros`, `dtoa-short` and `option-ext`: unmodified transitive Tauri dependencies. MPL-2.0 is file-level copyleft, compatible with shipping an MIT app. Exceptions are per crate, so a new MPL crate shows up for review.
+- **npm build-tool licences**: MPL-2.0 (`lightningcss`) and CC-BY-4.0 (`caniuse-lite`) are allowed for `ui` development dependencies only. Neither ships in `dist/`.
+- **CodeQL path exclusions**: `spike/**` is throwaway Phase 0 code that never ships, and `fixtures/**` is recorded data. Python is not scanned for the same reason. gitleaks has no exclusion.

@@ -1,0 +1,221 @@
+# Continuous integration: validates every push to main.
+# Security scans live in security.yml and run alongside this workflow.
+# Target: under ten minutes wall time (jobs run in parallel, caches warm).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# No permissions by default; each job asks for exactly what it needs.
+permissions: {}
+
+# A newer push to the same ref supersedes a run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "5"
+  RUST_BACKTRACE: short
+  # Node 24 everywhere (also the version the front end is developed on).
+  NODE_VERSION: "24"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Front end: lint, format, types and unit tests, plus the version check.
+  # Warm run: about 1 to 2 minutes.
+  frontend:
+    name: front end and version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ui/package-lock.json
+      - name: Install ui dependencies
+        run: npm ci --prefix ui
+      - name: Version is consistent
+        run: node scripts/sync-version.mjs --check
+      - name: Lint
+        run: npm run lint
+        working-directory: ui
+      - name: Format check
+        run: npm run format:check
+        working-directory: ui
+      - name: Type check
+        run: npm run typecheck
+        working-directory: ui
+      - name: Unit tests
+        run: npm test
+        working-directory: ui
+
+  # Rust: format, clippy and unit tests on Linux (the Tauri crate needs the
+  # webkit2gtk system packages and the built front end to compile).
+  # Warm run: about 3 minutes. Cold run: about 7 minutes.
+  rust:
+    name: rust format, lint and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Tauri system packages
+        # Debian list from https://v2.tauri.app/start/prerequisites/
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
+            libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Install the pinned Rust toolchain
+        # Reads rust-toolchain.toml: channel and components.
+        run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build the front end
+        # tauri::generate_context! needs ../ui/dist to exist at compile time.
+        run: |
+          npm ci --prefix ui
+          npm run build --prefix ui
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Unit tests
+        run: cargo test --workspace
+
+  # The Tauri app must compile on all three platforms. macOS is Apple silicon
+  # only (macos-15 is arm64) and also produces the .app bundle.
+  # Warm run: 2 to 4 minutes. Cold run: 6 to 9 minutes (Windows is slowest).
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-15
+            # Compile and bundle Switchyard.app.
+            tauri_args: "--debug --bundles app"
+          - name: linux
+            os: ubuntu-24.04
+            tauri_args: "--debug --no-bundle"
+          - name: windows
+            os: windows-2025
+            tauri_args: "--debug --no-bundle"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Tauri system packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
+            libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: build-${{ matrix.name }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ui/package-lock.json
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix ui
+      - name: Build the app
+        # tauri.conf.json runs the front end build first (beforeBuildCommand).
+        run: |
+          read -r -a args <<< "$TAURI_ARGS"
+          npm run tauri -- build "${args[@]}"
+        env:
+          TAURI_ARGS: ${{ matrix.tauri_args }}
+      - name: Check the macOS bundle
+        if: runner.os == 'macOS'
+        run: |
+          test -d target/debug/bundle/macos/Switchyard.app
+          plutil -p target/debug/bundle/macos/Switchyard.app/Contents/Info.plist
+          codesign -dv target/debug/bundle/macos/Switchyard.app 2>&1 || true
+
+  # End-to-end tests with the fake CLI. The suite does not exist yet: the
+  # test engineer adds an `e2e` script to the root package.json. Until then this
+  # job reports plainly that nothing ran. It never pretends to have passed a test.
+  e2e:
+    name: end-to-end tests (fake CLI)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for the e2e script
+        id: detect
+        run: |
+          if node -e 'process.exit(require("./package.json").scripts?.e2e ? 0 : 1)'; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=No end-to-end suite yet::NO END-TO-END TESTS RAN. The root package.json has no 'e2e' script, so this job did nothing. It is a placeholder until the test engineer adds one."
+            {
+              echo "### End-to-end tests: NOT RUN"
+              echo "No \`e2e\` script exists in the root package.json yet. Nothing was tested."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Install the pinned Rust toolchain
+        if: steps.detect.outputs.present == 'true'
+        run: rustup toolchain install --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.detect.outputs.present == 'true'
+        with:
+          key: e2e
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.detect.outputs.present == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            ui/package-lock.json
+      - name: Install dependencies
+        if: steps.detect.outputs.present == 'true'
+        run: |
+          npm ci
+          npm ci --prefix ui
+      - name: End-to-end tests
+        if: steps.detect.outputs.present == 'true'
+        run: npm run e2e

@@ -1,0 +1,72 @@
+# cargo-deny configuration: licences, sources, bans and RustSec advisories.
+# Run: cargo deny check   (CI: .github/workflows/security.yml)
+#
+# Every ignore or exception in this file needs a written reason here AND an
+# entry in docs/decisions.md. Current ones: RUSTSEC-2026-0194, RUSTSEC-2026-0195
+# (quick-xml via plist) and the MPL-2.0 exceptions below.
+
+[graph]
+# Check every target the lockfile can resolve (Linux gtk and Windows crates
+# included), because the build must stay green on all three platforms.
+all-features = true
+
+[advisories]
+# Vulnerabilities fail the check at any severity. RustSec records rarely carry
+# a CVSS score, so a "high or critical only" gate would let most through.
+# Unmaintained and unsound notices for workspace crates also fail. Notices
+# against transitive crates are reported as warnings and listed in the log.
+unmaintained = "workspace"
+yanked = "deny"
+ignore = [
+  # quick-xml 0.38.4 is reached only through plist 1.8.0 (a tauri dependency),
+  # which pins quick-xml ^0.38, so we cannot upgrade it ourselves. Both
+  # advisories are CPU or memory exhaustion on UNTRUSTED XML. Tauri parses
+  # only the app's own Info.plist and bundle metadata, never XML from a
+  # network, a repository or a Claude session. Not reachable from untrusted
+  # input. Remove these two entries once plist allows quick-xml >= 0.41.
+  { id = "RUSTSEC-2026-0194", reason = "quick-xml via plist; parses only our own plists, no untrusted XML; fix blocked by plist's ^0.38 pin" },
+  { id = "RUSTSEC-2026-0195", reason = "quick-xml via plist; parses only our own plists, no untrusted XML; fix blocked by plist's ^0.38 pin" },
+]
+
+[licenses]
+# Switchyard is MIT. Everything permissive and MIT-compatible is allowed.
+# Copyleft (GPL, AGPL, LGPL), SSPL and unlicensed crates are not.
+allow = [
+  "MIT",
+  "MIT-0",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Zlib",
+  "BlueOak-1.0.0",
+  "CC0-1.0",
+]
+confidence-threshold = 0.9
+# MPL-2.0 is file-level copyleft: using unmodified crates in an MIT application
+# is fine as long as their source stays available, which crates.io guarantees.
+# Allowed per crate (not globally) so any new MPL crate surfaces for review.
+# All are transitive dependencies of tauri (css selector and dirs support).
+exceptions = [
+  { allow = ["MPL-2.0"], crate = "selectors" },
+  { allow = ["MPL-2.0"], crate = "cssparser" },
+  { allow = ["MPL-2.0"], crate = "cssparser-macros" },
+  { allow = ["MPL-2.0"], crate = "dtoa-short" },
+  { allow = ["MPL-2.0"], crate = "option-ext" },
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# Path dependencies inside the workspace are not wildcards.
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+# crates.io only. No git dependencies, no alternative registries.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

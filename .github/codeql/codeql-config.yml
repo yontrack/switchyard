@@ -1,0 +1,10 @@
+# CodeQL configuration for .github/workflows/security.yml.
+name: switchyard
+paths-ignore:
+  # Phase 0 spike: throwaway Python tooling and a throwaway Rust crate
+  # (spike/pty-smoke) that are never built into the app and sit outside the
+  # Cargo workspace. Findings there would block main without protecting users.
+  # Recorded in docs/decisions.md. Delete this line if spike/ is ever shipped.
+  - spike/**
+  # Recorded Claude Code hook payloads: JSON test data, not code.
+  - fixtures/**

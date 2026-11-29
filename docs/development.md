@@ -58,3 +58,52 @@ node scripts/sync-version.mjs --check  # exit 1 if a copy differs (CI)
 ```
 
 `tauri.conf.json` has no `version`, so Tauri uses the crate version.
+
+## Continuous integration
+
+Two workflows run on every push to `main` (and by hand with `workflow_dispatch`). `security.yml` also runs every Monday at 05:23 UTC. Both start with `permissions: {}` and give each job only `contents: read` (CodeQL adds `security-events`). Every third-party action is pinned to a commit SHA with its version in a comment. Dependabot (`.github/dependabot.yml`) opens weekly pull requests for cargo, npm (`/` and `/ui`) and GitHub Actions: the only pull requests this repository accepts.
+
+A red `main` stops the line. Run the Checks above locally before every push.
+
+### `ci.yml`
+
+| Job | Runs | Warm / cold |
+| --- | --- | --- |
+| `frontend` | version check, lint, format check, type check, unit tests in `ui/` | 1 to 2 min |
+| `rust` | `cargo fmt --check`, `clippy -D warnings`, `cargo test` on Linux | 3 / 7 min |
+| `build` | `tauri build --debug` on macOS arm64 (also bundles `Switchyard.app`), Linux and Windows | 2 to 4 / 6 to 9 min |
+| `e2e` | runs `npm run e2e` when the root `package.json` has that script | under 1 min while a placeholder |
+
+The jobs run in parallel, so the wall time is the slowest job: about 4 minutes warm and under 10 minutes cold. Caching: `Swatinem/rust-cache` keeps the cargo registry and `target/` (keyed per job and per platform, from `Cargo.lock` and the toolchain), and `actions/setup-node` caches the npm download cache from both lockfiles. A newer push to the same ref cancels a superseded run.
+
+The `e2e` job is a placeholder. Until the test engineer adds an `e2e` script it prints a notice and a job summary saying that no end-to-end test ran. It does not count as a passing suite.
+
+The Rust toolchain comes from `rust-toolchain.toml` through `rustup toolchain install`. Linux jobs install the webkit2gtk packages listed in the Tauri 2 prerequisites.
+
+### `security.yml`
+
+| Job | Tool | Fails on |
+| --- | --- | --- |
+| `cargo-deny` | cargo-deny 0.22.2 with `deny.toml` | any RustSec vulnerability, yanked crate, licence outside the allowlist, non-crates.io source, wildcard version |
+| `npm-audit` | `npm audit --audit-level=high` in `/` and `ui/` | high or critical advisory, dev dependencies included |
+| `npm-licenses` | license-checker-rseidelsohn 5.0.1 | licence outside the allowlist (production dependencies are held to a stricter list than build tooling) |
+| `gitleaks` | gitleaks 8.30.1, checksum pinned, full history | any secret |
+| `codeql` and `codeql-gate` | CodeQL for `actions`, `javascript-typescript` and `rust` | any open high or critical alert on the ref |
+
+CodeQL runs as an advanced setup from the workflow, so the repository's "default setup" must stay off. `spike/` and `fixtures/` are excluded in `.github/codeql/codeql-config.yml` (throwaway spike code and recorded test payloads).
+
+Cargo-deny fails on a vulnerability of any severity, because RustSec advisories rarely carry a CVSS score.
+
+Never silence a finding without a written reason. An ignore goes in the tool's config file with its reason in a comment, and in `docs/decisions.md`. Current ignores are in `deny.toml` and `.github/codeql/codeql-config.yml`.
+
+Run the scans locally:
+
+```sh
+cargo install cargo-deny --locked   # once
+cargo deny check
+npm audit --audit-level=high && npm audit --audit-level=high --prefix ui
+```
+
+### Repository settings the owner enables
+
+Not changeable from a workflow. In Settings, Advanced Security: enable secret scanning and push protection, Dependabot alerts and Dependabot security updates, and leave code scanning "default setup" off.
