@@ -74,8 +74,10 @@ pub const COMMANDS: &[&str] = &[
     "settings_update",
 ];
 
-fn parse<T: DeserializeOwned>(req: serde_json::Value) -> Result<T, CoreError> {
-    serde_json::from_value(req).map_err(|_| CoreError {
+/// A missing `req` is `None` (Tauri would otherwise answer with its own argument error string)
+/// and fails like any other malformed request.
+fn parse<T: DeserializeOwned>(req: Option<serde_json::Value>) -> Result<T, CoreError> {
+    serde_json::from_value(req.unwrap_or(serde_json::Value::Null)).map_err(|_| CoreError {
         code: ErrorCode::InvalidArgument,
         message: "the request does not match the command's shape".to_string(),
         details: Some(Box::new(ErrorDetails::Validation {
@@ -91,7 +93,7 @@ macro_rules! command {
         #[tauri::command]
         pub async fn $name(
             core: State<'_, AppCore>,
-            req: serde_json::Value,
+            req: Option<serde_json::Value>,
         ) -> Result<$res, CoreError> {
             core.$name(parse::<$req>(req)?).await
         }
@@ -110,10 +112,10 @@ command!(app_snapshot => AppSnapshot);
 /// `app_quit`: the core stops every session, then this wrapper exits the process
 /// (`commands.md` section 4.1).
 #[tauri::command]
-pub async fn app_quit(
-    app: tauri::AppHandle,
+pub async fn app_quit<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
     core: State<'_, AppCore>,
-    req: serde_json::Value,
+    req: Option<serde_json::Value>,
 ) -> Result<(), CoreError> {
     core.app_quit(parse::<AppQuitRequest>(req)?).await?;
     app.exit(0);
@@ -186,7 +188,7 @@ command!(settings_update, SettingsUpdateRequest => Settings);
 #[tauri::command]
 pub async fn terminal_attach(
     core: State<'_, AppCore>,
-    req: serde_json::Value,
+    req: Option<serde_json::Value>,
     on_frame: Channel<TerminalFrame>,
 ) -> Result<TerminalAttachResult, CoreError> {
     core.terminal_attach(
@@ -203,16 +205,22 @@ mod tests {
     #[test]
     fn a_malformed_request_is_an_invalid_argument_that_does_not_echo_it() {
         let secret = serde_json::json!({"cardId": "x", "cols": "my secret prompt", "rows": 24});
-        let err = parse::<SessionStartRequest>(secret).unwrap_err();
+        let err = parse::<SessionStartRequest>(Some(secret)).unwrap_err();
         assert_eq!(err.code, ErrorCode::InvalidArgument);
         assert!(!err.message.contains("secret") && !format!("{err:?}").contains("secret"));
         let unknown = serde_json::json!({"cardId": "x", "cols": 80, "rows": 24, "extra": 1});
         assert_eq!(
-            parse::<SessionStartRequest>(unknown).unwrap_err().code,
+            parse::<SessionStartRequest>(Some(unknown))
+                .unwrap_err()
+                .code,
             ErrorCode::InvalidArgument
         );
         let ok = serde_json::json!({"cardId": "x", "cols": 80, "rows": 24});
-        assert!(parse::<SessionStartRequest>(ok).is_ok());
+        assert!(parse::<SessionStartRequest>(Some(ok)).is_ok());
+        assert_eq!(
+            parse::<SessionStartRequest>(None).unwrap_err().code,
+            ErrorCode::InvalidArgument
+        );
     }
 
     #[test]

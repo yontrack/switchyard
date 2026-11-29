@@ -13,10 +13,14 @@ mod frames;
 mod host;
 pub mod startup;
 
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use switchyard_app::{AppCore, AppCoreConfig, ClockSource, logging::RotatingLog};
-use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+use switchyard_app::{
+    AppCore, AppCoreConfig, ClockSource, Dialogs, SystemNotifier, logging::RotatingLog,
+};
+use tauri::{AppHandle, Manager, RunEvent, Runtime, WindowEvent};
 
 use host::{TauriDialogs, TauriEvents, TauriNotifier};
 use startup::{relay_program_next_to, startup_from_env};
@@ -35,34 +39,66 @@ fn install_logging(log_dir: &std::path::Path) {
         .try_init();
 }
 
+/// What a test may replace when it builds the real app on the mock runtime. Every field
+/// `None` is the production behaviour; [`run`] passes the default.
+#[derive(Default)]
+pub struct Overrides {
+    /// Instead of the relay next to the executable.
+    pub relay_program: Option<PathBuf>,
+    /// Instead of `std::env::vars_os()`.
+    pub parent_env: Option<Vec<(OsString, OsString)>>,
+    /// Instead of the login-shell PATH.
+    pub path_override: Option<OsString>,
+    /// Instead of the real home directory.
+    pub home_dir: Option<PathBuf>,
+    /// Instead of the notification plugin (which would show a real desktop notification).
+    pub notifier: Option<Arc<dyn SystemNotifier>>,
+    /// Instead of the dialog plugin (which would open a real folder picker).
+    pub dialogs: Option<Arc<dyn Dialogs>>,
+}
+
 /// Builds the `AppCoreConfig` the app binary uses: `SWITCHYARD_DATA_DIR` or the per-user
 /// directory, the relay next to the executable, the real environment, no PATH override, the
 /// real home and managed-settings directories, the system clock.
-fn build_config(
-    app: &AppHandle,
+fn build_config<R: Runtime>(
+    app: &AppHandle<R>,
     startup: startup::Startup,
+    overrides: Overrides,
 ) -> Result<AppCoreConfig, Box<dyn std::error::Error>> {
     let data = switchyard_platform::paths::DataDir::resolve(startup.data_dir)?;
-    let exe = std::env::current_exe()?;
+    let relay_program = match overrides.relay_program {
+        Some(path) => path,
+        None => relay_program_next_to(&std::env::current_exe()?),
+    };
+    let home_dir = match overrides.home_dir {
+        Some(home) => home,
+        None => switchyard_platform::paths::home_dir()?,
+    };
     Ok(AppCoreConfig {
         data_dir: data.root().to_path_buf(),
-        relay_program: relay_program_next_to(&exe),
-        parent_env: std::env::vars_os().collect(),
-        path_override: None,
-        home_dir: switchyard_platform::paths::home_dir()?,
+        relay_program,
+        parent_env: overrides
+            .parent_env
+            .unwrap_or_else(|| std::env::vars_os().collect()),
+        path_override: overrides.path_override,
+        home_dir,
         managed_settings_dir: switchyard_platform::paths::managed_settings_dir().ok(),
         agent_policy: startup.policy,
         clock: ClockSource::System,
         events: Arc::new(TauriEvents(app.clone())),
-        notifier: Arc::new(TauriNotifier(app.clone())),
-        dialogs: Arc::new(TauriDialogs(app.clone())),
+        notifier: overrides
+            .notifier
+            .unwrap_or_else(|| Arc::new(TauriNotifier(app.clone()))),
+        dialogs: overrides
+            .dialogs
+            .unwrap_or_else(|| Arc::new(TauriDialogs(app.clone()))),
     })
 }
 
 /// The window close and Cmd-Q path (`commands.md` section 4.1): with no live session the app
 /// exits; otherwise the core asks the UI (`sy:quit-requested`) and the UI answers with
 /// `app_quit`.
-fn request_quit(app: &AppHandle) {
+fn request_quit<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let core = app.state::<AppCore>();
@@ -72,28 +108,26 @@ fn request_quit(app: &AppHandle) {
     });
 }
 
-/// Builds and runs the Tauri application.
+/// Configures `builder` exactly as the production app is: plugins, set-up (the core is opened
+/// there), window events and the command handler, then builds it with `context`. Generic over
+/// the runtime so the IPC tests run the same configuration on Tauri's mock runtime.
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if the Tauri runtime fails to start.
-pub fn run() {
-    // A refused start is decided before any window exists.
-    let startup = match startup_from_env(|key| std::env::var_os(key)) {
-        Ok(startup) => startup,
-        Err(refused) => {
-            eprintln!("switchyard: {}", refused.0);
-            std::process::exit(EXIT_REFUSED);
-        }
-    };
-    let startup = std::cell::Cell::new(Some(startup));
-
-    let app = tauri::Builder::default()
+/// Returns the Tauri build error.
+pub fn build_app<R: Runtime>(
+    builder: tauri::Builder<R>,
+    context: tauri::Context<R>,
+    startup: startup::Startup,
+    overrides: Overrides,
+) -> tauri::Result<tauri::App<R>> {
+    let state = std::cell::Cell::new(Some((startup, overrides)));
+    builder
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
-            let startup = startup.take().ok_or("the app was set up twice")?;
-            let config = build_config(app.handle(), startup)?;
+            let (startup, overrides) = state.take().ok_or("the app was set up twice")?;
+            let config = build_config(app.handle(), startup, overrides)?;
             let data = switchyard_platform::paths::DataDir::resolve(Some(config.data_dir.clone()))?;
             if data.create_all().is_ok() {
                 install_logging(&data.log_dir());
@@ -182,8 +216,37 @@ pub fn run() {
             commands::settings_get,
             commands::settings_update,
         ])
-        .build(tauri::generate_context!())
-        .expect("error while building Switchyard");
+        .build(context)
+}
+
+/// The Tauri context of this app (`tauri.conf.json`, the capabilities, the assets). Generated
+/// once, here, because every expansion embeds the macOS `Info.plist` and a second one in a test
+/// binary would be a duplicate symbol at link time.
+pub fn context<R: Runtime>() -> tauri::Context<R> {
+    tauri::generate_context!()
+}
+
+/// Builds and runs the Tauri application.
+///
+/// # Panics
+///
+/// Panics if the Tauri runtime fails to start.
+pub fn run() {
+    // A refused start is decided before any window exists.
+    let startup = match startup_from_env(|key| std::env::var_os(key)) {
+        Ok(startup) => startup,
+        Err(refused) => {
+            eprintln!("switchyard: {}", refused.0);
+            std::process::exit(EXIT_REFUSED);
+        }
+    };
+    let app = build_app(
+        tauri::Builder::default(),
+        context(),
+        startup,
+        Overrides::default(),
+    )
+    .expect("error while building Switchyard");
 
     app.run(|handle, event| {
         // Cmd-Q and the last window closing: the quit flow decides. `code` is `Some` when the
