@@ -6,6 +6,7 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Added
 
+- End-to-end suite (`core/crates/e2e`): every file in `fixtures/scenarios/` runs against a real `AppCore` with the fake CLI as the agent, plus cross-cutting tests. `npm run e2e` runs it.
 - UI: an Archived dialog to restore boards and cards, one clear sentence per error code, long-text wrapping, badge colours that meet WCAG AA, and the agent name on every card. The mocked core is asynchronous like the real one.
 - `AppCore` is real: all 55 commands, session manager with PTY, screen model, timers and test clock, worktrees with confirmation tokens, quit flow. The Tauri package is a thin wrapper with permissions for exactly those commands. The worktree layer is the real `GitWorktreeOps`.
 - UI: a restart blocked by a removed worktree uses the directory named in the error to open the right dialog.
