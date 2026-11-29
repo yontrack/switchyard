@@ -4,8 +4,9 @@
 //!
 //! The test needs the two binaries (`cargo test --workspace` builds them, or
 //! `cargo build -p switchyard-fake-cli -p switchyard-relay`); found in
-//! `SWITCHYARD_E2E_BIN_DIR` or next to the test executable's profile directory. Without them
-//! it reports that it skipped and passes: this crate cannot build another package's binary.
+//! `SWITCHYARD_E2E_BIN_DIR` or the nearest ancestor of the test executable that holds them
+//! (errata 28). Without them the test fails with the command that builds them: this crate
+//! cannot build another package's binary, and a silent skip would hide a broken smoke test.
 //!
 //! This file holds a single test on purpose. It copies the fake binary before running it, and
 //! on Linux an exec fails with ETXTBSY while another thread of the same process still holds the
@@ -43,6 +44,9 @@ impl Dialogs for Quiet {
         None
     }
 }
+
+const NOT_BUILT: &str = "switchyard-fake-cli and switchyard-relay are not built; run \
+    `cargo build -p switchyard-fake-cli -p switchyard-relay` (cargo test --workspace builds both)";
 
 fn bin_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("SWITCHYARD_E2E_BIN_DIR") {
@@ -83,21 +87,12 @@ async fn wait(events: &Events, pred: impl Fn(&CoreEvent) -> bool) -> CoreEvent {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_fake_cli_runs_through_the_real_adapter_and_relay() {
-    let Some(bins) = bin_dir() else {
-        eprintln!("SKIPPED: no binary directory");
-        return;
-    };
+    let bins = bin_dir().expect(NOT_BUILT);
     let (fake_src, relay) = (
         bins.join("switchyard-fake-cli"),
         bins.join("switchyard-relay"),
     );
-    if !fake_src.is_file() || !relay.is_file() {
-        eprintln!(
-            "SKIPPED: switchyard-fake-cli and switchyard-relay are not built in {}",
-            bins.display()
-        );
-        return;
-    }
+    assert!(fake_src.is_file() && relay.is_file(), "{NOT_BUILT}");
     let tmp = tempfile::tempdir().unwrap();
     let (data, home, work, tmpdir) = (
         tmp.path().join("data"),
@@ -278,6 +273,63 @@ async fn the_fake_cli_runs_through_the_real_adapter_and_relay() {
             NotificationKind::WaitingForMe
         ]
     );
+    assert_eq!(core.delivery_counts_for_test(&card.id).rejected, 0);
+
+    // Resume with no prompt: the card's machine is reused, so the launch starts at T52 and the
+    // card reaches `waitingForMe` again with a third notification (errata 24).
+    let resumed = core
+        .session_resume(SessionResumeRequest {
+            card_id: card.id.clone(),
+            cols: 100,
+            rows: 30,
+            prompt: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(resumed.status.state, SessionState::Starting);
+    waiting(3).await;
+    let again = core
+        .card_get(CardGetRequest {
+            card_id: card.id.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(again.status.state, SessionState::WaitingForMe);
+    core.session_write(SessionWriteRequest {
+        card_id: card.id.clone(),
+        data: base64::engine::general_purpose::STANDARD.encode("/exit\r"),
+    })
+    .await
+    .unwrap();
+    let exits = |events: &Events| {
+        events
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|e| matches!(e, CoreEvent::SessionExited(x) if x.card_id == card.id))
+            .count()
+    };
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        let notified = events.1.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if exits(&events) >= 2 {
+            break;
+        }
+        assert!(
+            tokio::time::timeout_at(deadline, notified).await.is_ok(),
+            "the resumed session did not exit"
+        );
+    }
+    let last = core
+        .card_get(CardGetRequest {
+            card_id: card.id.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(last.status.state, SessionState::Ended);
     assert_eq!(core.delivery_counts_for_test(&card.id).rejected, 0);
     drop(core);
 }

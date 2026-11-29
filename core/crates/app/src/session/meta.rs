@@ -56,23 +56,22 @@ impl MetaState {
         cli_session_id: Option<&str>,
     ) -> MetaEffects {
         let mut fx = MetaEffects::default();
-        if let Some(model) = &update.model {
-            let authoritative = !matches!(update.source, MetadataSource::TranscriptUsage);
-            let accept = if authoritative {
-                true
-            } else {
-                !*model_from_cli && self.model.is_none()
-            };
-            if accept {
-                if authoritative {
-                    *model_from_cli = true;
-                }
-                if self.model.as_ref() != Some(model) {
-                    self.model = Some(model.clone());
-                    fx.model_changed = Some(model.clone());
-                    fx.changed = true;
-                }
-            }
+        // Model precedence (errata 17): the status line and `SessionStart` replace the model; a
+        // transcript record only fills an empty one, and only while no CLI source has spoken.
+        let chosen = if let Some(model) = update.authoritative_model() {
+            *model_from_cli = true;
+            Some(model)
+        } else {
+            update
+                .fallback_model()
+                .filter(|_| !*model_from_cli && self.model.is_none())
+        };
+        if let Some(model) = chosen
+            && self.model.as_ref() != Some(model)
+        {
+            self.model = Some(model.clone());
+            fx.model_changed = Some(model.clone());
+            fx.changed = true;
         }
         if let Some(usd) = update.cost_usd {
             let source = match update.source {
