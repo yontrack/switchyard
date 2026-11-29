@@ -497,3 +497,29 @@ fn debug_output_and_json_errors_carry_no_card_content() {
     let converted = StoreError::from(error);
     assert!(!converted.to_string().contains(&marker), "{converted}");
 }
+
+#[test]
+fn card_create_full_is_all_or_nothing() {
+    let (_dir, mut store) = seeded();
+    let new = new_card("k1", "b1", "c1");
+    // An unknown tag: nothing is created, not even the card.
+    let result = store.card_create_full(&new, &["missing".to_string()], &[]);
+    assert!(matches!(result, Err(StoreError::NotFound("tag"))));
+    assert_eq!(store.card_get("k1").unwrap(), None);
+    // Valid: the card, its tags and its directories together.
+    store.tag_create("t1", "tag", "#aabbcc", 1).unwrap();
+    let dir = NewDirectory {
+        id: "d1".into(),
+        role: DirectoryRole::Primary,
+        path: "/r".into(),
+        mode: DirectoryMode::InPlace,
+        branch_name: None,
+        base_ref: None,
+    };
+    let card = store
+        .card_create_full(&new, &["t1".to_string()], &[dir])
+        .unwrap();
+    assert_eq!(card.id, "k1");
+    assert_eq!(store.card_tag_ids("k1").unwrap(), vec!["t1".to_string()]);
+    assert_eq!(store.card_directories("k1").unwrap().len(), 1);
+}

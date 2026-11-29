@@ -98,8 +98,17 @@ pub fn run() {
             if data.create_all().is_ok() {
                 install_logging(&data.log_dir());
             }
-            let core = tauri::async_runtime::block_on(AppCore::open(config))
-                .map_err(|e| format!("the core could not start ({:?})", e.code))?;
+            let core = match tauri::async_runtime::block_on(AppCore::open(config)) {
+                Ok(core) => core,
+                Err(e) if e.message.contains("another Switchyard instance") => {
+                    // A second instance would corrupt the first one's live cards: say so and
+                    // exit. (Focusing the first window needs single-instance IPC; not yet.)
+                    eprintln!("Switchyard is already running on this data directory.");
+                    tracing::warn!("a second instance was refused");
+                    std::process::exit(1);
+                }
+                Err(e) => return Err(format!("the core could not start ({:?})", e.code).into()),
+            };
             app.manage(core);
             tracing::info!("switchyard started");
             Ok(())

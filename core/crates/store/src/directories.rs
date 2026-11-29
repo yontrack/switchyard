@@ -63,6 +63,51 @@ fn directory_from_row(row: &Row<'_>) -> rusqlite::Result<Result<DirectoryRow>> {
     Ok(build())
 }
 
+/// Replaces a card's directories inside the caller's transaction.
+pub(crate) fn replace_directories(
+    tx: &rusqlite::Transaction<'_>,
+    card_id: &str,
+    directories: &[NewDirectory],
+) -> Result<Vec<DirectoryRow>> {
+    let exists: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM cards WHERE id = ?1)",
+        params![card_id],
+        |r| r.get(0),
+    )?;
+    if !exists {
+        return Err(StoreError::NotFound("card"));
+    }
+    tx.execute(
+        "DELETE FROM card_directories WHERE card_id = ?1",
+        params![card_id],
+    )?;
+    let mut additional = 0i64;
+    for dir in directories {
+        let position = match dir.role {
+            DirectoryRole::Primary => 0,
+            DirectoryRole::Additional => {
+                additional += 1;
+                additional - 1
+            }
+        };
+        tx.execute(
+            "INSERT INTO card_directories (id, card_id, role, position, path, mode, \
+             branch_name, base_ref, worktree_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL)",
+            params![
+                dir.id,
+                card_id,
+                enum_str(&dir.role),
+                position,
+                dir.path,
+                enum_str(&dir.mode),
+                dir.branch_name,
+                dir.base_ref,
+            ],
+        )?;
+    }
+    directories_of(tx, card_id)
+}
+
 impl Store {
     /// Replaces all of a card's directories. The database allows one primary at most
     /// (unique partial index) and refuses `branch_name` on an `inPlace` directory and a
@@ -74,43 +119,7 @@ impl Store {
         directories: &[NewDirectory],
     ) -> Result<Vec<DirectoryRow>> {
         let tx = self.conn.transaction()?;
-        let exists: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM cards WHERE id = ?1)",
-            params![card_id],
-            |r| r.get(0),
-        )?;
-        if !exists {
-            return Err(StoreError::NotFound("card"));
-        }
-        tx.execute(
-            "DELETE FROM card_directories WHERE card_id = ?1",
-            params![card_id],
-        )?;
-        let mut additional = 0i64;
-        for dir in directories {
-            let position = match dir.role {
-                DirectoryRole::Primary => 0,
-                DirectoryRole::Additional => {
-                    additional += 1;
-                    additional - 1
-                }
-            };
-            tx.execute(
-                "INSERT INTO card_directories (id, card_id, role, position, path, mode, \
-                 branch_name, base_ref, worktree_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL)",
-                params![
-                    dir.id,
-                    card_id,
-                    enum_str(&dir.role),
-                    position,
-                    dir.path,
-                    enum_str(&dir.mode),
-                    dir.branch_name,
-                    dir.base_ref,
-                ],
-            )?;
-        }
-        let rows = directories_of(&tx, card_id)?;
+        let rows = replace_directories(&tx, card_id, directories)?;
         tx.commit()?;
         Ok(rows)
     }

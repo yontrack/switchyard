@@ -167,7 +167,7 @@ impl AppCore {
     /// `app_snapshot`.
     pub async fn app_snapshot(&self) -> Result<AppSnapshot, CoreError> {
         let inner = &self.inner;
-        let ctx = inner.read_ctx();
+        let ctx = inner.read_ctx_warm().await;
         let (boards, tags, settings) =
             inner.db(|s| Ok((s.boards_list(false)?, s.tags_list()?, s.settings_get()?)))?;
         Ok(AppSnapshot {
@@ -263,13 +263,13 @@ impl AppCore {
 
     /// `views_list`: built-ins first, then custom, with live counts.
     pub async fn views_list(&self) -> Result<Vec<View>, CoreError> {
-        let ctx = self.inner.read_ctx();
+        let ctx = self.inner.read_ctx_warm().await;
         self.inner.all_views(&ctx)
     }
 
     /// `view_cards`: in view order.
     pub async fn view_cards(&self, req: ViewCardsRequest) -> Result<Vec<CardSummary>, CoreError> {
-        let ctx = self.inner.read_ctx();
+        let ctx = self.inner.read_ctx_warm().await;
         let filter = self.inner.filter_of_view(&req.view_id)?;
         self.inner.cards_matching(&ctx, &filter)
     }
@@ -278,7 +278,7 @@ impl AppCore {
     pub async fn view_create(&self, req: ViewCreateRequest) -> Result<View, CoreError> {
         let name = clean_name(&req.name, "name", VIEW_NAME_MAX)?;
         validate_filter(&req.filter)?;
-        let ctx = self.inner.read_ctx();
+        let ctx = self.inner.read_ctx_warm().await;
         let id = new_id();
         let row = self
             .inner
@@ -301,7 +301,7 @@ impl AppCore {
         if let Some(filter) = &req.filter {
             validate_filter(filter)?;
         }
-        let ctx = self.inner.read_ctx();
+        let ctx = self.inner.read_ctx_warm().await;
         let row = self.inner.db(|s| {
             s.view_update(
                 &req.view_id,
@@ -324,7 +324,7 @@ impl AppCore {
         if req.view_id.starts_with(BUILTIN_PREFIX) {
             return Err(invalid("viewId", "a built-in view cannot be moved"));
         }
-        let ctx = self.inner.read_ctx();
+        let ctx = self.inner.read_ctx_warm().await;
         self.inner
             .db(|s| s.view_reorder(&req.view_id, req.to_index, self.inner.now()))?;
         self.inner.data_changed(vec![change(
@@ -362,7 +362,7 @@ impl AppCore {
                 s.board_active_card_ids(board_id)
             })?,
             CostScope::View { view_id } => {
-                let ctx = inner.read_ctx();
+                let ctx = inner.read_ctx_warm().await;
                 let filter = inner.filter_of_view(view_id)?;
                 inner
                     .cards_matching(&ctx, &filter)?

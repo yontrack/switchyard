@@ -992,10 +992,14 @@ impl Task {
             self.signal_dirty = None;
             self.last_emit_ms = at;
             let status = self.machine.status();
-            let _ = self
-                .inner
-                .db(|s| s.card_write_status(&self.card_id, &status));
-            self.last_status_persist = at;
+            // `schema.md` section 4: a signal-only change rewrites `status_json` at most once
+            // per 15 s, counted from the last write by any path (`persist` included).
+            if at - self.last_status_persist >= SIGNAL_REFRESH_MS {
+                let _ = self
+                    .inner
+                    .db(|s| s.card_write_status(&self.card_id, &status));
+                self.last_status_persist = at;
+            }
             let (card_id, session_id, launch_id) = (
                 self.card_id.clone(),
                 self.session_id.clone(),

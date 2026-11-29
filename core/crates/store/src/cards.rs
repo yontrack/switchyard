@@ -181,47 +181,99 @@ fn touch(conn: &Connection, id: &str, now: EpochMs) -> Result<()> {
     Ok(())
 }
 
+/// The insert and the placement of a card, inside the caller's transaction.
+fn insert_card(tx: &rusqlite::Transaction<'_>, new: &NewCard) -> Result<CardRow> {
+    let column = load_column(tx, &new.column_id)?.ok_or(StoreError::NotFound("column"))?;
+    if column.board_id != new.board_id {
+        return Err(StoreError::Invalid("column is not on the board".into()));
+    }
+    let generic_command = new.generic_command.as_ref().map(json_text).transpose()?;
+    tx.execute(
+        "INSERT INTO cards (id, board_id, column_id, position, title, draft_prompt, color, \
+         agent, model, permission_mode, generic_command, state, state_since, status_json, \
+         current_session_id, archived_at, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, NULL, NULL, ?15, ?15)",
+        params![
+            new.id,
+            new.board_id,
+            new.column_id,
+            i64::MAX,
+            new.title,
+            new.draft_prompt,
+            new.color,
+            enum_str(&new.agent),
+            new.model,
+            opt_enum_str(&new.permission_mode),
+            generic_command,
+            enum_str(&new.status.state),
+            new.status.since,
+            json_text(&new.status)?,
+            new.now,
+        ],
+    )?;
+    place(
+        tx,
+        Scope::Cards {
+            column_id: &new.column_id,
+        },
+        &new.id,
+        new.to_index,
+    )?;
+    require_card(tx, &new.id)
+}
+
+fn set_card_tags(
+    tx: &rusqlite::Transaction<'_>,
+    id: &str,
+    tag_ids: &[String],
+    now: EpochMs,
+) -> Result<CardRow> {
+    require_card(tx, id)?;
+    tx.execute("DELETE FROM card_tags WHERE card_id = ?1", params![id])?;
+    for tag_id in tag_ids {
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM tags WHERE id = ?1)",
+            params![tag_id],
+            |r| r.get(0),
+        )?;
+        if !exists {
+            return Err(StoreError::NotFound("tag"));
+        }
+        tx.execute(
+            "INSERT OR IGNORE INTO card_tags (card_id, tag_id) VALUES (?1, ?2)",
+            params![id, tag_id],
+        )?;
+    }
+    touch(tx, id, now)?;
+    require_card(tx, id)
+}
+
 impl Store {
     /// Inserts a draft card at `to_index` in its column and renumbers the column. The column
     /// must exist and belong to `board_id`.
     pub fn card_create(&mut self, new: &NewCard) -> Result<CardRow> {
         let tx = self.conn.transaction()?;
-        let column = load_column(&tx, &new.column_id)?.ok_or(StoreError::NotFound("column"))?;
-        if column.board_id != new.board_id {
-            return Err(StoreError::Invalid("column is not on the board".into()));
+        let card = insert_card(&tx, new)?;
+        tx.commit()?;
+        Ok(card)
+    }
+
+    /// [`Store::card_create`] with its tags and directories in one transaction: the card exists
+    /// with all of them or not at all.
+    pub fn card_create_full(
+        &mut self,
+        new: &NewCard,
+        tag_ids: &[String],
+        directories: &[crate::NewDirectory],
+    ) -> Result<CardRow> {
+        let tx = self.conn.transaction()?;
+        insert_card(&tx, new)?;
+        if !tag_ids.is_empty() {
+            set_card_tags(&tx, &new.id, tag_ids, new.now)?;
         }
-        let generic_command = new.generic_command.as_ref().map(json_text).transpose()?;
-        tx.execute(
-            "INSERT INTO cards (id, board_id, column_id, position, title, draft_prompt, color, \
-             agent, model, permission_mode, generic_command, state, state_since, status_json, \
-             current_session_id, archived_at, created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, NULL, NULL, ?15, ?15)",
-            params![
-                new.id,
-                new.board_id,
-                new.column_id,
-                i64::MAX,
-                new.title,
-                new.draft_prompt,
-                new.color,
-                enum_str(&new.agent),
-                new.model,
-                opt_enum_str(&new.permission_mode),
-                generic_command,
-                enum_str(&new.status.state),
-                new.status.since,
-                json_text(&new.status)?,
-                new.now,
-            ],
-        )?;
-        place(
-            &tx,
-            Scope::Cards {
-                column_id: &new.column_id,
-            },
-            &new.id,
-            new.to_index,
-        )?;
+        if !directories.is_empty() {
+            crate::directories::replace_directories(&tx, &new.id, directories)?;
+        }
         let card = require_card(&tx, &new.id)?;
         tx.commit()?;
         Ok(card)
@@ -464,24 +516,7 @@ impl Store {
     /// are collapsed.
     pub fn card_set_tags(&mut self, id: &str, tag_ids: &[String], now: EpochMs) -> Result<CardRow> {
         let tx = self.conn.transaction()?;
-        require_card(&tx, id)?;
-        tx.execute("DELETE FROM card_tags WHERE card_id = ?1", params![id])?;
-        for tag_id in tag_ids {
-            let exists: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM tags WHERE id = ?1)",
-                params![tag_id],
-                |r| r.get(0),
-            )?;
-            if !exists {
-                return Err(StoreError::NotFound("tag"));
-            }
-            tx.execute(
-                "INSERT OR IGNORE INTO card_tags (card_id, tag_id) VALUES (?1, ?2)",
-                params![id, tag_id],
-            )?;
-        }
-        touch(&tx, id, now)?;
-        let card = require_card(&tx, id)?;
+        let card = set_card_tags(&tx, id, tag_ids, now)?;
         tx.commit()?;
         Ok(card)
     }

@@ -15,6 +15,8 @@ use switchyard_model::{
 use switchyard_state::{SessionState, SessionStatus};
 use switchyard_store::{CardRow, DirectoryRow, Store, WorktreeRow};
 
+use std::sync::Arc;
+
 use crate::hub::Live;
 use crate::inner::{Inner, lock};
 
@@ -86,6 +88,26 @@ pub(crate) fn effective_path(
 }
 
 impl Inner {
+    /// [`Inner::read_ctx`] after the repository lookups of every card directory were done on
+    /// a blocking thread: `git` never runs on a runtime thread for the reads that call this.
+    /// (A lookup that expires between the warm-up and the read still runs inline, once.)
+    pub async fn read_ctx_warm(self: &Arc<Self>) -> ReadCtx {
+        let this = Arc::clone(self);
+        let _ = tokio::task::spawn_blocking(move || this.warm_repo_cache()).await;
+        self.read_ctx()
+    }
+
+    fn warm_repo_cache(&self) {
+        let Ok(all) = self.db(|s| s.all_card_directories()) else {
+            return;
+        };
+        for dir in all.values().flatten() {
+            if dir.worktree_id.is_none() {
+                let _ = self.repository_of(&dir.path);
+            }
+        }
+    }
+
     pub fn read_ctx(&self) -> ReadCtx {
         let (seq, live) = self.hub.read_all();
         ReadCtx { seq, live }

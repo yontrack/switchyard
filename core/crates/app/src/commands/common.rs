@@ -112,7 +112,8 @@ impl Inner {
         let text = filter
             .text
             .as_ref()
-            .map(|t| t.trim().to_lowercase())
+            // A substring, not trimmed (`commands.md` section 3: "case-insensitive substring").
+            .map(|t| t.to_lowercase())
             .filter(|t| !t.is_empty());
         let now = self.now();
         let rows: Vec<_> = rows

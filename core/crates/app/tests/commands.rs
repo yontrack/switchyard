@@ -1057,6 +1057,15 @@ async fn tags_views_search_and_costs() {
             x
         }
     );
+    // The text is a substring as given: spaces count, they are not trimmed away.
+    assert!(
+        search(CardFilter {
+            text: Some("   ".into()),
+            ..Default::default()
+        })
+        .await
+        .is_empty()
+    );
     assert_eq!(
         ids(search(CardFilter {
             tag_ids: Some(vec![t1.id.clone(), t2.id.clone()]),

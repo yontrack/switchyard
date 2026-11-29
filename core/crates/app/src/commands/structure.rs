@@ -25,7 +25,7 @@ impl AppCore {
     /// `board_get`: the board, its non-archived columns and cards. Takes the `seq` and the live
     /// copy first, then reads the database (`events.md` section 2, rule 4).
     pub async fn board_get(&self, req: BoardGetRequest) -> Result<BoardView, CoreError> {
-        let ctx = self.inner.read_ctx();
+        let ctx = self.inner.read_ctx_warm().await;
         let (board, columns, rows) = self.inner.db(|s| {
             let board = s.board_get(&req.board_id)?;
             let columns = s.columns_list(&req.board_id, false)?;

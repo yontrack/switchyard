@@ -137,11 +137,6 @@ impl CoreError {
             details: None,
         }
     }
-
-    /// The error returned by skeleton stubs: code `internal`, message names the function.
-    pub fn not_implemented(what: &str) -> Self {
-        Self::new(ErrorCode::Internal, format!("not implemented: {what}"))
-    }
 }
 
 #[cfg(test)]

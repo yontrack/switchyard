@@ -154,36 +154,28 @@ impl AppCore {
         let now = inner.now();
         let id = new_id();
         let machine = SessionMachine::new_draft(now, machine_config(&settings));
+        // One transaction: the card, its tags and its directories exist together or not at all.
         let card = inner.db(|s| {
-            s.card_create(&NewCard {
-                id: id.clone(),
-                board_id: req.board_id.clone(),
-                column_id: req.column_id.clone(),
-                to_index: req.to_index,
-                title,
-                draft_prompt: req.draft_prompt.clone().unwrap_or_default(),
-                color: req.color.clone(),
-                agent,
-                model: req.model.clone(),
-                permission_mode: req.permission_mode,
-                generic_command,
-                status: machine.status(),
-                now,
-            })
+            s.card_create_full(
+                &NewCard {
+                    id: id.clone(),
+                    board_id: req.board_id.clone(),
+                    column_id: req.column_id.clone(),
+                    to_index: req.to_index,
+                    title,
+                    draft_prompt: req.draft_prompt.clone().unwrap_or_default(),
+                    color: req.color.clone(),
+                    agent,
+                    model: req.model.clone(),
+                    permission_mode: req.permission_mode,
+                    generic_command,
+                    status: machine.status(),
+                    now,
+                },
+                &tag_ids,
+                &directories,
+            )
         })?;
-        let follow_up = inner.db(|s| {
-            if !tag_ids.is_empty() {
-                s.card_set_tags(&id, &tag_ids, now)?;
-            }
-            if !directories.is_empty() {
-                s.card_directories_replace(&id, &directories)?;
-            }
-            Ok(())
-        });
-        if let Err(e) = follow_up {
-            let _ = inner.db(|s| s.card_delete(&id));
-            return Err(e);
-        }
         inner.hub.insert(&id, Live::new(machine.status()));
         lock(&inner.machines).insert(id.clone(), machine);
         inner.data_changed(vec![change(DataEntity::Card, &[&id], DataChangeOp::Upsert)]);
@@ -273,7 +265,7 @@ impl AppCore {
     /// `card_move`: within a column, across columns or across boards; a live card can move.
     pub async fn card_move(&self, req: CardMoveRequest) -> Result<CardSummary, CoreError> {
         let inner = &self.inner;
-        let ctx = inner.read_ctx();
+        let ctx = inner.read_ctx_warm().await;
         // A move into an archived board is `notFound`, checked here (errata 20).
         let board = inner.db(|s| s.board_get(&req.to_board_id))?;
         if board.is_none_or(|b| b.archived_at.is_some()) {
@@ -301,7 +293,7 @@ impl AppCore {
     /// `card_archive`.
     pub async fn card_archive(&self, req: CardArchiveRequest) -> Result<CardSummary, CoreError> {
         let inner = &self.inner;
-        let ctx = inner.read_ctx();
+        let ctx = inner.read_ctx_warm().await;
         inner.active_card(&req.card_id)?;
         if inner.is_live(&req.card_id) {
             return Err(err(ErrorCode::SessionActive, "the card has a live process"));
@@ -323,7 +315,7 @@ impl AppCore {
         req: CardUnarchiveRequest,
     ) -> Result<CardSummary, CoreError> {
         let inner = &self.inner;
-        let ctx = inner.read_ctx();
+        let ctx = inner.read_ctx_warm().await;
         let row = inner
             .db(|s| s.card_unarchive(&req.card_id, req.to_column_id.as_deref(), inner.now()))?;
         inner.data_changed(vec![change(
@@ -375,7 +367,7 @@ impl AppCore {
     /// `card_set_tags`.
     pub async fn card_set_tags(&self, req: CardSetTagsRequest) -> Result<CardSummary, CoreError> {
         let inner = &self.inner;
-        let ctx = inner.read_ctx();
+        let ctx = inner.read_ctx_warm().await;
         let row = inner.db(|s| s.card_set_tags(&req.card_id, &req.tag_ids, inner.now()))?;
         inner.data_changed(vec![change(
             DataEntity::Card,
@@ -390,7 +382,7 @@ impl AppCore {
     /// `card_set_color`.
     pub async fn card_set_color(&self, req: CardSetColorRequest) -> Result<CardSummary, CoreError> {
         let inner = &self.inner;
-        let ctx = inner.read_ctx();
+        let ctx = inner.read_ctx_warm().await;
         if let Some(color) = &req.color {
             check_color(color, "color")?;
         }
@@ -411,7 +403,7 @@ impl AppCore {
         &self,
         req: CardsSearchRequest,
     ) -> Result<Vec<CardSummary>, CoreError> {
-        let ctx = self.inner.read_ctx();
+        let ctx = self.inner.read_ctx_warm().await;
         self.inner.cards_matching(&ctx, &req.filter)
     }
 }
