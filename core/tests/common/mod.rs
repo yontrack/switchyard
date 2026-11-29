@@ -187,6 +187,7 @@ impl Harness {
             home_dir: Some(home.clone()),
             notifier: Some(notifier.clone()),
             dialogs: Some(Arc::new(ScriptedDialogs(None))),
+            no_menu: true,
             exit: Some({
                 let exit_tx = Mutex::new(exit_tx);
                 Arc::new(move |code| {

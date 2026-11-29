@@ -114,10 +114,22 @@ command!(app_snapshot => AppSnapshot);
 #[tauri::command]
 pub async fn app_quit(
     exit: State<'_, crate::AppExit>,
+    gate: State<'_, std::sync::Arc<crate::quit::QuitGate>>,
     core: State<'_, AppCore>,
     req: Option<serde_json::Value>,
 ) -> Result<(), CoreError> {
-    core.app_quit(parse::<AppQuitRequest>(req)?).await?;
+    let req = parse::<AppQuitRequest>(req)?;
+    // From here on a second quit request must neither bypass the stop nor start another.
+    let confirmed = req.confirmed;
+    if confirmed {
+        gate.begin_stop();
+    }
+    if let Err(e) = core.app_quit(req).await {
+        if confirmed {
+            gate.cancel_stop();
+        }
+        return Err(e);
+    }
     exit.exit(0);
     Ok(())
 }

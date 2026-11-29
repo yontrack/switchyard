@@ -300,6 +300,11 @@ impl AppCore {
         })
     }
 
+    /// How many sessions are live now (a synchronous read, for the quit gate).
+    pub fn live_session_count(&self) -> usize {
+        self.inner.live_card_ids().len()
+    }
+
     /// The window close or Cmd-Q path (`commands.md` section 4.1): `true` with no live
     /// session (the wrapper exits); otherwise `sy:quit-requested` is emitted and `false` returned.
     pub async fn request_quit(&self) -> bool {

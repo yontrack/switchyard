@@ -11,6 +11,7 @@
 pub mod commands;
 mod frames;
 mod host;
+pub mod quit;
 pub mod startup;
 
 use std::ffi::OsString;
@@ -20,7 +21,10 @@ use std::sync::Arc;
 use switchyard_app::{
     AppCore, AppCoreConfig, ClockSource, Dialogs, SystemNotifier, logging::RotatingLog,
 };
+use tauri::menu::{AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, RunEvent, Runtime, WindowEvent};
+
+use quit::{QuitDecision, QuitGate, QuitRequest};
 
 use host::{TauriDialogs, TauriEvents, TauriNotifier};
 use startup::{relay_program_next_to, startup_from_env};
@@ -57,15 +61,24 @@ pub struct Overrides {
     pub dialogs: Option<Arc<dyn Dialogs>>,
     /// Instead of `AppHandle::exit` (the mock runtime has no way to exit).
     pub exit: Option<Arc<dyn Fn(i32) + Send + Sync>>,
+    /// Do not install the application menu. The mock runtime's loop runs off the main thread, and
+    /// on macOS the menu objects can only be created on the main thread. Tests call
+    /// [`on_menu_event`] directly instead.
+    pub no_menu: bool,
 }
 
 /// How the app ends the process once the quit flow has decided to: `AppHandle::exit`, or a test
 /// double. Managed state, read by `app_quit` and the window-close path.
-pub struct AppExit(Arc<dyn Fn(i32) + Send + Sync>);
+pub struct AppExit {
+    exit: Arc<dyn Fn(i32) + Send + Sync>,
+    gate: Arc<QuitGate>,
+}
 
 impl AppExit {
+    /// Marks the exit as the app's own (so the run-loop callback lets it through), then exits.
     pub fn exit(&self, code: i32) {
-        (self.0)(code);
+        self.gate.begin_exit();
+        (self.exit)(code);
     }
 }
 
@@ -107,17 +120,149 @@ fn build_config<R: Runtime>(
     })
 }
 
-/// The window close and Cmd-Q path (`commands.md` section 4.1): with no live session the app
-/// exits; otherwise the core asks the UI (`sy:quit-requested`) and the UI answers with
-/// `app_quit`.
-pub fn request_quit<R: Runtime>(app: &AppHandle<R>) {
+/// Every user-initiated quit (the Quit menu item, the window's close button, a framework exit
+/// request) is decided here (`commands.md` section 4.1): with no live session the app exits;
+/// otherwise it stays open, shows its window, and the core asks the UI (`sy:quit-requested`),
+/// which answers with `app_quit`. Returns the decision, so the run-loop callback knows whether
+/// to prevent the framework's exit.
+fn route_quit<R: Runtime>(app: &AppHandle<R>, request: QuitRequest) -> QuitDecision {
+    let live = app
+        .try_state::<AppCore>()
+        .map_or(0, |core| core.live_session_count());
+    let decision = app.state::<Arc<QuitGate>>().decide(request, live);
+    match decision {
+        QuitDecision::Allow => {
+            // The framework's own exit proceeds by itself; the others exit explicitly.
+            if request == QuitRequest::User {
+                app.state::<AppExit>().exit(0);
+            }
+        }
+        QuitDecision::Ask => ask_to_quit(app),
+        QuitDecision::Ignore => {}
+    }
+    decision
+}
+
+fn ask_to_quit<R: Runtime>(app: &AppHandle<R>) {
+    show_main_window(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let core = app.state::<AppCore>();
+        // The last session may have ended since the decision: then there is nothing to ask.
         if core.request_quit().await {
             app.state::<AppExit>().exit(0);
         }
     });
+}
+
+/// Brings the window back if it is minimised or hidden, so the dialog can be seen.
+fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// The window close and Cmd-Q path: see [`route_quit`].
+pub fn request_quit<R: Runtime>(app: &AppHandle<R>) {
+    route_quit(app, QuitRequest::User);
+}
+
+/// Id of the Quit menu item that replaces the predefined one.
+pub const QUIT_MENU_ID: &str = "switchyard-quit";
+
+/// Tauri's default application menu, except that the predefined Quit item (which calls
+/// `NSApplication terminate:` and so never reaches the run-loop callback) is a custom item with
+/// the same label and accelerator whose handler is [`on_menu_event`].
+///
+/// # Errors
+///
+/// Returns the Tauri menu error.
+pub fn app_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let name = app.package_info().name.clone();
+    #[cfg(target_os = "macos")]
+    let name_for_about = name.clone();
+    let quit = MenuItem::with_id(
+        app,
+        QUIT_MENU_ID,
+        format!("Quit {name}"),
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?;
+    let window = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+            #[cfg(target_os = "macos")]
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::close_window(app, None)?,
+        ],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    #[cfg(target_os = "macos")]
+    {
+        let application = Submenu::with_items(
+            app,
+            name,
+            true,
+            &[
+                &PredefinedMenuItem::about(
+                    app,
+                    None,
+                    Some(AboutMetadata {
+                        name: Some(name_for_about),
+                        version: Some(app.package_info().version.to_string()),
+                        copyright: app.config().bundle.copyright.clone(),
+                        authors: app.config().bundle.publisher.clone().map(|p| vec![p]),
+                        ..Default::default()
+                    }),
+                )?,
+                &PredefinedMenuItem::separator(app)?,
+                &PredefinedMenuItem::services(app, None)?,
+                &PredefinedMenuItem::separator(app)?,
+                &PredefinedMenuItem::hide(app, None)?,
+                &PredefinedMenuItem::hide_others(app, None)?,
+                &PredefinedMenuItem::separator(app)?,
+                &quit,
+            ],
+        )?;
+        let view = Submenu::with_items(
+            app,
+            "View",
+            true,
+            &[&PredefinedMenuItem::fullscreen(app, None)?],
+        )?;
+        Menu::with_items(app, &[&application, &edit, &view, &window])
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let file = Submenu::with_items(app, "File", true, &[&quit])?;
+        Menu::with_items(app, &[&file, &edit, &window])
+    }
+}
+
+/// A menu item was chosen: Quit goes through the quit flow.
+pub fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
+    if event.id().as_ref() == QUIT_MENU_ID {
+        request_quit(app);
+    }
 }
 
 /// A start that cannot go on (an unusable data directory, a database that will not open): one
@@ -149,8 +294,15 @@ pub fn build_app<R: Runtime>(
     startup: startup::Startup,
     overrides: Overrides,
 ) -> tauri::Result<tauri::App<R>> {
+    let with_menu = !overrides.no_menu;
     let state = std::cell::Cell::new(Some((startup, overrides)));
+    let builder = if with_menu {
+        builder.menu(app_menu)
+    } else {
+        builder
+    };
     builder
+        .on_menu_event(on_menu_event)
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
@@ -159,7 +311,9 @@ pub fn build_app<R: Runtime>(
                 let handle = app.handle().clone();
                 Arc::new(move |code| handle.exit(code))
             });
-            app.manage(AppExit(exit));
+            let gate = Arc::new(QuitGate::default());
+            app.manage(gate.clone());
+            app.manage(AppExit { exit, gate });
             let config = build_config(app.handle(), startup, overrides)
                 .unwrap_or_else(|e| refuse_to_start(&e.to_string()));
             let data_dir = config.data_dir.clone();
@@ -290,15 +444,39 @@ pub fn run() {
     app.run(on_run_event);
 }
 
-/// The run-loop callback: Cmd-Q and the last window closing go through the quit flow. `code` is
-/// `Some` when the exit was asked for by the app itself (after the flow), which must go
-/// through.
+/// The framework asks to exit (`RunEvent::ExitRequested`). Returns whether to prevent it. The
+/// app's own exit after the quit flow (`AppExit::exit`, code `Some`) is let through; any other
+/// request goes through the quit flow. On macOS the predefined Quit item and the Dock's Quit
+/// never get here (`terminate:` skips `ExitRequested`, tao 0.38 `app_delegate.rs`); the custom
+/// Quit item (`app_menu`) covers Cmd-Q, and this covers the framework's own requests.
+pub fn on_exit_requested<R: Runtime>(handle: &AppHandle<R>, code: Option<i32>) -> bool {
+    route_quit(handle, QuitRequest::ExitRequested { code }) != QuitDecision::Allow
+}
+
+/// Before the process ends by a path that could not be intercepted (the Dock's Quit, a log-out
+/// or shutdown: macOS calls `terminate:`, tao has no `applicationShouldTerminate:`, so the run
+/// loop only reports `RunEvent::Exit`), stops what is still live: SIGTERM to each process group,
+/// SIGKILL after the grace, cards `ended` with `stopRequestedBy: appQuit`, all within the
+/// contract's 6 s. After a confirmed quit nothing is live and this returns at once.
+pub fn on_exit<R: Runtime>(handle: &AppHandle<R>) {
+    if let Some(core) = handle.try_state::<AppCore>() {
+        let _ = tauri::async_runtime::block_on(
+            core.app_quit(switchyard_model::AppQuitRequest { confirmed: true }),
+        );
+    }
+}
+
+/// The run-loop callback: framework exit requests go through the quit flow, and the final
+/// `Exit` stops any session still live.
 pub fn on_run_event<R: Runtime>(handle: &AppHandle<R>, event: RunEvent) {
-    if let RunEvent::ExitRequested { api, code, .. } = event
-        && code.is_none()
-    {
-        api.prevent_exit();
-        request_quit(handle);
+    match event {
+        RunEvent::ExitRequested { api, code, .. } => {
+            if on_exit_requested(handle, code) {
+                api.prevent_exit();
+            }
+        }
+        RunEvent::Exit => on_exit(handle),
+        _ => {}
     }
 }
 
