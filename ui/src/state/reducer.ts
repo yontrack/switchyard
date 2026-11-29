@@ -175,10 +175,13 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'boardLoaded': {
       const { board, columns, cards } = action.view;
       if (state.selection?.kind !== 'board' || state.selection.boardId !== board.id) return state;
+      // Cards of other boards stay (the open card, a view). This board's cards that are not in the
+      // read are gone, but those that are keep their state so that `mergeCardRead` can refuse an
+      // older read (events.md section 2: whichever has the higher sequence wins).
+      const present = new Set(cards.map((c) => c.id));
       const keep: Record<CardId, CardSummary> = {};
-      // Cards of other boards stay (the open card, a view); this board's are replaced.
       for (const [id, c] of Object.entries(state.cards)) {
-        if (c.boardId !== board.id) keep[id] = c;
+        if (c.boardId !== board.id || present.has(id)) keep[id] = c;
       }
       let next: AppState = { ...state, columns, cards: keep };
       for (const card of cards) next = withCard(next, card);

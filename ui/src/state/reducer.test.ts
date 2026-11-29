@@ -71,6 +71,39 @@ function statusEvent(
 }
 
 describe('ordering rules for live status (events.md section 2)', () => {
+  it('S1: an older board read never overwrites a newer live status', () => {
+    const read = (state: Parameters<typeof makeStatus>[0], liveSeq: number): Action => ({
+      type: 'boardLoaded',
+      view: {
+        seq: liveSeq,
+        board,
+        columns: [],
+        cards: [makeCard({ id: 'a', position: 0, status: makeStatus(state), liveSeq })],
+      },
+    });
+    let s = run(
+      { ...initialState, boards: [board] },
+      { type: 'select', selection: { kind: 'board', boardId: board.id } },
+      read('running', 5),
+    );
+    s = run(s, { type: 'cardStatus', event: statusEvent(6, 'a', 'needsPermission') });
+    expect(s.cards['a']?.status.state).toBe('needsPermission');
+    s = run(s, read('running', 5)); // a board_get that was answered before event 6
+    expect(s.cards['a']?.status.state).toBe('needsPermission');
+    expect(s.cards['a']?.liveSeq).toBe(6);
+    s = run(s, read('stuck', 9)); // a newer read does win
+    expect(s.cards['a']?.status.state).toBe('stuck');
+  });
+
+  it('S1: a card that left the board is dropped by the next read', () => {
+    let s = withBoard();
+    s = run(s, {
+      type: 'boardLoaded',
+      view: { seq: 6, board, columns: [], cards: [makeCard({ id: 'a', position: 0 })] },
+    });
+    expect(Object.keys(s.cards)).toEqual(['a']);
+  });
+
   it('drops events with seq <= the snapshot seq', () => {
     let s = withBoard();
     s = run(s, {
