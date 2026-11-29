@@ -1,0 +1,116 @@
+import type { AgentKind, CardSummary, SessionState } from '../core/types';
+
+export const STATE_LABEL: Record<SessionState, string> = {
+  draft: 'Draft',
+  starting: 'Starting',
+  running: 'Running',
+  needsPermission: 'Needs permission',
+  waitingForMe: 'Waiting for me',
+  stuck: 'Stuck',
+  failed: 'Failed',
+  ended: 'Ended',
+};
+
+export const ALL_STATES: readonly SessionState[] = [
+  'draft',
+  'starting',
+  'running',
+  'needsPermission',
+  'waitingForMe',
+  'stuck',
+  'failed',
+  'ended',
+];
+
+/** Order of the groups of a `boardByState` view (commands.md section 3, card order in a view). */
+export const VIEW_STATE_ORDER: readonly SessionState[] = [
+  'needsPermission',
+  'stuck',
+  'failed',
+  'waitingForMe',
+  'running',
+  'starting',
+  'ended',
+  'draft',
+];
+
+const LIVE_STATES: readonly SessionState[] = [
+  'starting',
+  'running',
+  'needsPermission',
+  'waitingForMe',
+  'stuck',
+];
+export const isLiveState = (state: SessionState): boolean => LIVE_STATES.includes(state);
+
+export const AGENT_LABEL: Record<AgentKind, string> = {
+  claudeCode: 'Claude Code',
+  generic: 'Generic terminal',
+};
+
+/** The label for cost. Never "bill", "charge" or "price". */
+export const COST_LABEL = 'API-equivalent estimate';
+
+export function formatElapsed(ms: number): string {
+  const minutes = Math.floor(Math.max(0, ms) / 60_000);
+  if (minutes < 1) return '<1 min';
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) {
+    const rest = minutes % 60;
+    return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+  }
+  return `${Math.floor(hours / 24)} d`;
+}
+
+export function formatCost(usd: number): string {
+  if (usd > 0 && usd < 0.01) return '<$0.01';
+  return `$${usd.toFixed(2)}`;
+}
+
+export function formatClock(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Same day: HH:MM. Otherwise the date and the time. */
+export function formatStarted(ms: number, now: number): string {
+  const d = new Date(ms);
+  const n = new Date(now);
+  if (d.toDateString() === n.toDateString()) return formatClock(ms);
+  return `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${formatClock(ms)}`;
+}
+
+export function modelLabel(card: Pick<CardSummary, 'model' | 'resolvedModel'>): string | null {
+  return card.resolvedModel?.displayName ?? card.resolvedModel?.id ?? card.model;
+}
+
+/** Time the session has run: since the first launch while live, until the exit once over. */
+export function cardElapsed(card: CardSummary, now: number): string | null {
+  if (card.status.state === 'draft' || card.sessionStartedAt === null) return null;
+  const end =
+    (card.status.state === 'ended' || card.status.state === 'failed') && card.status.exit
+      ? card.status.exit.at
+      : now;
+  return formatElapsed(end - card.sessionStartedAt);
+}
+
+/** The UI shows "silent for N min" only after 60 s (events.md `sy:card-status`). */
+export function silentFor(card: CardSummary, now: number): string | null {
+  const { state, lastSignalAt, stuckReason } = card.status;
+  if (state !== 'running' && state !== 'stuck') return null;
+  const since =
+    stuckReason?.kind === 'silence' && stuckReason.since !== null
+      ? stuckReason.since
+      : lastSignalAt;
+  if (since === null || now - since < 60_000) return null;
+  return formatElapsed(now - since);
+}
+
+export const NOTICE_TEXT = {
+  answerPromptInTerminal: 'Answer the prompt in the terminal.',
+  degradedMode:
+    'Degraded mode: no start event arrived from the CLI, so the state follows terminal activity until a hook arrives.',
+  transcriptUnavailable: 'The session transcript is unavailable, so some signals are missing.',
+} as const;

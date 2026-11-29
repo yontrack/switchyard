@@ -1,0 +1,248 @@
+import { describe, expect, it } from 'vitest';
+import { makeCard, makeStatus } from '../test/factories';
+import { initialState, mergeCardRead, reducer, type Action, type AppState } from './reducer';
+import { boardCards, columnCards } from './selectors';
+import type { Board, CardStatusEvent } from '../core/types';
+
+const board: Board = {
+  id: 'board-1',
+  name: 'B',
+  position: 0,
+  archivedAt: null,
+  createdAt: 0,
+  updatedAt: 0,
+  cardCount: 0,
+};
+
+function run(state: AppState, ...actions: Action[]): AppState {
+  return actions.reduce(reducer, state);
+}
+
+function withBoard(
+  cards = [makeCard({ id: 'a', position: 0 }), makeCard({ id: 'b', position: 1 })],
+) {
+  return run(
+    { ...initialState, boards: [board] },
+    { type: 'select', selection: { kind: 'board', boardId: board.id } },
+    {
+      type: 'boardLoaded',
+      view: {
+        seq: 5,
+        board,
+        columns: [
+          {
+            id: 'col-1',
+            boardId: 'board-1',
+            name: 'One',
+            position: 0,
+            archivedAt: null,
+            cardCount: 0,
+          },
+          {
+            id: 'col-2',
+            boardId: 'board-1',
+            name: 'Two',
+            position: 1,
+            archivedAt: null,
+            cardCount: 0,
+          },
+        ],
+        cards,
+      },
+    },
+  );
+}
+
+function statusEvent(
+  seq: number,
+  cardId: string,
+  state: Parameters<typeof makeStatus>[0],
+): CardStatusEvent {
+  return {
+    seq,
+    cardId,
+    sessionId: 's',
+    launchId: 'l',
+    previousState: 'draft',
+    status: makeStatus(state),
+    cause: { event: 'launched', source: 'app' },
+    at: 0,
+  };
+}
+
+describe('ordering rules for live status (events.md section 2)', () => {
+  it('drops events with seq <= the snapshot seq', () => {
+    let s = withBoard();
+    s = run(s, {
+      type: 'snapshot',
+      snapshot: {
+        seq: 10,
+        boards: [board],
+        views: [],
+        tags: [],
+        settings: null as never,
+        agents: [],
+      },
+    });
+    s = run(s, { type: 'cardStatus', event: statusEvent(10, 'a', 'running') });
+    expect(s.cards['a']?.status.state).toBe('draft');
+    s = run(s, { type: 'cardStatus', event: statusEvent(11, 'a', 'running') });
+    expect(s.cards['a']?.status.state).toBe('running');
+  });
+
+  it('applies a status event only if its seq is higher than what the card has', () => {
+    let s = withBoard();
+    s = run(s, { type: 'cardStatus', event: statusEvent(20, 'a', 'needsPermission') });
+    s = run(s, { type: 'cardStatus', event: statusEvent(19, 'a', 'running') });
+    expect(s.cards['a']?.status.state).toBe('needsPermission');
+    expect(s.cards['a']?.liveSeq).toBe(20);
+  });
+
+  it('applies a notices event in order and ignores a stale one', () => {
+    let s = withBoard();
+    s = run(s, {
+      type: 'cardNotices',
+      event: { seq: 7, cardId: 'a', notices: [{ kind: 'degradedMode' }], at: 0 },
+    });
+    s = run(s, { type: 'cardNotices', event: { seq: 6, cardId: 'a', notices: [], at: 0 } });
+    expect(s.cards['a']?.notices).toEqual([{ kind: 'degradedMode' }]);
+  });
+
+  it('takes a read DTO status only when its liveSeq is >= the one we have', () => {
+    const existing = makeCard({ id: 'a', status: makeStatus('needsPermission'), liveSeq: 30 });
+    const older = makeCard({
+      id: 'a',
+      title: 'Renamed',
+      status: makeStatus('running'),
+      liveSeq: 25,
+    });
+    const merged = mergeCardRead(existing, older, 30);
+    expect(merged.title).toBe('Renamed'); // other fields from the latest read
+    expect(merged.status.state).toBe('needsPermission'); // status kept
+    expect(merged.liveSeq).toBe(30);
+    const equal = makeCard({ id: 'a', status: makeStatus('stuck'), liveSeq: 30 });
+    expect(mergeCardRead(existing, equal, 30).status.state).toBe('stuck');
+  });
+
+  it('keeps the higher seq when a read arrives after an event', () => {
+    let s = withBoard();
+    s = run(s, { type: 'cardStatus', event: statusEvent(40, 'a', 'waitingForMe') });
+    s = run(s, {
+      type: 'cardRead',
+      card: makeCard({ id: 'a', status: makeStatus('running'), liveSeq: 35 }),
+    });
+    expect(s.cards['a']?.status.state).toBe('waitingForMe');
+    s = run(s, {
+      type: 'cardRead',
+      card: makeCard({ id: 'a', status: makeStatus('ended'), liveSeq: 41 }),
+    });
+    expect(s.cards['a']?.status.state).toBe('ended');
+  });
+
+  it('applies exit flags and metadata from events', () => {
+    let s = withBoard();
+    s = run(
+      s,
+      {
+        type: 'sessionExited',
+        event: {
+          seq: 50,
+          cardId: 'a',
+          sessionId: 's',
+          launchId: 'l',
+          outcome: 'ended',
+          exit: { code: 0, signal: null, stopRequestedBy: null, sessionEndReason: null, at: 0 },
+          resumable: true,
+          restartable: false,
+        },
+      },
+      {
+        type: 'sessionMetadata',
+        event: {
+          seq: 51,
+          metadata: {
+            cardId: 'a',
+            sessionId: 's',
+            model: { id: 'opus', displayName: 'Opus' },
+            startedAt: 0,
+            activeDurationMs: 0,
+            cost: { usd: 1.5, source: 'statusLine', final: false, incomplete: false },
+            tokens: null,
+            context: null,
+            rateLimits: null,
+            cliVersion: null,
+            observedPermissionMode: null,
+            updatedAt: 0,
+          },
+        },
+      },
+    );
+    expect(s.cards['a']?.resumable).toBe(true);
+    expect(s.cards['a']?.costUsd).toBe(1.5);
+    expect(s.cards['a']?.resolvedModel?.displayName).toBe('Opus');
+  });
+});
+
+describe('board state and selectors', () => {
+  it("replaces a board's cards on reload and keeps other boards' cards", () => {
+    let s = withBoard();
+    s = run(s, { type: 'cardRead', card: makeCard({ id: 'other', boardId: 'board-9' }) });
+    s = run(s, {
+      type: 'boardLoaded',
+      view: { seq: 6, board, columns: s.columns, cards: [makeCard({ id: 'a', position: 0 })] },
+    });
+    expect(Object.keys(s.cards).sort()).toEqual(['a', 'other']);
+  });
+
+  it('groups by column in position order and narrows by search matches', () => {
+    let s = withBoard([
+      makeCard({ id: 'a', columnId: 'col-1', position: 1 }),
+      makeCard({ id: 'b', columnId: 'col-1', position: 0 }),
+      makeCard({ id: 'c', columnId: 'col-2', position: 0 }),
+    ]);
+    expect(columnCards(s, 'col-1').map((c) => c.id)).toEqual(['b', 'a']);
+    s = run(s, { type: 'matches', ids: ['a', 'c'] });
+    expect(columnCards(s, 'col-1').map((c) => c.id)).toEqual(['a']);
+    expect(boardCards(s)).toHaveLength(3);
+    s = run(s, { type: 'matches', ids: null });
+    expect(columnCards(s, 'col-1')).toHaveLength(2);
+  });
+
+  it('moves a card locally within and across columns with dense positions', () => {
+    let s = withBoard([
+      makeCard({ id: 'a', columnId: 'col-1', position: 0 }),
+      makeCard({ id: 'b', columnId: 'col-1', position: 1 }),
+      makeCard({ id: 'c', columnId: 'col-1', position: 2 }),
+      makeCard({ id: 'd', columnId: 'col-2', position: 0 }),
+    ]);
+    s = run(s, { type: 'moveLocal', cardId: 'c', toColumnId: 'col-1', toIndex: 0 });
+    expect(columnCards(s, 'col-1').map((c) => c.id)).toEqual(['c', 'a', 'b']);
+    s = run(s, { type: 'moveLocal', cardId: 'a', toColumnId: 'col-2', toIndex: 99 });
+    expect(columnCards(s, 'col-1').map((c) => [c.id, c.position])).toEqual([
+      ['c', 0],
+      ['b', 1],
+    ]);
+    expect(columnCards(s, 'col-2').map((c) => [c.id, c.position])).toEqual([
+      ['d', 0],
+      ['a', 1],
+    ]);
+  });
+
+  it('clears the open card when it is removed and stacks toasts', () => {
+    let s = withBoard();
+    s = run(s, { type: 'openCard', cardId: 'a' }, { type: 'cardRemoved', cardId: 'a' });
+    expect(s.openCardId).toBeNull();
+    s = run(s, { type: 'error', message: 'x' }, { type: 'error', message: 'y' });
+    expect(s.toasts.map((t) => t.body)).toEqual(['x', 'y']);
+    s = run(s, { type: 'dismissToast', id: s.toasts[0]?.id ?? -1 });
+    expect(s.toasts).toHaveLength(1);
+  });
+
+  it('ignores board loads for a board that is no longer selected', () => {
+    let s = withBoard();
+    s = run(s, { type: 'select', selection: { kind: 'view', viewId: 'builtin:needsMe' } });
+    const before = s.columns;
+    s = run(s, { type: 'boardLoaded', view: { seq: 1, board, columns: [], cards: [makeCard()] } });
+    expect(s.columns).toBe(before);
+  });
+});
