@@ -6,6 +6,7 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Added
 
+- UI: the Archived dialog lists and restores archived columns, and the "failed before it started" explanation follows the exit summary, so it survives an app restart and shows on the card face.
 - `ExitSummary.reachedSessionStart` tells the UI that a launch exited before it started, typically because the trust question was answered "No".
 - `board_get` takes `includeArchived` and lists archived columns, which can be restored with `column_unarchive`.
 - Release pipeline: a tag `vX.Y.Z` builds the release app, signs it (ad hoc, or Developer ID and notarization when the secrets exist), bottles it for Apple silicon, uploads the bottle to GitHub Packages, updates the Homebrew tap, then installs it with brew on clean macOS 15 and 26 runners and launches it. A manual dry run does everything except publish.
