@@ -375,9 +375,9 @@ export function Drawer() {
     try {
       await core.sessionStart({ cardId: id, cols: 120, rows: 32 });
     } catch (e) {
-      const code = toCoreError(e).code;
-      if ((code === 'branchNotFound' || code === 'worktreePathOccupied') && current) {
-        const block = await findRestartBlock(core, current);
+      const err = toCoreError(e);
+      if ((err.code === 'branchNotFound' || err.code === 'worktreePathOccupied') && current) {
+        const block = await findRestartBlock(core, current, err);
         if (block?.kind === 'branchNotFound') {
           setBranchPrompt(block.dir);
           return;

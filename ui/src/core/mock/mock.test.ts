@@ -806,12 +806,12 @@ describe('worktrees', () => {
       core.worktreeCreate({ cardId: card.id, directoryId: directory.id }),
     );
     expect(refused.code).toBe('branchNotFound');
-    expect(refused.details).toBeNull();
+    expect(refused.details).toEqual({ kind: 'directory', directoryId: directory.id });
     expect((await core.worktreeList({ includeRemoved: true }))[0]?.removedAt).not.toBeNull();
     // a restart refuses the same way (recreateBranch is absent there)
-    expect((await rejection(core.sessionStart({ cardId: card.id, cols: 80, rows: 24 }))).code).toBe(
-      'branchNotFound',
-    );
+    const restart = await rejection(core.sessionStart({ cardId: card.id, cols: 80, rows: 24 }));
+    expect(restart.code).toBe('branchNotFound');
+    expect(restart.details).toEqual({ kind: 'directory', directoryId: directory.id });
     const back = await core.worktreeCreate({
       cardId: card.id,
       directoryId: directory.id,
@@ -855,7 +855,11 @@ describe('worktrees', () => {
       );
       expect(err.code).toBe('worktreePathOccupied');
       expect(err.message).toContain('/mock-data/worktrees/');
+      expect(err.details).toEqual({ kind: 'directory', directoryId: directory.id });
     }
+    const restart = await rejection(core.sessionStart({ cardId: card.id, cols: 80, rows: 24 }));
+    expect(restart.code).toBe('worktreePathOccupied');
+    expect(restart.details).toEqual({ kind: 'directory', directoryId: directory.id });
     expect((await core.worktreeList({ includeRemoved: true }))[0]?.removedAt).not.toBeNull();
   });
 

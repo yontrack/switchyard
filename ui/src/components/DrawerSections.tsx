@@ -5,6 +5,7 @@ import type {
   CardDirectory,
   CardDirectoryInput,
   CardNotice,
+  CoreError,
   PermissionMode,
 } from '../core/types';
 import { NOTICE_TEXT } from '../domain/format';
@@ -87,14 +88,29 @@ export type RestartBlock =
   | { kind: 'worktreePathOccupied'; dir: CardDirectory; path: string };
 
 /**
- * session_start answers branchNotFound or worktreePathOccupied without naming the directory
- * (details is null). Recreate the removed worktrees one by one, as the restart would, and report
- * the first one that is blocked. CONTRACT-GAP: no field identifies the directory.
+ * session_start answers branchNotFound or worktreePathOccupied with `details: { kind: "directory",
+ * directoryId }` (contract errata 14), which names the blocked directory. When details is null (an
+ * older core), fall back to recreating the removed worktrees one by one, as the restart would, and
+ * report the first one that is blocked.
  */
 export async function findRestartBlock(
   core: CoreApi,
   card: CardDetail,
+  error: CoreError,
 ): Promise<RestartBlock | null> {
+  if (error.code !== 'branchNotFound' && error.code !== 'worktreePathOccupied') return null;
+  if (error.details?.kind === 'directory') {
+    const directoryId = error.details.directoryId;
+    const dir = card.directories.find((d) => d.id === directoryId);
+    if (dir) {
+      if (error.code === 'branchNotFound') return { kind: 'branchNotFound', dir };
+      return { kind: 'worktreePathOccupied', dir, path: dir.worktree?.path ?? dir.path };
+    }
+  }
+  return probeRestartBlock(core, card);
+}
+
+async function probeRestartBlock(core: CoreApi, card: CardDetail): Promise<RestartBlock | null> {
   for (const dir of card.directories) {
     if (dir.mode !== 'newWorktree' || dir.worktree === null || dir.worktree.removedAt === null) {
       continue;

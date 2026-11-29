@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+import { makeError } from './core/api';
 import { MockCore, seedDemo } from './core/mock';
 import type { CardDetail } from './core/types';
 
@@ -404,8 +405,10 @@ describe('destructive actions ask first', () => {
 
   it('a restart that needs the deleted branch asks, then starts after the user agrees', async () => {
     const { core, drawer } = await removedScene('/repo', 'gone/x');
+    const create = vi.spyOn(core, 'worktreeCreate');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Restart session' }));
     const dialog = await screen.findByRole('dialog', { name: 'Branch no longer exists' });
+    expect(create).not.toHaveBeenCalled(); // details.directoryId names the directory, no probing
     expect(await core.worktreeList({})).toHaveLength(0); // nothing was recreated silently
     fireEvent.click(within(dialog).getByRole('button', { name: 'Recreate branch and worktree' }));
     await waitFor(() =>
@@ -422,10 +425,23 @@ describe('destructive actions ask first', () => {
     expect(alert).toHaveTextContent('Nothing was deleted or overwritten');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(await core.worktreeList({})).toHaveLength(0);
-    // a restart reports the same thing
+    // a restart reports the same thing, without probing worktree_create
+    const create = vi.spyOn(core, 'worktreeCreate');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Restart session' }));
     await waitFor(() => expect(within(drawer).getByRole('alert')).toHaveTextContent(worktree.path));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('falls back to probing when a restart error carries no details', async () => {
+    const { core, drawer } = await removedScene('/repo', 'gone/x');
+    vi.spyOn(core, 'sessionStart').mockRejectedValueOnce(
+      makeError('branchNotFound', 'the kept branch no longer exists'),
+    );
+    const create = vi.spyOn(core, 'worktreeCreate');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Restart session' }));
+    await screen.findByRole('dialog', { name: 'Branch no longer exists' });
+    expect(create).toHaveBeenCalledTimes(1);
   });
 });
 

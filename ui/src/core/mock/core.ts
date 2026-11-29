@@ -1,6 +1,7 @@
 import { makeError, type CoreApi, type Unsubscribe } from '../api';
 import { base64ToText, textToBase64 } from '../base64';
 import type {
+  ErrorDetails,
   AgentInfo,
   AppQuitRequest,
   AppSnapshot,
@@ -242,8 +243,8 @@ const DEFAULT_SETTINGS: Settings = {
 
 const clone = <T>(value: T): T => structuredClone(value);
 
-function fail(code: ErrorCode, message: string): never {
-  throw makeError(code, message);
+function fail(code: ErrorCode, message: string, details: ErrorDetails | null = null): never {
+  throw makeError(code, message, details);
 }
 function invalid(field: string, reason: string): never {
   throw makeError('invalidArgument', `Invalid ${field}: ${reason}`, {
@@ -744,10 +745,16 @@ export class MockCore implements CoreApi {
     if (!this.inspect(info.repoPath).gitRoot) fail('notAGitRepository', 'Not a git repository');
     const key = `${info.repoPath}\u0000${info.branch}`;
     if (this.missingBranches.has(key) && !recreateBranch) {
-      fail('branchNotFound', `The branch ${info.branch} no longer exists`);
+      fail('branchNotFound', `The branch ${info.branch} no longer exists`, {
+        kind: 'directory',
+        directoryId: dir.id,
+      });
     }
     if (info.repoPath.includes('/occupied')) {
-      fail('worktreePathOccupied', `The folder ${info.path} already holds something else`);
+      fail('worktreePathOccupied', `The folder ${info.path} already holds something else`, {
+        kind: 'directory',
+        directoryId: dir.id,
+      });
     }
     this.missingBranches.delete(key);
     info.removedAt = null;
