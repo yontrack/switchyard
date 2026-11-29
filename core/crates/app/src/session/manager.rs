@@ -54,6 +54,13 @@ struct LaunchPlan {
     size: PtySize,
 }
 
+/// The prompt a launch passes: `None` when it is empty after `trim`, the rule the adapter
+/// applies to the command line (`agent/src/claude/argv.rs`). `initialPrompt` of the `launched`
+/// event is derived from the result, so the machine never expects a turn that was not asked for.
+pub(crate) fn effective_prompt(prompt: &str) -> Option<String> {
+    (!prompt.trim().is_empty()).then(|| prompt.to_string())
+}
+
 fn check_size(cols: u32, rows: u32) -> Result<PtySize, CoreError> {
     let valid = |v: u32| (1..=1000).contains(&v);
     if !valid(cols) {
@@ -247,9 +254,12 @@ impl Inner {
             .filter(|(d, _)| d.role == DirectoryRole::Additional)
             .map(|(_, p)| PathBuf::from(p))
             .collect();
-        let prompt = (!card.draft_prompt.is_empty()
-            && self.adapter(card.agent).capabilities().initial_prompt)
-            .then(|| card.draft_prompt.clone());
+        let prompt = self
+            .adapter(card.agent)
+            .capabilities()
+            .initial_prompt
+            .then(|| effective_prompt(&card.draft_prompt))
+            .flatten();
         let plan = LaunchPlan {
             adapter: Arc::clone(self.adapter(card.agent)),
             kind: LaunchKind::Fresh,
@@ -332,7 +342,7 @@ impl Inner {
             additional_dirs,
             model: card.model.clone(),
             permission_mode,
-            prompt: req.prompt.filter(|p| !p.is_empty()),
+            prompt: req.prompt.as_deref().and_then(effective_prompt),
             size,
             card,
         };

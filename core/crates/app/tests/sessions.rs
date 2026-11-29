@@ -1219,3 +1219,89 @@ async fn signal_only_updates_are_emitted_at_most_every_15_seconds() {
     );
     h.finish().await;
 }
+
+/// The state the first `SessionStart` of a launch gives: `running` when a prompt was passed
+/// (the CLI starts a turn), `waitingForMe` when none was.
+async fn state_after_session_start(h: &Harness, card_id: &str) -> SessionState {
+    assert_eq!(h.machine(card_id, started()), 204);
+    let event = h
+        .events
+        .wait_for(|e| {
+            matches!(e, CoreEvent::CardStatus(s) if s.card_id == card_id
+                && !matches!(s.status.state, SessionState::Starting))
+        })
+        .await;
+    match event {
+        CoreEvent::CardStatus(s) => s.status.state,
+        _ => unreachable!(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_whitespace_only_prompt_is_not_a_prompt_on_start_and_on_resume() {
+    let h = Harness::new().await;
+    let core = h.core();
+    let (board, column) = h.board().await;
+    // Control: a real prompt expects a turn.
+    let real = h.card(&board, &column, "real").await;
+    core.card_update(CardUpdateRequest {
+        card_id: real.id.clone(),
+        patch: CardPatch {
+            draft_prompt: Some("go".into()),
+            ..Default::default()
+        },
+    })
+    .await
+    .unwrap();
+    h.start(&real.id).await;
+    assert_eq!(
+        state_after_session_start(&h, &real.id).await,
+        SessionState::Running
+    );
+
+    // Fresh start with a draft that is whitespace only: no prompt passed, no turn expected.
+    let blank = h.card(&board, &column, "blank").await;
+    core.card_update(CardUpdateRequest {
+        card_id: blank.id.clone(),
+        patch: CardPatch {
+            draft_prompt: Some(" \n\t ".into()),
+            ..Default::default()
+        },
+    })
+    .await
+    .unwrap();
+    let first = h.start(&blank.id).await;
+    let request = h.adapter.last_request.lock().unwrap().clone().unwrap();
+    assert!(request.starts_with("Fresh { prompt: None }"), "{request}");
+    assert_eq!(
+        state_after_session_start(&h, &blank.id).await,
+        SessionState::WaitingForMe
+    );
+
+    // Resume with a whitespace-only prompt: the same rule.
+    assert_eq!(h.hook(&blank.id, json!({"evidence":"hook"})), 204);
+    core.session_stop(SessionStopRequest {
+        card_id: blank.id.clone(),
+    })
+    .await
+    .unwrap();
+    h.events
+        .wait_for(|e| matches!(e, CoreEvent::SessionExited(x) if x.launch_id == first.launch_id))
+        .await;
+    h.events.clear();
+    core.session_resume(SessionResumeRequest {
+        card_id: blank.id.clone(),
+        cols: 80,
+        rows: 24,
+        prompt: Some("   ".into()),
+    })
+    .await
+    .unwrap();
+    let request = h.adapter.last_request.lock().unwrap().clone().unwrap();
+    assert!(request.starts_with("Resume { prompt: None }"), "{request}");
+    assert_eq!(
+        state_after_session_start(&h, &blank.id).await,
+        SessionState::WaitingForMe
+    );
+    h.finish().await;
+}

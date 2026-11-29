@@ -353,9 +353,17 @@ impl AgentAdapter for ScriptedAdapter {
                 launch_id: Some(req.launch_id.clone()),
             },
         );
+        let kind = match &req.kind {
+            switchyard_agent::LaunchKind::Fresh { prompt } => {
+                format!("Fresh {{ prompt: {prompt:?} }}")
+            }
+            switchyard_agent::LaunchKind::Resume { prompt } => {
+                format!("Resume {{ prompt: {prompt:?} }}")
+            }
+        };
         *self.last_request.lock().unwrap() = Some(format!(
-            "{:?} model={:?} mode={:?} cwd={} dirs={:?} cli={:?}",
-            req.kind,
+            "{} model={:?} mode={:?} cwd={} dirs={:?} cli={:?}",
+            kind,
             req.model,
             req.permission_mode,
             req.cwd.display(),
