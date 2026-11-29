@@ -99,7 +99,7 @@ textarea {
   width: 24px;
   height: 24px;
   border-radius: 6px;
-  background: linear-gradient(135deg, #4f46e5, #818cf8);
+  background: url('/icon.svg') center / contain no-repeat;
 }
 .sidebar__name {
   font-weight: 600;

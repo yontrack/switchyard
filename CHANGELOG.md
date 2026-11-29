@@ -43,6 +43,7 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Changed
 
+- New app icon, in the Indigo palette, for the bundle, the sidebar and the page icon. Its source is `docs/design/icon.svg`.
 - CodeQL no longer runs on every push, only weekly and on manual dispatch, until the release is prepared.
 - macOS is the only target for now. CI no longer builds on Linux or Windows, and the Rust checks run on macOS.
 - macOS on Intel is not supported. Bottles are built for Apple silicon only.
