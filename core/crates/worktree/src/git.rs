@@ -197,7 +197,7 @@ impl WorktreeOps for GitWorktreeOps {
             _ => a == b,
         };
         let is_worktree = !same(&common, &git_dir);
-        // CONTRACT-GAP: "main_root = parent of the common dir" holds for the usual layout
+        // Design choice: "main_root = parent of the common dir" holds for the usual layout
         // (`<root>/.git`). A repository with a differently named git directory (a submodule's
         // `.git/modules/x`, a separate git dir, a bare repository's worktree) has no such
         // parent: its checkout root is the answer when this is not a linked worktree, and

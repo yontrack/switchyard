@@ -62,8 +62,7 @@ pub fn build_args(a: &ArgvInput) -> Vec<OsString> {
     args.push("-n".into());
     args.push(session_name(a.card_title).into());
     if let Some(prompt) = a.prompt.filter(|p| !p.trim().is_empty()) {
-        // CONTRACT-GAP: adapter.md section 5.3 marks `--` before a prompt that starts with
-        // `-` as unverified (U). It is inserted as the contract says.
+        // `--` before a prompt that starts with `-`: verified with the real CLI (contract errata 41).
         if prompt.starts_with('-') {
             args.push("--".into());
         }

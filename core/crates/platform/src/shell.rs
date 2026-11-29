@@ -10,7 +10,7 @@ use crate::{PlatformError, Result};
 /// Unix: single quotes, with each `'` written as `'\''`; the empty string is `''`.
 /// Windows: see [`quote_windows`].
 ///
-/// CONTRACT-GAP: `adapter.md` section 9 does not say which shell runs the status line
+/// Design choice: `adapter.md` section 9 does not say which shell runs the status line
 /// command on Windows, nor its quoting rules. This takes the conservative reading: `cmd /C`
 /// (as `chain_command` does) and refuses what cannot be quoted safely there.
 pub fn quote_for_shell(arg: &str) -> Result<String> {

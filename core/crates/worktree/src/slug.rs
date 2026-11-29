@@ -67,7 +67,7 @@ fn is_windows_reserved(name: &str) -> bool {
 /// leading `.` becomes `_`; the result is cut to 80 characters (and trimmed again, since the
 /// cut can end on a dot or a space); a Windows reserved name gets a `_` prefix.
 ///
-/// CONTRACT-GAP: the contract does not say what a branch whose slug is empty becomes (a name
+/// Design choice: the contract does not say what a branch whose slug is empty becomes (a name
 /// of dots and spaces only, which git refuses anyway). This returns `_`.
 pub fn branch_slug(branch: &str) -> String {
     let replaced: String = branch

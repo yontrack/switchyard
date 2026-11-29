@@ -67,7 +67,7 @@ pub(crate) fn valid_branch_name(name: &str) -> bool {
 const FILTER_TEXT_MAX: usize = 1000;
 const FILTER_LIST_MAX: usize = 1000;
 
-/// `cards_search` and views: validation the contract leaves open (`CONTRACT-GAP`): the text is
+/// `cards_search` and views: validation settled by contract errata 32: the text is
 /// at most 1,000 characters and each list at most 1,000 entries.
 pub(crate) fn validate_filter(filter: &CardFilter) -> Result<(), CoreError> {
     if filter

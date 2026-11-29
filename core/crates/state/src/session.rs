@@ -247,8 +247,8 @@ impl SessionMachine {
         let slot = &mut self.timers[kind.index()];
         slot.generation += 1;
         slot.armed = false;
-        // CONTRACT-GAP: state-machine.md section 3 does not say which generation `CancelTimer`
-        // carries. It carries the slot's new generation (after the increment).
+        // `CancelTimer` carries the slot's new generation (after the increment); see contract
+        // errata 15.
         sc.effects.push(Effect::CancelTimer {
             timer: kind,
             generation: slot.generation,

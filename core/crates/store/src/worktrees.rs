@@ -58,7 +58,7 @@ impl WorktreeRow {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WorktreeQuery<'a> {
     pub repo_path: Option<&'a str>,
-    /// CONTRACT-GAP (`commands.md` section 4.9, `worktree_list`): the contract does not say
+    /// Design choice (`commands.md` section 4.9, `worktree_list`): the contract does not say
     /// what `cardId` selects. Conservative reading: the worktrees the card created, plus
     /// those its directories point at.
     pub card_id: Option<&'a str>,

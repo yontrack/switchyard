@@ -314,6 +314,9 @@ pub fn build_app<R: Runtime>(
             let gate = Arc::new(QuitGate::default());
             app.manage(gate.clone());
             app.manage(AppExit { exit, gate });
+            let test_mode = matches!(
+                startup.policy,
+                switchyard_app::AgentPolicy::TestOnly { .. });
             let config = build_config(app.handle(), startup, overrides)
                 .unwrap_or_else(|e| refuse_to_start(&e.to_string()));
             let data_dir = config.data_dir.clone();
@@ -342,6 +345,11 @@ pub fn build_app<R: Runtime>(
             };
             app.manage(core);
             tracing::info!("switchyard started");
+            if test_mode {
+                tracing::info!(
+                    "test mode is on: the agent is the fake CLI, no PATH lookup, claudePath limited to it"
+                );
+            }
             Ok(())
         })
         .on_window_event(|window, event| match event {

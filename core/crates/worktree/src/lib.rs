@@ -98,7 +98,7 @@ pub enum WorktreeError {
     /// The folder exists and is not an empty directory, or another worktree is there.
     #[error("worktree path taken")]
     PathTaken,
-    /// CONTRACT-GAP: not in the contract's `WorktreeError`; the recreate procedure
+    /// Settled by contract errata 25. The recreate procedure
     /// (`commands.md` section 4.9, step 2) needs it, and `create` with `existing_branch`
     /// returns it when the kept branch is gone. The core maps it to `branchNotFound`.
     #[error("branch not found")]
