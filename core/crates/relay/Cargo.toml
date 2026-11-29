@@ -12,11 +12,8 @@ publish = false
 name = "switchyard-relay"
 path = "src/main.rs"
 
-# Skeleton phase: dependency edges are declared before the code that uses them. Remove
-# this table when the crate is populated.
-[lints.cargo]
-unused_dependencies = "allow"
-unused_workspace_dependencies = "allow"
-
+# No async runtime and no HTTP client crate: the relay runs on every hook, so start-up time
+# matters, and the endpoint is our own loopback server (see src/http.rs).
 [dependencies]
 switchyard-platform.workspace = true
+serde_json.workspace = true
