@@ -5,6 +5,7 @@
 // app's build script needs core/binaries/switchyard-relay-<triple> to exist already.
 // A beforeDevCommand would race with it. `tauri build` runs beforeBuildCommand to
 // completion before compiling, so the relay is built there (see core/tauri.conf.json).
+import './rust-path.mjs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

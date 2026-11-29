@@ -116,3 +116,7 @@ npm audit --audit-level=high && npm audit --audit-level=high --prefix ui
 ### Repository settings the owner enables
 
 Not changeable from a workflow. In Settings, Advanced Security: enable secret scanning and push protection, Dependabot alerts and Dependabot security updates, and leave code scanning "default setup" off.
+
+## Rust on the PATH
+
+rustup installed through Homebrew is keg-only, so a plain shell has no `cargo`. The npm scripts that need Rust (`npm run tauri`, `npm run relay`) look in `~/.cargo/bin` and the Homebrew rustup folder and add the first one that has `cargo`. For direct `cargo` commands, add it yourself: `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"`.

@@ -6,6 +6,7 @@
 // ("true" or "false") for beforeBuildCommand and beforeDevCommand; --debug or
 // --release on this script's command line override it.
 // Only `-p switchyard-relay` is built, never --workspace (contracts README errata 5).
+import './rust-path.mjs';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, chmodSync } from 'node:fs';
 import { dirname, join } from 'node:path';
