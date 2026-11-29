@@ -6,6 +6,7 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Added
 
+- UI: a removed worktree is recreated at the same path on its kept branch. A deleted branch asks before it is recreated, and an occupied folder is reported without touching it.
 - Shared contract fixtures in `fixtures/contract/`, with a UI test that checks every wire type against `ui/src/core/types.ts`.
 - Front end (`ui/`): contract-typed core client with mocked and Tauri implementations, boards, columns, cards, tags and drag and drop, card drawer with live terminal, built-in cross-board views, and destructive-action confirmations, tested against the mocked core.
 - Rust workspace skeleton: every crate of the contracts (platform, state, model, store, agent, worktree, app, relay, e2e) with shared types, traits and workspace dependencies, and no feature logic.
