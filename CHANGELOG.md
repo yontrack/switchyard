@@ -6,6 +6,8 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Added
 
+- Core foundations: platform module (PTY, env, paths, process groups), every wire type and request of the command API, and the SQLite store with versioned migrations.
+- Session state machine (79 transitions), Claude Code and Generic adapters, loopback hook relay server and the `switchyard-relay` binary. Not yet wired to a real process.
 - UI: a removed worktree is recreated at the same path on its kept branch. A deleted branch asks before it is recreated, and an occupied folder is reported without touching it.
 - Shared contract fixtures in `fixtures/contract/`, with a UI test that checks every wire type against `ui/src/core/types.ts`.
 - Front end (`ui/`): contract-typed core client with mocked and Tauri implementations, boards, columns, cards, tags and drag and drop, card drawer with live terminal, built-in cross-board views, and destructive-action confirmations, tested against the mocked core.
