@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
-import { toCoreError } from '../core/api';
+import { userMessage } from '../domain/errors';
 import type { AgentKind, BoardId, Column, ColumnId, PermissionMode } from '../core/types';
 import { AGENT_LABEL } from '../domain/format';
 import { useApp, useCore } from '../state/AppProvider';
@@ -75,7 +75,7 @@ export function NewCardDialog({ boardId, columns, initialColumnId, onClose }: Pr
       actions.openCard(card.id);
       onClose();
     } catch (e) {
-      setError(toCoreError(e).message);
+      setError(userMessage(e));
       setBusy(false);
     }
   }

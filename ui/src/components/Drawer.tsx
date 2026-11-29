@@ -8,6 +8,7 @@ import {
   type PointerEvent,
 } from 'react';
 import { toCoreError } from '../core/api';
+import { userMessage } from '../domain/errors';
 import type { CardDetail, CardDirectory, CardSummary, SessionMetadata } from '../core/types';
 import {
   COST_LABEL,
@@ -31,6 +32,7 @@ import {
 } from './DrawerSections';
 import { StateBadge } from './StateBadge';
 import { TerminalView } from './TerminalView';
+import { estimateTerminalSize, FALLBACK_SIZE, type TerminalSize } from '../terminal/size';
 
 const MIN_WIDTH = 380;
 const DEFAULT_WIDTH = 560;
@@ -300,7 +302,15 @@ export function Drawer() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
-  const card = detail ?? summary;
+  // The size for a launch: the mounted terminal's fitted size, else an estimate from the pane.
+  const termSize = useRef<TerminalSize | null>(null);
+  const emptyPane = useRef<HTMLDivElement>(null);
+  const onTermSize = useCallback((cols: number, rows: number) => {
+    termSize.current = { cols, rows };
+  }, []);
+  // The live fields (state, notices, cost, model) come from the summary the events keep current;
+  // the detail adds what only `card_get` carries.
+  const card = detail && summary ? { ...detail, ...summary } : (detail ?? summary);
   const cardState = card?.status.state ?? 'draft';
   const live = isLiveState(cardState);
   // One terminal view per launch: the counter grows when the card goes from not live to live.
@@ -359,7 +369,7 @@ export function Drawer() {
           ? 'Stop the session first.'
           : err.details?.kind === 'validation' && err.details.reason === 'noPrimaryDirectory'
             ? 'Add a primary directory before starting.'
-            : err.message,
+            : userMessage(err),
       );
     } finally {
       setBusy(false);
@@ -370,10 +380,27 @@ export function Drawer() {
 
   const id = summary.id;
 
+  function launchSize(): TerminalSize {
+    const pane = emptyPane.current;
+    return (
+      termSize.current ??
+      (pane ? estimateTerminalSize(pane.clientWidth, pane.clientHeight) : null) ??
+      FALLBACK_SIZE
+    );
+  }
+  /** Start, resume and restart: unsaved edits reach the core first, so the launch uses them. */
+  async function launch(kind: 'start' | 'resume'): Promise<void> {
+    await actions.flushPending(id);
+    const size = launchSize();
+    await (kind === 'start'
+      ? core.sessionStart({ cardId: id, ...size })
+      : core.sessionResume({ cardId: id, ...size }));
+  }
+
   /** Restart; a removed worktree whose branch is gone asks the user instead of recreating silently. */
   async function startOrAsk(current: CardDetail | null): Promise<void> {
     try {
-      await core.sessionStart({ cardId: id, cols: 120, rows: 32 });
+      await launch('start');
     } catch (e) {
       const err = toCoreError(e);
       if ((err.code === 'branchNotFound' || err.code === 'worktreePathOccupied') && current) {
@@ -475,7 +502,7 @@ export function Drawer() {
               type="button"
               className="btn btn--primary"
               disabled={busy || detailCard === null || primaryMissing}
-              onClick={() => void run(() => core.sessionStart({ cardId: id, cols: 120, rows: 32 }))}
+              onClick={() => void run(() => launch('start'))}
             >
               Start
             </button>
@@ -485,9 +512,7 @@ export function Drawer() {
               type="button"
               className="btn btn--primary"
               disabled={busy}
-              onClick={() =>
-                void run(() => core.sessionResume({ cardId: id, cols: 120, rows: 32 }))
-              }
+              onClick={() => void run(() => launch('resume'))}
             >
               Resume session
             </button>
@@ -572,9 +597,9 @@ export function Drawer() {
       </div>
 
       {showTerminal ? (
-        <TerminalView key={`${id}:${track.n}`} cardId={id} label={title} />
+        <TerminalView key={`${id}:${track.n}`} cardId={id} label={title} onSize={onTermSize} />
       ) : (
-        <div className="terminal terminal--empty">
+        <div className="terminal terminal--empty" ref={emptyPane}>
           <p className="muted">
             {cardState === 'draft'
               ? 'The terminal opens when you start the card.'

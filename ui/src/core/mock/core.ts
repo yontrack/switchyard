@@ -528,6 +528,8 @@ export class MockCore implements CoreApi {
     live?: boolean;
     notices?: CardNotice[];
     worktreeDirty?: number;
+    /** An ended or failed session with no evidence of a CLI session: restartable, not resumable. */
+    noEvidence?: boolean;
   }): CardDetail {
     const now = this.now();
     const state = init.state ?? 'draft';
@@ -554,7 +556,7 @@ export class MockCore implements CoreApi {
         cardId: card.id,
         agent: card.agent,
         cliSessionId: this.newId(),
-        cliSessionConfirmedBy: 'sessionStart',
+        cliSessionConfirmedBy: init.noEvidence ? null : 'sessionStart',
         createdAt: since,
         endedAt: isLive(state) ? null : now,
         launches: [
@@ -1216,6 +1218,13 @@ export class MockCore implements CoreApi {
       { code, signal: null, stopRequestedBy: null, sessionEndReason: null, at: this.now() },
       'processExited',
     );
+  }
+
+  /** Test and dev hook: play the next scripted step of a live session now (also when it does not autoplay). */
+  playNextStep(cardId: CardId): void {
+    const run = this.runs.get(cardId);
+    if (!run) fail('sessionNotLive', 'No live session');
+    this.runStep(run);
   }
 
   /** The quit path of commands.md 4.1: with live sessions the core asks the UI to confirm. */

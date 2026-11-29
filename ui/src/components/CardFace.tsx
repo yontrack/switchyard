@@ -42,7 +42,7 @@ export function CardFace({ card, tags, now, selected, dragging, boardName }: Car
   const model = modelLabel(card);
   const notice = noticeLine(card.notices);
   const meta = [
-    card.agent === 'generic' ? AGENT_LABEL.generic : null,
+    AGENT_LABEL[card.agent],
     model,
     elapsed,
     silent ? `silent for ${silent}` : null,
@@ -59,7 +59,7 @@ export function CardFace({ card, tags, now, selected, dragging, boardName }: Car
         <StateBadge state={card.status.state} />
       </div>
       {notice && <p className="card__notice">{notice}</p>}
-      {card.status.state === 'draft' && card.agent === 'claudeCode' && meta.length === 0 && (
+      {card.status.state === 'draft' && card.agent === 'claudeCode' && model === null && (
         <p className="card__meta">Prompt in progress</p>
       )}
       {meta.length > 0 && <p className="card__meta">{meta.join(' · ')}</p>}

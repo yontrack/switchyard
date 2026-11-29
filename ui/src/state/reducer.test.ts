@@ -71,6 +71,96 @@ function statusEvent(
 }
 
 describe('ordering rules for live status (events.md section 2)', () => {
+  it('S7: a launch with a new session id drops the previous session metadata', () => {
+    let s = withBoard();
+    const metadata = {
+      cardId: 'a',
+      sessionId: 'old',
+      model: null,
+      startedAt: 0,
+      activeDurationMs: 0,
+      cost: { usd: 2, source: 'statusLine' as const, final: true, incomplete: false },
+      tokens: null,
+      context: null,
+      rateLimits: null,
+      cliVersion: null,
+      observedPermissionMode: null,
+      updatedAt: 0,
+    };
+    s = run(s, { type: 'sessionMetadata', event: { seq: 10, metadata } });
+    expect(s.metadata['a']?.sessionId).toBe('old');
+    s = run(s, {
+      type: 'cardStatus',
+      event: { ...statusEvent(11, 'a', 'starting'), sessionId: 'new' },
+    });
+    expect(s.metadata['a']).toBeUndefined();
+  });
+
+  it('N11: events for a card that is not read yet are not lost to an older read', () => {
+    let s = run(
+      { ...initialState, boards: [board] },
+      { type: 'select', selection: { kind: 'board', boardId: board.id } },
+      { type: 'cardStatus', event: statusEvent(8, 'late', 'needsPermission') },
+      {
+        type: 'sessionExited',
+        event: {
+          seq: 9,
+          cardId: 'late',
+          sessionId: 's',
+          launchId: 'l',
+          outcome: 'ended',
+          exit: { code: 0, signal: null, stopRequestedBy: null, sessionEndReason: null, at: 0 },
+          resumable: true,
+          restartable: false,
+        },
+      },
+    );
+    s = run(s, {
+      type: 'boardLoaded',
+      view: {
+        seq: 5,
+        board,
+        columns: [],
+        cards: [makeCard({ id: 'late', status: makeStatus('running'), liveSeq: 5 })],
+      },
+    });
+    expect(s.cards['late']?.status.state).toBe('needsPermission');
+    expect(s.cards['late']?.resumable).toBe(true);
+    expect(s.cards['late']?.liveSeq).toBe(8);
+    expect(s.unseen['late']).toBeUndefined();
+    // A read that already includes the events is taken as is.
+    s = run(
+      { ...initialState, boards: [board] },
+      { type: 'select', selection: { kind: 'board', boardId: board.id } },
+      { type: 'cardStatus', event: statusEvent(8, 'x', 'needsPermission') },
+      {
+        type: 'boardLoaded',
+        view: {
+          seq: 12,
+          board,
+          columns: [],
+          cards: [makeCard({ id: 'x', status: makeStatus('ended'), liveSeq: 11 })],
+        },
+      },
+    );
+    expect(s.cards['x']?.status.state).toBe('ended');
+  });
+
+  it('S2: a view read for a view that is no longer selected is ignored', () => {
+    let s = run(
+      { ...initialState },
+      { type: 'select', selection: { kind: 'view', viewId: 'builtin:needsMe' } },
+    );
+    s = run(s, {
+      type: 'viewLoaded',
+      viewId: 'builtin:allRunning',
+      cards: [makeCard({ id: 'q' })],
+    });
+    expect(s.viewOrder).toEqual([]);
+    s = run(s, { type: 'viewLoaded', viewId: 'builtin:needsMe', cards: [makeCard({ id: 'q' })] });
+    expect(s.viewOrder).toEqual(['q']);
+  });
+
   it('S1: an older board read never overwrites a newer live status', () => {
     const read = (state: Parameters<typeof makeStatus>[0], liveSeq: number): Action => ({
       type: 'boardLoaded',
@@ -211,7 +301,9 @@ describe('ordering rules for live status (events.md section 2)', () => {
       },
     );
     expect(s.cards['a']?.resumable).toBe(true);
-    expect(s.cards['a']?.costUsd).toBe(1.5);
+    // The event carries one session's cost; the card's cost (the sum over its sessions) is only read.
+    expect(s.cards['a']?.costUsd).toBeNull();
+    expect(s.metadata['a']?.cost?.usd).toBe(1.5);
     expect(s.cards['a']?.resolvedModel?.displayName).toBe('Opus');
   });
 });

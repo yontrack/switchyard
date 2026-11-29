@@ -34,6 +34,10 @@ class FakeTerm implements TerminalLike {
   flush(): void {
     for (const cb of this.pending.splice(0)) cb();
   }
+  /** Runs the oldest `n` held write callbacks, in order. */
+  flushNext(n: number): void {
+    for (const cb of this.pending.splice(0, n)) cb();
+  }
 }
 
 async function liveCard() {
@@ -215,5 +219,46 @@ describe('TerminalProtocolClient', () => {
     client.handleFrame({ kind: 'output', seq: 2, data: bytesToBase64(bytes) });
     expect(term.text.endsWith('é')).toBe(true);
     expect(base64ToText(bytesToBase64(bytes))).toBe('é');
+  });
+
+  it('N1: acks a resized or exited frame only after the writes queued before it have run', async () => {
+    const { core, card } = await liveCard();
+    const term = new FakeTerm();
+    term.autoFlush = false;
+    const client = new TerminalProtocolClient(core, term, card.id);
+    await client.attach(80, 24); // the snapshot is write 1
+    const ack = vi.spyOn(core, 'terminalAck');
+    client.handleFrame(output(2, 'a'));
+    client.handleFrame({ kind: 'resized', seq: 3, cols: 100, rows: 30 });
+    client.handleFrame({
+      kind: 'exited',
+      seq: 4,
+      exit: { code: 0, signal: null, stopRequestedBy: null, sessionEndReason: null, at: 0 },
+    });
+    await vi.advanceTimersByTimeAsync(ACK_INTERVAL_MS * 3);
+    expect(ack).not.toHaveBeenCalled(); // xterm has written nothing yet
+    expect(term.log).not.toContain('resize:100x30'); // the resize follows the earlier output
+    term.flushNext(2); // snapshot and output
+    await vi.advanceTimersByTimeAsync(ACK_INTERVAL_MS + 1);
+    expect(ack.mock.calls.map((c) => c[0].seq)).toEqual([2]);
+    term.flush(); // resized, then exited
+    await vi.advanceTimersByTimeAsync(ACK_INTERVAL_MS + 1);
+    expect(ack.mock.calls.map((c) => c[0].seq)).toEqual([2, 4]);
+    expect(term.log).toContain('resize:100x30');
+  });
+
+  it('N3: a resize asked for while attaching takes effect once the attachment is live', async () => {
+    const { core, card } = await liveCard();
+    const term = new FakeTerm();
+    const client = new TerminalProtocolClient(core, term, card.id);
+    const resize = vi.spyOn(core, 'sessionResize');
+    const attaching = client.attach(100, 30);
+    client.resize(132, 43);
+    expect(resize).not.toHaveBeenCalled(); // nothing to resize yet
+    await attaching;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(resize).toHaveBeenCalledTimes(1);
+    expect(resize).toHaveBeenCalledWith({ cardId: card.id, cols: 132, rows: 43 });
+    expect(term.log).toContain('resize:132x43'); // the core's resized frame
   });
 });

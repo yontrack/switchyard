@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { toCoreError, type CoreApi, type Unsubscribe } from '../core/api';
+import { userMessage } from '../domain/errors';
 import type { BoardId, CardId, CardSummary, ColumnId } from '../core/types';
 import { toCardFilter } from '../domain/filters';
 import { initialState, reducer, type Action, type AppState, type Selection } from './reducer';
@@ -27,7 +28,15 @@ export interface AppActions {
   refresh(): Promise<void>;
   selectBoard(boardId: BoardId): void;
   selectView(viewId: string): void;
+  /** Opens the card's drawer; a card on a board that is not loaded is read and its board selected first. */
   openCard(cardId: CardId | null): void;
+  /**
+   * Resolves once every unsaved edit of the card (the draft prompt) has reached the core. Start,
+   * Resume and Restart wait for it so the launch never uses a stale prompt. Rejects if saving fails.
+   */
+  flushPending(cardId: CardId): Promise<void>;
+  /** An editor registers how to flush its unsaved edit for a card; returns the unregister function. */
+  registerFlush(cardId: CardId, flush: () => Promise<void>): () => void;
   createBoard(name: string): Promise<void>;
   renameBoard(boardId: BoardId, name: string): Promise<void>;
   archiveBoard(boardId: BoardId): Promise<void>;
@@ -95,12 +104,14 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
     stateRef.current = state;
   });
 
+  const flushers = useRef(new Map<CardId, Set<() => Promise<void>>>());
+
   const guard = useCallback(
     async <T,>(promise: Promise<T>): Promise<T | undefined> => {
       try {
         return await promise;
       } catch (error) {
-        dispatch({ type: 'error', message: toCoreError(error).message });
+        dispatch({ type: 'error', message: userMessage(error) });
         return undefined;
       }
     },
@@ -114,7 +125,7 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
         dispatch({ type: 'boardLoaded', view });
       } else if (selection?.kind === 'view') {
         const cards = await core.viewCards({ viewId: selection.viewId });
-        dispatch({ type: 'viewLoaded', cards });
+        dispatch({ type: 'viewLoaded', viewId: selection.viewId, cards });
       }
     },
     [core],
@@ -139,8 +150,11 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
         try {
           const card = await core.cardGet({ cardId: open });
           dispatch({ type: 'cardRead', card });
-        } catch {
-          dispatch({ type: 'cardRemoved', cardId: open });
+        } catch (error) {
+          // Only a card that is gone closes the drawer; a failed read of a card that exists
+          // (a busy core, a storage error) leaves what is on screen alone.
+          if (toCoreError(error).code === 'notFound')
+            dispatch({ type: 'cardRemoved', cardId: open });
         }
       }
       // A board that disappeared (archived elsewhere): fall back to the first one.
@@ -153,9 +167,46 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
         });
       }
     } catch (error) {
-      dispatch({ type: 'error', message: toCoreError(error).message });
+      dispatch({ type: 'error', message: userMessage(error) });
     }
   }, [core, loadSelection]);
+
+  const openCard = useCallback(
+    async (cardId: CardId | null) => {
+      if (cardId === null) {
+        dispatch({ type: 'openCard', cardId });
+        return;
+      }
+      const current = stateRef.current;
+      const known = current.cards[cardId];
+      const sel = current.selection;
+      const onScreen =
+        known !== undefined &&
+        ((sel?.kind === 'board' && sel.boardId === known.boardId && !known.archivedAt) ||
+          (sel?.kind === 'view' && current.viewOrder.includes(cardId)));
+      if (onScreen) {
+        dispatch({ type: 'openCard', cardId });
+        return;
+      }
+      // A card on a board that is not loaded (a notification, sy:focus-card): read it, show its
+      // board, then open it.
+      try {
+        const card = await core.cardGet({ cardId });
+        dispatch({ type: 'cardRead', card });
+        const board = stateRef.current.boards.find((b) => b.id === card.boardId);
+        if (board && card.archivedAt === null) {
+          const now = stateRef.current.selection;
+          if (!(now?.kind === 'board' && now.boardId === board.id)) {
+            dispatch({ type: 'select', selection: { kind: 'board', boardId: board.id } });
+          }
+        }
+        dispatch({ type: 'openCard', cardId });
+      } catch (error) {
+        dispatch({ type: 'error', message: userMessage(error) });
+      }
+    },
+    [core],
+  );
 
   // Start-up protocol (events.md section 2): listeners, then snapshot, then apply the rest.
   useEffect(() => {
@@ -166,26 +217,86 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
       void core.viewsList().then((views) => dispatch({ type: 'viewsLoaded', views }));
       void core.boardsList({}).then((boards) => dispatch({ type: 'boardsLoaded', boards }));
     }, 300);
+    // A card state change emits no sy:data-changed (events.md section 3), so an open view list
+    // is re-read after status events, throttled like the counts.
+    const viewThrottle = throttle(() => {
+      const sel = stateRef.current.selection;
+      if (sel?.kind !== 'view') return;
+      void core
+        .viewCards({ viewId: sel.viewId })
+        .then((cards) => dispatch({ type: 'viewLoaded', viewId: sel.viewId, cards }))
+        .catch(() => undefined);
+    }, 200);
+    // The metadata event carries the current session's cumulative cost only. A card's cost sums
+    // its distinct CLI sessions (commands.md 4.10), so the card is read again instead.
+    const cardReads = new Map<CardId, ReturnType<typeof setTimeout>>();
+    const scheduleCardRead = (cardId: CardId) => {
+      if (cardReads.has(cardId) || stateRef.current.cards[cardId] === undefined) return;
+      cardReads.set(
+        cardId,
+        setTimeout(() => {
+          cardReads.delete(cardId);
+          core
+            .cardGet({ cardId })
+            .then((card) => dispatch({ type: 'cardRead', card }))
+            .catch(() => undefined);
+        }, 500),
+      );
+    };
+
+    // Events that arrive before app_snapshot resolves wait here; then those with seq above the
+    // snapshot's are applied in order and the others are dropped (events.md section 2).
+    let floor: number | null = null;
+    const waiting: { seq: number; apply: () => void }[] = [];
+    function deliver<E extends { seq: number }>(event: E, apply: (event: E) => void) {
+      if (floor === null) waiting.push({ seq: event.seq, apply: () => apply(event) });
+      else if (event.seq > floor) apply(event);
+    }
+    function release(snapshotSeq: number) {
+      floor = snapshotSeq;
+      for (const item of waiting.splice(0, waiting.length)) {
+        if (item.seq > snapshotSeq) item.apply();
+      }
+    }
 
     async function start() {
       const subs = await Promise.all([
-        core.on('sy:card-status', (event) => {
-          dispatch({ type: 'cardStatus', event });
-          liveThrottle.call();
-        }),
-        core.on('sy:card-notices', (event) => dispatch({ type: 'cardNotices', event })),
-        core.on('sy:session-metadata', (event) => dispatch({ type: 'sessionMetadata', event })),
-        core.on('sy:session-exited', (event) => {
-          dispatch({ type: 'sessionExited', event });
-          liveThrottle.call();
-        }),
-        core.on('sy:notification', (event) => dispatch({ type: 'notification', event })),
-        core.on('sy:focus-card', (event) => dispatch({ type: 'openCard', cardId: event.cardId })),
-        core.on('sy:data-changed', () => {
-          dispatch({ type: 'dataChanged' });
-          refreshThrottle.call();
-        }),
-        core.on('sy:quit-requested', (event) => dispatch({ type: 'quitRequested', event })),
+        core.on('sy:card-status', (event) =>
+          deliver(event, (e) => {
+            dispatch({ type: 'cardStatus', event: e });
+            liveThrottle.call();
+            viewThrottle.call();
+          }),
+        ),
+        core.on('sy:card-notices', (event) =>
+          deliver(event, (e) => dispatch({ type: 'cardNotices', event: e })),
+        ),
+        core.on('sy:session-metadata', (event) =>
+          deliver(event, (e) => {
+            dispatch({ type: 'sessionMetadata', event: e });
+            scheduleCardRead(e.metadata.cardId);
+          }),
+        ),
+        core.on('sy:session-exited', (event) =>
+          deliver(event, (e) => {
+            dispatch({ type: 'sessionExited', event: e });
+            liveThrottle.call();
+            viewThrottle.call();
+          }),
+        ),
+        core.on('sy:notification', (event) =>
+          deliver(event, (e) => dispatch({ type: 'notification', event: e })),
+        ),
+        core.on('sy:focus-card', (event) => deliver(event, (e) => void openCard(e.cardId))),
+        core.on('sy:data-changed', (event) =>
+          deliver(event, () => {
+            dispatch({ type: 'dataChanged' });
+            refreshThrottle.call();
+          }),
+        ),
+        core.on('sy:quit-requested', (event) =>
+          deliver(event, (e) => dispatch({ type: 'quitRequested', event: e })),
+        ),
       ]);
       if (cancelled) {
         subs.forEach((u) => u());
@@ -201,8 +312,10 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
           type: 'select',
           selection: first ? { kind: 'board', boardId: first.id } : null,
         });
+        release(snapshot.seq);
       } catch (error) {
-        dispatch({ type: 'error', message: toCoreError(error).message });
+        dispatch({ type: 'error', message: userMessage(error) });
+        release(0);
       }
     }
     void start();
@@ -210,15 +323,18 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
       cancelled = true;
       refreshThrottle.cancel();
       liveThrottle.cancel();
+      viewThrottle.cancel();
+      cardReads.forEach((timer) => clearTimeout(timer));
+      cardReads.clear();
       unsubs.forEach((u) => u());
     };
-  }, [core, refresh]);
+  }, [core, refresh, openCard]);
 
   // Load what the selection shows.
   useEffect(() => {
     if (!state.ready) return;
     void loadSelection(state.selection).catch((error: unknown) =>
-      dispatch({ type: 'error', message: toCoreError(error).message }),
+      dispatch({ type: 'error', message: userMessage(error) }),
     );
   }, [state.ready, state.selection, loadSelection]);
 
@@ -240,9 +356,7 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
         .then((cards: CardSummary[]) => {
           if (!cancelled) dispatch({ type: 'matches', ids: cards.map((c) => c.id) });
         })
-        .catch((error: unknown) =>
-          dispatch({ type: 'error', message: toCoreError(error).message }),
-        );
+        .catch((error: unknown) => dispatch({ type: 'error', message: userMessage(error) }));
     }, 200);
     return () => {
       cancelled = true;
@@ -258,7 +372,18 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
         dispatch({ type: 'select', selection: { kind: 'board', boardId: id } }),
       selectView: (id: string) =>
         dispatch({ type: 'select', selection: { kind: 'view', viewId: id } }),
-      openCard: (cardId: CardId | null) => dispatch({ type: 'openCard', cardId }),
+      openCard: (cardId: CardId | null) => void openCard(cardId),
+      registerFlush(cardId: CardId, flush: () => Promise<void>) {
+        const set = flushers.current.get(cardId) ?? new Set();
+        set.add(flush);
+        flushers.current.set(cardId, set);
+        return () => {
+          set.delete(flush);
+        };
+      },
+      async flushPending(cardId: CardId) {
+        for (const flush of [...(flushers.current.get(cardId) ?? [])]) await flush();
+      },
       dismissToast: (id: number) => dispatch({ type: 'dismissToast', id }),
       dismissQuit: () => dispatch({ type: 'quitDismissed' }),
       async createBoard(name: string) {
@@ -298,7 +423,7 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
       },
     };
     return act;
-  }, [core, guard, refresh]);
+  }, [core, guard, refresh, openCard]);
 
   const value = useMemo(() => ({ state, dispatch, actions }), [state, actions]);
 

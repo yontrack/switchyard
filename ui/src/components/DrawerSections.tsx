@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { toCoreError, type CoreApi } from '../core/api';
+import { userMessage } from '../domain/errors';
 import type {
   CardDetail,
   CardDirectory,
@@ -9,7 +10,7 @@ import type {
   PermissionMode,
 } from '../core/types';
 import { NOTICE_TEXT } from '../domain/format';
-import { useCore } from '../state/AppProvider';
+import { useApp, useCore } from '../state/AppProvider';
 import { ConfirmDialog } from './Dialog';
 import { MODEL_SUGGESTIONS, PERMISSION_MODES } from './NewCardDialog';
 
@@ -180,7 +181,7 @@ function WorktreeRow({
         setError(
           err.code === 'worktreeInUse'
             ? 'Stop the session that uses this worktree first.'
-            : err.message,
+            : userMessage(err),
         );
       }
     }
@@ -204,7 +205,7 @@ function WorktreeRow({
       } else if (err.code === 'worktreePathOccupied') {
         setError(occupiedMessage(worktree?.path ?? dir.path));
       } else {
-        setError(err.message);
+        setError(userMessage(err));
       }
     }
   }
@@ -372,7 +373,7 @@ function DirectoriesEditor({ card, onSaved }: { card: CardDetail; onSaved: () =>
           ? 'A directory does not exist.'
           : err.code === 'notAGitRepository'
             ? 'A worktree needs a directory inside a git repository.'
-            : err.message,
+            : userMessage(err),
       );
     }
   }
@@ -460,29 +461,54 @@ function DirectoriesEditor({ card, onSaved }: { card: CardDetail; onSaved: () =>
 
 function DraftPrompt({ card, onSaved }: { card: CardDetail; onSaved: () => void }) {
   const core = useCore();
+  const { actions } = useApp();
   const id = useId();
   const [value, setValue] = useState(card.draftPrompt);
   const [error, setError] = useState<string | null>(null);
   const savedRef = useRef(card.draftPrompt);
+  const valueRef = useRef(value);
+  const inflight = useRef<Promise<void> | null>(null);
 
-  async function save(next: string) {
-    if (next === savedRef.current) return;
-    try {
-      await core.cardUpdate({ cardId: card.id, patch: { draftPrompt: next } });
-      savedRef.current = next;
-      setError(null);
-      onSaved();
-    } catch (e) {
-      setError(toCoreError(e).message);
-    }
+  /** Saves `next`; rejects when the core refuses (the message is shown under the field). */
+  function save(next: string): Promise<void> {
+    if (next === savedRef.current) return Promise.resolve();
+    const run = (async () => {
+      try {
+        await core.cardUpdate({ cardId: card.id, patch: { draftPrompt: next } });
+        savedRef.current = next;
+        setError(null);
+        onSaved();
+      } catch (e) {
+        setError(userMessage(e));
+        throw e;
+      }
+    })();
+    inflight.current = run;
+    const clear = () => {
+      if (inflight.current === run) inflight.current = null;
+    };
+    run.then(clear, clear);
+    return run;
+  }
+
+  /** What Start, Resume and Restart wait for: any save in flight, then the unsaved text. */
+  async function flush(): Promise<void> {
+    await inflight.current?.catch(() => undefined);
+    await save(valueRef.current);
   }
 
   const saveRef = useRef(save);
+  const flushRef = useRef(flush);
   useEffect(() => {
     saveRef.current = save;
+    flushRef.current = flush;
+    valueRef.current = value;
   });
+  const cardId = card.id;
+  const { registerFlush } = actions;
+  useEffect(() => registerFlush(cardId, () => flushRef.current()), [registerFlush, cardId]);
   useEffect(() => {
-    const timer = setTimeout(() => void saveRef.current(value), 700);
+    const timer = setTimeout(() => void saveRef.current(value).catch(() => undefined), 700);
     return () => clearTimeout(timer);
   }, [value]);
 
@@ -497,7 +523,7 @@ function DraftPrompt({ card, onSaved }: { card: CardDetail; onSaved: () => void 
         rows={6}
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        onBlur={() => void save(value)}
+        onBlur={() => void save(value).catch(() => undefined)}
         placeholder="Write and refine the prompt here. It is sent when you start the card."
       />
       {error && (
@@ -530,7 +556,7 @@ export function SetupSection({ card, onChanged }: { card: CardDetail; onChanged:
       await core.cardUpdate({ cardId: card.id, patch: p });
       onChanged();
     } catch (e) {
-      setError(toCoreError(e).message);
+      setError(userMessage(e));
     }
   }
 

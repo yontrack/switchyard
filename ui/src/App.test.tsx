@@ -177,10 +177,13 @@ describe('card drawer', () => {
     await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument());
     expect(detach).toHaveBeenCalled();
     expect(stop).not.toHaveBeenCalled();
-    const card = (await core.boardsList({})).length;
-    expect(card).toBe(3);
+    // The session carries on: the card is still waiting for the permission it asked for.
     const summaries = await core.cardsSearch({ filter: { states: ['needsPermission'] } });
     expect(summaries).toHaveLength(1);
+    expect(summaries[0]?.title).toBe('Fix flaky checkout test');
+    expect((await core.cardGet({ cardId: summaries[0]?.id ?? '' })).status.state).toBe(
+      'needsPermission',
+    );
   });
 
   it('starts a draft with a directory and walks it through the states', async () => {

@@ -6,6 +6,7 @@ import type {
   BoardId,
   BoardView,
   CardId,
+  CardNotice,
   CardNoticesEvent,
   CardStatusEvent,
   CardSummary,
@@ -16,6 +17,7 @@ import type {
   SessionExitedEvent,
   SessionMetadata,
   SessionMetadataEvent,
+  SessionStatus,
   Settings,
   Tag,
   View,
@@ -31,6 +33,16 @@ export interface Toast {
   cardId: CardId | null;
   title: string;
   body: string;
+}
+
+/**
+ * Live events that arrived for a card the UI has not read yet (its board is still loading). A
+ * read that is older than them must not win when it arrives (events.md section 2).
+ */
+export interface UnseenLive {
+  status?: { value: SessionStatus; seq: number };
+  notices?: { value: CardNotice[]; seq: number };
+  exited?: { resumable: boolean; restartable: boolean; seq: number };
 }
 
 export interface AppState {
@@ -50,6 +62,7 @@ export interface AppState {
   /** Highest seq seen per card, from `liveSeq` of a read or `seq` of a status event. */
   cardSeq: Record<CardId, number>;
   metadata: Record<CardId, SessionMetadata>;
+  unseen: Record<CardId, UnseenLive>;
   openCardId: CardId | null;
   filter: UiFilter;
   /** `cards_search` result for the active filter, or null when no filter is active. */
@@ -75,6 +88,7 @@ export const initialState: AppState = {
   viewOrder: [],
   cardSeq: {},
   metadata: {},
+  unseen: {},
   openCardId: null,
   filter: EMPTY_FILTER,
   matchIds: null,
@@ -91,7 +105,7 @@ export type Action =
   | { type: 'tagsLoaded'; tags: Tag[] }
   | { type: 'settingsLoaded'; settings: Settings }
   | { type: 'boardLoaded'; view: BoardView }
-  | { type: 'viewLoaded'; cards: CardSummary[] }
+  | { type: 'viewLoaded'; viewId: ViewId; cards: CardSummary[] }
   | { type: 'select'; selection: Selection }
   | { type: 'openCard'; cardId: CardId | null }
   | { type: 'setFilter'; filter: UiFilter }
@@ -132,12 +146,43 @@ export function mergeCardRead(
 
 function withCard(state: AppState, card: CardSummary): AppState {
   const have = state.cardSeq[card.id] ?? 0;
-  const merged = mergeCardRead(state.cards[card.id], card, have);
+  const existing = state.cards[card.id];
+  let merged = mergeCardRead(existing, card, have);
+  let seq = Math.max(have, card.liveSeq);
+  let unseen = state.unseen;
+  const pending = unseen[card.id];
+  if (pending) {
+    // Events that came in before this card was known: those newer than the read win.
+    if (!existing) {
+      if (pending.status && pending.status.seq > card.liveSeq) {
+        merged = { ...merged, status: pending.status.value };
+        seq = Math.max(seq, pending.status.seq);
+      }
+      if (pending.notices && pending.notices.seq > card.liveSeq) {
+        merged = { ...merged, notices: pending.notices.value };
+        seq = Math.max(seq, pending.notices.seq);
+      }
+      if (pending.exited && pending.exited.seq > card.liveSeq) {
+        merged = {
+          ...merged,
+          resumable: pending.exited.resumable,
+          restartable: pending.exited.restartable,
+        };
+      }
+      merged = { ...merged, liveSeq: seq };
+    }
+    unseen = Object.fromEntries(Object.entries(unseen).filter(([id]) => id !== card.id));
+  }
   return {
     ...state,
+    unseen,
     cards: { ...state.cards, [card.id]: merged },
-    cardSeq: { ...state.cardSeq, [card.id]: Math.max(have, card.liveSeq) },
+    cardSeq: { ...state.cardSeq, [card.id]: seq },
   };
+}
+
+function remember(state: AppState, cardId: CardId, part: UnseenLive): AppState {
+  return { ...state, unseen: { ...state.unseen, [cardId]: { ...state.unseen[cardId], ...part } } };
 }
 
 function renumber(cards: Record<CardId, CardSummary>, columnId: ColumnId, ids: CardId[]) {
@@ -188,7 +233,9 @@ export function reducer(state: AppState, action: Action): AppState {
       return next;
     }
     case 'viewLoaded': {
-      if (state.selection?.kind !== 'view') return state;
+      if (state.selection?.kind !== 'view' || state.selection.viewId !== action.viewId) {
+        return state;
+      }
       let next: AppState = { ...state, viewOrder: action.cards.map((c) => c.id) };
       for (const card of action.cards) next = withCard(next, card);
       return next;
@@ -233,9 +280,22 @@ export function reducer(state: AppState, action: Action): AppState {
       const e = action.event;
       if (e.seq <= state.seqFloor) return state;
       const card = state.cards[e.cardId];
-      if (!card || e.seq <= (state.cardSeq[e.cardId] ?? 0)) return state;
+      if (!card) {
+        const known = state.unseen[e.cardId]?.status?.seq ?? 0;
+        return e.seq > known
+          ? remember(state, e.cardId, { status: { value: e.status, seq: e.seq } })
+          : state;
+      }
+      if (e.seq <= (state.cardSeq[e.cardId] ?? 0)) return state;
+      // A launch with another session id starts a new session: the old one's figures are stale.
+      const stale = state.metadata[e.cardId];
+      const metadata =
+        stale && stale.sessionId !== e.sessionId
+          ? Object.fromEntries(Object.entries(state.metadata).filter(([id]) => id !== e.cardId))
+          : state.metadata;
       return {
         ...state,
+        metadata,
         cards: { ...state.cards, [e.cardId]: { ...card, status: e.status, liveSeq: e.seq } },
         cardSeq: { ...state.cardSeq, [e.cardId]: e.seq },
       };
@@ -244,7 +304,13 @@ export function reducer(state: AppState, action: Action): AppState {
       const e = action.event;
       if (e.seq <= state.seqFloor) return state;
       const card = state.cards[e.cardId];
-      if (!card || e.seq <= (state.cardSeq[e.cardId] ?? 0)) return state;
+      if (!card) {
+        const known = state.unseen[e.cardId]?.notices?.seq ?? 0;
+        return e.seq > known
+          ? remember(state, e.cardId, { notices: { value: e.notices, seq: e.seq } })
+          : state;
+      }
+      if (e.seq <= (state.cardSeq[e.cardId] ?? 0)) return state;
       return {
         ...state,
         cards: { ...state.cards, [e.cardId]: { ...card, notices: e.notices, liveSeq: e.seq } },
@@ -261,7 +327,8 @@ export function reducer(state: AppState, action: Action): AppState {
             [card.id]: {
               ...card,
               resolvedModel: metadata.model ?? card.resolvedModel,
-              costUsd: metadata.cost ? metadata.cost.usd : card.costUsd,
+              // `costUsd` stays as read: the event carries this session's cumulative figure,
+              // while a card's cost sums its distinct CLI sessions (commands.md 4.10).
             },
           }
         : state.cards;
@@ -271,7 +338,11 @@ export function reducer(state: AppState, action: Action): AppState {
       const e = action.event;
       if (e.seq <= state.seqFloor) return state;
       const card = state.cards[e.cardId];
-      if (!card) return state;
+      if (!card) {
+        return remember(state, e.cardId, {
+          exited: { resumable: e.resumable, restartable: e.restartable, seq: e.seq },
+        });
+      }
       return {
         ...state,
         cards: {

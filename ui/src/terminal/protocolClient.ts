@@ -20,6 +20,7 @@ export interface TerminalClientEvents {
 /** events.md section 4, rule 5: ack at least every 256 KiB or every 100 ms while frames are pending. */
 export const ACK_BYTES = 256 * 1024;
 export const ACK_INTERVAL_MS = 100;
+const EMPTY = new Uint8Array(0);
 
 /**
  * Client side of the terminal channel protocol (events.md section 4): ordered frames, the
@@ -37,8 +38,12 @@ export class TerminalProtocolClient {
   private ackTimer: ReturnType<typeof setTimeout> | null = null;
   private generation = 0;
   private disposed = false;
+  /** The size the view wants: the last `attach` or `resize` call. */
   private cols = 80;
   private rows = 24;
+  /** The size the core has applied to the PTY, as far as this client knows. */
+  private coreCols = 80;
+  private coreRows = 24;
   /** Number of times a frame gap forced a fresh attach (diagnostics, tests). */
   resyncs = 0;
 
@@ -64,6 +69,8 @@ export class TerminalProtocolClient {
     if (this.disposed) return;
     this.cols = cols;
     this.rows = rows;
+    this.coreCols = cols; // attach applies the view's size (commands.md 4.8)
+    this.coreRows = rows;
     const generation = (this.generation += 1);
     this.attachmentId = null;
     this.lastSeq = 0;
@@ -87,6 +94,8 @@ export class TerminalProtocolClient {
       this.attachmentId = result.attachmentId;
       // Frames delivered before the promise resolved may be waiting for an id to acknowledge.
       this.flushAck();
+      // A resize asked for while attaching takes effect now.
+      this.syncSize();
     } catch (error) {
       if (generation === this.generation) this.setState('detached');
       throw error;
@@ -106,24 +115,29 @@ export class TerminalProtocolClient {
       case 'snapshot':
         this.term.reset();
         this.term.resize(frame.cols, frame.rows);
-        this.cols = frame.cols;
-        this.rows = frame.rows;
+        this.coreCols = frame.cols;
+        this.coreRows = frame.rows;
         this.write(frame.seq, base64ToBytes(frame.data));
         if (this.state === 'attaching') this.setState('attached');
+        this.syncSize();
         break;
       case 'output':
         if (this.state === 'attaching') this.setState('attached');
         this.write(frame.seq, base64ToBytes(frame.data));
         break;
       case 'resized':
-        this.term.resize(frame.cols, frame.rows);
-        this.cols = frame.cols;
-        this.rows = frame.rows;
-        this.markWritten(frame.seq, 0);
+        this.coreCols = frame.cols;
+        this.coreRows = frame.rows;
+        // Behind the writes already queued: the earlier output is parsed at the old size, and
+        // the frame is acknowledged only after them (events.md section 4, rule 5).
+        this.term.write(EMPTY, () => {
+          this.term.resize(frame.cols, frame.rows);
+          this.markWritten(frame.seq, 0);
+        });
         break;
       case 'exited':
-        // Order matters: the last screen stays visible, read-only.
-        this.markWritten(frame.seq, 0);
+        // The last screen stays visible, read-only. The ack waits for the queued writes.
+        this.term.write(EMPTY, () => this.markWritten(frame.seq, 0));
         this.setState('exited');
         this.events.onExit?.(frame.exit);
         break;
@@ -184,8 +198,18 @@ export class TerminalProtocolClient {
     if (cols === this.cols && rows === this.rows) return;
     this.cols = cols;
     this.rows = rows;
+    this.syncSize();
+  }
+
+  /** Tells the core the size the view wants once the attachment is live (not while attaching). */
+  private syncSize(): void {
     if (this.state !== 'attached') return;
-    this.core.sessionResize({ cardId: this.cardId, cols, rows }).catch(() => undefined);
+    if (this.cols === this.coreCols && this.rows === this.coreRows) return;
+    this.coreCols = this.cols;
+    this.coreRows = this.rows;
+    this.core
+      .sessionResize({ cardId: this.cardId, cols: this.cols, rows: this.rows })
+      .catch(() => undefined);
   }
 
   /** Detaches the view. Never stops the session. */

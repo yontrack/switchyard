@@ -32,6 +32,17 @@ describe('StateBadge', () => {
 });
 
 describe('CardFace', () => {
+  it('N12: names the agent on every card, Claude Code and Generic terminal alike', () => {
+    const { rerender } = render(
+      <CardFace card={makeCard({ agent: 'claudeCode', model: 'opus' })} tags={[]} now={0} />,
+    );
+    expect(screen.getByText('Claude Code · opus')).toBeInTheDocument();
+    rerender(<CardFace card={makeCard({ agent: 'generic' })} tags={[]} now={0} />);
+    expect(screen.getByText('Generic terminal')).toBeInTheDocument();
+    rerender(<CardFace card={makeCard({ agent: 'claudeCode' })} tags={[]} now={0} />);
+    expect(screen.getByText('Claude Code')).toBeInTheDocument();
+  });
+
   const tags: Tag[] = [
     { id: 't1', name: 'backend', color: '#6366f1' },
     { id: 't2', name: 'bug', color: '#ef4444' },
@@ -55,7 +66,7 @@ describe('CardFace', () => {
     );
     expect(screen.getByRole('heading', { name: 'Migrate auth' })).toBeInTheDocument();
     expect(screen.getByText('Running')).toBeInTheDocument();
-    expect(screen.getByText('Opus · 14 min')).toBeInTheDocument();
+    expect(screen.getByText('Claude Code · Opus · 14 min')).toBeInTheDocument();
     expect(screen.getByText('backend')).toBeInTheDocument();
     expect(screen.getByText('bug')).toBeInTheDocument();
   });

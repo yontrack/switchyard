@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { makeError } from '../core/api';
+import type { ErrorCode } from '../core/types';
+import { ERROR_TEXT, userMessage } from './errors';
+
+// Every code of commands.md section 2. A new code in the contract has to be added here and in
+// ERROR_TEXT (the compiler checks the second).
+const CODES: ErrorCode[] = [
+  'notFound',
+  'invalidArgument',
+  'invalidState',
+  'confirmationRequired',
+  'sessionActive',
+  'sessionNotLive',
+  'notResumable',
+  'agentUnavailable',
+  'spawnFailed',
+  'directoryNotFound',
+  'notAGitRepository',
+  'gitFailed',
+  'branchExists',
+  'branchNotFound',
+  'worktreePathOccupied',
+  'worktreeInUse',
+  'columnNotEmpty',
+  'promptTooLong',
+  'storage',
+  'internal',
+];
+
+describe('userMessage (N8)', () => {
+  it('has a sentence for every error code, and never echoes the core message but for internal', () => {
+    expect(Object.keys(ERROR_TEXT).sort()).toEqual(CODES.filter((c) => c !== 'internal').sort());
+    for (const code of CODES) {
+      const text = userMessage(makeError(code, 'RAW core message'));
+      if (code === 'internal') expect(text).toBe('RAW core message');
+      else {
+        expect(text, code).not.toContain('RAW');
+        expect(text.length, code).toBeGreaterThan(10);
+        expect(text.endsWith('.'), code).toBe(true);
+      }
+    }
+  });
+
+  it('falls back to a generic sentence for something that is not a CoreError', () => {
+    expect(userMessage('boom')).toBe('Unexpected error');
+    expect(userMessage(makeError('internal', '  '))).toBe('Something went wrong.');
+  });
+
+  it('sharpens a sentence with the details when it is safe to', () => {
+    expect(
+      userMessage(
+        makeError('invalidArgument', 'x', { kind: 'validation', field: 'name', reason: 'tooLong' }),
+      ),
+    ).toContain('name');
+    expect(
+      userMessage(makeError('promptTooLong', 'x', { kind: 'limit', limit: 1000, actual: 2500 })),
+    ).toContain('2,500');
+    expect(
+      userMessage(
+        makeError('gitFailed', 'x', { kind: 'git', exitCode: 128, stderrFirstLine: 'fatal: nope' }),
+      ),
+    ).toContain('fatal: nope');
+  });
+});

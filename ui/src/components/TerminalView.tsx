@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
-import { toCoreError } from '../core/api';
+import { userMessage } from '../domain/errors';
 import { binaryStringToBase64, textToBase64 } from '../core/base64';
 import type { CardId, ExitSummary } from '../core/types';
 import { TerminalProtocolClient, type TerminalClientState } from '../terminal/protocolClient';
@@ -21,12 +21,25 @@ const STATE_TEXT: Record<TerminalClientState, string> = {
  * never stops the session. Keyboard input, paste and xterm's own replies go through the
  * `session_write` command; the size follows the container.
  */
-export function TerminalView({ cardId, label }: { cardId: CardId; label: string }) {
+export function TerminalView({
+  cardId,
+  label,
+  onSize,
+}: {
+  cardId: CardId;
+  label: string;
+  /** Called with the fitted size on mount and whenever it changes. */
+  onSize?: (cols: number, rows: number) => void;
+}) {
   const core = useCore();
   const host = useRef<HTMLDivElement>(null);
   const [clientState, setClientState] = useState<TerminalClientState>('idle');
   const [exit, setExit] = useState<ExitSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const onSizeRef = useRef(onSize);
+  useEffect(() => {
+    onSizeRef.current = onSize;
+  });
 
   useEffect(() => {
     const el = host.current;
@@ -49,6 +62,7 @@ export function TerminalView({ cardId, label }: { cardId: CardId; label: string 
       }
     };
     safeFit();
+    onSizeRef.current?.(term.cols, term.rows);
 
     const client = new TerminalProtocolClient(core, term, cardId, {
       onState: setClientState,
@@ -78,12 +92,13 @@ export function TerminalView({ cardId, label }: { cardId: CardId; label: string 
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         safeFit();
+        onSizeRef.current?.(term.cols, term.rows);
         client.resize(term.cols, term.rows);
       });
     });
     observer.observe(el);
 
-    client.attach(term.cols, term.rows).catch((e: unknown) => setError(toCoreError(e).message));
+    client.attach(term.cols, term.rows).catch((e: unknown) => setError(userMessage(e)));
 
     return () => {
       cancelAnimationFrame(frame);
