@@ -1,0 +1,109 @@
+import { useEffect, useRef, useState } from 'react';
+import { FitAddon } from '@xterm/addon-fit';
+import { Terminal } from '@xterm/xterm';
+import '@xterm/xterm/css/xterm.css';
+import { toCoreError } from '../core/api';
+import { binaryStringToBase64, textToBase64 } from '../core/base64';
+import type { CardId, ExitSummary } from '../core/types';
+import { TerminalProtocolClient, type TerminalClientState } from '../terminal/protocolClient';
+import { useCore } from '../state/AppProvider';
+
+const STATE_TEXT: Record<TerminalClientState, string> = {
+  idle: 'Connecting',
+  attaching: 'Connecting',
+  attached: 'Live',
+  exited: 'Session ended. The last screen is shown read-only.',
+  detached: 'Detached. Another view took over this terminal, or the session is gone.',
+};
+
+/**
+ * The live terminal of one card. Mounting attaches, unmounting detaches; closing the view
+ * never stops the session. Keyboard input, paste and xterm's own replies go through the
+ * `session_write` command; the size follows the container.
+ */
+export function TerminalView({ cardId, label }: { cardId: CardId; label: string }) {
+  const core = useCore();
+  const host = useRef<HTMLDivElement>(null);
+  const [clientState, setClientState] = useState<TerminalClientState>('idle');
+  const [exit, setExit] = useState<ExitSummary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const term = new Terminal({
+      cursorBlink: true,
+      scrollback: 5000,
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+      fontSize: 12.5,
+      theme: { background: '#0b0d11', foreground: '#d7dae0', cursor: '#d7dae0' },
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(el);
+    const safeFit = () => {
+      try {
+        fit.fit();
+      } catch {
+        // Hidden or zero-sized container: keep the previous size.
+      }
+    };
+    safeFit();
+
+    const client = new TerminalProtocolClient(core, term, cardId, {
+      onState: setClientState,
+      onExit: setExit,
+    });
+    const data = term.onData((d) => client.sendInput(textToBase64(d)));
+    const binary = term.onBinary((d) => client.sendInput(binaryStringToBase64(d)));
+
+    // Copy and paste: xterm copies the selection on Cmd/Ctrl+C natively; add the terminal
+    // convention Ctrl+Shift+C / Ctrl+Shift+V for platforms where Ctrl+C must reach the CLI.
+    term.attachCustomKeyEventHandler((event) => {
+      if (event.type !== 'keydown' || !event.ctrlKey || !event.shiftKey) return true;
+      if (event.code === 'KeyC') {
+        const selection = term.getSelection();
+        if (selection) void navigator.clipboard.writeText(selection);
+        return false;
+      }
+      if (event.code === 'KeyV') {
+        void navigator.clipboard.readText().then((text) => term.paste(text));
+        return false;
+      }
+      return true;
+    });
+
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        safeFit();
+        client.resize(term.cols, term.rows);
+      });
+    });
+    observer.observe(el);
+
+    client.attach(term.cols, term.rows).catch((e: unknown) => setError(toCoreError(e).message));
+
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      data.dispose();
+      binary.dispose();
+      void client.dispose();
+      term.dispose();
+    };
+  }, [core, cardId]);
+
+  return (
+    <div className="terminal">
+      <div ref={host} className="terminal__host" role="group" aria-label={`Terminal of ${label}`} />
+      <p className="terminal__status" aria-live="polite">
+        {error ?? STATE_TEXT[clientState]}
+        {clientState === 'exited' && exit
+          ? ` (${exit.code !== null ? `exit ${exit.code}` : exit.signal !== null ? `signal ${exit.signal}` : 'stopped'})`
+          : ''}
+      </p>
+    </div>
+  );
+}

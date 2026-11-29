@@ -1,0 +1,463 @@
+import { useEffect, useState, type KeyboardEvent } from 'react';
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  closestCorners,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragOverEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import type { CardSummary, Column, CostTotal } from '../core/types';
+import { computeDrop } from '../domain/dnd';
+import {
+  toggle,
+  distinctModels,
+  distinctRepositories,
+  isFilterActive,
+  EMPTY_FILTER,
+} from '../domain/filters';
+import { ALL_STATES, COST_LABEL, STATE_LABEL, formatCost } from '../domain/format';
+import { useApp, useCore, useNow } from '../state/AppProvider';
+import {
+  boardCards,
+  columnCards,
+  columnTotal,
+  currentBoard,
+  visibleColumns,
+} from '../state/selectors';
+import { CardFace } from './CardFace';
+import { ConfirmDialog, PromptDialog } from './Dialog';
+import { CheckMenu, Menu } from './Menu';
+import { NewCardDialog } from './NewCardDialog';
+import { TagChip } from './CardFace';
+import { TagManager } from './TagManager';
+
+/** Enter opens the card; dnd-kit keeps Space to lift it (see the KeyboardSensor below). */
+function SortableCard({ card }: { card: CardSummary }) {
+  const { state, actions } = useApp();
+  const now = useNow();
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: card.id,
+  });
+  const style = { transform: CSS.Transform.toString(transform), transition };
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      actions.openCard(card.id);
+      return;
+    }
+    listeners?.onKeyDown?.(event);
+  }
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className="card-slot"
+      {...attributes}
+      {...listeners}
+      onKeyDown={onKeyDown}
+      onClick={() => actions.openCard(card.id)}
+      aria-label={`${card.title}, ${STATE_LABEL[card.status.state]}`}
+    >
+      <CardFace
+        card={card}
+        tags={state.tags}
+        now={now}
+        selected={state.openCardId === card.id}
+        dragging={isDragging}
+      />
+    </div>
+  );
+}
+
+interface ColumnViewProps {
+  column: Column;
+  index: number;
+  count: number;
+  isOver: boolean;
+  onAddCard: (columnId: string) => void;
+}
+
+function ColumnView({ column, index, count, isOver, onAddCard }: ColumnViewProps) {
+  const { state, actions } = useApp();
+  const { setNodeRef } = useDroppable({ id: column.id });
+  const [renaming, setRenaming] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const cards = columnCards(state, column.id);
+  const total = columnTotal(state, column.id);
+  const filtered = state.matchIds !== null;
+  return (
+    <section
+      className={isOver ? 'column column--over' : 'column'}
+      aria-label={`Column ${column.name}`}
+    >
+      <header className="column__header">
+        <h2 className="column__name">{column.name}</h2>
+        <span className="column__count" aria-label={`${cards.length} cards`}>
+          {filtered ? `${cards.length} / ${total}` : total}
+        </span>
+        <Menu
+          label={`Column ${column.name} actions`}
+          trigger="⋯"
+          items={[
+            { label: 'Rename', onSelect: () => setRenaming(true) },
+            {
+              label: 'Move left',
+              disabled: index === 0,
+              onSelect: () => void actions.moveColumn(column.id, index - 1),
+            },
+            {
+              label: 'Move right',
+              disabled: index === count - 1,
+              onSelect: () => void actions.moveColumn(column.id, index + 1),
+            },
+            { label: 'Archive', danger: true, onSelect: () => setArchiving(true) },
+          ]}
+        />
+      </header>
+      <div ref={setNodeRef} className="column__cards">
+        <SortableContext items={cards.map((c) => c.id)} strategy={verticalListSortingStrategy}>
+          {cards.map((card) => (
+            <SortableCard key={card.id} card={card} />
+          ))}
+        </SortableContext>
+      </div>
+      <button type="button" className="column__add" onClick={() => onAddCard(column.id)}>
+        + Add card
+      </button>
+      {renaming && (
+        <PromptDialog
+          title="Rename column"
+          label="Column name"
+          initial={column.name}
+          submitLabel="Rename"
+          onCancel={() => setRenaming(false)}
+          onSubmit={(name) => {
+            setRenaming(false);
+            void actions.renameColumn(column.id, name);
+          }}
+        />
+      )}
+      {archiving && (
+        <ConfirmDialog
+          title="Archive column"
+          message={`Archive the column "${column.name}"? A column that still holds cards cannot be archived.`}
+          confirmLabel="Archive column"
+          onCancel={() => setArchiving(false)}
+          onConfirm={() => {
+            setArchiving(false);
+            void actions.archiveColumn(column.id);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function BoardCost({ boardId }: { boardId: string }) {
+  const core = useCore();
+  const { state } = useApp();
+  const [total, setTotal] = useState<CostTotal | null>(null);
+  const costKey = boardCards(state)
+    .map((c) => c.costUsd ?? 0)
+    .reduce((a, b) => a + b, 0);
+  useEffect(() => {
+    let cancelled = false;
+    void core
+      .costsTotals({ scope: { kind: 'board', boardId } })
+      .then((t) => {
+        if (!cancelled) setTotal(t);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [core, boardId, costKey, state.dataVersion]);
+  if (!total || total.cardsWithCost === 0) return null;
+  return (
+    <span className="cost-total" title={COST_LABEL}>
+      {formatCost(total.usd)}
+      {total.incomplete ? '+' : ''} <span className="muted">{COST_LABEL}</span>
+    </span>
+  );
+}
+
+export function BoardView() {
+  const { state, dispatch, actions } = useApp();
+  const now = useNow();
+  const board = currentBoard(state);
+  const columns = visibleColumns(state);
+  const all = boardCards(state);
+  const [addingIn, setAddingIn] = useState<string | null>(null);
+  const [newColumn, setNewColumn] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const [tagsOpen, setTagsOpen] = useState(false);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [overColumn, setOverColumn] = useState<string | null>(null);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+      // Enter opens a card, so only Space lifts and drops by keyboard.
+      keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space'] },
+    }),
+  );
+
+  const byColumn = new Map<string, string[]>();
+  for (const column of columns) {
+    byColumn.set(
+      column.id,
+      columnCards(state, column.id).map((c) => c.id),
+    );
+  }
+
+  if (!board) return <main className="board board--empty">Create a board to get started.</main>;
+
+  const activeCard = activeId ? state.cards[activeId] : undefined;
+  const columnOf = (id: string | null): string | null => {
+    if (id === null) return null;
+    if (byColumn.has(id)) return id;
+    return state.cards[id]?.columnId ?? null;
+  };
+
+  function onDragStart(event: DragStartEvent) {
+    setActiveId(String(event.active.id));
+  }
+  function onDragOver(event: DragOverEvent) {
+    setOverColumn(columnOf(event.over ? String(event.over.id) : null));
+  }
+  function onDragEnd(event: DragEndEvent) {
+    setActiveId(null);
+    setOverColumn(null);
+    const { active, over } = event;
+    if (!over || !board) return;
+    const translated = active.rect.current.translated;
+    const belowOver =
+      translated !== null &&
+      translated.top + translated.height / 2 > over.rect.top + over.rect.height / 2;
+    const target = computeDrop(byColumn, String(active.id), String(over.id), belowOver);
+    if (!target) return;
+    void actions.moveCard(String(active.id), board.id, target.toColumnId, target.toIndex);
+  }
+
+  const filter = state.filter;
+  const stateOptions = ALL_STATES.map((s) => ({ value: s, label: STATE_LABEL[s] }));
+  const modelOptions = distinctModels(all).map((m) => ({ value: m, label: m }));
+  const repoOptions = distinctRepositories(all).map((r) => ({
+    value: r,
+    label: r.split('/').filter(Boolean).pop() ?? r,
+  }));
+  const boardIndex = state.boards.findIndex((b) => b.id === board.id);
+
+  return (
+    <main className="board" aria-label={`Board ${board.name}`}>
+      <header className="board__top">
+        <div className="board__row">
+          <h1 className="board__title">{board.name}</h1>
+          <div className="board__tags" role="group" aria-label="Filter by tag">
+            {state.tags.map((tag) => (
+              <button
+                key={tag.id}
+                type="button"
+                className={
+                  filter.tagIds.includes(tag.id) ? 'tag-filter tag-filter--on' : 'tag-filter'
+                }
+                aria-pressed={filter.tagIds.includes(tag.id)}
+                onClick={() =>
+                  dispatch({
+                    type: 'setFilter',
+                    filter: { ...filter, tagIds: toggle(filter.tagIds, tag.id) },
+                  })
+                }
+              >
+                <TagChip tag={tag} />
+              </button>
+            ))}
+            <button type="button" className="btn btn--ghost" onClick={() => setTagsOpen(true)}>
+              Tags
+            </button>
+          </div>
+          <div className="board__spacer" />
+          <Menu
+            label="Board actions"
+            trigger="⋯"
+            items={[
+              { label: 'Rename board', onSelect: () => setRenaming(true) },
+              { label: 'Add column', onSelect: () => setNewColumn(true) },
+              {
+                label: 'Move up in sidebar',
+                disabled: boardIndex <= 0,
+                onSelect: () => void actions.moveBoard(board.id, boardIndex - 1),
+              },
+              {
+                label: 'Move down in sidebar',
+                disabled: boardIndex < 0 || boardIndex >= state.boards.length - 1,
+                onSelect: () => void actions.moveBoard(board.id, boardIndex + 1),
+              },
+              { label: 'Archive board', danger: true, onSelect: () => setArchiving(true) },
+            ]}
+          />
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={columns.length === 0}
+            onClick={() => setAddingIn(columns[0]?.id ?? null)}
+          >
+            New card
+          </button>
+        </div>
+        <div className="board__row board__row--filters">
+          <input
+            type="search"
+            className="input input--search"
+            placeholder="Search cards"
+            aria-label="Search cards"
+            value={filter.text}
+            onChange={(e) =>
+              dispatch({ type: 'setFilter', filter: { ...filter, text: e.target.value } })
+            }
+          />
+          <CheckMenu
+            label="State"
+            options={stateOptions}
+            selected={filter.states}
+            onToggle={(v) =>
+              dispatch({
+                type: 'setFilter',
+                filter: {
+                  ...filter,
+                  states: toggle(filter.states, ALL_STATES.find((s) => s === v) ?? 'draft'),
+                },
+              })
+            }
+          />
+          <CheckMenu
+            label="Model"
+            options={modelOptions}
+            selected={filter.models}
+            onToggle={(v) =>
+              dispatch({
+                type: 'setFilter',
+                filter: { ...filter, models: toggle(filter.models, v) },
+              })
+            }
+          />
+          <CheckMenu
+            label="Repository"
+            options={repoOptions}
+            selected={filter.repositories}
+            onToggle={(v) =>
+              dispatch({
+                type: 'setFilter',
+                filter: { ...filter, repositories: toggle(filter.repositories, v) },
+              })
+            }
+          />
+          {isFilterActive(filter) && (
+            <button
+              type="button"
+              className="btn btn--ghost"
+              onClick={() => dispatch({ type: 'setFilter', filter: EMPTY_FILTER })}
+            >
+              Clear filters
+            </button>
+          )}
+          <div className="board__spacer" />
+          <BoardCost boardId={board.id} />
+        </div>
+      </header>
+
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCorners}
+        onDragStart={onDragStart}
+        onDragOver={onDragOver}
+        onDragEnd={onDragEnd}
+        onDragCancel={() => {
+          setActiveId(null);
+          setOverColumn(null);
+        }}
+      >
+        <div className="columns">
+          {columns.map((column, index) => (
+            <ColumnView
+              key={column.id}
+              column={column}
+              index={index}
+              count={columns.length}
+              isOver={overColumn === column.id && activeId !== null}
+              onAddCard={setAddingIn}
+            />
+          ))}
+          <button type="button" className="column column--new" onClick={() => setNewColumn(true)}>
+            + New column
+          </button>
+        </div>
+        <DragOverlay>
+          {activeCard ? <CardFace card={activeCard} tags={state.tags} now={now} dragging /> : null}
+        </DragOverlay>
+      </DndContext>
+
+      {addingIn && (
+        <NewCardDialog
+          boardId={board.id}
+          columns={columns}
+          initialColumnId={addingIn}
+          onClose={() => setAddingIn(null)}
+        />
+      )}
+      {tagsOpen && <TagManager onClose={() => setTagsOpen(false)} />}
+      {newColumn && (
+        <PromptDialog
+          title="New column"
+          label="Column name"
+          submitLabel="Add column"
+          onCancel={() => setNewColumn(false)}
+          onSubmit={(name) => {
+            setNewColumn(false);
+            void actions.createColumn(board.id, name);
+          }}
+        />
+      )}
+      {renaming && (
+        <PromptDialog
+          title="Rename board"
+          label="Board name"
+          initial={board.name}
+          submitLabel="Rename"
+          onCancel={() => setRenaming(false)}
+          onSubmit={(name) => {
+            setRenaming(false);
+            void actions.renameBoard(board.id, name);
+          }}
+        />
+      )}
+      {archiving && (
+        <ConfirmDialog
+          title="Archive board"
+          message={`Archive the board "${board.name}"? A board with a live session cannot be archived.`}
+          confirmLabel="Archive board"
+          onCancel={() => setArchiving(false)}
+          onConfirm={() => {
+            setArchiving(false);
+            void actions.archiveBoard(board.id);
+          }}
+        />
+      )}
+    </main>
+  );
+}

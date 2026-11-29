@@ -1,0 +1,76 @@
+import type { CSSProperties } from 'react';
+import { AGENT_LABEL, NOTICE_TEXT, cardElapsed, modelLabel, silentFor } from '../domain/format';
+import type { CardNotice, CardSummary, Tag } from '../core/types';
+import { StateBadge } from './StateBadge';
+
+export function TagChip({ tag }: { tag: Tag }) {
+  const style = { '--tag': tag.color } as CSSProperties;
+  return (
+    <span className="tag" style={style}>
+      {tag.name}
+    </span>
+  );
+}
+
+/** One short line for the notices that matter on the card face. */
+export function noticeLine(notices: readonly CardNotice[]): string | null {
+  for (const n of notices) {
+    if (n.kind === 'answerPromptInTerminal') return NOTICE_TEXT.answerPromptInTerminal;
+    if (n.kind === 'degradedMode') return 'Degraded mode';
+    if (n.kind === 'sharedWorkingDirectory') return 'Shared working directory';
+  }
+  return null;
+}
+
+interface CardFaceProps {
+  card: CardSummary;
+  tags: readonly Tag[];
+  now: number;
+  selected?: boolean;
+  dragging?: boolean;
+  /** Board name, for cards shown outside their board (views). */
+  boardName?: string;
+}
+
+/** The face of a card: title, state badge, agent, model, tags and elapsed time. */
+export function CardFace({ card, tags, now, selected, dragging, boardName }: CardFaceProps) {
+  const cardTags = card.tagIds
+    .map((id) => tags.find((t) => t.id === id))
+    .filter((t): t is Tag => t !== undefined);
+  const elapsed = cardElapsed(card, now);
+  const silent = silentFor(card, now);
+  const model = modelLabel(card);
+  const notice = noticeLine(card.notices);
+  const meta = [
+    card.agent === 'generic' ? AGENT_LABEL.generic : null,
+    model,
+    elapsed,
+    silent ? `silent for ${silent}` : null,
+  ].filter((m): m is string => m !== null);
+  const style = card.color ? ({ '--card-color': card.color } as CSSProperties) : undefined;
+  const classes = ['card'];
+  if (selected) classes.push('card--selected');
+  if (dragging) classes.push('card--dragging');
+  if (card.color) classes.push('card--colored');
+  return (
+    <article className={classes.join(' ')} style={style} data-state={card.status.state}>
+      <h3 className="card__title">{card.title}</h3>
+      <div className="card__status">
+        <StateBadge state={card.status.state} />
+      </div>
+      {notice && <p className="card__notice">{notice}</p>}
+      {card.status.state === 'draft' && card.agent === 'claudeCode' && meta.length === 0 && (
+        <p className="card__meta">Prompt in progress</p>
+      )}
+      {meta.length > 0 && <p className="card__meta">{meta.join(' · ')}</p>}
+      {boardName && <p className="card__meta">{boardName}</p>}
+      {cardTags.length > 0 && (
+        <div className="card__tags">
+          {cardTags.map((t) => (
+            <TagChip key={t.id} tag={t} />
+          ))}
+        </div>
+      )}
+    </article>
+  );
+}

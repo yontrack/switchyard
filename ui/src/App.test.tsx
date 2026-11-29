@@ -1,9 +1,406 @@
-import { render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+import { MockCore, seedDemo } from './core/mock';
+import type { CardDetail } from './core/types';
 
-describe('App', () => {
-  it('renders', () => {
-    render(<App />);
-    expect(screen.getByRole('main', { name: 'Switchyard' })).toBeInTheDocument();
+// xterm.js needs a real DOM and canvas; the protocol client is tested separately.
+vi.mock('@xterm/xterm', () => {
+  class Terminal {
+    cols = 100;
+    rows = 30;
+    loadAddon(): void {}
+    open(): void {}
+    write(_data: Uint8Array, cb?: () => void): void {
+      cb?.();
+    }
+    reset(): void {}
+    resize(): void {}
+    onData() {
+      return { dispose() {} };
+    }
+    onBinary() {
+      return { dispose() {} };
+    }
+    attachCustomKeyEventHandler(): void {}
+    getSelection(): string {
+      return '';
+    }
+    paste(): void {}
+    dispose(): void {}
+  }
+  return { Terminal };
+});
+vi.mock('@xterm/addon-fit', () => ({
+  FitAddon: class {
+    fit(): void {}
+  },
+}));
+vi.mock('@xterm/xterm/css/xterm.css', () => ({}));
+
+afterEach(cleanup);
+
+async function renderDemo() {
+  const core = new MockCore({ seed: seedDemo, stepMs: 500 });
+  render(<App core={core} />);
+  await screen.findByRole('main', { name: 'Board Platform' });
+  await screen.findByRole('region', { name: 'Column Done' });
+  return core;
+}
+
+async function openCardByTitle(title: string) {
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${title},`) }));
+  return screen.findByRole('complementary', { name: `Card ${title}` });
+}
+
+describe('main window', () => {
+  it('shows boards with counts, views with the Needs me count highlighted, and New board', async () => {
+    await renderDemo();
+    const nav = screen.getByRole('navigation', { name: 'Boards and views' });
+    expect(within(nav).getByRole('button', { name: /Platform/ })).toHaveTextContent('7');
+    expect(within(nav).getByRole('button', { name: /Mobile app/ })).toHaveTextContent('4');
+    const needsMe = within(nav).getByRole('button', { name: /Needs me/ });
+    expect(needsMe).toHaveTextContent('4');
+    expect(within(needsMe).getByLabelText(/needs attention/)).toHaveClass('nav-item__count--hot');
+    expect(within(nav).getByRole('button', { name: /All running/ })).toHaveTextContent('4');
+    expect(within(nav).getByRole('button', { name: 'New board' })).toBeInTheDocument();
+  });
+
+  it('lays out the columns with their cards, state badges, tags and model', async () => {
+    await renderDemo();
+    const inProgress = await screen.findByRole('region', { name: 'Column In progress' });
+    expect(within(inProgress).getByText('Migrate auth to OAuth2')).toBeInTheDocument();
+    const permission = within(inProgress).getByRole('button', { name: /Fix flaky checkout test/ });
+    expect(within(permission).getByText('Needs permission')).toBeInTheDocument();
+    expect(within(permission).getByText('bug')).toBeInTheDocument();
+    expect(permission).toHaveTextContent('sonnet');
+    const stuck = within(inProgress).getByRole('button', { name: /Upgrade build pipeline/ });
+    expect(stuck).toHaveTextContent('Stuck');
+    expect(screen.getByRole('region', { name: 'Column Backlog' })).toBeInTheDocument();
+  });
+
+  it('creates a card from New card and opens it in the drawer as a draft', async () => {
+    await renderDemo();
+    fireEvent.click(screen.getByRole('button', { name: 'New card' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New card' });
+    fireEvent.change(within(dialog).getByLabelText('Title'), {
+      target: { value: 'Brand new work' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create card' }));
+    const drawer = await screen.findByRole('complementary', { name: 'Card Brand new work' });
+    expect(within(drawer).getAllByText('Draft').length).toBeGreaterThan(0);
+    expect(within(drawer).getByRole('button', { name: 'Start' })).toBeDisabled(); // no primary directory yet
+  });
+
+  it('filters cards by search text through the core', async () => {
+    await renderDemo();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search cards' }), {
+      target: { value: 'token-bucket' },
+    });
+    await waitFor(() =>
+      expect(screen.queryByText('Dark mode for settings')).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText('Rate limiter design')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByText('Dark mode for settings')).toBeInTheDocument();
+  });
+
+  it('filters by tag', async () => {
+    await renderDemo();
+    const group = screen.getByRole('group', { name: 'Filter by tag' });
+    fireEvent.click(within(group).getByRole('button', { name: 'bug' }));
+    await waitFor(() => expect(screen.queryByText('Rate limiter design')).not.toBeInTheDocument());
+    expect(screen.getByText('Fix flaky checkout test')).toBeInTheDocument();
+  });
+
+  it('shows the built-in views as lists that share the card components', async () => {
+    await renderDemo();
+    fireEvent.click(
+      within(screen.getByRole('navigation')).getByRole('button', { name: /Needs me/ }),
+    );
+    const view = await screen.findByRole('main', { name: 'View Needs me' });
+    const buttons = await within(view).findAllByRole('button', { name: /,/ });
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Fix flaky checkout test, Needs permission',
+      'Upgrade build pipeline, Stuck',
+      'Crash on rotate, Failed',
+      'Refactor billing module, Waiting for me',
+    ]);
+    expect(within(view).getAllByText('Platform').length).toBeGreaterThan(0);
+  });
+});
+
+describe('card drawer', () => {
+  it('shows title, badge, model, start time, the cost label, repositories and the terminal', async () => {
+    await renderDemo();
+    const drawer = await openCardByTitle('Fix flaky checkout test');
+    expect(
+      within(drawer).getByRole('heading', { name: 'Fix flaky checkout test' }),
+    ).toBeInTheDocument();
+    expect(within(drawer).getAllByText('Needs permission').length).toBeGreaterThan(0);
+    expect(within(drawer).getAllByText('Model').length).toBeGreaterThan(0);
+    expect(within(drawer).getByText('Started')).toBeInTheDocument();
+    expect(within(drawer).getAllByText('API-equivalent estimate').length).toBeGreaterThan(0);
+    expect(within(drawer).getByText('$0.42')).toBeInTheDocument();
+    expect(
+      within(await screen.findByRole('list', { name: 'Repositories' })).getByText(
+        '/Users/demo/projects/shop-web',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(drawer).getByRole('group', { name: 'Terminal of Fix flaky checkout test' }),
+    ).toBeInTheDocument();
+    expect(within(drawer).getByRole('separator', { name: 'Resize drawer' })).toBeInTheDocument();
+    expect(drawer.textContent).not.toMatch(/\bbill(ed|ing)?\b/i);
+  });
+
+  it('resizes by keyboard and expands to the full window', async () => {
+    await renderDemo();
+    const drawer = await openCardByTitle('Fix flaky checkout test');
+    const handle = within(drawer).getByRole('separator', { name: 'Resize drawer' });
+    const before = Number(handle.getAttribute('aria-valuenow'));
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+    expect(Number(handle.getAttribute('aria-valuenow'))).toBeGreaterThan(before);
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Expand' }));
+    expect(drawer).toHaveClass('drawer--expanded');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Restore' }));
+    expect(drawer).not.toHaveClass('drawer--expanded');
+  });
+
+  it('closing the drawer detaches the terminal and never stops the session', async () => {
+    const core = await renderDemo();
+    const drawer = await openCardByTitle('Fix flaky checkout test');
+    const stop = vi.spyOn(core, 'sessionStop');
+    const detach = vi.spyOn(core, 'terminalDetach');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close card' }));
+    await waitFor(() => expect(screen.queryByRole('complementary')).not.toBeInTheDocument());
+    expect(detach).toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+    const card = (await core.boardsList({})).length;
+    expect(card).toBe(3);
+    const summaries = await core.cardsSearch({ filter: { states: ['needsPermission'] } });
+    expect(summaries).toHaveLength(1);
+  });
+
+  it('starts a draft with a directory and walks it through the states', async () => {
+    const core = new MockCore({ stepMs: 400 });
+    const board = await core.boardCreate({ name: 'Work' });
+    const col = await core.columnCreate({ boardId: board.id, name: 'Todo' });
+    await core.cardCreate({
+      boardId: board.id,
+      columnId: col.id,
+      title: 'Walk',
+      model: null,
+      permissionMode: null,
+      draftPrompt: 'go',
+      directories: [{ role: 'primary', path: '/repo', mode: 'inPlace' }],
+    });
+    render(<App core={core} />);
+    const drawer = await openCardByTitle('Walk');
+    fireEvent.click(await within(drawer).findByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(within(drawer).getAllByText('Starting').length).toBeGreaterThan(0));
+    await waitFor(() => expect(within(drawer).getAllByText('Running').length).toBeGreaterThan(0), {
+      timeout: 2000,
+    });
+    await waitFor(
+      () => expect(within(drawer).getAllByText('Needs permission').length).toBeGreaterThan(0),
+      { timeout: 2000 },
+    );
+    await waitFor(
+      () => expect(within(drawer).getAllByText('Waiting for me').length).toBeGreaterThan(0),
+      { timeout: 3000 },
+    );
+    await waitFor(() => expect(within(drawer).getAllByText('Ended').length).toBeGreaterThan(0), {
+      timeout: 3000,
+    });
+    expect(within(drawer).getByRole('button', { name: 'Resume session' })).toBeInTheDocument();
+  });
+
+  it('shows the answer-the-prompt notice and the shared directory warning', async () => {
+    const core = new MockCore({ stepMs: 400, trustPrompt: true });
+    const board = await core.boardCreate({ name: 'Work' });
+    const col = await core.columnCreate({ boardId: board.id, name: 'Todo' });
+    const make = (title: string) =>
+      core.cardCreate({
+        boardId: board.id,
+        columnId: col.id,
+        title,
+        model: null,
+        permissionMode: null,
+        directories: [{ role: 'primary', path: '/repo', mode: 'inPlace' }],
+      });
+    const a = await make('A');
+    const b = await make('B');
+    await core.sessionStart({ cardId: a.id, cols: 80, rows: 24 });
+    await core.sessionStart({ cardId: b.id, cols: 80, rows: 24 });
+    render(<App core={core} />);
+    const drawer = await openCardByTitle('B');
+    const notices = await within(drawer).findByRole('list', { name: 'Notices' });
+    expect(notices).toHaveTextContent('Answer the prompt in the terminal.');
+    expect(notices).toHaveTextContent('Shared working directory');
+  });
+});
+
+async function endedCard(core: MockCore): Promise<CardDetail> {
+  const boards = await core.boardsList({});
+  const view = await core.boardGet({ boardId: boards[0]?.id ?? '' });
+  const done = view.cards.find((c) => c.title === 'Add CSV export');
+  return core.cardGet({ cardId: done?.id ?? '' });
+}
+
+describe('destructive actions ask first', () => {
+  it('deleting a card with a session asks, and only deletes after the confirmation', async () => {
+    const core = await renderDemo();
+    const del = vi.spyOn(core, 'cardDelete');
+    const drawer = await openCardByTitle('Add CSV export');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete card' });
+    expect(dialog).toHaveTextContent('has a session');
+    expect(del).not.toHaveBeenCalled();
+    // Cancel first: nothing happens.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(del).not.toHaveBeenCalled();
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete card' }));
+    await waitFor(() => expect(del).toHaveBeenCalledTimes(1));
+    expect(del).toHaveBeenCalledWith({ cardId: expect.any(String), confirmed: true });
+    const target = await endedCard(core).catch((e: unknown) => e);
+    expect(target).toMatchObject({ code: 'notFound' });
+  });
+
+  it('moves focus into the dialog, traps Tab, closes on Escape and restores focus', async () => {
+    await renderDemo();
+    const drawer = await openCardByTitle('Add CSV export');
+    const trigger = within(drawer).getByRole('button', { name: 'Delete' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: 'Delete card' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    const confirm = within(dialog).getByRole('button', { name: 'Delete card' });
+    expect(cancel).toHaveFocus(); // the safe choice has the initial focus
+    confirm.focus();
+    fireEvent.keyDown(confirm, { key: 'Tab' });
+    expect(cancel).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+  });
+
+  async function worktreeScene(dirty: number) {
+    const core = new MockCore({ stepMs: 400 });
+    const board = await core.boardCreate({ name: 'Work' });
+    const col = await core.columnCreate({ boardId: board.id, name: 'Todo' });
+    const card = await core.cardCreate({
+      boardId: board.id,
+      columnId: col.id,
+      title: 'WT card',
+      model: null,
+      permissionMode: null,
+      directories: [{ role: 'primary', path: '/repo', mode: 'newWorktree', branchName: 'fix/x' }],
+    });
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    await core.sessionStop({ cardId: card.id });
+    const detail = await core.cardGet({ cardId: card.id });
+    const worktree = detail.directories[0]?.worktree;
+    if (!worktree) throw new Error('no worktree');
+    core.setWorktreeChangedFiles(worktree.id, dirty);
+    render(<App core={core} />);
+    const drawer = await openCardByTitle('WT card');
+    return { core, drawer, worktree };
+  }
+
+  it('removes a clean worktree after one confirmation', async () => {
+    const { core, drawer, worktree } = await worktreeScene(0);
+    const spy = vi.spyOn(core, 'worktreeRemove');
+    fireEvent.click(await within(drawer).findByRole('button', { name: 'Remove worktree' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove worktree' });
+    expect(dialog).toHaveTextContent('The branch');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove worktree' }));
+    await waitFor(() =>
+      expect(within(drawer).getByRole('button', { name: 'Recreate worktree' })).toBeInTheDocument(),
+    );
+    expect(spy).toHaveBeenCalledTimes(2); // the probe, then the confirmed call
+    expect(spy.mock.calls[1]?.[0].confirmation?.kind).toBe('removeWorktree');
+    expect((await core.worktreeList({ includeRemoved: true }))[0]?.removedAt).not.toBeNull();
+    expect(worktree.id).toBeTruthy();
+  });
+
+  it('needs a second confirmation when the worktree has uncommitted changes', async () => {
+    const { core, drawer } = await worktreeScene(3);
+    const spy = vi.spyOn(core, 'worktreeRemove');
+    fireEvent.click(await within(drawer).findByRole('button', { name: 'Remove worktree' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Remove worktree' })).getByRole('button', {
+        name: 'Remove worktree',
+      }),
+    );
+    const second = await screen.findByRole('dialog', { name: 'Uncommitted changes' });
+    expect(second).toHaveTextContent('3 uncommitted changes');
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect((await core.worktreeList({})).length).toBe(1); // still there
+    // Cancelling the second prompt keeps the worktree.
+    fireEvent.click(within(second).getByRole('button', { name: 'Cancel' }));
+    expect((await core.worktreeList({})).length).toBe(1);
+    // Confirm both prompts.
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Remove worktree' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Remove worktree' })).getByRole('button', {
+        name: 'Remove worktree',
+      }),
+    );
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Uncommitted changes' })).getByRole(
+        'button',
+        { name: 'Discard changes and remove' },
+      ),
+    );
+    await waitFor(() =>
+      expect(within(drawer).getByRole('button', { name: 'Recreate worktree' })).toBeInTheDocument(),
+    );
+    expect((await core.worktreeList({})).length).toBe(0);
+  });
+});
+
+describe('app-level flows', () => {
+  it('asks before quitting with live sessions and then calls app_quit confirmed', async () => {
+    const core = await renderDemo();
+    const quit = vi.spyOn(core, 'appQuit');
+    await act(async () => {
+      core.requestQuit();
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Quit Switchyard' });
+    expect(dialog).toHaveTextContent('4 sessions are still running');
+    expect(quit).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stop sessions and quit' }));
+    await waitFor(() => expect(quit).toHaveBeenCalledWith({ confirmed: true }));
+  });
+
+  it('shows in-app notifications and opens the card when clicked', async () => {
+    const core = new MockCore({ stepMs: 300 });
+    const board = await core.boardCreate({ name: 'Work' });
+    const col = await core.columnCreate({ boardId: board.id, name: 'Todo' });
+    const card = await core.cardCreate({
+      boardId: board.id,
+      columnId: col.id,
+      title: 'Notify me',
+      model: null,
+      permissionMode: null,
+      directories: [{ role: 'primary', path: '/repo', mode: 'inPlace' }],
+    });
+    render(<App core={core} />);
+    await screen.findByRole('main', { name: 'Board Work' });
+    await act(async () => {
+      await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    });
+    const toast = await screen.findByRole(
+      'button',
+      { name: /Needs permission/ },
+      { timeout: 2000 },
+    );
+    fireEvent.click(toast);
+    expect(
+      await screen.findByRole('complementary', { name: 'Card Notify me' }),
+    ).toBeInTheDocument();
   });
 });
