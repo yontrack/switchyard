@@ -74,7 +74,7 @@ A high or critical finding fails the pipeline. Never silence a finding without a
 
 - Publish through GitHub Packages or GitHub Pages only.
 - macOS installs with Homebrew from our own tap, and upgrades with `brew upgrade`.
-- Default path: a formula in a tap repository, with prebuilt bottles for Apple silicon and Intel on GitHub Packages. Fallback: a cask whose installer is served from GitHub Pages.
+- Default path: a formula in a tap repository, with prebuilt bottles for Apple silicon on GitHub Packages. Intel Macs are not supported. Fallback: a cask whose installer is served from GitHub Pages.
 - The tag triggers a release workflow that builds, publishes and updates the tap with no manual step.
 - CI proves each release by installing it with brew on a clean macOS runner and launching it.
 - Sign ad hoc until Developer ID secrets exist. The workflow switches to Developer ID signing and notarization when they are added.

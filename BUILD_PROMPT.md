@@ -243,7 +243,7 @@ A finding of high or critical severity fails the pipeline. Never silence a findi
 
 - Publish through GitHub Packages or GitHub Pages only.
 - On macOS the app installs with Homebrew from our own tap, and upgrades with `brew upgrade`.
-- Default path: a formula in a tap repository, with prebuilt bottles for Apple silicon and Intel stored on GitHub Packages. Fallback: a cask whose installer is served from GitHub Pages.
+- Default path: a formula in a tap repository, with prebuilt bottles for Apple silicon stored on GitHub Packages. Intel Macs are not supported. Fallback: a cask whose installer is served from GitHub Pages.
 - The tag triggers a release workflow that builds, publishes and updates the tap, with no manual step.
 - CI proves each release by installing it with brew on a clean macOS runner and launching it.
 - Without an Apple Developer ID, sign ad hoc. Structure the workflow so that Developer ID signing and notarization switch on when I add the secrets. Document any first-launch step in the README.

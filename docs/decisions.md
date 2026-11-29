@@ -33,3 +33,7 @@ The Phase 0 delivery proof follows the default path: a formula in `yontrack/home
 ## 2026-11-29: owner approved running the delivery workflow
 
 The owner approved running `spike-delivery`, which creates the package `ghcr.io/yontrack/switchyard/switchyard` and pushes the formula to the tap. The workflow stays manual-trigger only. The tap push needs the secret `TAP_PUSH_TOKEN`, which only the owner can create.
+
+## 2026-11-29: macOS on Intel is dropped
+
+The owner's decision. Bottles are built for Apple silicon only, and CI builds and verifies on arm64 macOS runners only. `BUILD_PROMPT.md` section 7 and `CLAUDE.md` are updated. The first delivery run had proven the Intel bottle too, so this is a scope choice, not a technical limit. It also removes the question of Intel runners ending in 2027.

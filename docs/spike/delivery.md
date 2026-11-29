@@ -329,3 +329,7 @@ Run: https://github.com/yontrack/switchyard/actions/runs/46243392921, on commit 
 Verdict: the default path (formula in the tap, bottles on GitHub Packages, ad hoc signature) works. The cask fallback is not needed.
 
 Still unproven: a real Tauri bundle through the same path, which Phase 1 checks.
+
+## Update: Intel dropped (2026-11-29)
+
+The owner dropped macOS on Intel after the first run. The workflow now builds and verifies Apple silicon only. Mentions of Intel above describe the first run.

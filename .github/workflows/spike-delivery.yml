@@ -72,8 +72,6 @@ jobs:
         include:
           - os: macos-15 # arm64
             arch: arm64
-          - os: macos-15-intel # x86_64; last Intel image, retired fall 2027
-            arch: x86_64
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
     steps:
@@ -283,7 +281,6 @@ jobs:
       matrix:
         os:
           - macos-15 # arm64, same OS as the bottle
-          - macos-15-intel # x86_64, same OS as the bottle
           - macos-26 # arm64, newer OS than the bottle: tests bottle fallback
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
