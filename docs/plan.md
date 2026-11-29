@@ -25,7 +25,7 @@ Nothing. Blocked on the session restart.
 
 ## Open questions
 
-- The Phase 0 setup was committed on the branch `claude/phase-0-setup-f55a31`, in a worktree, not on `main`. The build prompt asks for trunk-based commits on `main`. The owner decides how it lands, and where later sessions run.
+- Resolved 2026-11-29: the owner wants every phase pushed to `main` without asking. Sessions may run in a worktree branch and push with `git push origin HEAD:main`.
 - The delivery spike needs a tap repository, for example `yontrack/homebrew-switchyard`. Approval pending.
 - Is the `yontrack/switchyard` repository public? Bottles on GitHub Packages need a token when it is private.
 

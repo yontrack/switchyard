@@ -17,3 +17,7 @@ The same page says agent files in `.claude/agents/` are picked up without a rest
 ## 2026-11-29: spike code lives in `spike/`
 
 Throwaway code from Phase 0 goes under `spike/`, apart from `core/` and `ui/`, so it cannot be mistaken for feature code.
+
+## 2026-11-29: push to `main` after each phase without asking
+
+The owner's instruction. Work done in a worktree branch is pushed with `git push origin HEAD:main`. Tags, new repositories and packages still need approval.
