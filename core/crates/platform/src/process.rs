@@ -17,6 +17,7 @@ pub const WINDOWS_COMMAND_LINE_LIMIT: usize = 30_000;
 
 /// How long [`terminate`] waits for the process to disappear after SIGKILL.
 const KILL_WAIT: Duration = Duration::from_secs(5);
+#[cfg(unix)]
 const POLL: Duration = Duration::from_millis(10);
 
 /// How a process ended. A signal takes precedence over a code (PTY rule 5). Both `None`
