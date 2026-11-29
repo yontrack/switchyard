@@ -1,0 +1,137 @@
+[
+  {
+    "t_ms_since_spawn": 546,
+    "body": {
+      "session_id": "69adf508-ce66-4972-b290-1421713136d4",
+      "transcript_path": "/Users/USER/.claude/projects/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-dirs-repo-a/69adf508-ce66-4972-b290-1421713136d4.jsonl",
+      "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/dirs/repo-a",
+      "scratchpad_dir": "/private/tmp/claude-501/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-dirs-repo-a/69adf508-ce66-4972-b290-1421713136d4/scratchpad",
+      "session_name": "switchyard spike card-A",
+      "model": {
+        "id": "claude-haiku-4-5-20251001",
+        "display_name": "Haiku 4.5"
+      },
+      "workspace": {
+        "current_dir": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/dirs/repo-a",
+        "project_dir": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/dirs/repo-a",
+        "added_dirs": [],
+        "git_worktree": "app-build-phases-78cd2d",
+        "repo": {
+          "host": "github.com",
+          "owner": "yontrack",
+          "name": "switchyard"
+        }
+      },
+      "version": "2.1.273",
+      "output_style": {
+        "name": "Concise"
+      },
+      "cost": {
+        "total_cost_usd": 0.12211689999999999,
+        "total_duration_ms": 222080,
+        "total_api_duration_ms": 23366,
+        "total_lines_added": 0,
+        "total_lines_removed": 0
+      },
+      "context_window": {
+        "total_input_tokens": 40912,
+        "total_output_tokens": 146,
+        "context_window_size": 200000,
+        "current_usage": {
+          "input_tokens": 10,
+          "output_tokens": 146,
+          "cache_creation_input_tokens": 2293,
+          "cache_read_input_tokens": 38609
+        },
+        "used_percentage": 20,
+        "remaining_percentage": 80
+      },
+      "exceeds_200k_tokens": false,
+      "fast_mode": false,
+      "thinking": {
+        "enabled": true
+      }
+    }
+  },
+  {
+    "t_ms_since_spawn": 7892,
+    "body": {
+      "session_id": "69adf508-ce66-4972-b290-1421713136d4",
+      "transcript_path": "/Users/USER/.claude/projects/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-dirs-repo-a/69adf508-ce66-4972-b290-1421713136d4.jsonl",
+      "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/dirs/repo-a",
+      "scratchpad_dir": "/private/tmp/claude-501/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-dirs-repo-a/69adf508-ce66-4972-b290-1421713136d4/scratchpad",
+      "prompt_id": "133c7b37-48ed-4268-a8ce-02d6c3dc1d8a",
+      "session_name": "switchyard spike card-A",
+      "model": {
+        "id": "claude-haiku-4-5-20251001",
+        "display_name": "Haiku 4.5"
+      },
+      "workspace": {
+        "current_dir": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/dirs/repo-a",
+        "project_dir": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/dirs/repo-a",
+        "added_dirs": [],
+        "git_worktree": "app-build-phases-78cd2d",
+        "repo": {
+          "host": "github.com",
+          "owner": "yontrack",
+          "name": "switchyard"
+        }
+      },
+      "version": "2.1.273",
+      "output_style": {
+        "name": "Concise"
+      },
+      "cost": {
+        "total_cost_usd": 0.1276221,
+        "total_duration_ms": 229426,
+        "total_api_duration_ms": 24497,
+        "total_lines_added": 0,
+        "total_lines_removed": 0
+      },
+      "context_window": {
+        "total_input_tokens": 41307,
+        "total_output_tokens": 123,
+        "context_window_size": 200000,
+        "current_usage": {
+          "input_tokens": 10,
+          "output_tokens": 123,
+          "cache_creation_input_tokens": 395,
+          "cache_read_input_tokens": 40902
+        },
+        "used_percentage": 21,
+        "remaining_percentage": 79
+      },
+      "exceeds_200k_tokens": false,
+      "prompt_cache": {
+        "warm": true,
+        "caching_observed": true,
+        "ttl": "1h",
+        "expires_at": 1795945522,
+        "requests": 1,
+        "misses": 0,
+        "expected_rebuilds": 0,
+        "hit_ratio": 0.9901953664027888,
+        "cache_write_tokens": 395,
+        "miss_recache_tokens": 0,
+        "last_miss_at": null,
+        "last_miss_cause": null,
+        "miss_causes": {},
+        "recache_tokens_if_cold": 41307
+      },
+      "fast_mode": false,
+      "thinking": {
+        "enabled": true
+      },
+      "rate_limits": {
+        "five_hour": {
+          "used_percentage": 12,
+          "resets_at": 1795957200
+        },
+        "seven_day": {
+          "used_percentage": 3,
+          "resets_at": 1796428800
+        }
+      }
+    }
+  }
+]

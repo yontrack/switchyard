@@ -1,0 +1,19 @@
+{
+  "t_ms_since_spawn": 424,
+  "transport": "command-relay",
+  "card_from_path": "card-A",
+  "card_from_header": null,
+  "body": {
+    "session_id": "69adf508-ce66-4972-b290-1421713136d4",
+    "transcript_path": "/Users/USER/.claude/projects/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-dirs-repo-a/69adf508-ce66-4972-b290-1421713136d4.jsonl",
+    "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/dirs/repo-a",
+    "scratchpad_dir": "/private/tmp/claude-501/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-dirs-repo-a/69adf508-ce66-4972-b290-1421713136d4/scratchpad",
+    "hook_event_name": "SessionStart",
+    "source": "resume",
+    "session_title": "switchyard spike card-A",
+    "seconds_since_last_response": 52,
+    "context_tokens": 41058,
+    "prompt_cache_likely_expired": false,
+    "estimated_cache_write_usd": 0.0821
+  }
+}

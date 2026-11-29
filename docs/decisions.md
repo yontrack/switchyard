@@ -37,3 +37,13 @@ The owner approved running `spike-delivery`, which creates the package `ghcr.io/
 ## 2026-11-29: macOS on Intel is dropped
 
 The owner's decision. Bottles are built for Apple silicon only, and CI builds and verifies on arm64 macOS runners only. `BUILD_PROMPT.md` section 7 and `CLAUDE.md` are updated. The first delivery run had proven the Intel bottle too, so this is a scope choice, not a technical limit. It also removes the question of Intel runners ending in 2027.
+
+## 2026-11-29: spike choices
+
+- The CLI spike used Python's `pty` module, not `portable-pty`, because no Rust toolchain is installed and installing one writes outside the repository. `portable-pty` is checked first thing in Phase 1.
+- Spike sessions used the `haiku` alias and trivial prompts, to spare the subscription.
+- The spike launches the CLI with an allowlisted environment. Inheriting the environment of a parent Claude Code session contaminated the first run.
+
+## 2026-11-29: reviewer findings at Gate 0
+
+The reviewer found no blocker. Its should-fix items were folded into `docs/spike-report.md` and `docs/spike/delivery.md`. The fixture sequences are kept as recorded. Phase 1 enriches the fake CLI scenario format instead of rewriting them.

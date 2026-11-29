@@ -1,0 +1,1 @@
+{"kind": "process_exit", "exit_code": 0, "note": "observed by the harness via waitpid, not a hook"}

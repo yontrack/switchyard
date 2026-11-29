@@ -1,0 +1,26 @@
+{
+  "t_ms_since_spawn": 2579,
+  "transport": "http",
+  "card_from_path": "card-A",
+  "card_from_header": "card-A",
+  "body": {
+    "session_id": "69adf508-ce66-4972-b290-1421713136d4",
+    "transcript_path": "/Users/USER/.claude/projects/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-dirs-repo-a/69adf508-ce66-4972-b290-1421713136d4.jsonl",
+    "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/dirs/repo-a",
+    "scratchpad_dir": "/private/tmp/claude-501/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-dirs-repo-a/69adf508-ce66-4972-b290-1421713136d4/scratchpad",
+    "prompt_id": "afc89e4b-0e3d-46ff-8554-583028442f72",
+    "permission_mode": "default",
+    "hook_event_name": "PostToolBatch",
+    "tool_calls": [
+      {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "sleep 30",
+          "description": "Sleep for 30 seconds"
+        },
+        "tool_use_id": "toolu_012kw79ggBm4fjbDqJkPk23x",
+        "tool_response": "<tool_use_error>Blocked: standalone sleep 30. To wait for a condition, use Monitor with an until-loop (e.g. `until <check>; do sleep 2; done`). To wait for a command you started, use run_in_background: true. Do not chain shorter sleeps to work around this block.</tool_use_error>"
+      }
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "t_ms_since_spawn": 386,
+  "transport": "http",
+  "card_from_path": "card-F1",
+  "card_from_header": "card-F1",
+  "body": {
+    "session_id": "657a40d2-1ef4-4024-b37f-f84e420661b6",
+    "transcript_path": "/Users/USER/.claude/projects/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-dirs-repo-a/657a40d2-1ef4-4024-b37f-f84e420661b6.jsonl",
+    "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/dirs/repo-a",
+    "scratchpad_dir": "/private/tmp/claude-501/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-dirs-repo-a/657a40d2-1ef4-4024-b37f-f84e420661b6/scratchpad",
+    "hook_event_name": "SessionEnd",
+    "reason": "other"
+  }
+}

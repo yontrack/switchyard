@@ -1,0 +1,15 @@
+{
+  "t_ms_since_spawn": 435,
+  "transport": "command-relay",
+  "card_from_path": "card-sigkill",
+  "card_from_header": null,
+  "body": {
+    "session_id": "65983493-1042-4a2b-a024-eeb5ef640e72",
+    "transcript_path": "/Users/USER/.claude/projects/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-dirs-repo-a/65983493-1042-4a2b-a024-eeb5ef640e72.jsonl",
+    "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/dirs/repo-a",
+    "scratchpad_dir": "/private/tmp/claude-501/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-dirs-repo-a/65983493-1042-4a2b-a024-eeb5ef640e72/scratchpad",
+    "hook_event_name": "SessionStart",
+    "source": "startup",
+    "model": "claude-haiku-4-5-20251001"
+  }
+}

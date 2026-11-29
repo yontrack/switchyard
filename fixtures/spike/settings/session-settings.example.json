@@ -1,0 +1,330 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "PermissionDenied": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "PostModelSwitch": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "CwdChanged": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:59821/hook/card-A",
+            "timeout": 5,
+            "headers": {
+              "X-Switchyard-Token": "<per-launch-token>",
+              "X-Switchyard-Card": "$SWITCHYARD_CARD_ID"
+            },
+            "allowedEnvVars": [
+              "SWITCHYARD_CARD_ID"
+            ]
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/opt/homebrew/opt/python@3.15/bin/python3.15",
+            "args": [
+              "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/relay.py",
+              "http://127.0.0.1:59821/hook/card-A",
+              "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/main/token"
+            ],
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "/opt/homebrew/opt/python@3.15/bin/python3.15 /Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/statusline.py http://127.0.0.1:59821/statusline/card-A /Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/main/token 'echo SIMULATED-USER-STATUSLINE'"
+  }
+}

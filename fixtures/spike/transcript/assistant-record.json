@@ -1,0 +1,68 @@
+{
+  "parentUuid": "faa6c50c-0158-4c4d-baff-78226320ca0a",
+  "isSidechain": false,
+  "message": {
+    "model": "claude-haiku-4-5-20251001",
+    "id": "msg_011ChWvHsJioJgY3B1rhgCNC",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "thinking",
+        "_content": "<stripped>"
+      }
+    ],
+    "container": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+      "input_tokens": 10,
+      "cache_creation_input_tokens": 35016,
+      "cache_read_input_tokens": 0,
+      "output_tokens": 198,
+      "output_tokens_details": {
+        "thinking_tokens": 98
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 35016,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "not_available",
+      "iterations": [
+        {
+          "input_tokens": 10,
+          "output_tokens": 198,
+          "cache_read_input_tokens": 0,
+          "cache_creation_input_tokens": 35016,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 35016
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard"
+    },
+    "diagnostics": null,
+    "context_management": null
+  },
+  "apiBlockIndex": 0,
+  "requestId": "req_011ChWvHsBn5Euv9WkmetaZh",
+  "type": "assistant",
+  "uuid": "8c4694f5-990a-4c7b-9121-bb11abe6c210",
+  "timestamp": "2026-11-29T08:40:26.343Z",
+  "perTurnEffort": null,
+  "session_id": "69adf508-ce66-4972-b290-1421713136d4",
+  "userType": "external",
+  "entrypoint": "cli",
+  "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/dirs/repo-a",
+  "sessionId": "69adf508-ce66-4972-b290-1421713136d4",
+  "version": "2.1.273",
+  "gitBranch": "claude/app-build-phases-78cd2d"
+}

@@ -1,0 +1,242 @@
+[
+  {
+    "type": "cost-state",
+    "sessionId": "69adf508-ce66-4972-b290-1421713136d4",
+    "totalCostUSD": 0.0927967,
+    "totalAPIDuration": 10510,
+    "totalAPIDurationWithoutRetries": 10503,
+    "totalToolDuration": 242,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 83356,
+    "startTime": 1795941624041,
+    "modelUsage": {
+      "claude-haiku-4-5-20251001": {
+        "inputTokens": 386,
+        "outputTokens": 904,
+        "thinkingTokens": 674,
+        "cacheReadInputTokens": 144727,
+        "cacheCreationInputTokens": 36709,
+        "webSearchRequests": 0,
+        "costUSD": 0.0927967
+      }
+    },
+    "hasUnknownModelCost": false
+  },
+  {
+    "type": "cost-state",
+    "sessionId": "69adf508-ce66-4972-b290-1421713136d4",
+    "totalCostUSD": 0.0927967,
+    "totalAPIDuration": 10510,
+    "totalAPIDurationWithoutRetries": 10503,
+    "totalToolDuration": 242,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 83361,
+    "startTime": 1795941624041,
+    "modelUsage": {
+      "claude-haiku-4-5-20251001": {
+        "inputTokens": 386,
+        "outputTokens": 904,
+        "thinkingTokens": 674,
+        "cacheReadInputTokens": 144727,
+        "cacheCreationInputTokens": 36709,
+        "webSearchRequests": 0,
+        "costUSD": 0.0927967
+      }
+    },
+    "hasUnknownModelCost": false
+  },
+  {
+    "type": "cost-state",
+    "sessionId": "69adf508-ce66-4972-b290-1421713136d4",
+    "totalCostUSD": 0.11292999999999999,
+    "totalAPIDuration": 22021,
+    "totalAPIDurationWithoutRetries": 22008,
+    "totalToolDuration": 242,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 197871,
+    "startTime": 1795941624041,
+    "modelUsage": {
+      "claude-haiku-4-5-20251001": {
+        "inputTokens": 754,
+        "outputTokens": 1897,
+        "thinkingTokens": 1526,
+        "cacheReadInputTokens": 257430,
+        "cacheCreationInputTokens": 38474,
+        "webSearchRequests": 0,
+        "costUSD": 0.11292999999999999
+      }
+    },
+    "hasUnknownModelCost": false
+  },
+  {
+    "type": "cost-state",
+    "sessionId": "69adf508-ce66-4972-b290-1421713136d4",
+    "totalCostUSD": 0.11292999999999999,
+    "totalAPIDuration": 22021,
+    "totalAPIDurationWithoutRetries": 22008,
+    "totalToolDuration": 242,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 197881,
+    "startTime": 1795941624041,
+    "modelUsage": {
+      "claude-haiku-4-5-20251001": {
+        "inputTokens": 754,
+        "outputTokens": 1897,
+        "thinkingTokens": 1526,
+        "cacheReadInputTokens": 257430,
+        "cacheCreationInputTokens": 38474,
+        "webSearchRequests": 0,
+        "costUSD": 0.11292999999999999
+      }
+    },
+    "hasUnknownModelCost": false
+  },
+  {
+    "type": "cost-state",
+    "sessionId": "69adf508-ce66-4972-b290-1421713136d4",
+    "totalCostUSD": 0.12211689999999999,
+    "totalAPIDuration": 23366,
+    "totalAPIDurationWithoutRetries": 23351,
+    "totalToolDuration": 4319,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 221944,
+    "startTime": 1795941624041,
+    "modelUsage": {
+      "claude-haiku-4-5-20251001": {
+        "inputTokens": 764,
+        "outputTokens": 2043,
+        "thinkingTokens": 1582,
+        "cacheReadInputTokens": 296039,
+        "cacheCreationInputTokens": 40767,
+        "webSearchRequests": 0,
+        "costUSD": 0.12211689999999999
+      }
+    },
+    "hasUnknownModelCost": false
+  },
+  {
+    "type": "cost-state",
+    "sessionId": "69adf508-ce66-4972-b290-1421713136d4",
+    "totalCostUSD": 0.12211689999999999,
+    "totalAPIDuration": 23366,
+    "totalAPIDurationWithoutRetries": 23351,
+    "totalToolDuration": 4319,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 221954,
+    "startTime": 1795941624041,
+    "modelUsage": {
+      "claude-haiku-4-5-20251001": {
+        "inputTokens": 764,
+        "outputTokens": 2043,
+        "thinkingTokens": 1582,
+        "cacheReadInputTokens": 296039,
+        "cacheCreationInputTokens": 40767,
+        "webSearchRequests": 0,
+        "costUSD": 0.12211689999999999
+      }
+    },
+    "hasUnknownModelCost": false
+  },
+  {
+    "type": "cost-state",
+    "sessionId": "69adf508-ce66-4972-b290-1421713136d4",
+    "totalCostUSD": 0.1276221,
+    "totalAPIDuration": 24497,
+    "totalAPIDurationWithoutRetries": 24480,
+    "totalToolDuration": 8387,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 308840,
+    "startTime": 1795941624041,
+    "modelUsage": {
+      "claude-haiku-4-5-20251001": {
+        "inputTokens": 774,
+        "outputTokens": 2166,
+        "thinkingTokens": 1615,
+        "cacheReadInputTokens": 336941,
+        "cacheCreationInputTokens": 41162,
+        "webSearchRequests": 0,
+        "costUSD": 0.1276221
+      }
+    },
+    "hasUnknownModelCost": false
+  },
+  {
+    "type": "cost-state",
+    "sessionId": "69adf508-ce66-4972-b290-1421713136d4",
+    "totalCostUSD": 0.1276221,
+    "totalAPIDuration": 24497,
+    "totalAPIDurationWithoutRetries": 24480,
+    "totalToolDuration": 8387,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 308848,
+    "startTime": 1795941624041,
+    "modelUsage": {
+      "claude-haiku-4-5-20251001": {
+        "inputTokens": 774,
+        "outputTokens": 2166,
+        "thinkingTokens": 1615,
+        "cacheReadInputTokens": 336941,
+        "cacheCreationInputTokens": 41162,
+        "webSearchRequests": 0,
+        "costUSD": 0.1276221
+      }
+    },
+    "hasUnknownModelCost": false
+  },
+  {
+    "type": "cost-state",
+    "sessionId": "69adf508-ce66-4972-b290-1421713136d4",
+    "totalCostUSD": 0.1332988,
+    "totalAPIDuration": 25563,
+    "totalAPIDurationWithoutRetries": 25544,
+    "totalToolDuration": 8387,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 387192,
+    "startTime": 1795941624041,
+    "modelUsage": {
+      "claude-haiku-4-5-20251001": {
+        "inputTokens": 784,
+        "outputTokens": 2291,
+        "thinkingTokens": 1657,
+        "cacheReadInputTokens": 378238,
+        "cacheCreationInputTokens": 41618,
+        "webSearchRequests": 0,
+        "costUSD": 0.1332988
+      }
+    },
+    "hasUnknownModelCost": false
+  },
+  {
+    "type": "cost-state",
+    "sessionId": "69adf508-ce66-4972-b290-1421713136d4",
+    "totalCostUSD": 0.1332988,
+    "totalAPIDuration": 25563,
+    "totalAPIDurationWithoutRetries": 25544,
+    "totalToolDuration": 8387,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 387211,
+    "startTime": 1795941624041,
+    "modelUsage": {
+      "claude-haiku-4-5-20251001": {
+        "inputTokens": 784,
+        "outputTokens": 2291,
+        "thinkingTokens": 1657,
+        "cacheReadInputTokens": 378238,
+        "cacheCreationInputTokens": 41618,
+        "webSearchRequests": 0,
+        "costUSD": 0.1332988
+      }
+    },
+    "hasUnknownModelCost": false
+  }
+]
