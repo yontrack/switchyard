@@ -636,27 +636,34 @@ fn spawn_and_signal(
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
+    // Readiness is observable, never timed: collect stdout from the start and wait until the
+    // scenario has printed its marker (it is the first step) and logged `events_first` hooks.
+    // Both happen after the fake installed its handlers and put the terminal in raw mode.
+    let mut stdout = child.stdout.take().unwrap();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+    let sink = seen.clone();
+    let reader = std::thread::spawn(move || {
+        let mut buf = [0u8; 1024];
+        while let Ok(n) = stdout.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            sink.lock().unwrap().extend_from_slice(&buf[..n]);
+        }
+    });
     let t = Instant::now();
-    while all_events(env, &o.session_id).len() < events_first {
-        assert!(t.elapsed() < BOUND);
+    while all_events(env, &o.session_id).len() < events_first
+        || (events_first == 0
+            && !String::from_utf8_lossy(&seen.lock().unwrap()).contains("trust dialog"))
+    {
+        assert!(t.elapsed() < BOUND, "the fake never became ready");
         std::thread::sleep(Duration::from_millis(10));
     }
-    // With no hook to wait for, give the process time to start and install its handlers.
-    std::thread::sleep(Duration::from_millis(if events_first == 0 {
-        1500
-    } else {
-        150
-    }));
     // SAFETY: kill(2) on our own child.
     unsafe { libc::kill(child.id() as i32, sig) };
     let stdin = child.stdin.take();
-    let mut out = String::new();
-    child
-        .stdout
-        .take()
-        .unwrap()
-        .read_to_string(&mut out)
-        .unwrap();
+    reader.join().unwrap();
+    let out = String::from_utf8_lossy(&seen.lock().unwrap()).into_owned();
     let st = child.wait().unwrap();
     drop(stdin);
     let (code, signal) = exit_parts(st);
@@ -1024,6 +1031,8 @@ mod pty {
         let mut writer = pair.master.take_writer().unwrap();
         let output = Arc::new(Mutex::new(Vec::new()));
         let sink = output.clone();
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let done_w = done.clone();
         std::thread::spawn(move || {
             let mut buf = [0u8; 1024];
             while let Ok(n) = reader.read(&mut buf) {
@@ -1032,6 +1041,7 @@ mod pty {
                 }
                 sink.lock().unwrap().extend_from_slice(&buf[..n]);
             }
+            done_w.store(true, std::sync::atomic::Ordering::SeqCst);
         });
         driver(&mut writer, &output);
         let t = Instant::now();
@@ -1045,7 +1055,14 @@ mod pty {
             }
             std::thread::sleep(Duration::from_millis(10));
         };
-        std::thread::sleep(Duration::from_millis(200));
+        // Let the reader drain what the child wrote before it exited: wait for EOF, bounded
+        // (ConPTY only signals EOF once the master is dropped).
+        let t = Instant::now();
+        while !done.load(std::sync::atomic::Ordering::SeqCst)
+            && t.elapsed() < Duration::from_secs(3)
+        {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         drop(writer); // only after the child exited (rule 3)
         PtyRun { output, code }
     }
@@ -1075,7 +1092,6 @@ mod pty {
             &["--session-id".into(), "pty1".into(), "@scenario raw".into()],
             |w, out| {
                 wait_for(out, "READY");
-                std::thread::sleep(Duration::from_millis(100));
                 // Ctrl-C and CR must be delivered as bytes, not turned into a signal or a newline.
                 w.write_all(b"q\x03\r").unwrap();
                 w.flush().unwrap();
@@ -1106,7 +1122,6 @@ mod pty {
                     assert!(t.elapsed() < BOUND);
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                std::thread::sleep(Duration::from_millis(120));
                 w.write_all(bytes).unwrap();
                 w.flush().unwrap();
             }

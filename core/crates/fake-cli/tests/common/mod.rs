@@ -280,7 +280,7 @@ pub fn build_args(env: &TestEnv, o: &LaunchOpts) -> Vec<String> {
     ));
     let settings = env.write_settings(
         &run,
-        o.hook_timeout.unwrap_or(3.0),
+        o.hook_timeout.unwrap_or(15.0),
         &o.extra_hook_args
             .iter()
             .map(String::as_str)
@@ -501,7 +501,8 @@ pub fn run(env: &TestEnv, scenario: Option<&Scenario>, o: &LaunchOpts) -> Outcom
             );
             thread::sleep(Duration::from_millis(5));
         }
-        thread::sleep(Duration::from_millis(120));
+        // No settling sleep: the fake raw-modes the terminal before its first event and keeps
+        // early input buffered, so typing as soon as the event is logged is safe.
         match d {
             Drive::Type { bytes, .. } => {
                 let _ = stdin.write_all(&bytes);

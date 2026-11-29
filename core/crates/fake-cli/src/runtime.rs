@@ -902,6 +902,10 @@ fn parse_scenario_prompt(prompt: &str) -> Option<String> {
 
 /// Run the fake CLI with the process arguments (without argv[0]); returns the exit code.
 pub fn run(argv: Vec<String>) -> i32 {
+    // First thing: the real CLI never dies of the default SIGTERM disposition, so neither may
+    // the fake while it parses arguments or loads a scenario. A signal that arrives early is
+    // held in PENDING_SIGNAL and handled at the first step.
+    install_signal_handlers();
     let launch = match args::parse(&argv) {
         Ok(l) => l,
         Err(e) => {
@@ -1014,7 +1018,6 @@ pub fn run(argv: Vec<String>) -> i32 {
         totals.cache_creation = c["cacheCreation"].as_u64().unwrap_or(0);
     }
 
-    install_signal_handlers();
     set_raw_mode();
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
     thread::spawn(move || {
