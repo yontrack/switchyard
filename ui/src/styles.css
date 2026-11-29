@@ -995,3 +995,60 @@ div.toast__main {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Saved views, settings */
+.view__filter {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+.fieldset {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.settings section,
+.settings .fieldset {
+  margin-bottom: 14px;
+}
+.setting {
+  margin-bottom: 10px;
+}
+.setting__control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.setting__hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+}
+.input--short {
+  width: 96px;
+}
+.agents {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+.agent {
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+[aria-invalid='true'] {
+  border-color: var(--danger);
+}

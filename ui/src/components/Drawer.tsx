@@ -9,7 +9,14 @@ import {
 } from 'react';
 import { toCoreError } from '../core/api';
 import { userMessage } from '../domain/errors';
-import type { CardDetail, CardDirectory, CardSummary, SessionMetadata } from '../core/types';
+import type {
+  CardDetail,
+  CardDirectory,
+  CardSummary,
+  CostEstimate,
+  SessionMetadata,
+  TokenCounts,
+} from '../core/types';
 import {
   COST_LABEL,
   formatCost,
@@ -260,28 +267,65 @@ function TagsAndColour({ card, onChanged }: { card: CardDetail; onChanged: () =>
   );
 }
 
+const COST_SOURCE: Record<CostEstimate['source'], string> = {
+  statusLine: 'from the CLI status line',
+  costState: 'from the CLI cost record',
+};
+const TOKEN_SOURCE: Record<TokenCounts['source'], string> = {
+  costState: 'CLI cost record',
+  transcript: 'session transcript',
+  costStatePlusTranscript: 'CLI cost record and transcript',
+};
+
+/** Details on demand: model, start, active time, tokens and cost with where each figure comes from. */
 function SessionDetails({ cardId, stateKey }: { cardId: string; stateKey: string }) {
   const meta = useMetadata(cardId, stateKey);
+  const now = useNow();
   if (!meta) return <p className="muted">No session data yet.</p>;
   const tokens = meta.tokens;
+  const cost = meta.cost;
+  const model = meta.model ? (meta.model.displayName ?? meta.model.id) : null;
   return (
     <dl className="details">
+      <dt>Model</dt>
+      <dd>{model ?? 'CLI default'}</dd>
+      <dt>Started</dt>
+      <dd>{meta.startedAt !== null ? formatStarted(meta.startedAt, now) : 'Not started'}</dd>
       <dt>Active duration</dt>
       <dd>{formatElapsed(meta.activeDurationMs)}</dd>
       <dt>{COST_LABEL}</dt>
       <dd>
-        {meta.cost
-          ? `${formatCost(meta.cost.usd)}${meta.cost.incomplete ? ' (incomplete)' : ''}`
-          : 'Not reported'}
+        {cost ? (
+          <>
+            {formatCost(cost.usd)}
+            {cost.incomplete ? ' (incomplete: the CLI reported an unknown model cost)' : ''}
+            <span className="muted">
+              {' '}
+              {COST_SOURCE[cost.source]}, {cost.final ? 'final' : 'still running'}
+            </span>
+          </>
+        ) : (
+          'Not reported'
+        )}
       </dd>
       {tokens && (
         <>
-          <dt>Tokens</dt>
-          <dd>
-            {tokens.input.toLocaleString()} in, {tokens.output.toLocaleString()} out,{' '}
-            {tokens.cacheRead.toLocaleString()} cache read, {tokens.cacheCreation.toLocaleString()}{' '}
-            cache write
-          </dd>
+          <dt>Input tokens</dt>
+          <dd>{tokens.input.toLocaleString()}</dd>
+          <dt>Output tokens</dt>
+          <dd>{tokens.output.toLocaleString()}</dd>
+          <dt>Cache read tokens</dt>
+          <dd>{tokens.cacheRead.toLocaleString()}</dd>
+          <dt>Cache write tokens</dt>
+          <dd>{tokens.cacheCreation.toLocaleString()}</dd>
+          {tokens.thinking !== null && (
+            <>
+              <dt>Thinking tokens</dt>
+              <dd>{tokens.thinking.toLocaleString()}</dd>
+            </>
+          )}
+          <dt>Token source</dt>
+          <dd>{TOKEN_SOURCE[tokens.source]}</dd>
         </>
       )}
       {meta.context?.usedPercentage != null && (

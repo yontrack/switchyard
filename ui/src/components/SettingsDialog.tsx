@@ -1,0 +1,334 @@
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { toCoreError } from '../core/api';
+import type { AgentInfo, AgentKind, NotificationKind, PermissionMode } from '../core/types';
+import { userMessage } from '../domain/errors';
+import { AGENT_LABEL } from '../domain/format';
+import {
+  NOTIFICATION_FIELDS,
+  NUMERIC_FIELDS,
+  buildPatch,
+  fieldErrorFrom,
+  formFromSettings,
+  rangeText,
+  validateNumbers,
+  type FieldErrors,
+  type NumericKey,
+  type SettingsForm,
+} from '../domain/settings';
+import { useApp, useCore } from '../state/AppProvider';
+import { Dialog } from './Dialog';
+import { MODEL_SUGGESTIONS, PERMISSION_MODES } from './NewCardDialog';
+
+function AgentRow({ agent }: { agent: AgentInfo }) {
+  return (
+    <li className="agent">
+      <strong>{AGENT_LABEL[agent.kind]}</strong>
+      {agent.available ? (
+        <span className="muted">
+          {' '}
+          found{agent.programPath ? ` at ${agent.programPath}` : ''}
+          {agent.version ? `, version ${agent.version}` : ''}
+        </span>
+      ) : (
+        <span className="form__error"> not found. Check that it is installed.</span>
+      )}
+      {agent.available && !agent.versionTested && (
+        <p role="note" className="notice">
+          Untested version{agent.version ? ` ${agent.version}` : ''}.
+          {agent.testedRange ? ` Switchyard was tested with ${agent.testedRange}.` : ''} It may
+          still work; some signals could be missing.
+        </p>
+      )}
+    </li>
+  );
+}
+
+/** Every field of the contract's `Settings`, saved with patch semantics through `settings_update`. */
+export function SettingsDialog({ onClose }: { onClose: () => void }) {
+  const core = useCore();
+  const { state, dispatch } = useApp();
+  const initial = state.settings;
+  const [form, setForm] = useState<SettingsForm | null>(initial ? formFromSettings(initial) : null);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [busy, setBusy] = useState(false);
+  const [agents, setAgents] = useState<AgentInfo[] | null>(null);
+  const [agentsError, setAgentsError] = useState<string | null>(null);
+  const [probing, setProbing] = useState(false);
+  const uid = useId();
+  const fieldId = (name: string) => `${uid}-${name}`;
+
+  // `agents_list` probes again each time; the button asks for another probe.
+  const [probeTick, setProbeTick] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    core.agentsList().then(
+      (list) => {
+        if (cancelled) return;
+        setAgents(list);
+        setAgentsError(null);
+        setProbing(false);
+      },
+      (error: unknown) => {
+        if (cancelled) return;
+        setAgentsError(userMessage(error));
+        setProbing(false);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [core, probeTick]);
+
+  if (!initial || !form) {
+    return (
+      <Dialog title="Settings" onClose={onClose}>
+        <div className="dialog__body">
+          <p className="muted">Settings are not loaded yet.</p>
+        </div>
+        <div className="dialog__actions">
+          <button type="button" className="btn" onClick={onClose} data-autofocus>
+            Close
+          </button>
+        </div>
+      </Dialog>
+    );
+  }
+
+  const patch = buildPatch(initial, form);
+  const changed = Object.keys(patch).length > 0;
+  const set = (change: Partial<SettingsForm>) => setForm({ ...form, ...change });
+  const setNumber = (key: NumericKey, value: string) => {
+    setForm({ ...form, numbers: { ...form.numbers, [key]: value } });
+    setErrors((e) => ({ ...e, [key]: undefined }));
+  };
+  const setSwitch = (kind: NotificationKind, on: boolean) =>
+    setForm({ ...form, notifications: { ...form.notifications, [kind]: on } });
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!initial || !form || busy) return;
+    const local = validateNumbers(form.numbers);
+    if (Object.keys(local).length > 0) {
+      setErrors(local);
+      return;
+    }
+    const toSend = buildPatch(initial, form);
+    if (Object.keys(toSend).length === 0) return;
+    setBusy(true);
+    setErrors({});
+    try {
+      const saved = await core.settingsUpdate({ patch: toSend });
+      dispatch({ type: 'settingsLoaded', settings: saved });
+      onClose();
+    } catch (e) {
+      const err = toCoreError(e);
+      const mapped = fieldErrorFrom(err);
+      setErrors(mapped ? { [mapped.field]: mapped.message } : { form: userMessage(err) });
+      setBusy(false);
+    }
+  }
+
+  function describe(name: string, hint: boolean) {
+    const ids = [
+      errors[name] ? `${fieldId(name)}-error` : null,
+      hint ? `${fieldId(name)}-hint` : null,
+    ];
+    return ids.filter((i): i is string => i !== null).join(' ') || undefined;
+  }
+
+  return (
+    <Dialog title="Settings" onClose={onClose} wide>
+      <form onSubmit={submit}>
+        <div className="dialog__body form settings">
+          <section aria-label="Agents">
+            <h3 className="archived__heading">Detected agents</h3>
+            {agentsError && (
+              <p role="alert" className="form__error">
+                {agentsError}
+              </p>
+            )}
+            {agents === null && !agentsError && <p className="muted">Looking for agents.</p>}
+            {agents && (
+              <ul className="agents" aria-label="Detected agents">
+                {agents.map((a) => (
+                  <AgentRow key={a.kind} agent={a} />
+                ))}
+              </ul>
+            )}
+            <button
+              type="button"
+              className="btn"
+              disabled={probing}
+              onClick={() => {
+                setProbing(true);
+                setProbeTick((t) => t + 1);
+              }}
+            >
+              Check again
+            </button>
+          </section>
+
+          <section aria-label="Timers">
+            <h3 className="archived__heading">Timers and thresholds</h3>
+            <p className="muted">New values apply to timers started after the change.</p>
+            {NUMERIC_FIELDS.map((f) => {
+              const id = fieldId(f.key);
+              const error = errors[f.key];
+              return (
+                <div key={f.key} className="setting">
+                  <label htmlFor={id} className="field__label">
+                    {f.label}
+                  </label>
+                  <div className="setting__control">
+                    <input
+                      id={id}
+                      className="input input--short"
+                      inputMode="numeric"
+                      value={form.numbers[f.key]}
+                      aria-invalid={error !== undefined}
+                      aria-describedby={describe(f.key, true)}
+                      onChange={(e) => setNumber(f.key, e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn--ghost"
+                      aria-label={`Reset ${f.label} to ${f.def}`}
+                      disabled={form.numbers[f.key] === String(f.def)}
+                      onClick={() => setNumber(f.key, String(f.def))}
+                    >
+                      Default ({f.def})
+                    </button>
+                  </div>
+                  <p id={`${id}-hint`} className="muted setting__hint">
+                    {f.help} {rangeText(f)}
+                  </p>
+                  {error && (
+                    <p id={`${id}-error`} role="alert" className="form__error">
+                      {error}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+
+          <fieldset className="fieldset">
+            <legend className="archived__heading">Desktop notifications</legend>
+            <p className="muted">
+              The core shows a system notification, and an in-app one, only for the kinds that are
+              on.
+            </p>
+            {NOTIFICATION_FIELDS.map(({ kind, label }) => (
+              <label key={kind} className="check">
+                <input
+                  type="checkbox"
+                  checked={form.notifications[kind]}
+                  onChange={(e) => setSwitch(kind, e.target.checked)}
+                />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+
+          <section aria-label="Defaults">
+            <h3 className="archived__heading">Defaults for new cards</h3>
+            <label htmlFor={fieldId('agent')} className="field__label">
+              Default agent
+            </label>
+            <select
+              id={fieldId('agent')}
+              className="input"
+              value={form.defaultAgent}
+              onChange={(e) => set({ defaultAgent: e.target.value as AgentKind })}
+            >
+              {(['claudeCode', 'generic'] as const).map((k) => (
+                <option key={k} value={k}>
+                  {AGENT_LABEL[k]}
+                </option>
+              ))}
+            </select>
+
+            <label htmlFor={fieldId('defaultModel')} className="field__label">
+              Default model (empty: CLI default)
+            </label>
+            <input
+              id={fieldId('defaultModel')}
+              className="input"
+              list={fieldId('models')}
+              value={form.defaultModel}
+              aria-invalid={errors.defaultModel !== undefined}
+              aria-describedby={describe('defaultModel', false)}
+              onChange={(e) => set({ defaultModel: e.target.value })}
+            />
+            <datalist id={fieldId('models')}>
+              {MODEL_SUGGESTIONS.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+            {errors.defaultModel && (
+              <p id={`${fieldId('defaultModel')}-error`} role="alert" className="form__error">
+                {errors.defaultModel}
+              </p>
+            )}
+
+            <label htmlFor={fieldId('mode')} className="field__label">
+              Default permission mode
+            </label>
+            <select
+              id={fieldId('mode')}
+              className="input"
+              value={form.defaultPermissionMode}
+              onChange={(e) =>
+                set({ defaultPermissionMode: e.target.value as PermissionMode | '' })
+              }
+            >
+              <option value="">CLI default</option>
+              {PERMISSION_MODES.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+            <p className="muted setting__hint">
+              Prefills new cards only; existing cards keep theirs.
+            </p>
+
+            <label htmlFor={fieldId('claudePath')} className="field__label">
+              Path of the claude program (empty: find it on the PATH)
+            </label>
+            <input
+              id={fieldId('claudePath')}
+              className="input"
+              value={form.claudePath}
+              aria-invalid={errors.claudePath !== undefined}
+              aria-describedby={describe('claudePath', false)}
+              onChange={(e) => {
+                set({ claudePath: e.target.value });
+                setErrors((x) => ({ ...x, claudePath: undefined }));
+              }}
+            />
+            {errors.claudePath && (
+              <p id={`${fieldId('claudePath')}-error`} role="alert" className="form__error">
+                {errors.claudePath}
+              </p>
+            )}
+          </section>
+
+          {errors.form && (
+            <p role="alert" className="form__error">
+              {errors.form}
+            </p>
+          )}
+        </div>
+        <div className="dialog__actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn--primary" disabled={!changed || busy}>
+            Save settings
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

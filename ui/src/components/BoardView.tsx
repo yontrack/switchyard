@@ -28,6 +28,7 @@ import {
   isFilterActive,
   EMPTY_FILTER,
 } from '../domain/filters';
+import { draftFromView, toViewFilter } from '../domain/views';
 import { ALL_STATES, COST_LABEL, STATE_LABEL, formatCost } from '../domain/format';
 import { useApp, useCore, useNow } from '../state/AppProvider';
 import {
@@ -43,6 +44,7 @@ import { CheckMenu, Menu } from './Menu';
 import { NewCardDialog } from './NewCardDialog';
 import { TagChip } from './CardFace';
 import { TagManager } from './TagManager';
+import { ViewEditorDialog } from './ViewEditorDialog';
 
 /** Enter opens the card; dnd-kit keeps Space to lift it (see the KeyboardSensor below). */
 function SortableCard({ card }: { card: CardSummary }) {
@@ -188,7 +190,10 @@ function BoardCost({ boardId }: { boardId: string }) {
   }, [core, boardId, costKey, state.dataVersion]);
   if (!total || total.cardsWithCost === 0) return null;
   return (
-    <span className="cost-total" title={COST_LABEL}>
+    <span
+      className="cost-total"
+      title={`${total.cardsWithCost} of ${total.cardCount} cards report a cost`}
+    >
       {formatCost(total.usd)}
       {total.incomplete ? '+' : ''} <span className="muted">{COST_LABEL}</span>
     </span>
@@ -206,6 +211,7 @@ export function BoardView() {
   const [renaming, setRenaming] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
+  const [savingView, setSavingView] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [overColumn, setOverColumn] = useState<string | null>(null);
 
@@ -392,6 +398,11 @@ export function BoardView() {
               Clear filters
             </button>
           )}
+          {isFilterActive(filter) && (
+            <button type="button" className="btn btn--ghost" onClick={() => setSavingView(true)}>
+              Save as view
+            </button>
+          )}
           <div className="board__spacer" />
           <BoardCost boardId={board.id} />
         </div>
@@ -434,6 +445,12 @@ export function BoardView() {
           columns={columns}
           initialColumnId={addingIn}
           onClose={() => setAddingIn(null)}
+        />
+      )}
+      {savingView && (
+        <ViewEditorDialog
+          initial={draftFromView('', 'list', toViewFilter(filter, board.id))}
+          onClose={() => setSavingView(false)}
         />
       )}
       {tagsOpen && <TagManager onClose={() => setTagsOpen(false)} />}

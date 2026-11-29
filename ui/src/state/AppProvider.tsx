@@ -144,6 +144,16 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
       dispatch({ type: 'tagsLoaded', tags });
       dispatch({ type: 'settingsLoaded', settings });
       const current = stateRef.current;
+      // A saved view deleted elsewhere: leave it for the first board instead of reading it.
+      const viewSel = current.selection?.kind === 'view' ? current.selection : null;
+      if (viewSel && !views.some((v) => v.id === viewSel.viewId)) {
+        const first = boards[0];
+        dispatch({
+          type: 'select',
+          selection: first ? { kind: 'board', boardId: first.id } : null,
+        });
+        return;
+      }
       await loadSelection(current.selection);
       const open = current.openCardId;
       if (open !== null) {

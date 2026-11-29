@@ -101,6 +101,12 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
                 ))}
               </ul>
             )}
+            {/*
+              CONTRACT-GAP: no command lists archived columns (docs/contracts/README.md section 10,
+              errata 33; `board_get` has no `includeArchived` yet), so archived columns are not
+              listed here and `column_unarchive` has nothing to be called with. When the contract
+              adds the option, list them under "Columns" here with a Restore button.
+            */}
             <h3 className="archived__heading">Cards</h3>
             {data.cards.length === 0 ? (
               <p className="muted">No archived cards.</p>
