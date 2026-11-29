@@ -254,3 +254,6 @@ Rulings by the orchestrator on points the skeleton work found. They override the
 38. `AppCore::open` returns `storage` when another instance holds the data directory. The app then prints a message and exits with code 1. Focusing the first window is not implemented.
 39. The `cliVersionUntested` notice is also raised when the version cannot be read, with `found: "unknown"`.
 40. A session's exit removes only the launch's runtime directory. It never touches the working directory.
+41. Verified with the real CLI 2.1.326 (`docs/phase3-real-cli-check.md`): exec-form hooks, the relay budget, `--add-dir` with two directories, `--` before a prompt starting with `-`, trust in app-created worktrees, `--resume` from a worktree recreated at the same path, and the project settings lookup for status line chaining.
+42. The CLI shows one trust dialog per additional directory, on every launch and resume, and its default answer is "No, exit": Enter alone ends the CLI with code 1. No hook fires until every dialog is answered. The `answerPromptInTerminal` notice must say that the terminal needs an answer and that the default choice exits.
+43. A status line payload can arrive 20 to 40 ms after `PermissionRequest`, which the 50 ms guard of row T35b covers. An approval key sent within a few milliseconds of the request is not read by the CLI.
