@@ -30,7 +30,7 @@ pub use clock::ClockSource;
 #[cfg(feature = "test-clock")]
 pub use clock::TestClock;
 pub use config::{AgentPolicy, AppCoreConfig};
-#[cfg(feature = "test-clock")]
-pub use core::DeliveryCounts;
 pub use core::{AppCore, AppDeps};
+#[cfg(feature = "test-clock")]
+pub use core::{DeliveryCounts, TestFault};
 pub use events::{CoreEvent, Dialogs, EventSink, FrameSink, FrameSinkClosed, SystemNotifier};

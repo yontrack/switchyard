@@ -492,37 +492,18 @@ async fn the_home_directory_is_left_alone() {
     assert_eq!(outcome.settings_hash_before, outcome.settings_hash_after);
     assert_eq!(outcome.home_top_level, [".claude"]);
 }
-
-/// Known finding F1: when a Generic launch ends, the core calls `remove_dir` on the card's
-/// working directory (`core/crates/app/src/session/task.rs`, the cleanup after `ProcessExited`:
-/// a Generic launch writes no files, so the fallback of that call is `spec.cwd`). An empty
-/// working directory therefore vanishes, and the card can no longer restart. The contract
-/// (`adapter.md` section 9, "Touches nothing outside the files the launch wrote") says the
-/// directory stays. This test passes while the bug exists and fails when it is fixed, so the
-/// entry is removed deliberately.
+/// A Generic launch that ends leaves its working directory alone, even when it is empty, so
+/// the card can be restarted (finding F1 of the first end-to-end run, now fixed in the core).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn known_finding_f1_an_empty_working_directory_is_removed_after_a_generic_launch() {
+async fn an_empty_working_directory_survives_a_generic_launch() {
     let _permit = permit().await;
     let rig = rig().await;
-    let dir = rig.empty_work_dir("empty");
+    let dir = rig.work_dir("empty");
     let card = rig.generic_card("F1", "generic-relaunch", &dir).await;
     rig.start(&card.id).await;
     rig.wait_exits(&card.id, 1).await;
-    let removed = !dir.exists();
-    println!("E2E-FINDING F1 working directory removed after a Generic launch: {removed}");
-    assert!(
-        removed,
-        "F1 looks fixed: the empty working directory survived the Generic launch. Delete this \
-         test and the .keep workaround in Rig::work_dir"
-    );
-    let again = rig
-        .core()
-        .session_start(SessionStartRequest {
-            card_id: card.id.clone(),
-            cols: 100,
-            rows: 30,
-        })
-        .await
-        .expect_err("a restart finds the working directory gone");
-    assert_eq!(again.code, ErrorCode::DirectoryNotFound);
+    assert!(dir.exists(), "the working directory was removed");
+    rig.start(&card.id).await;
+    rig.wait_exits(&card.id, 2).await;
+    assert!(dir.exists(), "the working directory was removed");
 }

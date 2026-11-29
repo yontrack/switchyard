@@ -6,6 +6,7 @@
 //! the terminal queries the CLI sends at start-up when no view is attached.
 
 use std::num::NonZeroU16;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// Scrollback lines kept in memory (`events.md` section 4, rule 4).
 pub(crate) const SCROLLBACK_LINES: usize = 5_000;
@@ -89,9 +90,21 @@ impl QueryScanner {
     }
 }
 
+/// Runs `f`, turning a panic of the emulator into `None`. The emulator parses raw output of
+/// a program we do not control, so a bug in it must degrade the terminal view, never the
+/// session.
+fn contained<T>(f: impl FnOnce() -> T) -> Option<T> {
+    catch_unwind(AssertUnwindSafe(f)).ok()
+}
+
 pub(crate) struct ScreenModel {
     parser: vt100::Parser,
     scanner: QueryScanner,
+    /// How many times the emulator panicked and was reset. A reset model shows what arrived
+    /// since; a view attached before keeps its own screen, because it parses the raw bytes.
+    resets: u32,
+    #[cfg(any(test, feature = "test-clock"))]
+    fail_next: bool,
 }
 
 fn nz(value: u16) -> NonZeroU16 {
@@ -103,7 +116,39 @@ impl ScreenModel {
         ScreenModel {
             parser: vt100::Parser::new(nz(rows), nz(cols), SCROLLBACK_LINES),
             scanner: QueryScanner::default(),
+            resets: 0,
+            #[cfg(any(test, feature = "test-clock"))]
+            fail_next: false,
         }
+    }
+
+    /// The next emulator call panics once (tests of the isolation).
+    #[cfg(any(test, feature = "test-clock"))]
+    pub fn fail_next_for_test(&mut self) {
+        self.fail_next = true;
+    }
+
+    #[cfg(any(test, feature = "test-clock"))]
+    fn injected_failure(&mut self) {
+        if std::mem::take(&mut self.fail_next) {
+            panic!("injected emulator panic");
+        }
+    }
+
+    /// Replaces a parser that panicked, at the size it had.
+    fn reset(&mut self, cols: u16, rows: u16) {
+        self.resets = self.resets.saturating_add(1);
+        self.parser = vt100::Parser::new(nz(rows), nz(cols), SCROLLBACK_LINES);
+        self.scanner = QueryScanner::default();
+        tracing::warn!(
+            resets = self.resets,
+            "the screen model panicked and was reset"
+        );
+    }
+
+    #[cfg(test)]
+    pub fn resets(&self) -> u32 {
+        self.resets
     }
 
     /// `(cols, rows)`.
@@ -113,13 +158,33 @@ impl ScreenModel {
     }
 
     pub fn resize(&mut self, cols: u16, rows: u16) {
-        self.parser.set_size(nz(rows), nz(cols));
+        let done = contained(|| {
+            #[cfg(any(test, feature = "test-clock"))]
+            self.injected_failure();
+            self.parser.set_size(nz(rows), nz(cols));
+        });
+        if done.is_none() {
+            self.reset(cols, rows);
+        }
     }
 
     /// Feeds the bytes of one PTY read. With `answer` set, returns the replies to write to the
     /// child for the queries found, each computed from the screen as it was right after the
     /// query (so a cursor position report is exact even when more output follows in the chunk).
     pub fn feed(&mut self, bytes: &[u8], answer: bool) -> Vec<Vec<u8>> {
+        match contained(|| self.feed_inner(bytes, answer)) {
+            Some(replies) => replies,
+            None => {
+                let (cols, rows) = self.size();
+                self.reset(cols, rows);
+                Vec::new()
+            }
+        }
+    }
+
+    fn feed_inner(&mut self, bytes: &[u8], answer: bool) -> Vec<Vec<u8>> {
+        #[cfg(any(test, feature = "test-clock"))]
+        self.injected_failure();
         let mut replies = Vec::new();
         let mut start = 0;
         for (i, byte) in bytes.iter().enumerate() {
@@ -155,6 +220,19 @@ impl ScreenModel {
     /// reachable through the emulator, so a snapshot taken then carries the alternate screen
     /// only. The CLI redraws on resize, which repairs the rest.
     pub fn snapshot(&mut self) -> Vec<u8> {
+        match contained(|| self.snapshot_inner()) {
+            Some(bytes) => bytes,
+            None => {
+                let (cols, rows) = self.size();
+                self.reset(cols, rows);
+                self.snapshot_inner()
+            }
+        }
+    }
+
+    fn snapshot_inner(&mut self) -> Vec<u8> {
+        #[cfg(any(test, feature = "test-clock"))]
+        self.injected_failure();
         let mut out = String::new();
         let alternate = self.parser.screen().alternate_screen();
         if !alternate {
@@ -279,6 +357,25 @@ mod tests {
         let mut model = ScreenModel::new(20, 5);
         let replies = model.feed(b"abc\x1b[6nXYZ", true);
         assert_eq!(replies, vec![b"\x1b[1;4R".to_vec()]);
+    }
+
+    #[test]
+    fn a_panic_of_the_emulator_resets_the_model_and_the_session_goes_on() {
+        let mut model = ScreenModel::new(20, 5);
+        model.feed(b"before", false);
+        model.fail_next_for_test();
+        // The panic is contained: no replies, a fresh model, the size kept.
+        assert!(model.feed(b"\x1b[6n", true).is_empty());
+        assert_eq!(model.resets(), 1);
+        assert_eq!(model.size(), (20, 5));
+        // The next bytes are parsed normally.
+        let replies = model.feed(b"ab\x1b[6n", true);
+        assert_eq!(replies, vec![b"\x1b[1;3R".to_vec()]);
+        // A panic while taking a snapshot also leaves a usable model.
+        model.fail_next_for_test();
+        let snapshot = model.snapshot();
+        assert!(!snapshot.is_empty());
+        assert_eq!(model.resets(), 2);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! `AppCore` (`commands.md` section 5): opening, restoring, quitting and the test seams.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 #[cfg(feature = "test-clock")]
 use std::sync::Weak;
@@ -67,6 +67,24 @@ pub struct AppCore {
     pub(crate) inner: Arc<Inner>,
     #[cfg(feature = "test-clock")]
     driver: Option<Arc<dyn crate::clock::ClockDriver>>,
+    /// Held for the life of the core, not of `inner` (which session tasks can outlive): the
+    /// lock is released when the `AppCore` is dropped, so a relaunch can take it at once.
+    _instance_lock: switchyard_platform::lock::InstanceLock,
+}
+
+/// A failure injected into a live session task, to test that the core contains it
+/// (`AppCore::inject_fault_for_test`).
+#[cfg(feature = "test-clock")]
+pub enum TestFault {
+    /// The next launch of the card panics before the machine learns about the process.
+    PanicBeforeReady,
+    /// The first message the card's task handles panics.
+    PanicInHandler,
+    /// The terminal emulator of the card's next launch panics once.
+    PanicInScreen,
+    /// The first message the card's task handles blocks the task until the sender of this
+    /// receiver sends or is dropped (a stuck task).
+    Stall(std::sync::mpsc::Receiver<()>),
 }
 
 #[cfg(feature = "test-clock")]
@@ -84,7 +102,7 @@ impl crate::clock::ClockDriver for Driver {
                 if let Some(handle) = handle {
                     let (ack, done) = tokio::sync::oneshot::channel();
                     if handle.tx.send(SessionMsg::Poll { ack }).is_ok() {
-                        let _ = done.await;
+                        let _ = tokio::time::timeout(crate::session::REPLY_TIMEOUT, done).await;
                     }
                 }
             }
@@ -105,7 +123,7 @@ impl crate::clock::ClockDriver for Driver {
                     ack: Some(ack),
                 });
                 if sent.is_ok() {
-                    let _ = done.await;
+                    let _ = tokio::time::timeout(crate::session::REPLY_TIMEOUT, done).await;
                     fired += 1;
                 }
             }
@@ -147,6 +165,17 @@ impl AppCore {
                 "the data directory could not be created",
             )
         })?;
+        // One instance per data directory, before anything is read or deleted: a second one
+        // would feed `processLost` to this one's live cards and remove their runtime
+        // directories.
+        let instance_lock =
+            switchyard_platform::lock::lock_instance(data.root()).map_err(|e| match e {
+                switchyard_platform::PlatformError::AlreadyRunning => err(
+                    ErrorCode::Storage,
+                    "another Switchyard instance is already using this data directory",
+                ),
+                _ => err(ErrorCode::Storage, "the data directory could not be locked"),
+            })?;
         let db_file = data.db_file();
         ensure_private_file(&db_file)
             .map_err(|_| err(ErrorCode::Storage, "the database file could not be created"))?;
@@ -244,6 +273,10 @@ impl AppCore {
             focus: Mutex::new(FocusState::default()),
             window_focused: AtomicBool::new(true),
             repo_cache: Mutex::new(HashMap::new()),
+            busy: Mutex::new(HashSet::new()),
+            probe_cache: Mutex::new(HashMap::new()),
+            #[cfg(feature = "test-clock")]
+            faults: Mutex::new(HashMap::new()),
             emitter: Mutex::new(Some(emitter)),
             shutting_down: AtomicBool::new(false),
         });
@@ -263,6 +296,7 @@ impl AppCore {
             inner,
             #[cfg(feature = "test-clock")]
             driver,
+            _instance_lock: instance_lock,
         })
     }
 
@@ -322,13 +356,27 @@ impl AppCore {
         for handle in handles {
             let (ack, done) = tokio::sync::oneshot::channel();
             if handle.tx.send(SessionMsg::Abort { ack }).is_ok() {
-                let _ = done.await;
+                let _ = tokio::time::timeout(crate::session::REPLY_TIMEOUT * 2, done).await;
+            }
+            // A task that did not answer (stuck, or gone) still must not leave a process.
+            if let Some(pty) = handle.pty.get() {
+                let pty = Arc::clone(pty);
+                let _ = tokio::task::spawn_blocking(move || {
+                    switchyard_platform::process::terminate(&pty, std::time::Duration::ZERO)
+                })
+                .await;
             }
         }
         lock(&self.inner.sessions).clear();
         if let Some(emitter) = lock(&self.inner.emitter).take() {
             emitter.abort();
         }
+    }
+
+    /// Arms a failure for the card's session task (additive test seam; see [`TestFault`]).
+    #[cfg(feature = "test-clock")]
+    pub fn inject_fault_for_test(&self, card_id: &str, fault: TestFault) {
+        lock(&self.inner.faults).insert(card_id.to_string(), fault);
     }
 
     /// Relay deliveries for this card, for the end-to-end harness (`fake-cli.md` section 7).
@@ -389,99 +437,134 @@ impl Inner {
         for row in rows {
             let mut machine = SessionMachine::restore(&row.status, config);
             if row.status.state.is_live() {
-                let at = self.now();
-                let out = machine.step(MachineInput {
-                    at,
-                    event: MachineEvent::ProcessLost,
-                });
-                let launch_id = self.db(|s| match &row.current_session_id {
-                    Some(id) => Ok(s.launches(id)?.last().map(|l| l.record.id.clone())),
-                    None => Ok(None),
-                })?;
-                self.db(|s| {
-                    s.in_transaction(|s| {
-                        if let (Some(session_id), Some(launch_id)) =
-                            (&row.current_session_id, &launch_id)
-                        {
-                            s.session_event_insert(&NewSessionEvent {
-                                session_id,
-                                launch_id,
-                                at,
-                                source: CauseSource::Process,
-                                event: &MachineEvent::ProcessLost,
-                                disposition: out.disposition,
-                                state_before: out.previous,
-                                state_after: out.status.state,
-                                row_id: out.row,
-                            })?;
-                            if let Some(exit) = &out.status.exit {
-                                s.launch_finish(launch_id, exit, ExitOutcome::Ended)?;
-                            }
-                            s.session_set_ended(session_id, at)?;
-                        }
-                        s.card_write_status(&row.id, &out.status)
-                    })
-                })?;
-                self.hub.insert(&row.id, Live::new(out.status.clone()));
-                lost.push(Lost {
-                    card_id: row.id.clone(),
-                    session_id: row.current_session_id.clone(),
-                    launch_id,
-                    out,
-                    at,
-                });
+                let one = self.process_lost(&row, &mut machine)?;
+                self.hub.insert(&row.id, Live::new(one.out.status.clone()));
+                lost.push(one);
             } else {
                 self.hub.insert(&row.id, Live::new(row.status.clone()));
             }
             lock(&self.machines).insert(row.id.clone(), machine);
         }
-        // The events of the restore: the status change and the exit, as for any other exit.
-        for Lost {
+        for one in lost {
+            self.publish_lost(one);
+        }
+        Ok(())
+    }
+
+    /// Feeds `processLost` to a card whose process is gone, and persists the result.
+    fn process_lost(
+        &self,
+        row: &switchyard_store::CardRow,
+        machine: &mut SessionMachine,
+    ) -> Result<Lost, CoreError> {
+        let at = self.now();
+        let out = machine.step(MachineInput {
+            at,
+            event: MachineEvent::ProcessLost,
+        });
+        let launch_id = self.db(|s| match &row.current_session_id {
+            Some(id) => Ok(s.launches(id)?.last().map(|l| l.record.id.clone())),
+            None => Ok(None),
+        })?;
+        self.db(|s| {
+            s.in_transaction(|s| {
+                if let (Some(session_id), Some(launch_id)) = (&row.current_session_id, &launch_id) {
+                    s.session_event_insert(&NewSessionEvent {
+                        session_id,
+                        launch_id,
+                        at,
+                        source: CauseSource::Process,
+                        event: &MachineEvent::ProcessLost,
+                        disposition: out.disposition,
+                        state_before: out.previous,
+                        state_after: out.status.state,
+                        row_id: out.row,
+                    })?;
+                    if let Some(exit) = &out.status.exit {
+                        s.launch_finish(launch_id, exit, ExitOutcome::Ended)?;
+                    }
+                    s.session_set_ended(session_id, at)?;
+                }
+                s.card_write_status(&row.id, &out.status)
+            })
+        })?;
+        Ok(Lost {
+            card_id: row.id.clone(),
+            session_id: row.current_session_id.clone(),
+            launch_id,
+            out,
+            at,
+        })
+    }
+
+    /// The events of a lost card: the status change and the exit, as for any other exit.
+    fn publish_lost(&self, lost: Lost) {
+        let Lost {
             card_id,
             session_id,
             launch_id,
             out,
             at,
-        } in lost
-        {
-            let (session_id, launch_id) = (
-                session_id.unwrap_or_default(),
-                launch_id.unwrap_or_default(),
-            );
-            let flags = self.flags_for(&card_id, SessionState::Ended);
-            self.hub.publish(|p| {
-                let seq = p.emit(|seq| {
-                    CoreEvent::CardStatus(CardStatusEvent {
+        } = lost;
+        let (session_id, launch_id) = (
+            session_id.unwrap_or_default(),
+            launch_id.unwrap_or_default(),
+        );
+        let flags = self.flags_for(&card_id, SessionState::Ended);
+        self.hub.publish(|p| {
+            if let Some(live) = p.live(&card_id) {
+                live.status = out.status.clone();
+            }
+            let seq = p.emit(|seq| {
+                CoreEvent::CardStatus(CardStatusEvent {
+                    seq,
+                    card_id: card_id.clone(),
+                    session_id: session_id.clone(),
+                    launch_id: launch_id.clone(),
+                    previous_state: out.previous,
+                    status: out.status.clone(),
+                    cause: StatusCause {
+                        event: MachineEventType::ProcessLost,
+                        source: CauseSource::Process,
+                    },
+                    at,
+                })
+            });
+            p.touch(&card_id, seq);
+            if let Some(exit) = out.status.exit.clone() {
+                p.emit(|seq| {
+                    CoreEvent::SessionExited(SessionExitedEvent {
                         seq,
                         card_id: card_id.clone(),
                         session_id: session_id.clone(),
                         launch_id: launch_id.clone(),
-                        previous_state: out.previous,
-                        status: out.status.clone(),
-                        cause: StatusCause {
-                            event: MachineEventType::ProcessLost,
-                            source: CauseSource::Process,
-                        },
-                        at,
+                        outcome: ExitOutcome::Ended,
+                        exit,
+                        resumable: flags.0,
+                        restartable: flags.1,
                     })
                 });
-                p.touch(&card_id, seq);
-                if let Some(exit) = out.status.exit.clone() {
-                    p.emit(|seq| {
-                        CoreEvent::SessionExited(SessionExitedEvent {
-                            seq,
-                            card_id: card_id.clone(),
-                            session_id: session_id.clone(),
-                            launch_id: launch_id.clone(),
-                            outcome: ExitOutcome::Ended,
-                            exit,
-                            resumable: flags.0,
-                            restartable: flags.1,
-                        })
-                    });
-                }
-            });
+            }
+        });
+    }
+
+    /// The last resort of a failed session task: the card's process is gone and its machine
+    /// with it, so the card gets `processLost` from its last known status, if it was live.
+    pub(crate) fn lose_card(&self, card_id: &str) {
+        let Ok(Some(row)) = self.db(|s| s.card_get(card_id)) else {
+            return;
+        };
+        let status = self
+            .hub
+            .read_card(card_id)
+            .map_or_else(|| row.status.clone(), |live| live.status);
+        if !status.state.is_live() {
+            return;
         }
-        Ok(())
+        let mut machine = SessionMachine::restore(&status, machine_config(&self.settings_now()));
+        if let Ok(lost) = self.process_lost(&row, &mut machine) {
+            lock(&self.machines).insert(card_id.to_string(), machine);
+            self.publish_lost(lost);
+        }
     }
 }

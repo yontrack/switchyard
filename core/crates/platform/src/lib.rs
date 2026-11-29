@@ -12,6 +12,7 @@
 //! contains argv, environment values or terminal bytes.
 
 pub mod env;
+pub mod lock;
 pub mod paths;
 pub mod process;
 pub mod pty;
@@ -43,6 +44,9 @@ pub enum PlatformError {
     /// A path or name is not acceptable (empty, not a single component, and so on).
     #[error("invalid argument: {0}")]
     InvalidArgument(&'static str),
+    /// Another process holds the lock of this data directory (`lock::lock_instance`).
+    #[error("another instance is using this data directory")]
+    AlreadyRunning,
     /// A string cannot be quoted safely for the target shell.
     #[error("cannot quote argument for the shell: {0}")]
     Unquotable(&'static str),

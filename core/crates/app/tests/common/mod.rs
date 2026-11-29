@@ -4,6 +4,8 @@
 //! No test here uses the real per-user data directory, the owner's home or the real `claude`.
 #![allow(dead_code)]
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -196,6 +198,12 @@ pub struct ScriptedAdapter {
     pub registered: Arc<Mutex<std::collections::HashMap<String, Registered>>>,
     pub version: Mutex<String>,
     pub available: Mutex<bool>,
+    /// How many times `probe` ran (the core caches the probe).
+    pub probe_calls: std::sync::atomic::AtomicUsize,
+    /// The program the probe reports; a file of the test's own to change its mtime.
+    pub probe_program: Mutex<PathBuf>,
+    /// The probe finds no readable version.
+    pub version_unreadable: Mutex<bool>,
     /// The arguments of the last launch request, for assertions: (kind, model, mode, cwd, dirs).
     pub last_request: Mutex<Option<String>>,
 }
@@ -207,6 +215,9 @@ impl ScriptedAdapter {
             registered: Arc::default(),
             version: Mutex::new("2.1.300".to_string()),
             available: Mutex::new(true),
+            probe_calls: std::sync::atomic::AtomicUsize::new(0),
+            probe_program: Mutex::new(PathBuf::from("/bin/sh")),
+            version_unreadable: Mutex::new(false),
             last_request: Mutex::new(None),
         })
     }
@@ -324,15 +335,18 @@ impl AgentAdapter for ScriptedAdapter {
     }
 
     fn probe(&self, _ctx: &ProbeContext) -> AgentProbe {
+        self.probe_calls
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let version = self.version.lock().unwrap().clone();
-        let tested = version.starts_with("2.1.");
+        let unreadable = *self.version_unreadable.lock().unwrap();
+        let tested = version.starts_with("2.1.") && !unreadable;
         AgentProbe {
             program: self
                 .available
                 .lock()
                 .unwrap()
-                .then(|| PathBuf::from("/bin/sh")),
-            version: Some(version),
+                .then(|| self.probe_program.lock().unwrap().clone()),
+            version: (!unreadable).then_some(version),
             version_tested: tested,
             tested_range: Some("2.1.273 – 2.1.326".to_string()),
         }
@@ -682,4 +696,38 @@ pub fn init_repo(dir: &Path) {
     std::fs::write(dir.join("a.txt"), "a").unwrap();
     sh(dir, &["add", "."]);
     sh(dir, &["commit", "-q", "-m", "first"]);
+}
+
+// ---- reading the child's pid from its terminal ---------------------------------------------
+
+/// Everything the frames carried (snapshot and output), decoded.
+pub fn terminal_text(log: &FrameLog) -> String {
+    let mut text = String::new();
+    for frame in log.frames() {
+        let data = match frame {
+            TerminalFrame::Snapshot { data, .. } | TerminalFrame::Output { data, .. } => data,
+            _ => continue,
+        };
+        text.push_str(&String::from_utf8_lossy(&STANDARD.decode(data).unwrap()));
+    }
+    text
+}
+
+pub fn pid_of(text: &str) -> Option<u32> {
+    let rest = text.split("pid=").nth(1)?;
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    // The line must be complete, or the number may be cut.
+    if rest[digits.len()..].starts_with(' ') {
+        digits.parse().ok()
+    } else {
+        None
+    }
+}
+
+pub fn alive(pid: u32) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }

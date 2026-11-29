@@ -1,7 +1,6 @@
 //! Starting, resuming, stopping and quitting sessions (`commands.md` sections 4.1 and 4.7).
 
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -21,14 +20,81 @@ use switchyard_state::{CardNotice, SessionMachine, SessionState, StopRequester};
 use switchyard_store::{
     CardRow, DirectoryRow, NewLaunch, NewSession, NewSessionDirectory, SessionRow,
 };
-use tokio::sync::mpsc::unbounded_channel;
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::sync::{oneshot, watch};
 
+use super::io::{OutputBudget, PtyWriter, pump_output};
 use super::task::{TaskInit, run};
 use super::{SessionHandle, SessionMsg};
 use crate::config::AgentPolicy;
-use crate::error::{err, invalid, not_found};
-use crate::inner::{Inner, lock, machine_config, new_id, random_hex};
+use crate::error::{err, internal, invalid, not_found};
+use crate::inner::{CachedProbe, Inner, ProbeKey, lock, machine_config, new_id, random_hex};
+
+/// `session_stop` waits this long for the task to take the stop before it stops the process
+/// itself.
+const STOP_REPLY_TIMEOUT: Duration = Duration::from_secs(2);
+/// The whole of `app_quit`'s stop (`commands.md` section 4.1).
+const QUIT_TIMEOUT: Duration = Duration::from_secs(6);
+/// How long a start waits for the task to take over the new process.
+const READY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// A start that has been accepted: the card counts as live from here, so a second start, a
+/// delete or a worktree removal is refused while the first one runs its steps. Dropped without
+/// [`Reservation::commit`], the entry goes away.
+pub(crate) struct Reservation {
+    inner: Arc<Inner>,
+    card_id: String,
+    handle: Arc<SessionHandle>,
+    rx: Option<UnboundedReceiver<SessionMsg>>,
+    done_tx: Option<watch::Sender<bool>>,
+    /// The task owns the entry now and removes it itself when the session ends.
+    committed: bool,
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.inner
+                .remove_session(&self.card_id, &self.handle.launch_id);
+        }
+    }
+}
+
+impl Inner {
+    /// `invalidState` if the card already has a session entry.
+    pub(crate) fn reserve(self: &Arc<Self>, card_id: &str) -> Result<Reservation, CoreError> {
+        let (tx, rx) = unbounded_channel();
+        let (done_tx, done_rx) = watch::channel(false);
+        let handle = Arc::new(SessionHandle {
+            launch_id: new_id(),
+            tx,
+            done: done_rx,
+            join: std::sync::Mutex::new(None),
+            pty: std::sync::OnceLock::new(),
+            writer: std::sync::OnceLock::new(),
+            input_seen: std::sync::atomic::AtomicBool::new(false),
+            output: Arc::new(OutputBudget::default()),
+        });
+        {
+            let mut sessions = lock(&self.sessions);
+            if sessions.contains_key(card_id) {
+                return Err(err(
+                    ErrorCode::InvalidState,
+                    "the card already has a live process",
+                ));
+            }
+            sessions.insert(card_id.to_string(), Arc::clone(&handle));
+        }
+        Ok(Reservation {
+            inner: Arc::clone(self),
+            card_id: card_id.to_string(),
+            handle,
+            rx: Some(rx),
+            done_tx: Some(done_tx),
+            committed: false,
+        })
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LaunchKind {
@@ -136,15 +202,46 @@ impl Inner {
         generic_program: Option<PathBuf>,
     ) -> AgentProbe {
         let ctx = self.probe_context(kind, generic_program);
+        let key = ProbeKey {
+            kind,
+            configured: ctx.override_program.clone(),
+        };
         let adapter = Arc::clone(self.adapter(kind));
-        tokio::task::spawn_blocking(move || adapter.probe(&ctx))
-            .await
-            .unwrap_or(AgentProbe {
-                program: None,
-                version: None,
-                version_tested: false,
-                tested_range: None,
-            })
+        let this = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            // A probe runs `--version`: once per program for the run, while the file is
+            // unchanged. The key holds what the settings or the card point at, so changing
+            // `claudePath` (or the generic command) probes again; the file's modification time
+            // and size catch an upgrade in place. A probe that found no program or no
+            // readable version is not kept: the user may install or fix it.
+            if let Some(hit) = lock(&this.probe_cache).get(&key)
+                && fingerprint(hit.probe.program.as_deref()) == hit.fingerprint
+                && hit.fingerprint.is_some()
+            {
+                return hit.probe.clone();
+            }
+            let probe = adapter.probe(&ctx);
+            let keep = probe.program.is_some()
+                && (probe.version.is_some() || probe.tested_range.is_none());
+            if keep {
+                let fingerprint = fingerprint(probe.program.as_deref());
+                lock(&this.probe_cache).insert(
+                    key,
+                    CachedProbe {
+                        probe: probe.clone(),
+                        fingerprint,
+                    },
+                );
+            }
+            probe
+        })
+        .await
+        .unwrap_or(AgentProbe {
+            program: None,
+            version: None,
+            version_tested: false,
+            tested_range: None,
+        })
     }
 
     // ---- start and resume ---------------------------------------------------------------
@@ -178,6 +275,9 @@ impl Inner {
                 "the card already has a live process",
             ));
         }
+        // From here the card counts as live: a second `session_start` of it gets
+        // `invalidState` instead of running the steps below at the same time.
+        let reservation = self.reserve(&card.id)?;
         if state != SessionState::Draft && !self.flags_for(&card.id, state).1 {
             return Err(err(ErrorCode::InvalidState, "the card cannot be started"));
         }
@@ -275,7 +375,7 @@ impl Inner {
             size,
             card,
         };
-        self.launch(plan).await
+        self.launch(plan, reservation).await
     }
 
     pub(crate) async fn session_resume_impl(
@@ -291,6 +391,7 @@ impl Inner {
                 "the card is not ended or failed",
             ));
         }
+        let reservation = self.reserve(&card.id)?;
         if !self.flags_for(&card.id, state).0 {
             return Err(err(
                 ErrorCode::NotResumable,
@@ -346,7 +447,7 @@ impl Inner {
             size,
             card,
         };
-        self.launch(plan).await
+        self.launch(plan, reservation).await
     }
 
     fn check_directories_exist(&self, dirs: &[DirectoryRow]) -> Result<(), CoreError> {
@@ -376,35 +477,43 @@ impl Inner {
     }
 
     /// Steps 3 to 6 of `session_start`, and the same without step 3 for a resume.
-    async fn launch(self: &Arc<Self>, plan: LaunchPlan) -> Result<SessionStartResult, CoreError> {
+    async fn launch(
+        self: &Arc<Self>,
+        plan: LaunchPlan,
+        mut reservation: Reservation,
+    ) -> Result<SessionStartResult, CoreError> {
         let card_id = plan.card.id.clone();
-        let launch_id = new_id();
-        let (tx, rx) = unbounded_channel();
-        let (done_tx, done_rx) = watch::channel(false);
-        let handle = Arc::new(SessionHandle {
-            launch_id: launch_id.clone(),
-            tx: tx.clone(),
-            done: done_rx,
-            join: std::sync::Mutex::new(None),
+        let handle = Arc::clone(&reservation.handle);
+        let launch_id = handle.launch_id.clone();
+        let (Some(rx), Some(done_tx)) = (reservation.rx.take(), reservation.done_tx.take()) else {
+            return Err(internal("the launch was already taken over"));
+        };
+        // Run on a task of its own, so a panic in a step (the adapter's launch code, say)
+        // comes back as an error here and the reservation is released below.
+        let this = Arc::clone(self);
+        let tx = handle.tx.clone();
+        let (launch, handle_for_task) = (launch_id.clone(), Arc::clone(&handle));
+        let worker = tokio::spawn(async move {
+            this.launch_registered(&plan, &launch, tx, rx, done_tx, &handle_for_task)
+                .await
         });
-        {
-            let mut sessions = lock(&self.sessions);
-            if sessions.contains_key(&card_id) {
-                return Err(err(
-                    ErrorCode::InvalidState,
-                    "the card already has a live process",
-                ));
-            }
-            sessions.insert(card_id.clone(), Arc::clone(&handle));
-        }
-        let result = self
-            .launch_registered(&plan, &launch_id, tx, rx, done_tx, &handle)
-            .await;
+        let result = match worker.await {
+            Ok(result) => result,
+            Err(_) => Err(internal("the launch failed")),
+        };
         if result.is_err() {
-            lock(&self.sessions).remove(&card_id);
+            // A process that was already spawned must not outlive the failed start.
+            if let Some(pty) = handle.pty.get() {
+                let pty = Arc::clone(pty);
+                let _ =
+                    tokio::task::spawn_blocking(move || terminate(&pty, Duration::from_secs(1)))
+                        .await;
+            }
+            self.remove_session(&card_id, &launch_id);
             self.registry.unregister(&card_id, &launch_id);
             let _ = std::fs::remove_dir_all(self.data.runtime_dir(&launch_id));
         }
+        reservation.committed = result.is_ok();
         result
     }
 
@@ -549,8 +658,26 @@ impl Inner {
         };
         lock(&self.meta).remove(card_id);
 
+        // The process can now be stopped without the task (`session_stop`, `app_quit`).
+        let _ = handle.pty.set(Arc::clone(&pty));
+        match PtyWriter::spawn(Arc::clone(&pty)) {
+            Ok(writer) => {
+                let _ = handle.writer.set(writer);
+            }
+            Err(_) => {
+                let doomed = Arc::clone(&pty);
+                let _ =
+                    tokio::task::spawn_blocking(move || terminate(&doomed, Duration::from_secs(1)))
+                        .await;
+                let _ = plan.adapter.cleanup(&spec);
+                return Err(err(
+                    ErrorCode::SpawnFailed,
+                    "the input thread could not be started",
+                ));
+            }
+        }
         let session = plan.adapter.open_session(&request, &spec);
-        spawn_pty_threads(&pty, &tx);
+        spawn_pty_threads(&pty, &tx, &handle.output);
 
         let machine = lock(&self.machines).remove(card_id).unwrap_or_else(|| {
             let status = self
@@ -577,6 +704,7 @@ impl Inner {
             initial_prompt: plan.prompt.is_some(),
             hooks_expected: hooks,
             tx,
+            handle: Arc::clone(handle),
             done: done_tx,
             processed,
             ready: ready_tx,
@@ -584,17 +712,29 @@ impl Inner {
         };
         let join = tokio::spawn(run(init, rx));
         *lock(&handle.join) = Some(join);
-        let status = ready_rx
-            .await
-            .map_err(|_| crate::error::internal("the session task ended while starting"))?;
+        let status = match tokio::time::timeout(READY_TIMEOUT, ready_rx).await {
+            Ok(Ok(status)) => status,
+            Ok(Err(_)) => {
+                return Err(internal("the session task ended while starting"));
+            }
+            Err(_) => {
+                return Err(internal("the session task did not start in time"));
+            }
+        };
 
         // Core notices: an untested CLI version, then the shared working directory rule.
         let mut warnings: Vec<CardNotice> = Vec::new();
-        if let (Some(found), Some(range)) = (&plan.probe.version, &plan.probe.tested_range)
+        // Also when the version could not be parsed (`adapter.md` section 5.2): `found` is
+        // then "unknown". An adapter without a tested range (Generic) never raises it.
+        if let Some(range) = &plan.probe.tested_range
             && !plan.probe.version_tested
         {
             warnings.push(CardNotice::CliVersionUntested {
-                found: found.clone(),
+                found: plan
+                    .probe
+                    .version
+                    .clone()
+                    .unwrap_or_else(|| "unknown".to_string()),
                 tested_range: range.clone(),
             });
         }
@@ -633,6 +773,9 @@ impl Inner {
 
     // ---- stop, quit ---------------------------------------------------------------------
 
+    /// `session_stop`. The task takes the stop (the machine step, then the platform's stop
+    /// sequence). If it does not answer, the process is stopped from here: a stop must work
+    /// when the task is stuck.
     pub(crate) async fn stop_impl(
         &self,
         card_id: &str,
@@ -642,31 +785,29 @@ impl Inner {
             .get(card_id)
             .cloned()
             .ok_or_else(|| err(ErrorCode::SessionNotLive, "the card has no live process"))?;
-        let (reply, answer) = oneshot::channel();
-        handle
-            .tx
-            .send(SessionMsg::Stop { by, reply })
-            .map_err(|_| err(ErrorCode::SessionNotLive, "the card has no live process"))?;
-        let _ = answer.await;
+        if handle.pty.get().is_none() {
+            return Err(err(
+                ErrorCode::InvalidState,
+                "the process is still starting",
+            ));
+        }
+        if !ask_to_stop(&handle, by, STOP_REPLY_TIMEOUT).await {
+            force_terminate(&handle, Duration::from_secs(2)).await;
+        }
         Ok(())
     }
 
     /// Feeds `stopRequested{appQuit}` to every live session and waits for them, 6 s in total
-    /// (`commands.md` section 4.1).
+    /// (`commands.md` section 4.1). A task that does not answer gets its process stopped
+    /// directly, and a process that outlives its grace is killed before the 6 s are over.
     pub(crate) async fn stop_all(&self, by: StopRequester) {
         let handles: Vec<Arc<SessionHandle>> = lock(&self.sessions).values().cloned().collect();
-        let mut waits = Vec::new();
-        for handle in &handles {
-            let (reply, answer) = oneshot::channel();
-            if handle.tx.send(SessionMsg::Stop { by, reply }).is_ok() {
-                let _ = answer.await;
-            }
-            let mut done = handle.done.clone();
-            waits.push(async move {
-                let _ = done.wait_for(|d| *d).await;
-            });
+        let deadline = tokio::time::Instant::now() + QUIT_TIMEOUT;
+        let mut set = tokio::task::JoinSet::new();
+        for handle in handles {
+            set.spawn(stop_and_wait(handle, by, deadline));
         }
-        let _ = tokio::time::timeout(Duration::from_secs(6), futures_join(waits)).await;
+        while set.join_next().await.is_some() {}
     }
 
     pub(crate) fn session_handle(&self, card_id: &str) -> Result<Arc<SessionHandle>, CoreError> {
@@ -739,6 +880,12 @@ impl Inner {
     }
 }
 
+/// Modification time and size of the program file.
+fn fingerprint(program: Option<&Path>) -> Option<(std::time::SystemTime, u64)> {
+    let meta = std::fs::metadata(program?).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
 fn spawn_error(error: &switchyard_platform::PlatformError) -> CoreError {
     use switchyard_platform::PlatformError as P;
     match error {
@@ -754,29 +901,68 @@ fn spawn_error(error: &switchyard_platform::PlatformError) -> CoreError {
     }
 }
 
-/// The reader thread (never blocks on the UI: the channel is unbounded) and the reaper thread.
+/// Sends the stop to the task and waits for it to take it, at most `wait`.
+async fn ask_to_stop(handle: &SessionHandle, by: StopRequester, wait: Duration) -> bool {
+    let (reply, answer) = oneshot::channel();
+    if handle.tx.send(SessionMsg::Stop { by, reply }).is_err() {
+        return false;
+    }
+    matches!(tokio::time::timeout(wait, answer).await, Ok(Ok(())))
+}
+
+/// Stops the process group from here, whatever the task is doing. SIGTERM, then SIGKILL after
+/// `grace`; bounded, and the card's exit is recorded by the task if it ever recovers.
+async fn force_terminate(handle: &SessionHandle, grace: Duration) {
+    let Some(pty) = handle.pty.get() else {
+        return;
+    };
+    let pty = Arc::clone(pty);
+    let stopping = tokio::task::spawn_blocking(move || terminate(&pty, grace));
+    let _ = tokio::time::timeout(grace + Duration::from_secs(6), stopping).await;
+}
+
+/// One session of `stop_all`: ask, fall back to a direct stop, wait for the task to record
+/// the exit, and kill at once what is still running when the time is nearly up.
+async fn stop_and_wait(
+    handle: Arc<SessionHandle>,
+    by: StopRequester,
+    deadline: tokio::time::Instant,
+) {
+    let wait =
+        STOP_REPLY_TIMEOUT.min(deadline.saturating_duration_since(tokio::time::Instant::now()));
+    if !ask_to_stop(&handle, by, wait).await {
+        force_terminate(&handle, Duration::from_secs(1)).await;
+    }
+    let mut done = handle.done.clone();
+    let soft = deadline - Duration::from_millis(500);
+    if tokio::time::timeout_at(soft, done.wait_for(|d| *d))
+        .await
+        .is_err()
+    {
+        force_terminate(&handle, Duration::ZERO).await;
+        let _ = tokio::time::timeout_at(deadline, done.wait_for(|d| *d)).await;
+    }
+}
+
+/// The reader thread (it waits when the task is a megabyte behind, so output never piles up
+/// without bound) and the reaper thread.
 fn spawn_pty_threads(
     pty: &Arc<switchyard_platform::pty::PtySession>,
     tx: &tokio::sync::mpsc::UnboundedSender<SessionMsg>,
+    budget: &Arc<OutputBudget>,
 ) {
-    if let Some(mut reader) = pty.take_reader() {
+    if let Some(reader) = pty.take_reader() {
         let tx = tx.clone();
+        let budget = Arc::clone(budget);
         let _ = std::thread::Builder::new()
             .name("pty-reader".into())
             .spawn(move || {
-                let mut buf = vec![0u8; 16 * 1024];
-                loop {
-                    match reader.read(&mut buf) {
-                        Ok(0) => break,
-                        Ok(n) => {
-                            if tx.send(SessionMsg::Pty(buf[..n].to_vec())).is_err() {
-                                return;
-                            }
-                        }
-                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-                        Err(_) => break,
-                    }
-                }
+                pump_output(
+                    reader,
+                    &budget,
+                    |bytes| tx.send(SessionMsg::Pty(bytes)).is_ok(),
+                    || tx.is_closed(),
+                );
                 let _ = tx.send(SessionMsg::PtyEof);
             });
     }
@@ -788,11 +974,4 @@ fn spawn_pty_threads(
             let info = pty.wait();
             let _ = tx.send(SessionMsg::ChildExited(info));
         });
-}
-
-/// Awaits all the futures, without a dependency on `futures`.
-async fn futures_join<F: std::future::Future<Output = ()>>(futures: Vec<F>) {
-    for future in futures {
-        future.await;
-    }
 }

@@ -39,9 +39,24 @@ impl Inner {
 
     /// `session_start` step 3: every `newWorktree` directory gets its worktree, created or
     /// recreated at its old path (without `recreateBranch`). Existing ones are reused.
+    ///
+    /// The card is already reserved (counts as live) when this runs, so a removal that is
+    /// checking `worktreeInUse` sees it, and a removal that has already begun is seen here:
+    /// `worktreeInUse`. A creation of the same directory in progress is `invalidState`.
     pub(crate) fn ensure_worktrees_for_start(&self, card_id: &str) -> Result<(), CoreError> {
         let dirs = self.db(|s| s.card_directories(card_id))?;
         for dir in dirs.iter().filter(|d| d.mode == DirectoryMode::NewWorktree) {
+            let _creating = self
+                .busy_guard(format!("dir:{}", dir.id))
+                .ok_or_else(|| err(ErrorCode::InvalidState, "the worktree is being created"))?;
+            if let Some(id) = &dir.worktree_id
+                && self.is_busy(&format!("wt:{id}"))
+            {
+                return Err(err(
+                    ErrorCode::WorktreeInUse,
+                    "the worktree is being removed",
+                ));
+            }
             let existing = match &dir.worktree_id {
                 Some(id) => self.db(|s| s.worktree_get(id))?,
                 None => None,
@@ -185,6 +200,11 @@ impl Inner {
                 "the directory is not a new-worktree directory",
             ));
         }
+        // One creation of a directory's worktree at a time, whoever asks (this command or a
+        // start of the card).
+        let _creating = self
+            .busy_guard(format!("dir:{}", dir.id))
+            .ok_or_else(|| err(ErrorCode::InvalidState, "the worktree is being created"))?;
         let existing = match &dir.worktree_id {
             Some(id) => self.db(|s| s.worktree_get(id))?,
             None => None,
@@ -370,7 +390,12 @@ impl Inner {
         if row.removed_at.is_some() {
             return Ok(());
         }
-        // (3) in use by a card with a live process; checked before any token is touched.
+        // (3) in use by a card with a live process; checked before any token is touched. The
+        // worktree is marked busy first and the sessions read after, while a start reserves
+        // its card first and reads the mark after: one of the two always sees the other.
+        let _removing = self
+            .busy_guard(format!("wt:{}", row.id))
+            .ok_or_else(|| err(ErrorCode::InvalidState, "the worktree is being removed"))?;
         let users = self.db(|s| s.worktree_users(&row.id))?;
         if users.iter().any(|card| self.is_live(card)) {
             return Err(err(

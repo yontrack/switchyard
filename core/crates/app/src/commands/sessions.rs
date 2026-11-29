@@ -2,6 +2,7 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use std::sync::atomic::Ordering;
 use switchyard_model::{
     AppQuitRequest, CardDirectory, ConfirmationKind, CoreError, DirectoryInfo,
     DirectoryInspectRequest, ErrorCode, ErrorDetails, SessionHistoryRequest, SessionMetadata,
@@ -12,12 +13,12 @@ use switchyard_model::{
     WorktreeStatus, WorktreeStatusRequest,
 };
 use switchyard_state::StopRequester;
-use tokio::sync::oneshot;
 
 use crate::core::AppCore;
 use crate::error::{err, invalid, not_found};
 use crate::events::FrameSink;
 use crate::inner::lock;
+use crate::session::io::InputRefused;
 use crate::session::{SessionMsg, meta, pty_size};
 
 impl AppCore {
@@ -75,24 +76,32 @@ impl AppCore {
             .decode(req.data.as_bytes())
             .map_err(|_| invalid("data", "not valid base64"))?;
         let handle = self.inner.session_handle(&req.card_id)?;
-        handle
-            .tx
-            .send(SessionMsg::Write(bytes))
-            .map_err(|_| err(ErrorCode::SessionNotLive, "the card has no live process"))
+        // Not through the session task: a write to a child that does not read would block it.
+        let writer = handle
+            .writer
+            .get()
+            .ok_or_else(|| err(ErrorCode::InvalidState, "the process is still starting"))?;
+        writer.enqueue(bytes).map_err(|refused| match refused {
+            InputRefused::Full => err(
+                ErrorCode::InvalidState,
+                "the process is not reading its input",
+            ),
+            InputRefused::Closed => err(ErrorCode::SessionNotLive, "the card has no live process"),
+        })?;
+        // The task learns of the input, once at a time however fast the keys come.
+        if !handle.input_seen.swap(true, Ordering::SeqCst) {
+            let _ = handle.tx.send(SessionMsg::InputSeen);
+        }
+        Ok(())
     }
 
     /// `session_resize`.
     pub async fn session_resize(&self, req: SessionResizeRequest) -> Result<(), CoreError> {
         let size = pty_size(req.cols, req.rows)?;
         let handle = self.inner.session_handle(&req.card_id)?;
-        let (reply, answer) = oneshot::channel();
         handle
-            .tx
-            .send(SessionMsg::Resize { size, reply })
-            .map_err(|_| err(ErrorCode::SessionNotLive, "the card has no live process"))?;
-        answer
-            .await
-            .map_err(|_| err(ErrorCode::SessionNotLive, "the card has no live process"))?
+            .ask(|reply| SessionMsg::Resize { size, reply })
+            .await?
     }
 
     /// `session_metadata`: null if the card never started.
@@ -154,18 +163,13 @@ impl AppCore {
     ) -> Result<TerminalAttachResult, CoreError> {
         let size = pty_size(req.cols, req.rows)?;
         let handle = self.inner.session_handle(&req.card_id)?;
-        let (reply, answer) = oneshot::channel();
         handle
-            .tx
-            .send(SessionMsg::Attach {
+            .ask(|reply| SessionMsg::Attach {
                 size,
                 sink: on_frame,
                 reply,
             })
-            .map_err(|_| err(ErrorCode::SessionNotLive, "the card has no live process"))?;
-        answer
-            .await
-            .map_err(|_| err(ErrorCode::SessionNotLive, "the card has no live process"))?
+            .await?
     }
 
     /// `terminal_detach`: idempotent; never stops the session.

@@ -1,6 +1,6 @@
 //! The shared state of an `AppCore`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
@@ -71,8 +71,42 @@ pub(crate) struct Inner {
     pub focus: Mutex<FocusState>,
     pub window_focused: AtomicBool,
     pub repo_cache: Mutex<HashMap<String, (Instant, Option<String>)>>,
+    /// Worktree operations in progress, by `dir:<directory id>` or `wt:<worktree id>`: the
+    /// second caller of a conflicting operation is refused cleanly (see [`Inner::busy_guard`]).
+    pub busy: Mutex<HashSet<String>>,
+    /// `--version` probes by agent and configured program, valid while the program file is
+    /// unchanged (see `probe_agent`).
+    pub probe_cache: Mutex<HashMap<ProbeKey, CachedProbe>>,
+    #[cfg(feature = "test-clock")]
+    pub faults: Mutex<HashMap<String, crate::core::TestFault>>,
     pub emitter: Mutex<Option<JoinHandle<()>>>,
     pub shutting_down: AtomicBool,
+}
+
+/// What a probe depends on besides the program file: the agent and the program the settings
+/// or the card point at.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct ProbeKey {
+    pub kind: AgentKind,
+    pub configured: Option<PathBuf>,
+}
+
+/// A successful probe and the file it was made on.
+pub(crate) struct CachedProbe {
+    pub probe: switchyard_agent::AgentProbe,
+    pub fingerprint: Option<(std::time::SystemTime, u64)>,
+}
+
+/// Holds an entry of [`Inner::busy`] until dropped.
+pub(crate) struct BusyGuard<'a> {
+    inner: &'a Inner,
+    key: String,
+}
+
+impl Drop for BusyGuard<'_> {
+    fn drop(&mut self) {
+        lock(&self.inner.busy).remove(&self.key);
+    }
 }
 
 pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -132,6 +166,28 @@ impl Inner {
 
     pub fn settings_now(&self) -> Settings {
         lock(&self.settings).clone()
+    }
+
+    /// Marks `key` busy, or `None` if it already is.
+    pub fn busy_guard(&self, key: String) -> Option<BusyGuard<'_>> {
+        lock(&self.busy)
+            .insert(key.clone())
+            .then_some(BusyGuard { inner: self, key })
+    }
+
+    pub fn is_busy(&self, key: &str) -> bool {
+        lock(&self.busy).contains(key)
+    }
+
+    /// Removes the card's session entry if it is still the one of `launch_id`.
+    pub fn remove_session(&self, card_id: &str, launch_id: &str) {
+        let mut sessions = lock(&self.sessions);
+        if sessions
+            .get(card_id)
+            .is_some_and(|h| h.launch_id == launch_id)
+        {
+            sessions.remove(card_id);
+        }
     }
 
     pub fn is_live(&self, card_id: &str) -> bool {

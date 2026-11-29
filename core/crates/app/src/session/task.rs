@@ -5,6 +5,7 @@
 //! persistence (one transaction with the event-log row) and its events (under the one global
 //! hub lock) happen here, in that order, for every input.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -29,9 +30,10 @@ use switchyard_store::{NewCostSnapshot, NewSessionEvent};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::sync::{oneshot, watch};
 
-use super::SessionMsg;
 use super::attach::Attachment;
+use super::io::InputRefused;
 use super::meta::{METADATA_EVENT_INTERVAL, MetaState, STATUS_LINE_COST_INTERVAL_MS, from_state};
+use super::{SessionHandle, SessionMsg};
 use crate::error::err;
 use crate::events::CoreEvent;
 use crate::inner::{Inner, lock, new_id};
@@ -61,6 +63,7 @@ pub(crate) struct TaskInit {
     pub initial_prompt: bool,
     pub hooks_expected: bool,
     pub tx: UnboundedSender<SessionMsg>,
+    pub handle: Arc<SessionHandle>,
     pub done: watch::Sender<bool>,
     pub processed: Arc<AtomicU64>,
     pub ready: oneshot::Sender<SessionStatus>,
@@ -79,6 +82,7 @@ struct Task {
     spec: LaunchSpec,
     pty: Arc<PtySession>,
     tx: UnboundedSender<SessionMsg>,
+    handle: Arc<SessionHandle>,
     screen: ScreenModel,
     attach: Option<Attachment>,
     child_exit: Option<ExitInfo>,
@@ -102,6 +106,8 @@ struct Task {
 enum Flow {
     Continue,
     Stop,
+    /// A step panicked: the task recovers (see [`Task::recover`]) and ends.
+    Panicked,
 }
 
 /// The wire `MachineEventType` of an event, taken from its serialised `type` tag so the two can
@@ -180,6 +186,7 @@ pub(crate) async fn run(init: TaskInit, mut rx: UnboundedReceiver<SessionMsg>) {
         initial_prompt,
         hooks_expected,
         tx,
+        handle,
         done,
         processed,
         ready,
@@ -197,6 +204,7 @@ pub(crate) async fn run(init: TaskInit, mut rx: UnboundedReceiver<SessionMsg>) {
         spec,
         pty,
         tx,
+        handle,
         screen: ScreenModel::new(size.cols, size.rows),
         attach: None,
         child_exit: None,
@@ -216,17 +224,30 @@ pub(crate) async fn run(init: TaskInit, mut rx: UnboundedReceiver<SessionMsg>) {
         last_statusline_snapshot_at: None,
         degraded_marked: false,
     };
+    #[cfg(feature = "test-clock")]
+    task.take_screen_fault();
 
-    // Step 6 of `session_start`: the machine learns the process exists.
-    let at = task.inner.now();
-    task.apply(
-        at,
-        MachineEvent::Launched {
-            resume,
-            initial_prompt,
-            hooks_expected,
-        },
-    );
+    // Step 6 of `session_start`: the machine learns the process exists. A panic here is
+    // contained like any other: the process is stopped, the card ends `failed`, and the start
+    // fails (the `ready` sender is dropped unanswered).
+    let launched = catch_unwind(AssertUnwindSafe(|| {
+        #[cfg(feature = "test-clock")]
+        task.fault_before_ready();
+        let at = task.inner.now();
+        task.apply(
+            at,
+            MachineEvent::Launched {
+                resume,
+                initial_prompt,
+                hooks_expected,
+            },
+        );
+    }));
+    if launched.is_err() {
+        task.recover("before ready").await;
+        let _ = done.send(true);
+        return;
+    }
     let _ = ready.send(task.machine.status());
 
     let mut poll = tokio::time::interval(Duration::from_millis(200));
@@ -236,26 +257,44 @@ pub(crate) async fn run(init: TaskInit, mut rx: UnboundedReceiver<SessionMsg>) {
         let exit_deadline = task.exit_deadline;
         let flow = tokio::select! {
             msg = rx.recv() => match msg {
-                Some(msg) => task.handle(msg).await,
+                Some(SessionMsg::Abort { ack }) => {
+                    task.abort().await;
+                    let _ = ack.send(());
+                    Flow::Stop
+                }
+                Some(msg) => task.guarded(|t| t.handle(msg)),
                 None => Flow::Stop,
             },
-            _ = poll.tick() => {
-                task.poll_once();
+            _ = poll.tick() => task.guarded(|t| {
+                t.poll_once();
                 Flow::Continue
-            }
-            () = sleep_until(flush_at) => {
-                task.flush_attachment();
+            }),
+            () = sleep_until(flush_at) => task.guarded(|t| {
+                t.flush_attachment();
                 Flow::Continue
-            }
+            }),
             () = sleep_until(exit_deadline) => Flow::Continue,
         };
-        if matches!(flow, Flow::Stop) {
-            break;
+        match flow {
+            Flow::Continue => {}
+            Flow::Stop => break,
+            Flow::Panicked => {
+                task.recover("running").await;
+                break;
+            }
         }
         if task.child_exit.is_some()
             && (task.eof || task.exit_deadline.is_some_and(|d| Instant::now() >= d))
         {
-            task.finish();
+            if matches!(
+                task.guarded(|t| {
+                    t.finish();
+                    Flow::Continue
+                }),
+                Flow::Panicked
+            ) {
+                task.recover("finishing").await;
+            }
             break;
         }
     }
@@ -270,7 +309,74 @@ async fn sleep_until(at: Option<Instant>) {
 }
 
 impl Task {
-    async fn handle(&mut self, msg: SessionMsg) -> Flow {
+    /// Runs one step with panics contained: the task is the only owner of the machine and of
+    /// the adapter session, so a panic must not leave the card live for ever with its process
+    /// running. Nothing about the panic but the card is logged.
+    fn guarded(&mut self, step: impl FnOnce(&mut Task) -> Flow) -> Flow {
+        match catch_unwind(AssertUnwindSafe(|| step(self))) {
+            Ok(flow) => flow,
+            Err(_) => {
+                tracing::error!(card = %self.card_id, "a session task step panicked");
+                Flow::Panicked
+            }
+        }
+    }
+
+    /// A task step failed with a panic: stops the process group, feeds the machine the exit
+    /// (`processExited` with no code and no signal: the platform could not classify it, T28d, so
+    /// the card ends `failed` unless a stop was requested), and does the cleanup of a normal
+    /// exit. If even that panics, the minimum is done and the card is handed to the T29 rule.
+    async fn recover(&mut self, phase: &str) {
+        tracing::error!(card = %self.card_id, phase, "recovering a failed session task");
+        let pty = Arc::clone(&self.pty);
+        let _ = tokio::task::spawn_blocking(move || terminate(&pty, Duration::from_secs(2))).await;
+        self.child_exit = Some(ExitInfo {
+            code: None,
+            signal: None,
+        });
+        self.eof = true;
+        let finished = catch_unwind(AssertUnwindSafe(|| {
+            // A panic before the machine learned about the process: it must be live for the
+            // exit to count.
+            if !self.machine.status().state.is_live() {
+                let at = self.inner.now();
+                self.apply(
+                    at,
+                    MachineEvent::Launched {
+                        resume: false,
+                        initial_prompt: false,
+                        hooks_expected: false,
+                    },
+                );
+            }
+            self.finish();
+        }));
+        if finished.is_err() {
+            tracing::error!(card = %self.card_id, "the recovery of a session task panicked");
+            self.emergency_cleanup();
+        }
+    }
+
+    /// The last resort: no machine, no persistence of this launch's steps. The process is
+    /// already stopped; the registry, the timers, the runtime directory and the map are
+    /// cleaned, and the card is handed to the `processLost` rule so it does not stay live.
+    fn emergency_cleanup(&mut self) {
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            let _ = self.adapter.cleanup(&self.spec);
+        }));
+        self.inner
+            .registry
+            .unregister(&self.card_id, &self.launch_id);
+        self.inner.timers.cancel_card(&self.card_id);
+        let _ = std::fs::remove_dir_all(self.inner.data.runtime_dir(&self.launch_id));
+        self.inner.remove_session(&self.card_id, &self.launch_id);
+        self.drop_attachment();
+        self.inner.lose_card(&self.card_id);
+    }
+
+    fn handle(&mut self, msg: SessionMsg) -> Flow {
+        #[cfg(feature = "test-clock")]
+        self.fault_on_message();
         match msg {
             SessionMsg::Pty(bytes) => self.on_pty(&bytes),
             SessionMsg::PtyEof => self.eof = true,
@@ -311,10 +417,10 @@ impl Task {
                 self.stop(by);
                 let _ = reply.send(());
             }
-            SessionMsg::Write(bytes) => {
+            SessionMsg::InputSeen => {
+                // The bytes themselves went to the writer thread from `session_write`.
+                self.handle.input_seen.store(false, Ordering::SeqCst);
                 let at = self.inner.now();
-                // A write error means the child is gone; the exit follows on its own.
-                let _ = self.pty.write_all(&bytes);
                 self.session.on_pty_input(at);
             }
             SessionMsg::Resize { size, reply } => {
@@ -342,8 +448,8 @@ impl Task {
                 }
             }
             SessionMsg::SetConfig(config) => self.machine.set_config(config),
+            // Handled by the loop, which can await.
             SessionMsg::Abort { ack } => {
-                self.abort().await;
                 let _ = ack.send(());
                 return Flow::Stop;
             }
@@ -354,12 +460,19 @@ impl Task {
     // ---- terminal -----------------------------------------------------------------------
 
     fn on_pty(&mut self, bytes: &[u8]) {
+        self.handle.output.release(bytes.len());
         let at = self.inner.now();
         self.session.on_pty_output(bytes.len(), at);
-        // With a view attached xterm.js answers terminal queries; otherwise the core does.
+        // With a view attached xterm.js answers terminal queries; otherwise the core does. The
+        // replies go to the writer thread: a child that does not read must not stop the task.
+        // A reply that does not fit is dropped (a full queue means the child ignores input).
         let replies = self.screen.feed(bytes, self.attach.is_none());
-        for reply in replies {
-            let _ = self.pty.write_all(&reply);
+        if let Some(writer) = self.handle.writer.get() {
+            for reply in replies {
+                if writer.enqueue(reply) == Err(InputRefused::Closed) {
+                    break;
+                }
+            }
         }
         if let Some(a) = self.attach.as_mut()
             && !a.push_output(bytes)
@@ -486,15 +599,10 @@ impl Task {
             .registry
             .unregister(&self.card_id, &self.launch_id);
         self.inner.timers.cancel_card(&self.card_id);
-        let _ = std::fs::remove_dir(
-            self.spec
-                .files_written
-                .first()
-                .and_then(|f| f.parent())
-                .unwrap_or(&self.spec.cwd),
-        )
-        .ok();
-        lock(&self.inner.sessions).remove(&self.card_id);
+        // Only the launch's own runtime directory (`adapter.md` section 10). Never the
+        // working directory, which a launch without files (Generic) would otherwise point at.
+        let _ = std::fs::remove_dir(self.inner.data.runtime_dir(&self.launch_id));
+        self.inner.remove_session(&self.card_id, &self.launch_id);
         let machine = self.machine.clone();
         lock(&self.inner.machines).insert(self.card_id.clone(), machine);
 
@@ -955,5 +1063,56 @@ impl Task {
         self.inner.hub.publish(|p| {
             p.emit(|seq| CoreEvent::SessionMetadata(SessionMetadataEvent { seq, metadata }));
         });
+    }
+}
+
+#[cfg(feature = "test-clock")]
+impl Task {
+    fn fault(&self) -> Option<crate::core::TestFault> {
+        lock(&self.inner.faults).remove(&self.card_id)
+    }
+
+    /// Armed for the screen model of this launch.
+    fn take_screen_fault(&mut self) {
+        let mut faults = lock(&self.inner.faults);
+        if matches!(
+            faults.get(&self.card_id),
+            Some(crate::core::TestFault::PanicInScreen)
+        ) {
+            faults.remove(&self.card_id);
+            self.screen.fail_next_for_test();
+        }
+    }
+
+    fn fault_before_ready(&self) {
+        let mut faults = lock(&self.inner.faults);
+        if matches!(
+            faults.get(&self.card_id),
+            Some(crate::core::TestFault::PanicBeforeReady)
+        ) {
+            faults.remove(&self.card_id);
+            drop(faults);
+            panic!("injected panic before ready");
+        }
+    }
+
+    /// Fires on the next message the task handles.
+    fn fault_on_message(&self) {
+        let armed = matches!(
+            lock(&self.inner.faults).get(&self.card_id),
+            Some(crate::core::TestFault::PanicInHandler | crate::core::TestFault::Stall(_))
+        );
+        if !armed {
+            return;
+        }
+        match self.fault() {
+            Some(crate::core::TestFault::PanicInHandler) => panic!("injected panic in handler"),
+            Some(crate::core::TestFault::Stall(release)) => {
+                // Blocks the task thread, as a hung adapter or a stuck lock would, until the
+                // test lets go (or drops the sender).
+                let _ = release.recv_timeout(Duration::from_secs(120));
+            }
+            _ => {}
+        }
     }
 }

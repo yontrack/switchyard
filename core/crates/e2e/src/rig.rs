@@ -235,17 +235,8 @@ impl Rig {
             .unwrap_or_else(|e| panic!("card_create failed: {e:?}"))
     }
 
-    /// A fresh working directory under the temp tree, holding one file: a real project is never
-    /// empty, and the core removes an empty working directory when a Generic launch ends
-    /// (known finding F1, see `tests/cross_cutting.rs`), which would break every restart.
-    pub fn work_dir(&self, name: &str) -> PathBuf {
-        let dir = self.empty_work_dir(name);
-        std::fs::write(dir.join(".keep"), b"").expect("write .keep");
-        dir
-    }
-
     /// A fresh, empty working directory under the temp tree.
-    pub fn empty_work_dir(&self, name: &str) -> PathBuf {
+    pub fn work_dir(&self, name: &str) -> PathBuf {
         let dir = self.root().join("work").join(name);
         std::fs::create_dir_all(&dir).expect("create work dir");
         dir
@@ -438,7 +429,7 @@ impl Rig {
 
     /// A git repository with one commit, under the temp tree.
     pub fn repo(&self, name: &str) -> PathBuf {
-        let dir = self.empty_work_dir(name);
+        let dir = self.work_dir(name);
         self.git(&dir, &["init", "-q", "-b", "main"]);
         std::fs::write(dir.join("README"), b"e2e\n").expect("write README");
         self.git(&dir, &["add", "README"]);
