@@ -83,3 +83,11 @@ The owner approved Gate 0 and every recommendation in `docs/spike-report.md`:
 - **MPL-2.0 exceptions** in `deny.toml` for `selectors`, `cssparser`, `cssparser-macros`, `dtoa-short` and `option-ext`: unmodified transitive Tauri dependencies. MPL-2.0 is file-level copyleft, compatible with shipping an MIT app. Exceptions are per crate, so a new MPL crate shows up for review.
 - **npm build-tool licences**: MPL-2.0 (`lightningcss`) and CC-BY-4.0 (`caniuse-lite`) are allowed for `ui` development dependencies only. Neither ships in `dist/`.
 - **CodeQL path exclusions**: `spike/**` is throwaway Phase 0 code that never ships, and `fixtures/**` is recorded data. Python is not scanned for the same reason. gitleaks has no exclusion.
+
+## 2026-11-29: findings of the recheck on CLI 2.1.326
+
+- **Permission mode.** Since 2.1.283 the CLI starts in auto mode where the model supports it, so permission dialogs are rare and a resume keeps the previous launch's mode. Decision: the card has an optional permission mode. When it is unset, Switchyard passes no `--permission-mode` on the first launch, so the owner's own settings and the CLI default apply. On resume it passes the mode last seen in the session's hook payloads, so a resumed session behaves like the original. Switchyard never picks a more permissive mode by itself. Reason: least surprise, and it is cheap to change later.
+- **`PermissionDenied`**, the auto-mode denial event, joins the state machine's inputs. It was not observed, so its transition is marked as documented only.
+- **Model IDs are not stable.** `haiku` resolved to Haiku 4.5 on 2.1.273 and to Haiku 5.5 on 2.1.326. Tests and fixtures never depend on a model ID.
+- **Transcript privacy.** The transcript now has a `session-owner` record with account and organisation identifiers. The adapter reads only the record types it needs and never stores or logs that one.
+- **`portable-pty` 0.9.0 works** on macOS with the real CLI. Its six rules for the session contract are in `docs/spike-report.md`: clear the environment, check the working directory, keep the writer, drop the slave handle, read `signal()` before `exit_code()`, and kill the process group, not the child.

@@ -30,7 +30,9 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SPIKE = os.path.dirname(os.path.abspath(__file__))
-WORK = os.path.join(SPIKE, "work")
+# SPIKE_WORK redirects the run folders, e.g. spike/work/2.1.326 for the
+# recheck on a newer CLI, so the earlier runs stay untouched.
+WORK = os.environ.get("SPIKE_WORK") or os.path.join(SPIKE, "work")
 STATE_FILE = os.path.join(WORK, "state.json")
 MODEL = "haiku"  # cheapest alias that proves the point
 CLAUDE = "claude"
@@ -42,6 +44,14 @@ HTTP_EVENTS = [
     "Stop", "StopFailure", "SubagentStart", "SubagentStop", "PreCompact",
     "PostCompact", "PostModelSwitch", "CwdChanged", "SessionEnd",
 ]
+# SPIKE_EXTRA_EVENTS=1 (recheck on 2.1.326) also registers http-capable events
+# the 2.1.326 docs list that the first run did not register. Not registered:
+# WorktreeCreate/WorktreeRemove (a WorktreeCreate hook replaces git worktree
+# creation), Elicitation*, FileChanged, PreSkillShellCommand (v2.1.332+).
+EXTRA_HTTP_EVENTS = ["MessageDisplay", "PreModelSwitch", "DirectoryAdded", "InstructionsLoaded",
+                     "ConfigChange", "UserPromptExpansion", "TaskCreated", "TaskCompleted"]
+if os.environ.get("SPIKE_EXTRA_EVENTS") == "1":
+    HTTP_EVENTS = HTTP_EVENTS + EXTRA_HTTP_EVENTS
 # SessionStart accepts only `command` and `mcp_tool` handlers.
 COMMAND_EVENTS = ["SessionStart"]
 
@@ -458,8 +468,14 @@ def make_dirs():
     return a, b, proj_log, proj["statusLine"]["command"]
 
 
-def base_argv(run, settings_path, extra):
-    return [CLAUDE, "--model", MODEL, "--settings", settings_path,
+def base_argv(run, settings_path, extra, model=True):
+    # SPIKE_PERMISSION_MODE (recheck on 2.1.326): since v2.1.283 interactive
+    # sessions start in `auto`, and `haiku` now resolves to a model that
+    # supports it, so permission dialogs no longer appear for the spike's
+    # commands. `default` brings the dialog back for interrupt and deny.
+    pm = os.environ.get("SPIKE_PERMISSION_MODE")
+    return [CLAUDE] + (["--model", MODEL] if model else []) + (
+        ["--permission-mode", pm] if pm else []) + ["--settings", settings_path,
             "--debug", "hooks", "--debug-file", os.path.join(run.outdir, "debug.log")] + extra
 
 
@@ -700,6 +716,43 @@ def scenario_deny():
         run.finish(sess, {"marker_created": os.path.exists(os.path.join(a, "denied_marker.txt"))})
 
 
+def scenario_resume_adddir():
+    """Recheck on 2.1.326: resume WITH --add-dir and WITHOUT --model. Does the
+    re-passed additional directory work, and which model does a resume use
+    when none is passed? One trivial Read of a file in repo-b, then /exit."""
+    st = load_state()
+    sid, card, a, b = st["session_id"], st["card"], st["dir_a"], st["dir_b"]
+    run = Run("resume-adddir", card)
+    settings = write_settings(run.outdir, run.ep.port, card, run.token_file, "")
+    argv = base_argv(run, settings, ["--resume", sid, "--add-dir", b, "-n", f"switchyard spike {card}",
+                                     f"Read the file {b}/b.txt and reply with only its exact contents."],
+                     model=False)
+    sess = PtySession(argv, a, run.env(), run.outdir)
+    try:
+        _, ev = run.ep.wait("SessionStart", 60)
+        if not ev:
+            run.note("no SessionStart in 60 s; screen tail: " + sess.text_since(0)[-600:])
+            raise SystemExit
+        run.mark("session_start", ev["recv_ts"])
+        run.note(f"SessionStart source={ev['body'].get('source')} model={ev['body'].get('model')}")
+        _, ev = run.ep.wait("Stop", 90)
+        if ev:
+            run.mark("stop", ev["recv_ts"])
+            run.note("last_assistant_message: " + str(ev["body"].get("last_assistant_message"))[:200])
+        perm = [e for e in run.ep.events if e["body"].get("hook_event_name") == "PermissionRequest"]
+        run.note(f"PermissionRequest count (expect 0 if --add-dir works on resume): {len(perm)}")
+        if perm:
+            run.note("declining the permission prompt with Esc")
+            sess.key(b"\x1b"); time.sleep(2)
+        time.sleep(1.5)
+        sess.type("/exit"); time.sleep(0.8); sess.key(b"\r")
+        sess.wait_exit(20)
+    finally:
+        if sess.alive():
+            os.kill(sess.pid, signal.SIGTERM); sess.wait_exit(10)
+        run.finish(sess, {"session_id_resumed": sid, "argv_has_model": False})
+
+
 def scenario_resize():
     """No model call. Resize the PTY twice and measure the redraw: the
     longest run of box-drawing rule characters after each resize should
@@ -757,5 +810,5 @@ if __name__ == "__main__":
     interrupt = lambda: scenario_resume(
         "interrupt", "Use the Bash tool, in the foreground, to run exactly: ping -c 20 127.0.0.1")
     {"main": scenario_main, "resume": scenario_resume, "interrupt": interrupt,
-     "resize": scenario_resize, "deny": scenario_deny,
+     "resume-adddir": scenario_resume_adddir, "resize": scenario_resize, "deny": scenario_deny,
      "failed": scenario_failed, "trust": scenario_trust}[which]()

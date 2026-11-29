@@ -1,0 +1,29 @@
+{
+  "t_ms_since_spawn": 3777,
+  "transport": "http",
+  "card_from_path": "card-A",
+  "card_from_header": "card-A",
+  "body": {
+    "session_id": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "transcript_path": "/Users/USER/.claude/projects/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-2-1-326-dirs-repo-a/0e056b83-fa49-4cc0-a128-8a752b184b79.jsonl",
+    "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+    "scratchpad_dir": "/private/tmp/claude-501/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-2-1-326-dirs-repo-a/0e056b83-fa49-4cc0-a128-8a752b184b79/scratchpad",
+    "prompt_id": "62c3cc33-4dc6-4b9c-b4f1-0a03c67a2f97",
+    "permission_mode": "auto",
+    "effort": {
+      "level": "medium"
+    },
+    "hook_event_name": "PostToolBatch",
+    "tool_calls": [
+      {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "touch spike_marker.txt && cat does_not_exist.txt",
+          "description": "Create marker file then cat a missing file"
+        },
+        "tool_use_id": "toolu_01RgYto4oQNSip8Xiea7L2eK",
+        "tool_response": "Exit code 1\ncat: does_not_exist.txt: No such file or directory"
+      }
+    ]
+  }
+}

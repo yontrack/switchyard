@@ -1,0 +1,84 @@
+{
+  "parentUuid": "71c39e40-f7f5-4f17-97ed-ffd971ce2e14",
+  "isSidechain": false,
+  "message": {
+    "model": "claude-haiku-5-5",
+    "id": "msg_011ChX5NdNFxMrJBSzrRiFWD",
+    "type": "message",
+    "role": "assistant",
+    "content": [
+      {
+        "type": "tool_use",
+        "_content": "<stripped>"
+      }
+    ],
+    "container": null,
+    "stop_reason": "tool_use",
+    "stop_sequence": null,
+    "stop_details": null,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 17231,
+      "cache_read_input_tokens": 27286,
+      "output_tokens": 100,
+      "output_tokens_details": {
+        "thinking_tokens": 0
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 17231,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 100,
+          "cache_read_input_tokens": 27286,
+          "cache_creation_input_tokens": 17231,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 17231
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "input_transformations": [],
+    "diagnostics": null,
+    "context_management": null
+  },
+  "toolInputStreamMs": 282,
+  "wireToolInputs": {
+    "toolu_01RgYto4oQNSip8Xiea7L2eK": {
+      "command": "touch spike_marker.txt && cat does_not_exist.txt",
+      "description": "Create marker file then cat a missing file"
+    }
+  },
+  "serverClassifierRequest": "4974e0e5-c44f-4b04-974b-ac9e06364698",
+  "apiBlockIndex": 0,
+  "requestId": "req_011ChX5NdEp9BVF9sVuuXv4y",
+  "requestRef": "05446412-b211-442c-9fcc-5d1aebf40809",
+  "requestedModel": "claude-haiku-5-5",
+  "promptCacheRequested": "1h",
+  "type": "assistant",
+  "uuid": "1f3ded3c-1a9d-4299-a366-7e87c49a899f",
+  "timestamp": "2026-11-29T10:39:32.033Z",
+  "advisorModel": "claude-opus-5-5",
+  "effort": "medium",
+  "perTurnEffort": "medium",
+  "madeBy": "model",
+  "session_id": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+  "userType": "external",
+  "entrypoint": "cli",
+  "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+  "sessionId": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+  "version": "2.1.326",
+  "gitBranch": "claude/app-build-phases-78cd2d"
+}

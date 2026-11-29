@@ -10,19 +10,27 @@ Output:
   fixtures/spike/statusline/<scenario>.json                   status line payloads
   fixtures/spike/transcript/*.json                            transcript record shapes
   fixtures/spike/settings/session-settings.example.json       injected settings
+
+`python3 spike/extract_fixtures.py 2.1.326` reads spike/work/2.1.326/ (the
+recheck runs) and writes the same layout under fixtures/spike/2.1.326/. The
+default run never deletes a versioned folder.
 """
 import json
 import os
 import re
 import shutil
+import sys
 
 SPIKE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(SPIKE)
-WORK = os.path.join(SPIKE, "work")
-OUT = os.path.join(REPO, "fixtures", "spike")
+VERSION = sys.argv[1] if len(sys.argv) > 1 else None
+WORK = os.path.join(SPIKE, "work", *([VERSION] if VERSION else []))
+OUT = os.path.join(REPO, "fixtures", "spike", *([VERSION] if VERSION else []))
 HOME = os.path.expanduser("~")
 SCENARIOS = ["main", "resume", "interrupt", "deny", "resize", "trust", "failed-bad-resume",
              "failed-sigterm", "failed-sighup", "failed-sigkill", "failed-endpoint-down"]
+if VERSION:
+    SCENARIOS = ["main", "interrupt", "deny", "resume-adddir"]
 
 
 def redact(obj, tokens):
@@ -40,9 +48,9 @@ def tokens_for(d):
 
 
 def main():
-    if os.path.exists(OUT):
-        shutil.rmtree(OUT)
     for sub in ["hooks", "sequences", "statusline", "transcript", "settings"]:
+        if os.path.exists(os.path.join(OUT, sub)):
+            shutil.rmtree(os.path.join(OUT, sub))
         os.makedirs(os.path.join(OUT, sub))
     for sc in SCENARIOS:
         d = os.path.join(WORK, sc)

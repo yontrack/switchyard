@@ -1,0 +1,210 @@
+[
+  {
+    "type": "cost-state",
+    "sessionId": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "totalCostUSD": 0.006917020000000001,
+    "totalAPIDuration": 6648,
+    "totalAPIDurationWithoutRetries": 6641,
+    "totalToolDuration": 634,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 163667,
+    "startTime": 1795948769488,
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1020,
+        "outputTokens": 482,
+        "thinkingTokens": 241,
+        "cacheReadInputTokens": 259462,
+        "cacheCreationInputTokens": 19897,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 19897,
+        "webSearchRequests": 0,
+        "costUSD": 0.006917020000000001
+      }
+    },
+    "hasUnknownModelCost": false
+  },
+  {
+    "type": "cost-state",
+    "sessionId": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "totalCostUSD": 0.006917020000000001,
+    "totalAPIDuration": 6648,
+    "totalAPIDurationWithoutRetries": 6641,
+    "totalToolDuration": 634,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 163680,
+    "startTime": 1795948769488,
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1020,
+        "outputTokens": 482,
+        "thinkingTokens": 241,
+        "cacheReadInputTokens": 259462,
+        "cacheCreationInputTokens": 19897,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 19897,
+        "webSearchRequests": 0,
+        "costUSD": 0.006917020000000001
+      }
+    },
+    "hasUnknownModelCost": false
+  },
+  {
+    "type": "cost-state",
+    "sessionId": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "totalCostUSD": 0.007742250000000001,
+    "totalAPIDuration": 7569,
+    "totalAPIDurationWithoutRetries": 7560,
+    "totalToolDuration": 4708,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 250499,
+    "startTime": 1795948769488,
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1022,
+        "outputTokens": 576,
+        "thinkingTokens": 241,
+        "cacheReadInputTokens": 306645,
+        "cacheCreationInputTokens": 21428,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 21428,
+        "webSearchRequests": 0,
+        "costUSD": 0.007742250000000001
+      }
+    },
+    "hasUnknownModelCost": false
+  },
+  {
+    "type": "cost-state",
+    "sessionId": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "totalCostUSD": 0.007742250000000001,
+    "totalAPIDuration": 7569,
+    "totalAPIDurationWithoutRetries": 7560,
+    "totalToolDuration": 4708,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 250506,
+    "startTime": 1795948769488,
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1022,
+        "outputTokens": 576,
+        "thinkingTokens": 241,
+        "cacheReadInputTokens": 306645,
+        "cacheCreationInputTokens": 21428,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 21428,
+        "webSearchRequests": 0,
+        "costUSD": 0.007742250000000001
+      }
+    },
+    "hasUnknownModelCost": false
+  },
+  {
+    "type": "cost-state",
+    "sessionId": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "totalCostUSD": 0.008345890000000002,
+    "totalAPIDuration": 8587,
+    "totalAPIDurationWithoutRetries": 8576,
+    "totalToolDuration": 4708,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 328879,
+    "startTime": 1795948769488,
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1024,
+        "outputTokens": 667,
+        "thinkingTokens": 241,
+        "cacheReadInputTokens": 355359,
+        "cacheCreationInputTokens": 21782,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 21782,
+        "webSearchRequests": 0,
+        "costUSD": 0.008345890000000002
+      }
+    },
+    "hasUnknownModelCost": false
+  },
+  {
+    "type": "cost-state",
+    "sessionId": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "totalCostUSD": 0.008345890000000002,
+    "totalAPIDuration": 8587,
+    "totalAPIDurationWithoutRetries": 8576,
+    "totalToolDuration": 4708,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 328889,
+    "startTime": 1795948769488,
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1024,
+        "outputTokens": 667,
+        "thinkingTokens": 241,
+        "cacheReadInputTokens": 355359,
+        "cacheCreationInputTokens": 21782,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 21782,
+        "webSearchRequests": 0,
+        "costUSD": 0.008345890000000002
+      }
+    },
+    "hasUnknownModelCost": false
+  },
+  {
+    "type": "cost-state",
+    "sessionId": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "totalCostUSD": 0.01053258,
+    "totalAPIDuration": 11019,
+    "totalAPIDurationWithoutRetries": 11004,
+    "totalToolDuration": 4713,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 333412,
+    "startTime": 1795948769488,
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1534,
+        "outputTokens": 809,
+        "thinkingTokens": 241,
+        "cacheReadInputTokens": 505848,
+        "cacheCreationInputTokens": 24581,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 24581,
+        "webSearchRequests": 0,
+        "costUSD": 0.01053258
+      }
+    },
+    "hasUnknownModelCost": false
+  },
+  {
+    "type": "cost-state",
+    "sessionId": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "totalCostUSD": 0.01053258,
+    "totalAPIDuration": 11019,
+    "totalAPIDurationWithoutRetries": 11004,
+    "totalToolDuration": 4713,
+    "totalLinesAdded": 0,
+    "totalLinesRemoved": 0,
+    "totalDuration": 333423,
+    "startTime": 1795948769488,
+    "modelUsage": {
+      "claude-haiku-5-5": {
+        "inputTokens": 1534,
+        "outputTokens": 809,
+        "thinkingTokens": 241,
+        "cacheReadInputTokens": 505848,
+        "cacheCreationInputTokens": 24581,
+        "cacheCreationEphemeral5mInputTokens": 0,
+        "cacheCreationEphemeral1hInputTokens": 24581,
+        "webSearchRequests": 0,
+        "costUSD": 0.01053258
+      }
+    },
+    "hasUnknownModelCost": false
+  }
+]

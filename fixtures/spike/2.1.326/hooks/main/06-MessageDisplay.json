@@ -1,0 +1,19 @@
+{
+  "t_ms_since_spawn": 4958,
+  "transport": "http",
+  "card_from_path": "card-A",
+  "card_from_header": "card-A",
+  "body": {
+    "session_id": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "transcript_path": "/Users/USER/.claude/projects/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-2-1-326-dirs-repo-a/0e056b83-fa49-4cc0-a128-8a752b184b79.jsonl",
+    "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+    "scratchpad_dir": "/private/tmp/claude-501/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-2-1-326-dirs-repo-a/0e056b83-fa49-4cc0-a128-8a752b184b79/scratchpad",
+    "prompt_id": "62c3cc33-4dc6-4b9c-b4f1-0a03c67a2f97",
+    "hook_event_name": "MessageDisplay",
+    "turn_id": "1c955abe-4e99-4012-9b0f-cf8d9575ae4d",
+    "message_id": "2977fb59-b92c-4956-b550-a17f9badf288",
+    "index": 0,
+    "final": true,
+    "delta": "done"
+  }
+}

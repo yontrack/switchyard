@@ -1,0 +1,233 @@
+[
+  {
+    "t_ms_since_spawn": 517,
+    "body": {
+      "session_id": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+      "transcript_path": "/Users/USER/.claude/projects/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-2-1-326-dirs-repo-a/0e056b83-fa49-4cc0-a128-8a752b184b79.jsonl",
+      "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+      "scratchpad_dir": "/private/tmp/claude-501/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-2-1-326-dirs-repo-a/0e056b83-fa49-4cc0-a128-8a752b184b79/scratchpad",
+      "effort": {
+        "level": "medium"
+      },
+      "session_name": "switchyard spike card-A",
+      "model": {
+        "id": "claude-haiku-5-5",
+        "display_name": "Haiku 5.5"
+      },
+      "workspace": {
+        "current_dir": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+        "project_dir": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+        "added_dirs": [
+          "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-b"
+        ],
+        "git_worktree": "app-build-phases-78cd2d",
+        "repo": {
+          "host": "github.com",
+          "owner": "yontrack",
+          "name": "switchyard"
+        }
+      },
+      "version": "2.1.326",
+      "output_style": {
+        "name": "Concise"
+      },
+      "cost": {
+        "total_cost_usd": 0.008345890000000002,
+        "total_duration_ms": 329036,
+        "total_api_duration_ms": 8587,
+        "total_lines_added": 0,
+        "total_lines_removed": 0
+      },
+      "context_window": {
+        "total_input_tokens": 49070,
+        "total_output_tokens": 91,
+        "context_window_size": 1000000,
+        "current_usage": {
+          "input_tokens": 2,
+          "output_tokens": 91,
+          "cache_creation_input_tokens": 354,
+          "cache_read_input_tokens": 48714
+        },
+        "used_percentage": 5,
+        "remaining_percentage": 95
+      },
+      "exceeds_200k_tokens": false,
+      "fast_mode": false,
+      "thinking": {
+        "enabled": true
+      }
+    }
+  },
+  {
+    "t_ms_since_spawn": 2038,
+    "body": {
+      "session_id": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+      "transcript_path": "/Users/USER/.claude/projects/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-2-1-326-dirs-repo-a/0e056b83-fa49-4cc0-a128-8a752b184b79.jsonl",
+      "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+      "scratchpad_dir": "/private/tmp/claude-501/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-2-1-326-dirs-repo-a/0e056b83-fa49-4cc0-a128-8a752b184b79/scratchpad",
+      "prompt_id": "d75c444f-4e71-4592-942c-4bb872979412",
+      "effort": {
+        "level": "medium"
+      },
+      "session_name": "switchyard spike card-A",
+      "model": {
+        "id": "claude-haiku-5-5",
+        "display_name": "Haiku 5.5"
+      },
+      "workspace": {
+        "current_dir": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+        "project_dir": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+        "added_dirs": [
+          "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-b"
+        ],
+        "git_worktree": "app-build-phases-78cd2d",
+        "repo": {
+          "host": "github.com",
+          "owner": "yontrack",
+          "name": "switchyard"
+        }
+      },
+      "version": "2.1.326",
+      "output_style": {
+        "name": "Concise"
+      },
+      "cost": {
+        "total_cost_usd": 0.008996470000000001,
+        "total_duration_ms": 330564,
+        "total_api_duration_ms": 9604,
+        "total_lines_added": 0,
+        "total_lines_removed": 0
+      },
+      "context_window": {
+        "total_input_tokens": 49571,
+        "total_output_tokens": 119,
+        "context_window_size": 1000000,
+        "current_usage": {
+          "input_tokens": 2,
+          "output_tokens": 119,
+          "cache_creation_input_tokens": 501,
+          "cache_read_input_tokens": 49068
+        },
+        "used_percentage": 5,
+        "remaining_percentage": 95
+      },
+      "exceeds_200k_tokens": false,
+      "prompt_cache": {
+        "warm": true,
+        "caching_observed": true,
+        "ttl": "1h",
+        "expires_at": 1795952755,
+        "requests": 1,
+        "misses": 0,
+        "expected_rebuilds": 0,
+        "hit_ratio": 0.9898529382098404,
+        "cache_write_tokens": 501,
+        "miss_recache_tokens": 0,
+        "last_miss_at": null,
+        "last_miss_cause": null,
+        "miss_causes": {},
+        "recache_tokens_if_cold": 49571
+      },
+      "fast_mode": false,
+      "thinking": {
+        "enabled": true
+      },
+      "rate_limits": {
+        "five_hour": {
+          "used_percentage": 21,
+          "resets_at": 1795957200
+        },
+        "seven_day": {
+          "used_percentage": 5,
+          "resets_at": 1796428800
+        }
+      }
+    }
+  },
+  {
+    "t_ms_since_spawn": 2709,
+    "body": {
+      "session_id": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+      "transcript_path": "/Users/USER/.claude/projects/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-2-1-326-dirs-repo-a/0e056b83-fa49-4cc0-a128-8a752b184b79.jsonl",
+      "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+      "scratchpad_dir": "/private/tmp/claude-501/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-2-1-326-dirs-repo-a/0e056b83-fa49-4cc0-a128-8a752b184b79/scratchpad",
+      "prompt_id": "d75c444f-4e71-4592-942c-4bb872979412",
+      "effort": {
+        "level": "medium"
+      },
+      "session_name": "switchyard spike card-A",
+      "model": {
+        "id": "claude-haiku-5-5",
+        "display_name": "Haiku 5.5"
+      },
+      "workspace": {
+        "current_dir": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+        "project_dir": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+        "added_dirs": [
+          "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-b"
+        ],
+        "git_worktree": "app-build-phases-78cd2d",
+        "repo": {
+          "host": "github.com",
+          "owner": "yontrack",
+          "name": "switchyard"
+        }
+      },
+      "version": "2.1.326",
+      "output_style": {
+        "name": "Concise"
+      },
+      "cost": {
+        "total_cost_usd": 0.00995646,
+        "total_duration_ms": 331239,
+        "total_api_duration_ms": 10219,
+        "total_lines_added": 0,
+        "total_lines_removed": 0
+      },
+      "context_window": {
+        "total_input_tokens": 51854,
+        "total_output_tokens": 15,
+        "context_window_size": 1000000,
+        "current_usage": {
+          "input_tokens": 2,
+          "output_tokens": 15,
+          "cache_creation_input_tokens": 2283,
+          "cache_read_input_tokens": 49569
+        },
+        "used_percentage": 5,
+        "remaining_percentage": 95
+      },
+      "exceeds_200k_tokens": false,
+      "prompt_cache": {
+        "warm": true,
+        "caching_observed": true,
+        "ttl": "1h",
+        "expires_at": 1795952756,
+        "requests": 2,
+        "misses": 0,
+        "expected_rebuilds": 0,
+        "hit_ratio": 0.972511708158738,
+        "cache_write_tokens": 2784,
+        "miss_recache_tokens": 0,
+        "last_miss_at": null,
+        "last_miss_cause": null,
+        "miss_causes": {},
+        "recache_tokens_if_cold": 51854
+      },
+      "fast_mode": false,
+      "thinking": {
+        "enabled": true
+      },
+      "rate_limits": {
+        "five_hour": {
+          "used_percentage": 21,
+          "resets_at": 1795957200
+        },
+        "seven_day": {
+          "used_percentage": 5,
+          "resets_at": 1796428800
+        }
+      }
+    }
+  }
+]

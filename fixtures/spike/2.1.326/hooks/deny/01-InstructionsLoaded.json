@@ -1,0 +1,16 @@
+{
+  "t_ms_since_spawn": 517,
+  "transport": "http",
+  "card_from_path": "card-A",
+  "card_from_header": "card-A",
+  "body": {
+    "session_id": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "transcript_path": "/Users/USER/.claude/projects/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-2-1-326-dirs-repo-a/0e056b83-fa49-4cc0-a128-8a752b184b79.jsonl",
+    "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+    "scratchpad_dir": "/private/tmp/claude-501/-Users-USER-Documents-workspaces-yontrack-switchyard--claude-worktrees-app-build-phases-78cd2d-spike-work-2-1-326-dirs-repo-a/0e056b83-fa49-4cc0-a128-8a752b184b79/scratchpad",
+    "hook_event_name": "InstructionsLoaded",
+    "file_path": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/CLAUDE.md",
+    "memory_type": "Project",
+    "load_reason": "session_start"
+  }
+}

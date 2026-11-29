@@ -1,0 +1,110 @@
+[
+  {
+    "parentUuid": "dfd59d84-7672-45e0-9e8f-1896199c8ef6",
+    "isSidechain": false,
+    "promptId": "05675bf5-aa4d-4062-872b-45722c2316d1",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.\n\nNote: The user's next message may contain a correction or preference. Pay close attention \u2014 if they explain what went wrong or how they'd prefer you to work, consider saving that to memory for future sessions.",
+          "is_error": true,
+          "tool_use_id": "toolu_0174Pba8vGUH2cAjr8Dm2WsR"
+        }
+      ]
+    },
+    "uuid": "6c3f9ed3-cbd3-470f-8361-5ff7f687397c",
+    "timestamp": "2026-11-29T10:43:08.915Z",
+    "toolUseResult": "User rejected tool use",
+    "toolDenialKind": "user-rejected",
+    "sourceToolAssistantUUID": "dfd59d84-7672-45e0-9e8f-1896199c8ef6",
+    "session_id": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+    "sessionId": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "version": "2.1.326",
+    "gitBranch": "claude/app-build-phases-78cd2d"
+  },
+  {
+    "parentUuid": "6c3f9ed3-cbd3-470f-8361-5ff7f687397c",
+    "isSidechain": false,
+    "promptId": "05675bf5-aa4d-4062-872b-45722c2316d1",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "[Request interrupted by user for tool use]"
+        }
+      ]
+    },
+    "uuid": "dab3a1e5-62e9-4a52-b198-b197e298c599",
+    "timestamp": "2026-11-29T10:43:08.916Z",
+    "interruptedMessageId": "msg_011ChX5duMbgQz25TGaVT7si",
+    "session_id": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+    "sessionId": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "version": "2.1.326",
+    "gitBranch": "claude/app-build-phases-78cd2d"
+  },
+  {
+    "parentUuid": "b3b786b1-2fae-4b2e-a81e-03cb9d9bf680",
+    "isSidechain": false,
+    "promptId": "db9d62c6-c529-4020-a4b3-9b84e6d3400d",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "type": "tool_result",
+          "content": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.\n\nNote: The user's next message may contain a correction or preference. Pay close attention \u2014 if they explain what went wrong or how they'd prefer you to work, consider saving that to memory for future sessions.",
+          "is_error": true,
+          "tool_use_id": "toolu_01VXg3ngLyXvD5moGL7fAW3m"
+        }
+      ]
+    },
+    "uuid": "a2f25b10-4800-4b85-90a0-438b9da506d5",
+    "timestamp": "2026-11-29T10:44:32.141Z",
+    "toolUseResult": "User rejected tool use",
+    "toolDenialKind": "user-rejected",
+    "toolDenialBeforeRun": true,
+    "sourceToolAssistantUUID": "b3b786b1-2fae-4b2e-a81e-03cb9d9bf680",
+    "session_id": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+    "sessionId": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "version": "2.1.326",
+    "gitBranch": "claude/app-build-phases-78cd2d"
+  },
+  {
+    "parentUuid": "a2f25b10-4800-4b85-90a0-438b9da506d5",
+    "isSidechain": false,
+    "promptId": "db9d62c6-c529-4020-a4b3-9b84e6d3400d",
+    "type": "user",
+    "message": {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "[Request interrupted by user for tool use]"
+        }
+      ]
+    },
+    "uuid": "f05c1fe3-18f3-4b77-9f42-90d44989be4b",
+    "timestamp": "2026-11-29T10:44:32.143Z",
+    "session_id": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "userType": "external",
+    "entrypoint": "cli",
+    "cwd": "/Users/USER/Documents/workspaces/yontrack/switchyard/.claude/worktrees/app-build-phases-78cd2d/spike/work/2.1.326/dirs/repo-a",
+    "sessionId": "0e056b83-fa49-4cc0-a128-8a752b184b79",
+    "version": "2.1.326",
+    "gitBranch": "claude/app-build-phases-78cd2d"
+  }
+]
