@@ -186,3 +186,32 @@ Push protection only rejects a push that contains a detected secret. It does not
 - **Developer ID and notarization** switch on when `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGN_IDENTITY`, `NOTARY_APPLE_ID`, `NOTARY_TEAM_ID` and `NOTARY_PASSWORD` exist. Release 0.1.0 ships ad hoc signed.
 - **CodeQL is back on every push.** The Rust analysis runs only when Rust sources, manifests or its configuration changed since the last analysed commit, and always weekly. This replaces the suspension of the same day and keeps the pipeline under ten minutes on most pushes.
 - **The spike workflow and placeholder app are removed.** `docs/spike/delivery.md` stays as the record.
+
+## 2026-11-29: Gate 3 passed, on the owner's run
+
+The owner built the app from `main` and ran it. What the owner reported:
+
+- A session could be started from a card and used in its terminal.
+- After quitting and relaunching, the card showed Ended, and Resume brought the earlier conversation back. This is the intended behaviour: quitting stops the processes, and sessions resume by ID.
+- Quitting with a session running did not ask for confirmation. This was a defect: the framework's default Quit menu item terminates the app without telling it. It was fixed the same day with the app's own Quit item, and the owner confirmed that the confirmation now appears.
+- The owner could not find where repositories are set. The new-card dialog now asks for the working directory, and Settings says that repositories are chosen per card.
+
+Not reported on by the owner: desktop notifications, the native folder picker, and the Needs me view with cards from two boards.
+
+## 2026-11-29: release 0.1.0 approved
+
+The owner approved cutting release 0.1.0 "when all OK". The orchestrator takes that to mean: the final review's must-fix findings are fixed, the changelog has its 0.1.0 section, the version copies agree, and CI and the security workflow, with CodeQL for Rust actually run on the release commit, are green with no open high or critical alert. The orchestrator then creates and pushes the tag `v0.1.0`.
+
+## 2026-11-29: findings of the final review
+
+No product defect blocked the tag. Fixed before it:
+
+- The CodeQL scope job counted a cancelled Rust analysis as a completed one, so Rust changes after it were never analysed. It now counts only completed analyses, and the full analysis is run by hand on the release commit.
+- The README said archived columns could not be restored, described the cost as calculated from token counts, and did not say that quitting from the Dock stops sessions without asking. Corrected.
+- The changelog was a development log. It is rewritten as release notes for 0.1.0.
+- `docs/plan.md` had not recorded Gate 3. Recorded above.
+
+Accepted as they are:
+
+- `SWITCHYARD_TEST_MODE` stays in release builds. It only lets the environment choose the agent binary, which needs local control of the environment anyway, and the CI start-up tests rely on it.
+- The tap serves the Phase 0 placeholder formula until the first release replaces it.
