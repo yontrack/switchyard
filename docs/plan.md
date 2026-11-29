@@ -4,26 +4,36 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## Current phase
 
-**Phase 3: integration.** Gate 2 was passed on 2026-11-29: `main` green in CI, and two independent reviews (Rust side, front end) reported no blocker.
+**Phase 3: integration. Waiting at Gate 3** for the owner to run the scenario in the built app.
 
 ## Done
 
-- Phase 0 and Phase 1: spike, delivery proof, scaffold, CI, contracts, fake CLI. Gates 0 and 1 approved.
-- Phase 2: platform, model, store, state machine, adapters, relay, worktrees, `AppCore` (55 commands), Tauri wrapper, front end, contract fixtures, independent state and replay tests, end-to-end suite (49 scenarios against the real core with the fake CLI).
-- Gate 2 reviews. The front end findings are fixed and on `main`.
+- Phases 0 to 2, Gates 0 to 2.
+- Phase 3: fixes from the two Gate 2 reviews; `switchyard-relay` bundled in the app and signed ad hoc; tests of the Tauri wrapper through its real IPC path; the end-to-end suite (49 scenarios, real core, fake CLI); one manual check with the real CLI 2.1.326 (`docs/phase3-real-cli-check.md`).
+- Phase 4, started early: saved views, the settings screen, cost and token details, the trust-question notice.
 
 ## In progress
 
-- core-engineer: fixes from the Rust review (blocking PTY writes, panic containment, whitespace prompt, redacted `Debug`, single instance, probe cache), plus finding F1 from the end-to-end suite (an empty Generic working directory is deleted when the session ends).
-- release-engineer: bundle `switchyard-relay` into the app (`bundle.externalBin`), for build and dev.
+Nothing. Stopped at Gate 3.
 
-## Next
+## Not verified by anyone yet
 
-1. When the core fixes land: delete the test `known_finding_f1` in `core/crates/e2e/tests/cross_cutting.rs` and the `.keep` workaround in the harness's `Rig::work_dir`.
-2. Run the built app with the real UI on the real core, driven by the fake CLI, and fix what breaks. No such run has happened yet.
-3. One manual check with the real CLI (`docs/contracts/adapter.md` section 11 lists what to verify: trust dialog in app-created worktrees, relay timing against its budget, the one-second badge budget, resume after a worktree is recreated, notification clicks).
-4. Gate 3: the owner runs the scenario.
-5. Phase 4: custom views, settings screen, desktop notification switches, cost totals polish, release pipeline, first tagged release with brew, README.
+- The app window on the real webview: the UI has only run against the mocked core in a browser, and the core has only been driven by tests. No agent may launch the app on the owner's desktop (`CLAUDE.md`, "Stay off the owner's desktop").
+- Window close and Cmd-Q reaching the quit flow, desktop notifications, the native folder picker.
+
+## How the owner runs Gate 3
+
+1. `git pull origin main`, then `npm ci` at the root and `npm ci --prefix ui`.
+2. `npm run tauri -- build --debug --bundles app`, then open `target/debug/bundle/macos/Switchyard.app`. A production build talks to the real core. `npm run tauri -- dev` uses the mocked core unless `VITE_SWITCHYARD_CORE=tauri` is set.
+3. Scenario: create a board with columns, a card with a draft prompt and a working directory, start it, watch the badge, answer a permission prompt, stop, quit, relaunch, resume.
+
+## Next (Phase 4, after Gate 3)
+
+1. Fix what the owner's run finds.
+2. Contract gaps: list archived columns (errata 33); a reliable "never started" marker for a session that failed before its first hook.
+3. Release pipeline: the tag triggers a workflow that builds the app, bottles it, publishes to GitHub Packages and updates the tap, then installs it with brew on a clean runner and launches it. Developer ID signing switches on with secrets.
+4. Restore CodeQL on every push, run it, clear any high or critical alert.
+5. README with install steps and known limits. Tag v0.1.0, which the owner creates or approves.
 
 ## Open questions
 
