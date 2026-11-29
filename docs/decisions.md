@@ -126,3 +126,11 @@ The owner approved the contracts (revision 3) and three recommendations:
 1. **The hook relay is a separate binary**, `switchyard-relay`, shipped with the app. This replaces Gate 0 decision 4, "the app binary in relay mode". `CLAUDE.md` and `BUILD_PROMPT.md` are updated.
 2. **A recreated worktree reuses its old folder path**, so a resume is likely to keep working. The contracts are amended.
 3. **Status line chaining reads only file-based managed settings** in version 1.
+
+## 2026-11-29: front end choices
+
+- Drag and drop uses `@dnd-kit/core` and `@dnd-kit/sortable`: MIT, React 19, with a keyboard sensor. Their successor `@dnd-kit/react` is still below 1.0.
+- The model on a card is free text with `sonnet`, `opus` and `haiku` as suggestions. No command lists the models the CLI offers, and model IDs are never hard-coded.
+- A card with no live process shows no terminal content once its drawer was closed, because scrollback is not persisted in version 1.
+- Columns and boards reorder through menu items, not drag and drop. Cards use drag and drop.
+- The mocked core ships in the production bundle behind a dynamic import. It costs size only.

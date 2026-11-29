@@ -6,6 +6,7 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Added
 
+- Front end (`ui/`): contract-typed core client with mocked and Tauri implementations, boards, columns, cards, tags and drag and drop, card drawer with live terminal, built-in cross-board views, and destructive-action confirmations, tested against the mocked core.
 - Rust workspace skeleton: every crate of the contracts (platform, state, model, store, agent, worktree, app, relay, e2e) with shared types, traits and workspace dependencies, and no feature logic.
 - Fake CLI (`core/crates/fake-cli/`) with 48 scenario files in `fixtures/scenarios/`. `npm run e2e` runs its suite.
 - Contracts in `docs/contracts/`: command API, event protocol, database schema, adapter interface, state transition table and fake CLI scenario format.
