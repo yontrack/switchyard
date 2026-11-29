@@ -12,7 +12,8 @@ codesign --verify --deep --strict "$app"
 
 echo "--- quarantine attribute (expected: absent)"
 if xattr -p com.apple.quarantine "$app" 2>/dev/null; then
-  echo "quarantine attribute is set on $app"
+  echo "quarantine attribute is set on $app" >&2
+  exit 1
 else
   echo "none"
 fi

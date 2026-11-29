@@ -234,6 +234,8 @@ jobs:
           tap_dir="$(brew --repository "$TAP")"
           mkdir -p "$tap_dir/Formula"
           cp formula/switchyard.rb "$tap_dir/Formula/switchyard.rb"
+          # Unpinned on purpose for the spike; see docs/spike/delivery.md.
+          # The Phase 4 release workflow must pin it.
           brew install skopeo
 
       # Merges the bottle block into the formula, uploads to ghcr.io and pins
