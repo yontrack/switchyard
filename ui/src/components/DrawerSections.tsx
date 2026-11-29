@@ -434,7 +434,7 @@ export function SetupSection({ card, onChanged }: { card: CardDetail; onChanged:
 
   return (
     <div className="setup">
-      {promptEditable && <DraftPrompt key={card.id} card={card} onSaved={onChanged} />}
+      {promptEditable && <DraftPrompt card={card} onSaved={onChanged} />}
       {!promptEditable && card.draftPrompt !== '' && (
         <p className="muted">The prompt was sent when the session started.</p>
       )}
@@ -529,7 +529,7 @@ export function SetupSection({ card, onChanged }: { card: CardDetail; onChanged:
           {error}
         </p>
       )}
-      {!card.hasSession && <DirectoriesEditor key={card.id} card={card} onSaved={onChanged} />}
+      {!card.hasSession && <DirectoriesEditor card={card} onSaved={onChanged} />}
     </div>
   );
 }
