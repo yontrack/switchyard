@@ -168,3 +168,9 @@ This departs from the rule "static analysis on every push to `main`" until it is
 Agents and tests had been launching the built app on the owner's machine to check that it starts, then killing it. macOS records each kill as a crash and shows a "reopen windows" alert at the next launch. The orchestrator also took one screen capture to look at the window, which captured the owner's screen; it was deleted at once.
 
 From now on no agent launches the app, captures the screen or drives the desktop. The tests in `core/tests/binary_startup.rs` that spawn the real binary run only with `SWITCHYARD_GUI_TESTS=1`, which CI sets. Test launches also pass `-ApplePersistenceIgnoreState YES`, so macOS keeps no window state for them. What the window looks like is checked by the owner at Gate 3.
+
+## 2026-11-29: secret scanning on, push protection off for now
+
+The owner enabled GitHub secret scanning on the repository and chose to leave push protection off for now. Secrets are still caught before they reach `main` in two places: the orchestrator's pre-push gate runs gitleaks over the history to be pushed, and `security.yml` runs it on every push. `CLAUDE.md` and `BUILD_PROMPT.md` are updated.
+
+Push protection only rejects a push that contains a detected secret. It does not require pull requests and does not stop direct pushes to `main`, so it can be turned on later without changing how the work is pushed.

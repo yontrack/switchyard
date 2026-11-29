@@ -68,7 +68,7 @@ On every push to `main` and on a weekly schedule:
 
 - vulnerability audits of the Rust and npm dependency trees;
 - CodeQL static analysis for each of our languages it supports;
-- secret scanning, with push protection enabled on the repository;
+- secret scanning on the repository and in CI. Push protection is off for now, by the owner's decision of 2026-11-29;
 - a licence and source check on dependencies.
 
 A high or critical finding fails the pipeline. Never silence a finding without a written reason in `docs/decisions.md`. Check each tool's current language support before choosing it.
