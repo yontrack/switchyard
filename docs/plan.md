@@ -4,31 +4,26 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## Current phase
 
-**Phase 2: parallel build.** Gate 1 was approved on 2026-11-29.
+**Phase 3: integration.** Gate 2 was passed on 2026-11-29: `main` green in CI, and two independent reviews (Rust side, front end) reported no blocker.
 
 ## Done
 
-- Phase 0: CLI spike, delivery spike, independent review, Gate 0 approved. Spike rechecked on CLI 2.1.326, `portable-pty` proven.
-- Scaffold: Tauri 2 app, Rust core in `core/`, React front end in `ui/`. Builds and opens an empty window.
-- CI (`ci.yml`) and security scans (`security.yml`), green on `main`. Dependabot configured.
-- Contracts, revision 3, after two independent reviews. The second review found no blocker.
-- Fake CLI in `core/crates/fake-cli/` with scenarios in `fixtures/scenarios/`, aligned with the contracts. `npm run e2e` runs its own suite. There is no app end-to-end test yet.
+- Phase 0 and Phase 1: spike, delivery proof, scaffold, CI, contracts, fake CLI. Gates 0 and 1 approved.
+- Phase 2: platform, model, store, state machine, adapters, relay, worktrees, `AppCore` (55 commands), Tauri wrapper, front end, contract fixtures, independent state and replay tests, end-to-end suite (49 scenarios against the real core with the fake CLI).
+- Gate 2 reviews. The front end findings are fixed and on `main`.
 
 ## In progress
 
-Phase 2, round 2. Each agent works in its own git worktree and commits on its own branch. The orchestrator cherry-picks onto `main`, adds the changelog line, runs the checks (including clippy for the Linux and Windows targets, cargo-deny and gitleaks) and pushes.
-
-- core-engineer: `switchyard-app` (`AppCore`: every command, session manager, timers, terminal channel) and the Tauri wrapper in `core/src`.
-- adapter-engineer: adapters wired to the real platform crate, integration tests through the fake CLI and the real relay, `switchyard-worktree`.
-- test-engineer: Rust round-trip of `fixtures/contract/`, independent state-machine table tests, replay of the recorded sequences.
-
-Done in Phase 2 so far, all on `main`: crate skeletons; front end against the mocked core (871 tests); shared contract fixtures; platform, model and store crates; state machine (79 rows), adapters, relay server and relay binary.
+- core-engineer: fixes from the Rust review (blocking PTY writes, panic containment, whitespace prompt, redacted `Debug`, single instance, probe cache), plus finding F1 from the end-to-end suite (an empty Generic working directory is deleted when the session ends).
+- release-engineer: bundle `switchyard-relay` into the app (`bundle.externalBin`), for build and dev.
 
 ## Next
 
-1. test-engineer: the end-to-end scenario harness in `core/crates/e2e` against `AppCore`, running every scenario of `fixtures/scenarios/`. `npm run e2e` then runs it.
-2. Reviewer reports on each area. Gate 2: `main` green in CI.
-3. Phase 3: wire the UI to the core behind `VITE_SWITCHYARD_CORE`, bundle `switchyard-relay` as an external binary, run the scenario with the fake CLI and once by hand with the real CLI.
+1. When the core fixes land: delete the test `known_finding_f1` in `core/crates/e2e/tests/cross_cutting.rs` and the `.keep` workaround in the harness's `Rig::work_dir`.
+2. Run the built app with the real UI on the real core, driven by the fake CLI, and fix what breaks. No such run has happened yet.
+3. One manual check with the real CLI (`docs/contracts/adapter.md` section 11 lists what to verify: trust dialog in app-created worktrees, relay timing against its budget, the one-second badge budget, resume after a worktree is recreated, notification clicks).
+4. Gate 3: the owner runs the scenario.
+5. Phase 4: custom views, settings screen, desktop notification switches, cost totals polish, release pipeline, first tagged release with brew, README.
 
 ## Open questions
 
