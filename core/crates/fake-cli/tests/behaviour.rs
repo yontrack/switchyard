@@ -37,7 +37,7 @@ fn run_custom(env: &TestEnv, name: &str) -> Outcome {
 #[test]
 fn version_comes_from_the_sidecar_config_or_defaults() {
     let env = TestEnv::new();
-    let o = env.command().arg("--version").output().unwrap();
+    let o = env.command().arg("--version").output_safe().unwrap();
     assert_eq!(
         String::from_utf8_lossy(&o.stdout).trim(),
         "2.1.326 (Claude Code)"
@@ -46,7 +46,7 @@ fn version_comes_from_the_sidecar_config_or_defaults() {
         version: Some("2.1.400"),
         ..Default::default()
     });
-    let o = env.command().arg("--version").output().unwrap();
+    let o = env.command().arg("--version").output_safe().unwrap();
     assert_eq!(
         String::from_utf8_lossy(&o.stdout).trim(),
         "2.1.400 (Claude Code)"
@@ -64,7 +64,7 @@ fn works_without_a_sidecar_using_the_compiled_in_scenario_dir() {
         .env("TMP", &env.tmp)
         .env("TEMP", &env.tmp)
         .stdin(Stdio::null())
-        .output()
+        .output_safe()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(String::from_utf8_lossy(&o.stdout).contains("hello"));
@@ -83,7 +83,7 @@ fn rejects_unknown_flags_and_bad_modes_with_exit_2() {
             .command()
             .args(&args)
             .stdin(Stdio::null())
-            .output()
+            .output_safe()
             .unwrap();
         assert_eq!(o.status.code(), Some(2), "{args:?}");
         assert!(o.stdout.is_empty());
@@ -97,7 +97,7 @@ fn unknown_scenario_exits_1_with_the_contract_message() {
         .command()
         .args(["--session-id", "abc", "@scenario no-such"])
         .stdin(Stdio::null())
-        .output()
+        .output_safe()
         .unwrap();
     assert_eq!(o.status.code(), Some(1));
     assert_eq!(
@@ -109,7 +109,7 @@ fn unknown_scenario_exits_1_with_the_contract_message() {
         .command()
         .args(["--session-id", "abc", "@scenario ../x"])
         .stdin(Stdio::null())
-        .output()
+        .output_safe()
         .unwrap();
     assert_eq!(o.status.code(), Some(1));
 }
@@ -121,7 +121,7 @@ fn a_prompt_that_is_not_a_scenario_selector_is_refused() {
         .command()
         .args(["--session-id", "abc", "fix the bug"])
         .stdin(Stdio::null())
-        .output()
+        .output_safe()
         .unwrap();
     assert_eq!(o.status.code(), Some(1));
 }
@@ -191,7 +191,7 @@ fn resuming_an_unknown_session_without_a_scenario_says_no_conversation() {
         .command()
         .args(["--resume", "00000000-0000-4000-8000-000000000001"])
         .stdin(Stdio::null())
-        .output()
+        .output_safe()
         .unwrap();
     assert_eq!(o.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&o.stdout).contains("No conversation found"));
@@ -410,7 +410,7 @@ fn scenario_version_only_sets_the_status_line_payload_and_the_sidecar_only_sets_
     );
     let versioned = run_custom(&env, "versioned");
     assert_eq!(versioned.status_lines[0]["body"]["version"], "3.0.0");
-    let o = env.command().arg("--version").output().unwrap();
+    let o = env.command().arg("--version").output_safe().unwrap();
     assert_eq!(
         String::from_utf8_lossy(&o.stdout).trim(),
         "2.1.400 (Claude Code)",
@@ -520,7 +520,7 @@ fn an_unreadable_token_file_is_a_bad_launch_not_a_silent_skip() {
         .command()
         .args(&args)
         .stdin(Stdio::null())
-        .output()
+        .output_safe()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("--token-file"));
@@ -818,7 +818,7 @@ fn wait_input_matches_raw_bytes_and_keeps_early_input_buffered() {
         .args(["--session-id", "s1", "@scenario wait"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .spawn()
+        .spawn_safe()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
     // Everything up front, in pieces: the second wait must find its byte in the buffer.
@@ -853,7 +853,7 @@ fn wait_input_timeout_fails_by_default_and_continues_on_request() {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .spawn()
+            .spawn_safe()
             .unwrap();
         let stdin = c.stdin.take().unwrap(); // held open: no EOF
         let out = c.wait_with_output().unwrap();
@@ -876,7 +876,7 @@ fn closed_stdin_ends_a_pending_wait_input_instead_of_hanging() {
         .args(["--session-id", "s3", "@scenario eof"])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
-        .output()
+        .output_safe()
         .unwrap();
     assert_eq!(out.status.code(), Some(98));
 }
@@ -898,7 +898,7 @@ fn spawn_and_signal(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
+        .spawn_safe()
         .unwrap();
     // Readiness is observable, never timed: collect stdout from the start and wait until the
     // scenario has printed its marker (it is the first step) and logged `events_first` hooks.
@@ -1350,7 +1350,15 @@ mod pty {
         cmd.env("SWITCHYARD_CARD_ID", "card-test");
         cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
         cmd.args(args);
-        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        let mut child = retry_busy(|| {
+            pair.slave.spawn_command(cmd.clone()).map_err(|e| {
+                match e.downcast::<std::io::Error>() {
+                    Ok(io) => io,
+                    Err(e) => std::io::Error::other(e.to_string()),
+                }
+            })
+        })
+        .unwrap();
         drop(pair.slave);
         let mut reader = pair.master.try_clone_reader().unwrap();
         let mut writer = pair.master.take_writer().unwrap();

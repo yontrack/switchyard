@@ -11,7 +11,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use switchyard_fake_cli::scenario::{Action, Scenario, TokenKind};
@@ -20,6 +20,48 @@ pub const FAKE: &str = env!("CARGO_BIN_EXE_switchyard-fake-cli");
 pub const STUB: &str = env!("CARGO_BIN_EXE_switchyard-fake-relay-stub");
 pub const REPO_SCENARIOS: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../../fixtures/scenarios");
+/// Linux fails an exec with ETXTBSY while any process holds the file open for writing. A
+/// thread that copies the fake binary has its write descriptor open; if another thread forks at
+/// that moment, the child inherits the descriptor until its own exec, and a third thread's exec
+/// of the copy then fails. So every copy takes the write lock and every spawn the read lock
+/// (a spawn returns only after the child has exec'd), which makes the two mutually exclusive.
+/// Spawns also retry briefly on ETXTBSY, as the Go toolchain does, as a second line of defence.
+static EXEC_LOCK: RwLock<()> = RwLock::new(());
+
+pub fn retry_busy<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut delay = Duration::from_millis(5);
+    for _ in 0..12 {
+        let r = {
+            let _r = EXEC_LOCK.read().unwrap_or_else(|e| e.into_inner());
+            f()
+        };
+        match r {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                thread::sleep(delay);
+                delay = (delay * 2).min(Duration::from_millis(200));
+            }
+            other => return other,
+        }
+    }
+    let _r = EXEC_LOCK.read().unwrap_or_else(|e| e.into_inner());
+    f()
+}
+
+/// Spawn helpers every test must use instead of `spawn()` / `output()`.
+pub trait SafeSpawn {
+    fn spawn_safe(&mut self) -> std::io::Result<Child>;
+    fn output_safe(&mut self) -> std::io::Result<std::process::Output>;
+}
+
+impl SafeSpawn for Command {
+    fn spawn_safe(&mut self) -> std::io::Result<Child> {
+        retry_busy(|| self.spawn())
+    }
+    fn output_safe(&mut self) -> std::io::Result<std::process::Output> {
+        retry_busy(|| self.output())
+    }
+}
+
 pub const BOUND: Duration = Duration::from_secs(30);
 
 /// The twelve events the adapter registers (adapter.md section 4).
@@ -90,7 +132,11 @@ impl TestEnv {
             "switchyard-fake-cli{}",
             std::env::consts::EXE_SUFFIX
         ));
-        std::fs::copy(FAKE, &fake).unwrap();
+        {
+            // Exclusive: no test thread may fork while our write descriptor is open.
+            let _w = EXEC_LOCK.write().unwrap_or_else(|e| e.into_inner());
+            std::fs::copy(FAKE, &fake).unwrap();
+        }
         let mut cfg = json!({ "scenarioDir": scenarios });
         if let Some(v) = opts.version {
             cfg["version"] = json!(v);
@@ -562,7 +608,7 @@ pub fn run(env: &TestEnv, scenario: Option<&Scenario>, o: &LaunchOpts) -> Outcom
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
+        .spawn_safe()
         .unwrap();
     let out_buf = Arc::new(Mutex::new(Vec::new()));
     let err_buf = Arc::new(Mutex::new(Vec::new()));

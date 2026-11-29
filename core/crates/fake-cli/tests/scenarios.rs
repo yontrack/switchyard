@@ -121,7 +121,7 @@ fn run_kind(name: &str, kind: &Kind) {
         hup,
     );
     if let Kind::SidecarVersion(v) = kind {
-        let o = env.command().arg("--version").output().unwrap();
+        let o = env.command().arg("--version").output_safe().unwrap();
         assert_eq!(
             String::from_utf8_lossy(&o.stdout).trim(),
             format!("{v} (Claude Code)")
