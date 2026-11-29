@@ -4,7 +4,8 @@
   "private": true,
   "description": "Convenience scripts only. The front end lives in ui/, the Rust core in core/.",
   "scripts": {
-    "tauri": "tauri",
+    "tauri": "node scripts/tauri.mjs",
+    "relay": "node scripts/build-relay.mjs",
     "dev": "tauri dev",
     "build": "tauri build",
     "build:debug": "tauri build --debug --bundles app",
