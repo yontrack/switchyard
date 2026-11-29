@@ -4,7 +4,7 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## Current phase
 
-**Phase 4: views, worktrees, packaging. Preparing release 0.1.0.** The owner passed Gate 3 on 2026-11-29 and approved cutting the release once the final review's findings are fixed and `main` is green.
+**Phase 4: views, worktrees, packaging. Releasing 0.1.1 (0.1.0 was tagged but its release run stopped before publishing anything).** The owner passed Gate 3 on 2026-11-29 and approved cutting the release once the final review's findings are fixed and `main` is green.
 
 ## Done
 
@@ -20,7 +20,7 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 ## Next
 
 1. Merge those, then run `security.yml` by hand so the Rust code on the release commit is analysed, and confirm the gate is clean.
-2. Tag `v0.1.0` on that commit (approved by the owner) and watch the release run: bottle upload, tap update, brew install and launch on clean macOS 15 and 26 runners.
+2. Tag `v0.1.1` on the green commit (approved by the owner) and watch the release run: bottle upload, tap update, brew install and launch on clean macOS 15 and 26 runners.
 3. After the release: the owner installs with brew on their own Mac.
 
 ## Verified by the owner in the built app (2026-11-29)

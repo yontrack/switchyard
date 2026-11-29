@@ -1,6 +1,6 @@
 {
   "name": "switchyard-workspace",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Convenience scripts only. The front end lives in ui/, the Rust core in core/.",
   "scripts": {

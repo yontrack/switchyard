@@ -4,7 +4,17 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-29
+
+The first published release. Version 0.1.0 was tagged but never published: its release run stopped at its first check, before anything was built, because that check lacked a read-only permission. This version is the same application with the release workflow fixed.
+
+### Fixed
+
+- The release check can read the code scanning results it needs.
+
 ## [0.1.0] - 2026-11-29
+
+Tagged, not published. Everything below shipped for the first time in 0.1.1.
 
 The first release. Switchyard is a macOS desktop app that manages AI coding sessions as cards on kanban boards. It is a front end for the Claude Code CLI installed on your machine and never calls a model API itself.
 

@@ -220,4 +220,4 @@ Accepted as they are:
 
 The tag `v0.1.0` was pushed on `f1b3708` and the release run failed in its first job, before anything was built. The check added the same day, which asks the code scanning API whether a completed CodeQL Rust analysis covers the release commit, got HTTP 403: the `check` job had no `security-events: read` permission. The dry run had not shown it, because that check was added after the dry run. The job now has the permission, read-only.
 
-A workflow runs from the workflow file at the tagged commit, so the fix cannot reach the existing tag. Nothing was uploaded and the tap was not touched, so the tag is moved to the fixed commit rather than skipping version 0.1.0.
+A workflow runs from the workflow file at the tagged commit, so the fix cannot reach the existing tag. The owner chose to leave the `v0.1.0` tag where it is and to publish the fix as 0.1.1, so that no pushed tag is rewritten. Version 0.1.0 is therefore tagged but never published, and 0.1.1 is the first published release. The definition of done names 0.1.0; it is met by 0.1.1.
