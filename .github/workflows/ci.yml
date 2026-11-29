@@ -153,7 +153,15 @@ jobs:
         run: |
           test -d target/debug/bundle/macos/Switchyard.app
           plutil -p target/debug/bundle/macos/Switchyard.app/Contents/Info.plist
-          codesign -dv target/debug/bundle/macos/Switchyard.app 2>&1 || true
+          app=target/debug/bundle/macos/Switchyard.app
+          # The relay must sit next to the main executable, executable and signed.
+          test -x "$app/Contents/MacOS/switchyard"
+          test -x "$app/Contents/MacOS/switchyard-relay"
+          codesign --verify --strict --verbose=2 "$app/Contents/MacOS/switchyard-relay"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app" 2>&1
+          # No subcommand: one line on stderr, exit 0 (adapter.md section 4).
+          "$app/Contents/MacOS/switchyard-relay"
 
   # End-to-end tests with the fake CLI. The suite does not exist yet: the
   # test engineer adds an `e2e` script to the root package.json. Until then this
