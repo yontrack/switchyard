@@ -382,7 +382,7 @@ describe('settings screen', () => {
       'Whole number from 3 to 120.',
       'Whole number from 10 to 600.',
     ]) {
-      expect(within(dialog).getAllByText(new RegExp(range.replace(/\./g, '\\.'))).length).toBe(1);
+      expect(within(dialog).getAllByText(range, { exact: false }).length).toBe(1);
     }
     const silence = within(dialog).getByLabelText('Stuck after silence (minutes)');
     fireEvent.change(silence, { target: { value: '241' } });
