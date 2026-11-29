@@ -162,3 +162,9 @@ Two independent reviews, one of the Rust side and one of the front end, found no
 The owner's decision, to save time. CodeQL for Rust takes about 9.5 minutes per push, close to the ten-minute pipeline target, and growing. CodeQL and its gate job now run on the weekly schedule and on manual dispatch only. The dependency audits, licence checks and secret scan still run on every push.
 
 This departs from the rule "static analysis on every push to `main`" until it is restored. It must be restored, run and clean before release 0.1.0, because the definition of done requires `main` green with the security scans and no open finding of high severity. The reminder is in `docs/plan.md`.
+
+## 2026-11-29: nothing launches the app on the owner's desktop
+
+Agents and tests had been launching the built app on the owner's machine to check that it starts, then killing it. macOS records each kill as a crash and shows a "reopen windows" alert at the next launch. The orchestrator also took one screen capture to look at the window, which captured the owner's screen; it was deleted at once.
+
+From now on no agent launches the app, captures the screen or drives the desktop. The tests in `core/tests/binary_startup.rs` that spawn the real binary run only with `SWITCHYARD_GUI_TESTS=1`, which CI sets. Test launches also pass `-ApplePersistenceIgnoreState YES`, so macOS keeps no window state for them. What the window looks like is checked by the owner at Gate 3.

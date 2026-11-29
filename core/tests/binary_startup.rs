@@ -27,6 +27,18 @@ fn cargo_binary() -> PathBuf {
 }
 
 /// The executable inside a debug bundle, next to the Cargo-built binary's directory.
+/// These tests launch the real app, which opens a window on the desktop and, when the test
+/// kills it, makes macOS offer to "reopen its windows" at the next launch. They therefore run
+/// only when `SWITCHYARD_GUI_TESTS=1` is set, as CI does. Never on a developer's desktop by
+/// default.
+fn gui_tests_enabled() -> bool {
+    let on = std::env::var_os("SWITCHYARD_GUI_TESTS").is_some_and(|v| v == "1");
+    if !on {
+        eprintln!("SKIPPED: set SWITCHYARD_GUI_TESTS=1 to launch the real app");
+    }
+    on
+}
+
 fn bundle_binary() -> PathBuf {
     cargo_binary()
         .parent()
@@ -77,6 +89,12 @@ impl Run {
         let stderr = fs::File::create(&stderr_path).unwrap();
         let root = self.root();
         let child = Command::new(&self.exe)
+            .args([
+                "-ApplePersistenceIgnoreState",
+                "YES",
+                "-NSQuitAlwaysKeepsWindows",
+                "NO",
+            ])
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", root.join("home"))
@@ -191,6 +209,9 @@ fn executables() -> Vec<PathBuf> {
 
 #[test]
 fn the_app_starts_creates_its_files_and_stays_alive() {
+    if !gui_tests_enabled() {
+        return;
+    }
     for exe in executables() {
         let run = Run::new(exe);
         let data = run.root().join("data");
@@ -219,6 +240,9 @@ fn the_app_starts_creates_its_files_and_stays_alive() {
 
 #[test]
 fn the_relay_is_beside_the_executable() {
+    if !gui_tests_enabled() {
+        return;
+    }
     for exe in executables() {
         let name = if cfg!(windows) {
             "switchyard-relay.exe"
@@ -237,6 +261,9 @@ fn the_relay_is_beside_the_executable() {
 #[cfg(unix)]
 #[test]
 fn an_unwritable_data_directory_is_one_clear_line_and_no_panic() {
+    if !gui_tests_enabled() {
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
     for exe in executables() {
         let run = Run::new(exe);
@@ -275,6 +302,9 @@ fn an_unwritable_data_directory_is_one_clear_line_and_no_panic() {
 
 #[test]
 fn a_data_directory_that_is_a_file_is_refused_the_same_way() {
+    if !gui_tests_enabled() {
+        return;
+    }
     for exe in executables() {
         let run = Run::new(exe);
         let file = run.root().join("not-a-directory");
@@ -294,6 +324,9 @@ fn a_data_directory_that_is_a_file_is_refused_the_same_way() {
 
 #[test]
 fn a_second_instance_exits_with_its_message_and_leaves_the_first_alone() {
+    if !gui_tests_enabled() {
+        return;
+    }
     for exe in executables() {
         let run = Run::new(exe);
         let data = run.root().join("data");
@@ -319,6 +352,9 @@ fn a_second_instance_exits_with_its_message_and_leaves_the_first_alone() {
 
 #[test]
 fn a_refused_configuration_exits_with_code_2_and_one_line() {
+    if !gui_tests_enabled() {
+        return;
+    }
     let run = Run::new(cargo_binary());
     let root = run.root();
     // Test mode without a fake CLI, and a relative data directory: both refused before any

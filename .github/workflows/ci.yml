@@ -98,6 +98,10 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Unit tests
+        # The start-up tests launch the real app. They are opt-in so they never run on a
+        # developer's desktop, where killing the app leaves macOS "reopen windows" alerts.
+        env:
+          SWITCHYARD_GUI_TESTS: "1"
         run: cargo test --workspace
 
   # The Tauri app must compile on all three platforms. macOS is Apple silicon

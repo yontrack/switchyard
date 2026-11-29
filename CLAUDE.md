@@ -30,6 +30,7 @@ These rules bind every agent, the orchestrator included.
 - **Keep it local and private.** The hook endpoint binds to loopback or a local socket and requires a per-launch token. Prompts and terminal content stay in the local database and out of the logs.
 - **Confirm destructive actions.** Deleting a card that has a session, or removing a worktree, always asks first. A worktree with uncommitted changes needs a second confirmation.
 - **Stay in your lane.** Edit only the files your brief says you own.
+- **Stay off the owner's desktop.** Never launch the Switchyard app or its binary on this machine, never capture the screen, and never drive the desktop. Killing a launched app leaves macOS "reopen windows" alerts for the owner. Tests that launch the real app run only when `SWITCHYARD_GUI_TESTS=1` is set, which only CI does. Verify start-up through the IPC tests and the CI build.
 
 ## Toolchain
 
