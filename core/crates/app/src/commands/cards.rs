@@ -1,0 +1,417 @@
+//! Cards (`commands.md` section 4.4).
+
+use std::path::Path;
+
+use switchyard_model::{
+    AgentKind, CardArchiveRequest, CardCreateRequest, CardDeleteRequest, CardDetail,
+    CardDirectoryInput, CardGetRequest, CardMoveRequest, CardPatch, CardSetColorRequest,
+    CardSetDirectoriesRequest, CardSetTagsRequest, CardSummary, CardUnarchiveRequest,
+    CardUpdateRequest, CardsSearchRequest, ConfirmationKind, CoreError, DataChangeOp, DataEntity,
+    DirectoryMode, DirectoryRole, ErrorCode, ErrorDetails,
+};
+use switchyard_state::{SessionMachine, SessionState};
+use switchyard_store::{CardRow, NewCard, NewDirectory};
+use switchyard_worktree::WorktreeError;
+
+use super::common::{check_color, clean_name, valid_branch_name};
+use crate::core::AppCore;
+use crate::error::{err, from_worktree, invalid, not_found};
+use crate::hub::Live;
+use crate::inner::{Inner, change, lock, machine_config, new_id};
+
+const TITLE_MAX: usize = 500;
+
+impl Inner {
+    /// The card, active (an archived card is `notFound` for the commands that need it active).
+    fn active_card(&self, card_id: &str) -> Result<CardRow, CoreError> {
+        self.db(|s| s.card_get(card_id))?
+            .filter(|c| c.archived_at.is_none())
+            .ok_or_else(|| not_found("card"))
+    }
+
+    fn live_state_of(&self, card: &CardRow) -> SessionState {
+        self.hub
+            .read_card(&card.id)
+            .map_or(card.status.state, |l| l.status.state)
+    }
+
+    /// Validates directory inputs and turns them into rows: at most one primary, each path an
+    /// existing directory, a worktree directory inside a git repository with a valid branch.
+    fn validate_directories(
+        &self,
+        inputs: &[CardDirectoryInput],
+    ) -> Result<Vec<NewDirectory>, CoreError> {
+        if inputs
+            .iter()
+            .filter(|d| d.role == DirectoryRole::Primary)
+            .count()
+            > 1
+        {
+            return Err(invalid("directories", "at most one primary directory"));
+        }
+        let mut rows = Vec::new();
+        for input in inputs {
+            if !Path::new(&input.path).is_dir() {
+                return Err(err(
+                    ErrorCode::DirectoryNotFound,
+                    "a directory does not exist or is not a directory",
+                ));
+            }
+            match input.mode {
+                DirectoryMode::InPlace => {
+                    if input.branch_name.is_some() || input.base_ref.is_some() {
+                        return Err(invalid(
+                            "directories",
+                            "a branch applies to a new-worktree directory only",
+                        ));
+                    }
+                }
+                DirectoryMode::NewWorktree => {
+                    let branch = input.branch_name.as_deref().ok_or_else(|| {
+                        invalid(
+                            "directories",
+                            "a new-worktree directory needs a branch name",
+                        )
+                    })?;
+                    if !valid_branch_name(branch) {
+                        return Err(invalid("branchName", "not a valid git branch name"));
+                    }
+                    match self.worktrees.inspect(Path::new(&input.path)) {
+                        Ok(info) if info.git_root.is_some() => {}
+                        Ok(_) | Err(WorktreeError::NotARepository) => {
+                            return Err(from_worktree(WorktreeError::NotARepository));
+                        }
+                        Err(other) => return Err(from_worktree(other)),
+                    }
+                }
+            }
+            rows.push(NewDirectory {
+                id: new_id(),
+                role: input.role,
+                path: input.path.clone(),
+                mode: input.mode,
+                branch_name: input.branch_name.clone(),
+                base_ref: input.base_ref.clone(),
+            });
+        }
+        Ok(rows)
+    }
+}
+
+fn generic_command_ok(command: &Option<Vec<String>>) -> bool {
+    command
+        .as_ref()
+        .is_some_and(|c| !c.is_empty() && c.iter().all(|a| !a.is_empty()))
+}
+
+impl AppCore {
+    /// `card_get`.
+    pub async fn card_get(&self, req: CardGetRequest) -> Result<CardDetail, CoreError> {
+        self.inner.detail_of(&req.card_id)
+    }
+
+    /// `card_create`: a draft.
+    pub async fn card_create(&self, req: CardCreateRequest) -> Result<CardDetail, CoreError> {
+        let inner = &self.inner;
+        let title = clean_name(&req.title, "title", TITLE_MAX)?;
+        let settings = inner.settings_now();
+        let agent = req.agent.unwrap_or(settings.default_agent);
+        let generic_command = if agent == AgentKind::Generic {
+            if !generic_command_ok(&req.generic_command) {
+                return Err(invalid(
+                    "genericCommand",
+                    "a generic card needs a non-empty command",
+                ));
+            }
+            req.generic_command.clone()
+        } else {
+            None
+        };
+        if let Some(color) = &req.color {
+            check_color(color, "color")?;
+        }
+        // Board and column.
+        let (board, column) =
+            inner.db(|s| Ok((s.board_get(&req.board_id)?, s.column_get(&req.column_id)?)))?;
+        board
+            .filter(|b| b.archived_at.is_none())
+            .ok_or_else(|| not_found("board"))?;
+        let column = column
+            .filter(|c| c.archived_at.is_none())
+            .ok_or_else(|| not_found("column"))?;
+        if column.board_id != req.board_id {
+            return Err(invalid("columnId", "the column is not on the board"));
+        }
+        let tag_ids = req.tag_ids.clone().unwrap_or_default();
+        for tag in &tag_ids {
+            if inner.db(|s| s.tag_get(tag))?.is_none() {
+                return Err(not_found("tag"));
+            }
+        }
+        let directories =
+            inner.validate_directories(req.directories.as_deref().unwrap_or_default())?;
+
+        let now = inner.now();
+        let id = new_id();
+        let machine = SessionMachine::new_draft(now, machine_config(&settings));
+        let card = inner.db(|s| {
+            s.card_create(&NewCard {
+                id: id.clone(),
+                board_id: req.board_id.clone(),
+                column_id: req.column_id.clone(),
+                to_index: req.to_index,
+                title,
+                draft_prompt: req.draft_prompt.clone().unwrap_or_default(),
+                color: req.color.clone(),
+                agent,
+                model: req.model.clone(),
+                permission_mode: req.permission_mode,
+                generic_command,
+                status: machine.status(),
+                now,
+            })
+        })?;
+        let follow_up = inner.db(|s| {
+            if !tag_ids.is_empty() {
+                s.card_set_tags(&id, &tag_ids, now)?;
+            }
+            if !directories.is_empty() {
+                s.card_directories_replace(&id, &directories)?;
+            }
+            Ok(())
+        });
+        if let Err(e) = follow_up {
+            let _ = inner.db(|s| s.card_delete(&id));
+            return Err(e);
+        }
+        inner.hub.insert(&id, Live::new(machine.status()));
+        lock(&inner.machines).insert(id.clone(), machine);
+        inner.data_changed(vec![change(DataEntity::Card, &[&id], DataChangeOp::Upsert)]);
+        let _ = card;
+        inner.detail_of(&id)
+    }
+
+    /// `card_update`.
+    pub async fn card_update(&self, req: CardUpdateRequest) -> Result<CardDetail, CoreError> {
+        let inner = &self.inner;
+        let card = inner.active_card(&req.card_id)?;
+        let patch: &CardPatch = &req.patch;
+        let state = inner.live_state_of(&card);
+        let live = inner.is_live(&card.id);
+
+        let mut applied = patch.clone();
+        if let Some(title) = &patch.title {
+            applied.title = Some(clean_name(title, "title", TITLE_MAX)?);
+        }
+        if (patch.model.is_some() || patch.permission_mode.is_some()) && live {
+            return Err(err(ErrorCode::SessionActive, "the card has a live process"));
+        }
+        if patch.draft_prompt.is_some() {
+            let editable = state == SessionState::Draft
+                || (matches!(state, SessionState::Ended | SessionState::Failed)
+                    && inner.flags_for(&card.id, state).1);
+            if !editable {
+                return Err(err(
+                    ErrorCode::InvalidState,
+                    "the draft prompt cannot be changed now",
+                ));
+            }
+        }
+        if (patch.agent.is_some() || patch.generic_command.is_some()) && card.has_session {
+            return Err(err(
+                ErrorCode::InvalidState,
+                "the agent cannot be changed once the card has a session",
+            ));
+        }
+        let agent = patch.agent.unwrap_or(card.agent);
+        let command = match &patch.generic_command {
+            Some(value) => value.clone(),
+            None => card.generic_command.clone(),
+        };
+        if agent == AgentKind::Generic && !generic_command_ok(&command) {
+            return Err(invalid(
+                "genericCommand",
+                "a generic card needs a non-empty command",
+            ));
+        }
+        // A claude card keeps no command: the database refuses nothing, but it is meaningless.
+        if agent != AgentKind::Generic && patch.generic_command.is_some() {
+            applied.generic_command = Some(None);
+        }
+        inner.db(|s| s.card_apply_patch(&card.id, &applied, inner.now()))?;
+        inner.data_changed(vec![change(
+            DataEntity::Card,
+            &[&card.id],
+            DataChangeOp::Upsert,
+        )]);
+        inner.detail_of(&card.id)
+    }
+
+    /// `card_set_directories`: until the card has a session.
+    pub async fn card_set_directories(
+        &self,
+        req: CardSetDirectoriesRequest,
+    ) -> Result<CardDetail, CoreError> {
+        let inner = &self.inner;
+        let card = inner.active_card(&req.card_id)?;
+        if card.has_session {
+            return Err(err(
+                ErrorCode::InvalidState,
+                "the directories are locked once the card has a session",
+            ));
+        }
+        let rows = inner.validate_directories(&req.directories)?;
+        inner.db(|s| s.card_directories_replace(&card.id, &rows))?;
+        inner.data_changed(vec![change(
+            DataEntity::Card,
+            &[&card.id],
+            DataChangeOp::Upsert,
+        )]);
+        inner.detail_of(&card.id)
+    }
+
+    /// `card_move`: within a column, across columns or across boards; a live card can move.
+    pub async fn card_move(&self, req: CardMoveRequest) -> Result<CardSummary, CoreError> {
+        let inner = &self.inner;
+        let ctx = inner.read_ctx();
+        // A move into an archived board is `notFound`, checked here (errata 20).
+        let board = inner.db(|s| s.board_get(&req.to_board_id))?;
+        if board.is_none_or(|b| b.archived_at.is_some()) {
+            return Err(not_found("board"));
+        }
+        let row = inner.db(|s| {
+            s.card_move(
+                &req.card_id,
+                &req.to_board_id,
+                &req.to_column_id,
+                req.to_index,
+                inner.now(),
+            )
+        })?;
+        inner.data_changed(vec![change(
+            DataEntity::Card,
+            &[&row.id],
+            DataChangeOp::Upsert,
+        )]);
+        let mut all = inner.summaries(&ctx, vec![row])?;
+        all.pop()
+            .ok_or_else(|| crate::error::internal("card summary missing"))
+    }
+
+    /// `card_archive`.
+    pub async fn card_archive(&self, req: CardArchiveRequest) -> Result<CardSummary, CoreError> {
+        let inner = &self.inner;
+        let ctx = inner.read_ctx();
+        inner.active_card(&req.card_id)?;
+        if inner.is_live(&req.card_id) {
+            return Err(err(ErrorCode::SessionActive, "the card has a live process"));
+        }
+        let row = inner.db(|s| s.card_archive(&req.card_id, inner.now()))?;
+        inner.data_changed(vec![change(
+            DataEntity::Card,
+            &[&row.id],
+            DataChangeOp::Upsert,
+        )]);
+        let mut all = inner.summaries(&ctx, vec![row])?;
+        all.pop()
+            .ok_or_else(|| crate::error::internal("card summary missing"))
+    }
+
+    /// `card_unarchive`.
+    pub async fn card_unarchive(
+        &self,
+        req: CardUnarchiveRequest,
+    ) -> Result<CardSummary, CoreError> {
+        let inner = &self.inner;
+        let ctx = inner.read_ctx();
+        let row = inner
+            .db(|s| s.card_unarchive(&req.card_id, req.to_column_id.as_deref(), inner.now()))?;
+        inner.data_changed(vec![change(
+            DataEntity::Card,
+            &[&row.id],
+            DataChangeOp::Upsert,
+        )]);
+        let mut all = inner.summaries(&ctx, vec![row])?;
+        all.pop()
+            .ok_or_else(|| crate::error::internal("card summary missing"))
+    }
+
+    /// `card_delete`: a card with any session asks first; a live one is refused.
+    pub async fn card_delete(&self, req: CardDeleteRequest) -> Result<(), CoreError> {
+        let inner = &self.inner;
+        let card = inner
+            .db(|s| s.card_get(&req.card_id))?
+            .ok_or_else(|| not_found("card"))?;
+        if inner.is_live(&card.id) {
+            return Err(err(ErrorCode::SessionActive, "the card has a live process"));
+        }
+        if card.has_session && !req.confirmed {
+            return Err(CoreError {
+                code: ErrorCode::ConfirmationRequired,
+                message: "the card has a session; confirm to delete it".to_string(),
+                details: Some(Box::new(ErrorDetails::Confirmation {
+                    confirmation: ConfirmationKind::DeleteCardWithSession,
+                    live_session_count: None,
+                    card_ids: Some(vec![card.id.clone()]),
+                    changed_files: None,
+                    worktree_path: None,
+                    token: None,
+                })),
+            });
+        }
+        inner.db(|s| s.card_delete(&card.id))?;
+        inner.hub.remove(&card.id);
+        lock(&inner.machines).remove(&card.id);
+        lock(&inner.meta).remove(&card.id);
+        lock(&inner.processed).remove(&card.id);
+        inner.data_changed(vec![change(
+            DataEntity::Card,
+            &[&card.id],
+            DataChangeOp::Delete,
+        )]);
+        Ok(())
+    }
+
+    /// `card_set_tags`.
+    pub async fn card_set_tags(&self, req: CardSetTagsRequest) -> Result<CardSummary, CoreError> {
+        let inner = &self.inner;
+        let ctx = inner.read_ctx();
+        let row = inner.db(|s| s.card_set_tags(&req.card_id, &req.tag_ids, inner.now()))?;
+        inner.data_changed(vec![change(
+            DataEntity::Card,
+            &[&row.id],
+            DataChangeOp::Upsert,
+        )]);
+        let mut all = inner.summaries(&ctx, vec![row])?;
+        all.pop()
+            .ok_or_else(|| crate::error::internal("card summary missing"))
+    }
+
+    /// `card_set_color`.
+    pub async fn card_set_color(&self, req: CardSetColorRequest) -> Result<CardSummary, CoreError> {
+        let inner = &self.inner;
+        let ctx = inner.read_ctx();
+        if let Some(color) = &req.color {
+            check_color(color, "color")?;
+        }
+        let row =
+            inner.db(|s| s.card_set_color(&req.card_id, req.color.as_deref(), inner.now()))?;
+        inner.data_changed(vec![change(
+            DataEntity::Card,
+            &[&row.id],
+            DataChangeOp::Upsert,
+        )]);
+        let mut all = inner.summaries(&ctx, vec![row])?;
+        all.pop()
+            .ok_or_else(|| crate::error::internal("card summary missing"))
+    }
+
+    /// `cards_search`: a filter, in view order.
+    pub async fn cards_search(
+        &self,
+        req: CardsSearchRequest,
+    ) -> Result<Vec<CardSummary>, CoreError> {
+        let ctx = self.inner.read_ctx();
+        self.inner.cards_matching(&ctx, &req.filter)
+    }
+}

@@ -1,0 +1,659 @@
+//! Shared harness of the app tests: a temporary data directory, the test clock, a collecting
+//! event sink, a recording notifier, a scripted adapter and the real git worktree layer.
+//!
+//! No test here uses the real per-user data directory, the owner's home or the real `claude`.
+#![allow(dead_code)]
+
+use std::ffi::{OsStr, OsString};
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use switchyard_agent::{
+    AdapterError, AdapterNotice, AdapterOutput, AgentAdapter, AgentProbe, AgentSession,
+    LaunchRequest, LaunchSpec, MetadataSource, MetadataUpdate, ProbeContext, RelayRegistration,
+    SessionEvidence,
+};
+use switchyard_app::{
+    AgentPolicy, AppCore, AppCoreConfig, AppDeps, ClockSource, CoreEvent, Dialogs, EventSink,
+    FrameSink, FrameSinkClosed, SystemNotifier, TestClock,
+};
+use switchyard_model::{
+    AdapterCapabilities, AgentKind, Board, BoardCreateRequest, CardCreateRequest, CardDetail,
+    Column, ColumnCreateRequest, SessionStartRequest, TerminalFrame,
+};
+use switchyard_state::{EpochMs, MachineEvent, SessionState};
+use switchyard_worktree::GitWorktreeOps;
+use tempfile::TempDir;
+use tokio::sync::Notify;
+
+pub const WAIT: Duration = Duration::from_secs(30);
+
+// ---- events -------------------------------------------------------------------------------
+
+#[derive(Default)]
+pub struct Collector {
+    events: Mutex<Vec<CoreEvent>>,
+    changed: Notify,
+}
+
+impl EventSink for Collector {
+    fn emit(&self, event: CoreEvent) {
+        self.events.lock().unwrap().push(event);
+        self.changed.notify_waiters();
+    }
+}
+
+impl Collector {
+    pub fn all(&self) -> Vec<CoreEvent> {
+        self.events.lock().unwrap().clone()
+    }
+
+    pub fn clear(&self) {
+        self.events.lock().unwrap().clear();
+    }
+
+    /// Waits until an event satisfies `pred`; returns it. Panics after [`WAIT`].
+    pub async fn wait_for(&self, pred: impl Fn(&CoreEvent) -> bool) -> CoreEvent {
+        let deadline = tokio::time::Instant::now() + WAIT;
+        loop {
+            let notified = self.changed.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if let Some(found) = self.all().into_iter().find(|e| pred(e)) {
+                return found;
+            }
+            if tokio::time::timeout_at(deadline, notified).await.is_err() {
+                panic!(
+                    "timed out waiting for an event; saw: {:?}",
+                    self.all().iter().map(CoreEvent::name).collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+
+    pub async fn wait_state(&self, card_id: &str, state: SessionState) -> CoreEvent {
+        let card_id = card_id.to_string();
+        self.wait_for(move |e| {
+            matches!(e, CoreEvent::CardStatus(s) if s.card_id == card_id && s.status.state == state)
+        })
+        .await
+    }
+}
+
+#[derive(Default)]
+pub struct Recorder {
+    pub shown: Mutex<Vec<(String, String)>>,
+    pub refuse: Mutex<bool>,
+}
+
+impl SystemNotifier for Recorder {
+    fn show(&self, title: &str, body: &str) -> bool {
+        self.shown
+            .lock()
+            .unwrap()
+            .push((title.to_string(), body.to_string()));
+        !*self.refuse.lock().unwrap()
+    }
+}
+
+#[derive(Default)]
+pub struct ScriptedDialogs(pub Mutex<Option<PathBuf>>);
+
+impl Dialogs for ScriptedDialogs {
+    fn pick_directory(&self, _title: Option<&str>) -> Option<PathBuf> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+// ---- frames -------------------------------------------------------------------------------
+
+#[derive(Clone, Default)]
+pub struct FrameLog {
+    frames: Arc<Mutex<Vec<TerminalFrame>>>,
+    changed: Arc<Notify>,
+    closed: Arc<Mutex<bool>>,
+}
+
+impl FrameLog {
+    pub fn sink(&self) -> Box<dyn FrameSink> {
+        Box::new(self.clone())
+    }
+
+    pub fn frames(&self) -> Vec<TerminalFrame> {
+        self.frames.lock().unwrap().clone()
+    }
+
+    pub fn close(&self) {
+        *self.closed.lock().unwrap() = true;
+    }
+
+    /// Everything the output frames carried, decoded.
+    pub fn output_text(&self) -> String {
+        use base64::Engine as _;
+        let mut bytes = Vec::new();
+        for frame in self.frames() {
+            if let TerminalFrame::Output { data, .. } = frame {
+                bytes.extend(
+                    base64::engine::general_purpose::STANDARD
+                        .decode(data)
+                        .unwrap(),
+                );
+            }
+        }
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    pub async fn wait_for(&self, pred: impl Fn(&[TerminalFrame]) -> bool) {
+        let deadline = tokio::time::Instant::now() + WAIT;
+        loop {
+            let notified = self.changed.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if pred(&self.frames()) {
+                return;
+            }
+            if tokio::time::timeout_at(deadline, notified).await.is_err() {
+                panic!(
+                    "timed out waiting for frames; saw {} frames",
+                    self.frames().len()
+                );
+            }
+        }
+    }
+}
+
+impl FrameSink for FrameLog {
+    fn send(&self, frame: TerminalFrame) -> Result<(), FrameSinkClosed> {
+        if *self.closed.lock().unwrap() {
+            return Err(FrameSinkClosed);
+        }
+        self.frames.lock().unwrap().push(frame);
+        self.changed.notify_waiters();
+        Ok(())
+    }
+}
+
+// ---- scripted adapter ---------------------------------------------------------------------
+
+/// What the scripted adapter knows about the last launch, so a test can post to the relay.
+#[derive(Default, Clone)]
+pub struct Registered {
+    pub endpoint: Option<std::net::SocketAddr>,
+    pub token: Option<String>,
+    pub launch_id: Option<String>,
+}
+
+/// An adapter whose "CLI" is `/bin/sh -c <script>`. Hook bodies are JSON: `{"machine": <event>}`,
+/// `{"metadata": {...}}`, `{"evidence": "hook"}` or `{"notice": "transcriptUnavailable"}`, so a
+/// test scripts the machine through the real relay server, token registry and session task.
+pub struct ScriptedAdapter {
+    pub script: Mutex<String>,
+    /// By card ID: the registration of that card's latest launch.
+    pub registered: Arc<Mutex<std::collections::HashMap<String, Registered>>>,
+    pub version: Mutex<String>,
+    pub available: Mutex<bool>,
+    /// The arguments of the last launch request, for assertions: (kind, model, mode, cwd, dirs).
+    pub last_request: Mutex<Option<String>>,
+}
+
+impl ScriptedAdapter {
+    pub fn new(script: &str) -> Arc<ScriptedAdapter> {
+        Arc::new(ScriptedAdapter {
+            script: Mutex::new(script.to_string()),
+            registered: Arc::default(),
+            version: Mutex::new("2.1.300".to_string()),
+            available: Mutex::new(true),
+            last_request: Mutex::new(None),
+        })
+    }
+
+    pub fn set_script(&self, script: &str) {
+        *self.script.lock().unwrap() = script.to_string();
+    }
+}
+
+struct ScriptedSession;
+
+impl AgentSession for ScriptedSession {
+    fn on_hook(&mut self, body: &[u8], _at: EpochMs) -> Vec<AdapterOutput> {
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        if let Some(m) = v.get("machine")
+            && let Ok(event) = serde_json::from_value::<MachineEvent>(m.clone())
+        {
+            out.push(AdapterOutput::Machine(event));
+        }
+        if let Some(m) = v.get("metadata") {
+            out.push(AdapterOutput::Metadata(metadata_from(m)));
+        }
+        match v.get("evidence").and_then(|e| e.as_str()) {
+            Some("sessionStart") => {
+                out.push(AdapterOutput::Evidence(SessionEvidence::SessionStart))
+            }
+            Some("hook") => out.push(AdapterOutput::Evidence(SessionEvidence::Hook)),
+            Some("statusLine") => out.push(AdapterOutput::Evidence(SessionEvidence::StatusLine)),
+            Some("transcript") => out.push(AdapterOutput::Evidence(SessionEvidence::Transcript)),
+            _ => {}
+        }
+        match v.get("notice").and_then(|e| e.as_str()) {
+            Some("transcriptUnavailable") => {
+                out.push(AdapterOutput::Notice(AdapterNotice::TranscriptUnavailable));
+            }
+            Some("transcriptAvailable") => {
+                out.push(AdapterOutput::Notice(AdapterNotice::TranscriptAvailable));
+            }
+            _ => {}
+        }
+        out
+    }
+
+    fn on_status_line(&mut self, body: &[u8], at: EpochMs) -> Vec<AdapterOutput> {
+        let mut out = self.on_hook(body, at);
+        out.push(AdapterOutput::Machine(MachineEvent::StatusLine));
+        out
+    }
+
+    fn on_pty_output(&mut self, _len: usize, _at: EpochMs) {}
+    fn on_pty_input(&mut self, _at: EpochMs) {}
+
+    fn poll(&mut self, _at: EpochMs) -> Vec<AdapterOutput> {
+        Vec::new()
+    }
+}
+
+fn metadata_from(v: &serde_json::Value) -> MetadataUpdate {
+    use switchyard_model::ModelInfo;
+    let source = match v.get("source").and_then(|s| s.as_str()) {
+        Some("costState") => MetadataSource::TranscriptCostState,
+        Some("transcriptUsage") => MetadataSource::TranscriptUsage,
+        _ => MetadataSource::StatusLine,
+    };
+    MetadataUpdate {
+        source,
+        model: v.get("model").and_then(|m| m.as_str()).map(|id| ModelInfo {
+            id: id.to_string(),
+            display_name: None,
+        }),
+        cost_usd: v.get("costUsd").and_then(serde_json::Value::as_f64),
+        cost_final: v
+            .get("final")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false),
+        cost_incomplete: v.get("incomplete").and_then(serde_json::Value::as_bool),
+        tokens: None,
+        total_duration_ms: None,
+        api_duration_ms: None,
+        context_window_size: None,
+        context_used_percentage: v.get("contextPct").and_then(serde_json::Value::as_f64),
+        rate_limit_five_hour_pct: None,
+        rate_limit_seven_day_pct: None,
+        cli_version: v
+            .get("cliVersion")
+            .and_then(|s| s.as_str())
+            .map(str::to_string),
+        observed_permission_mode: None,
+    }
+}
+
+impl AgentAdapter for ScriptedAdapter {
+    fn kind(&self) -> AgentKind {
+        AgentKind::ClaudeCode
+    }
+
+    fn display_name(&self) -> &'static str {
+        "Scripted"
+    }
+
+    fn capabilities(&self) -> AdapterCapabilities {
+        AdapterCapabilities {
+            hooks: true,
+            resume: true,
+            model_selection: true,
+            permission_modes: true,
+            additional_dirs: true,
+            initial_prompt: true,
+            cost: true,
+            transcript: true,
+        }
+    }
+
+    fn probe(&self, _ctx: &ProbeContext) -> AgentProbe {
+        let version = self.version.lock().unwrap().clone();
+        let tested = version.starts_with("2.1.");
+        AgentProbe {
+            program: self
+                .available
+                .lock()
+                .unwrap()
+                .then(|| PathBuf::from("/bin/sh")),
+            version: Some(version),
+            version_tested: tested,
+            tested_range: Some("2.1.273 – 2.1.326".to_string()),
+        }
+    }
+
+    fn build_launch(
+        &self,
+        req: &LaunchRequest,
+        relay: Option<&RelayRegistration>,
+        _probe: &AgentProbe,
+    ) -> Result<LaunchSpec, AdapterError> {
+        let relay = relay.ok_or_else(|| AdapterError::InvalidRequest("relay".into()))?;
+        self.registered.lock().unwrap().insert(
+            req.card_id.clone(),
+            Registered {
+                endpoint: Some(relay.endpoint),
+                token: Some(relay.token.clone()),
+                launch_id: Some(req.launch_id.clone()),
+            },
+        );
+        *self.last_request.lock().unwrap() = Some(format!(
+            "{:?} model={:?} mode={:?} cwd={} dirs={:?} cli={:?}",
+            req.kind,
+            req.model,
+            req.permission_mode,
+            req.cwd.display(),
+            req.additional_dirs,
+            req.cli_session_id,
+        ));
+        let token_file = relay.runtime_dir.join("token");
+        std::fs::write(&token_file, b"x")?;
+        Ok(LaunchSpec {
+            program: PathBuf::from("/bin/sh"),
+            args: vec!["-c".into(), self.script.lock().unwrap().clone().into()],
+            env: vec![(OsString::from("PATH"), OsString::from("/usr/bin:/bin"))],
+            cwd: req.cwd.clone(),
+            files_written: vec![token_file],
+        })
+    }
+
+    fn open_session(&self, _req: &LaunchRequest, _spec: &LaunchSpec) -> Box<dyn AgentSession> {
+        Box::new(ScriptedSession)
+    }
+
+    fn cleanup(&self, spec: &LaunchSpec) -> Result<(), AdapterError> {
+        for f in &spec.files_written {
+            let _ = std::fs::remove_file(f);
+            if let Some(dir) = f.parent() {
+                let _ = std::fs::remove_dir(dir);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// POSTs a body to the relay server as the relay program would (blocking). Returns the status.
+pub fn post(
+    endpoint: std::net::SocketAddr,
+    route: &str,
+    card_id: &str,
+    token: &str,
+    body: &str,
+) -> u16 {
+    let mut stream = TcpStream::connect(endpoint).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let request = format!(
+        "POST /v1/{route}/{card_id} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Switchyard-Token: {token}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    response
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0)
+}
+
+// ---- the real git layer -------------------------------------------------------------------
+
+const TEST_PATH: &str = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
+
+/// The production `GitWorktreeOps`, with an environment that cannot read the owner's
+/// configuration: a private HOME, no system or global config and a fixed identity.
+pub fn real_git(home: &Path) -> GitWorktreeOps {
+    let path = OsString::from(TEST_PATH);
+    let program =
+        switchyard_platform::env::resolve_program("git", &path).expect("git is installed");
+    let var = |k: &str, v: &OsStr| (OsString::from(k), v.to_owned());
+    let mut env = switchyard_platform::env::child_env(&[var("HOME", home.as_os_str())], &path);
+    env.extend([
+        var("GIT_CONFIG_NOSYSTEM", OsStr::new("1")),
+        var("GIT_CONFIG_GLOBAL", OsStr::new("/dev/null")),
+        var("GIT_AUTHOR_NAME", OsStr::new("t")),
+        var("GIT_AUTHOR_EMAIL", OsStr::new("t@example.invalid")),
+        var("GIT_COMMITTER_NAME", OsStr::new("t")),
+        var("GIT_COMMITTER_EMAIL", OsStr::new("t@example.invalid")),
+    ]);
+    GitWorktreeOps::with_program(program, env)
+}
+
+// ---- the harness --------------------------------------------------------------------------
+
+pub struct Harness {
+    pub tmp: TempDir,
+    pub data: PathBuf,
+    pub home: PathBuf,
+    pub work: PathBuf,
+    pub clock: TestClock,
+    pub events: Arc<Collector>,
+    pub notifier: Arc<Recorder>,
+    pub dialogs: Arc<ScriptedDialogs>,
+    pub adapter: Arc<ScriptedAdapter>,
+    pub core: Option<AppCore>,
+}
+
+impl Harness {
+    pub async fn new() -> Harness {
+        Self::with_script("sleep 60").await
+    }
+
+    pub async fn with_script(script: &str) -> Harness {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        let home = tmp.path().join("home");
+        let work = tmp.path().join("work");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&work).unwrap();
+        let mut h = Harness {
+            tmp,
+            data,
+            home,
+            work,
+            clock: TestClock::new(),
+            events: Arc::default(),
+            notifier: Arc::default(),
+            dialogs: Arc::default(),
+            adapter: ScriptedAdapter::new(script),
+            core: None,
+        };
+        h.open().await;
+        h
+    }
+
+    pub fn config(&self) -> AppCoreConfig {
+        AppCoreConfig {
+            data_dir: self.data.clone(),
+            // The scripted adapter never runs it; the core checks that the file exists.
+            relay_program: PathBuf::from("/bin/sh"),
+            parent_env: vec![(OsString::from("HOME"), self.home.clone().into_os_string())],
+            path_override: Some(OsString::from(TEST_PATH)),
+            home_dir: self.home.clone(),
+            managed_settings_dir: None,
+            agent_policy: AgentPolicy::Production,
+            clock: ClockSource::Test(self.clock.clone()),
+            events: self.events.clone(),
+            notifier: self.notifier.clone(),
+            dialogs: self.dialogs.clone(),
+        }
+    }
+
+    pub fn deps(&self) -> AppDeps {
+        AppDeps {
+            claude: self.adapter.clone(),
+            generic: switchyard_agent_generic(),
+            worktrees: Some(Arc::new(real_git(&self.home))),
+        }
+    }
+
+    pub async fn open(&mut self) {
+        let core = AppCore::open_with(self.config(), self.deps())
+            .await
+            .unwrap();
+        self.core = Some(core);
+    }
+
+    pub fn core(&self) -> &AppCore {
+        self.core.as_ref().unwrap()
+    }
+
+    /// Simulates a crash and reopens on the same data directory with the same clock.
+    pub async fn crash_and_reopen(&mut self) {
+        let core = self.core.take().unwrap();
+        core.crash_for_test().await;
+        self.events.clear();
+        self.open().await;
+    }
+
+    /// A board with one column.
+    pub async fn board(&self) -> (Board, Column) {
+        let board = self
+            .core()
+            .board_create(BoardCreateRequest {
+                name: "Board".into(),
+            })
+            .await
+            .unwrap();
+        let column = self
+            .core()
+            .column_create(ColumnCreateRequest {
+                board_id: board.id.clone(),
+                name: "Todo".into(),
+                to_index: None,
+            })
+            .await
+            .unwrap();
+        (board, column)
+    }
+
+    /// A draft card with a primary in-place directory (the work directory).
+    pub async fn card(&self, board: &Board, column: &Column, title: &str) -> CardDetail {
+        self.card_in(board, column, title, &self.work).await
+    }
+
+    pub async fn card_in(
+        &self,
+        board: &Board,
+        column: &Column,
+        title: &str,
+        dir: &Path,
+    ) -> CardDetail {
+        use switchyard_model::{CardDirectoryInput, DirectoryMode, DirectoryRole};
+        self.core()
+            .card_create(CardCreateRequest {
+                board_id: board.id.clone(),
+                column_id: column.id.clone(),
+                title: title.into(),
+                model: None,
+                permission_mode: None,
+                to_index: None,
+                draft_prompt: None,
+                agent: None,
+                generic_command: None,
+                color: None,
+                tag_ids: None,
+                directories: Some(vec![CardDirectoryInput {
+                    role: DirectoryRole::Primary,
+                    path: dir.to_string_lossy().into_owned(),
+                    mode: DirectoryMode::InPlace,
+                    branch_name: None,
+                    base_ref: None,
+                }]),
+            })
+            .await
+            .unwrap()
+    }
+
+    pub async fn start(&self, card_id: &str) -> switchyard_model::SessionStartResult {
+        self.core()
+            .session_start(SessionStartRequest {
+                card_id: card_id.into(),
+                cols: 80,
+                rows: 24,
+            })
+            .await
+            .unwrap()
+    }
+
+    /// Posts a scripted hook body to the card's live launch through the real relay server.
+    pub fn hook(&self, card_id: &str, body: serde_json::Value) -> u16 {
+        let r = self
+            .adapter
+            .registered
+            .lock()
+            .unwrap()
+            .get(card_id)
+            .cloned()
+            .expect("the card has been launched");
+        post(
+            r.endpoint.unwrap(),
+            "hook",
+            card_id,
+            r.token.as_deref().unwrap(),
+            &body.to_string(),
+        )
+    }
+
+    pub fn machine(&self, card_id: &str, event: serde_json::Value) -> u16 {
+        self.hook(card_id, serde_json::json!({ "machine": event }))
+    }
+
+    /// Stops every session and drops the core, so no child outlives the test.
+    pub async fn finish(mut self) {
+        if let Some(core) = self.core.take() {
+            let _ = core
+                .app_quit(switchyard_model::AppQuitRequest { confirmed: true })
+                .await;
+        }
+    }
+}
+
+fn switchyard_agent_generic() -> Arc<dyn AgentAdapter> {
+    Arc::new(switchyard_agent::GenericAdapter::new())
+}
+
+pub fn sh(dir: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("HOME", dir.join("../home"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@example.invalid")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@example.invalid")
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?} failed");
+}
+
+/// A repository with one commit.
+pub fn init_repo(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    sh(dir, &["init", "-q", "-b", "main"]);
+    std::fs::write(dir.join("a.txt"), "a").unwrap();
+    sh(dir, &["add", "."]);
+    sh(dir, &["commit", "-q", "-m", "first"]);
+}

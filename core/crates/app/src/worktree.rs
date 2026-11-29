@@ -1,0 +1,434 @@
+//! Repositories and worktrees (`commands.md` section 4.9): creating, recreating at the same
+//! path, the confirmation-token removal protocol, status, listing.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use switchyard_model::{
+    CardDirectory, ConfirmationKind, CoreError, DataChangeOp, DataEntity, DirectoryInfo,
+    DirectoryMode, ErrorCode, ErrorDetails, WorktreeConfirmationKind, WorktreeCreateRequest,
+    WorktreeInfo, WorktreeListRequest, WorktreeRemoveRequest, WorktreeStatus,
+};
+use switchyard_platform::paths::canonical_for_compare;
+use switchyard_store::{DirectoryRow, NewWorktree, WorktreeQuery, WorktreeRow};
+use switchyard_worktree::{
+    CreateWorktree, RecreateWorktree, WorktreeError, recreate, worktree_path,
+};
+
+use crate::error::{err, from_worktree, from_worktree_in, invalid, not_found};
+use crate::inner::{ConfirmToken, Inner, change, lock, random_hex};
+
+/// A confirmation token lives 5 minutes (`commands.md` section 4.9).
+const TOKEN_TTL_MS: i64 = 5 * 60 * 1000;
+
+impl Inner {
+    pub(crate) fn worktree_map(&self) -> Result<HashMap<String, WorktreeRow>, CoreError> {
+        self.db(|s| {
+            Ok(s.worktrees_list(WorktreeQuery {
+                include_removed: true,
+                ..Default::default()
+            })?
+            .into_iter()
+            .map(|w| (w.id.clone(), w))
+            .collect())
+        })
+    }
+
+    // ---- create and recreate ------------------------------------------------------------
+
+    /// `session_start` step 3: every `newWorktree` directory gets its worktree, created or
+    /// recreated at its old path (without `recreateBranch`). Existing ones are reused.
+    pub(crate) fn ensure_worktrees_for_start(&self, card_id: &str) -> Result<(), CoreError> {
+        let dirs = self.db(|s| s.card_directories(card_id))?;
+        for dir in dirs.iter().filter(|d| d.mode == DirectoryMode::NewWorktree) {
+            let existing = match &dir.worktree_id {
+                Some(id) => self.db(|s| s.worktree_get(id))?,
+                None => None,
+            };
+            match existing {
+                None => {
+                    self.create_new_worktree(card_id, dir)?;
+                }
+                Some(row) if row.removed_at.is_some() => {
+                    self.recreate_worktree(dir, &row, false)?;
+                }
+                Some(_) => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn create_new_worktree(
+        &self,
+        card_id: &str,
+        dir: &DirectoryRow,
+    ) -> Result<WorktreeRow, CoreError> {
+        let branch = dir
+            .branch_name
+            .clone()
+            .ok_or_else(|| invalid("branchName", "a worktree directory needs a branch name"))?;
+        let info = self
+            .worktrees
+            .inspect(Path::new(&dir.path))
+            .map_err(from_worktree)?;
+        let repo_root = info
+            .main_root
+            .or(info.git_root)
+            .ok_or_else(|| from_worktree(WorktreeError::NotARepository))?;
+        let canonical = canonical_for_compare(&repo_root).unwrap_or_else(|_| repo_root.clone());
+        let taken = |p: &Path| {
+            p.to_str()
+                .is_some_and(|s| self.db(|st| st.worktree_path_taken(s)).unwrap_or(true))
+        };
+        let path = worktree_path(&self.data.worktrees_dir(), &canonical, &branch, &taken);
+        if let Some(parent) = path.parent() {
+            switchyard_platform::paths::create_private_dir_all(parent).map_err(|_| {
+                err(
+                    ErrorCode::GitFailed,
+                    "the worktree folder could not be created",
+                )
+            })?;
+        }
+        let created = self
+            .worktrees
+            .create(&CreateWorktree {
+                repo_root: repo_root.clone(),
+                path,
+                branch,
+                base_ref: dir.base_ref.clone(),
+                existing_branch: false,
+            })
+            .map_err(from_worktree)?;
+        let id = crate::inner::new_id();
+        let row = self.db(|s| {
+            s.in_transaction(|s| {
+                s.worktree_insert(&NewWorktree {
+                    id: id.clone(),
+                    repo_path: repo_root.to_string_lossy().into_owned(),
+                    path: created.path.to_string_lossy().into_owned(),
+                    branch: created.branch.clone(),
+                    base_ref: created.base_commit.clone(),
+                    created_by_card_id: Some(card_id.to_string()),
+                    created_at: self.now(),
+                })?;
+                s.card_directory_set_worktree(&dir.id, Some(&id))?;
+                s.worktree_get(&id)?
+                    .ok_or(switchyard_store::StoreError::NotFound("worktree"))
+            })
+        })?;
+        self.data_changed(vec![change(
+            DataEntity::Worktree,
+            &[&id],
+            DataChangeOp::Upsert,
+        )]);
+        Ok(row)
+    }
+
+    /// Recreates a removed worktree at the same path on its kept branch and revives the same
+    /// row (`commands.md` section 4.9, the checks in their order).
+    fn recreate_worktree(
+        &self,
+        dir: &DirectoryRow,
+        row: &WorktreeRow,
+        recreate_branch: bool,
+    ) -> Result<WorktreeRow, CoreError> {
+        // Steps 1 to 4 are `switchyard_worktree::recreate`; step 5 is below.
+        if let Some(parent) = Path::new(&row.path).parent() {
+            let _ = switchyard_platform::paths::create_private_dir_all(parent);
+        }
+        recreate(
+            self.worktrees.as_ref(),
+            &RecreateWorktree {
+                repo_root: PathBuf::from(&row.repo_path),
+                path: PathBuf::from(&row.path),
+                branch: row.branch.clone(),
+                base_ref: Some(row.base_ref.clone()),
+                recreate_branch,
+            },
+        )
+        .map_err(|e| from_worktree_in(e, &dir.id))?;
+        // 5. one transaction: clear `removed_at`.
+        let revived = self.db(|s| s.worktree_revive(&row.id))?;
+        self.data_changed(vec![change(
+            DataEntity::Worktree,
+            &[&row.id],
+            DataChangeOp::Upsert,
+        )]);
+        Ok(revived)
+    }
+
+    pub(crate) async fn worktree_create_impl(
+        self: &Arc<Self>,
+        req: WorktreeCreateRequest,
+    ) -> Result<CardDirectory, CoreError> {
+        let this = Arc::clone(self);
+        tokio::task::spawn_blocking(move || this.worktree_create_blocking(&req))
+            .await
+            .map_err(|_| crate::error::internal("worktree task failed"))?
+    }
+
+    fn worktree_create_blocking(
+        &self,
+        req: &WorktreeCreateRequest,
+    ) -> Result<CardDirectory, CoreError> {
+        let card = self
+            .db(|s| s.card_get(&req.card_id))?
+            .ok_or_else(|| not_found("card"))?;
+        let dir = self
+            .db(|s| s.card_directory_get(&req.directory_id))?
+            .filter(|d| d.card_id == card.id)
+            .ok_or_else(|| not_found("directory"))?;
+        if dir.mode != DirectoryMode::NewWorktree {
+            return Err(invalid(
+                "directoryId",
+                "the directory is not a new-worktree directory",
+            ));
+        }
+        let existing = match &dir.worktree_id {
+            Some(id) => self.db(|s| s.worktree_get(id))?,
+            None => None,
+        };
+        match existing {
+            None => {
+                if req.recreate_branch.is_some() {
+                    return Err(invalid(
+                        "recreateBranch",
+                        "the directory has no removed worktree",
+                    ));
+                }
+                self.create_new_worktree(&card.id, &dir)?;
+            }
+            Some(row) if row.removed_at.is_none() => {
+                return Err(invalid(
+                    "directoryId",
+                    "the worktree exists and is not removed",
+                ));
+            }
+            Some(row) => {
+                self.recreate_worktree(&dir, &row, req.recreate_branch.unwrap_or(false))?;
+            }
+        }
+        self.directories_of(&card.id)?
+            .into_iter()
+            .find(|d| d.id == dir.id)
+            .ok_or_else(|| not_found("directory"))
+    }
+
+    // ---- status, list, inspect ----------------------------------------------------------
+
+    pub(crate) async fn worktree_status_impl(
+        self: &Arc<Self>,
+        worktree_id: String,
+    ) -> Result<WorktreeStatus, CoreError> {
+        let this = Arc::clone(self);
+        tokio::task::spawn_blocking(move || this.worktree_status_blocking(&worktree_id))
+            .await
+            .map_err(|_| crate::error::internal("worktree task failed"))?
+    }
+
+    fn worktree_status_blocking(&self, worktree_id: &str) -> Result<WorktreeStatus, CoreError> {
+        let row = self
+            .db(|s| s.worktree_get(worktree_id))?
+            .ok_or_else(|| not_found("worktree"))?;
+        if row.removed_at.is_some() {
+            return Ok(WorktreeStatus {
+                worktree_id: row.id,
+                exists: Path::new(&row.path).exists(),
+                dirty: false,
+                changed_files: 0,
+                branch: None,
+            });
+        }
+        let status = self
+            .worktrees
+            .status(Path::new(&row.path))
+            .map_err(from_worktree)?;
+        Ok(WorktreeStatus {
+            worktree_id: row.id,
+            exists: status.exists,
+            dirty: status.dirty,
+            changed_files: status.changed_files,
+            branch: status.branch,
+        })
+    }
+
+    pub(crate) fn worktree_list_impl(
+        &self,
+        req: &WorktreeListRequest,
+    ) -> Result<Vec<WorktreeInfo>, CoreError> {
+        if let Some(card_id) = &req.card_id
+            && self.db(|s| s.card_get(card_id))?.is_none()
+        {
+            return Err(not_found("card"));
+        }
+        let rows = self.db(|s| {
+            s.worktrees_list(WorktreeQuery {
+                repo_path: req.repo_path.as_deref(),
+                card_id: req.card_id.as_deref(),
+                include_removed: req.include_removed.unwrap_or(false),
+            })
+        })?;
+        Ok(rows
+            .into_iter()
+            .map(|w| {
+                let exists = Path::new(&w.path).exists();
+                w.into_info(exists)
+            })
+            .collect())
+    }
+
+    pub(crate) async fn directory_inspect_impl(
+        self: &Arc<Self>,
+        path: String,
+    ) -> Result<DirectoryInfo, CoreError> {
+        let this = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            let p = Path::new(&path);
+            let meta = std::fs::metadata(p).ok();
+            let is_directory = meta.as_ref().is_some_and(std::fs::Metadata::is_dir);
+            let info = if is_directory {
+                this.worktrees.inspect(p).ok()
+            } else {
+                None
+            };
+            DirectoryInfo {
+                exists: meta.is_some(),
+                is_directory,
+                git_root: info
+                    .as_ref()
+                    .and_then(|i| i.git_root.as_ref())
+                    .map(|p| p.to_string_lossy().into_owned()),
+                current_branch: info.as_ref().and_then(|i| i.current_branch.clone()),
+                is_worktree: info.as_ref().is_some_and(|i| i.is_worktree),
+                path,
+            }
+        })
+        .await
+        .map_err(|_| crate::error::internal("directory task failed"))
+    }
+
+    // ---- removal ------------------------------------------------------------------------
+
+    pub(crate) async fn worktree_remove_impl(
+        self: &Arc<Self>,
+        req: WorktreeRemoveRequest,
+    ) -> Result<(), CoreError> {
+        let this = Arc::clone(self);
+        tokio::task::spawn_blocking(move || this.worktree_remove_blocking(&req))
+            .await
+            .map_err(|_| crate::error::internal("worktree task failed"))?
+    }
+
+    fn issue_token(&self, worktree_id: &str, dirty_step: bool) -> Result<String, CoreError> {
+        let token = random_hex(16)?;
+        let mut tokens = lock(&self.confirm_tokens);
+        let now = self.now();
+        tokens.retain(|_, t| t.expires_at > now);
+        tokens.insert(
+            token.clone(),
+            ConfirmToken {
+                worktree_id: worktree_id.to_string(),
+                dirty_step,
+                expires_at: now + TOKEN_TTL_MS,
+            },
+        );
+        Ok(token)
+    }
+
+    fn confirmation_error(
+        kind: ConfirmationKind,
+        row: &WorktreeRow,
+        changed_files: u32,
+        token: String,
+    ) -> CoreError {
+        CoreError {
+            code: ErrorCode::ConfirmationRequired,
+            message: match kind {
+                ConfirmationKind::RemoveDirtyWorktree => {
+                    "the worktree has uncommitted changes; confirm again to remove it".to_string()
+                }
+                _ => "confirm the removal of the worktree".to_string(),
+            },
+            details: Some(Box::new(ErrorDetails::Confirmation {
+                confirmation: kind,
+                live_session_count: None,
+                card_ids: None,
+                changed_files: Some(changed_files),
+                worktree_path: Some(row.path.clone()),
+                token: Some(token),
+            })),
+        }
+    }
+
+    fn worktree_remove_blocking(&self, req: &WorktreeRemoveRequest) -> Result<(), CoreError> {
+        // (1) the row.
+        let row = self
+            .db(|s| s.worktree_get(&req.worktree_id))?
+            .ok_or_else(|| not_found("worktree"))?;
+        // (2) already removed: nothing to do, no token, no git.
+        if row.removed_at.is_some() {
+            return Ok(());
+        }
+        // (3) in use by a card with a live process; checked before any token is touched.
+        let users = self.db(|s| s.worktree_users(&row.id))?;
+        if users.iter().any(|card| self.is_live(card)) {
+            return Err(err(
+                ErrorCode::WorktreeInUse,
+                "a card using this worktree has a live process",
+            ));
+        }
+        // (4) the token protocol, with the dirtiness read now.
+        let status = self
+            .worktrees
+            .status(Path::new(&row.path))
+            .map_err(from_worktree)?;
+        let first_prompt = |this: &Self| -> Result<(), CoreError> {
+            let token = this.issue_token(&row.id, false)?;
+            Err(Self::confirmation_error(
+                ConfirmationKind::RemoveWorktree,
+                &row,
+                status.changed_files,
+                token,
+            ))
+        };
+        let Some(confirmation) = &req.confirmation else {
+            return first_prompt(self);
+        };
+        // A presented token is consumed by this call, whatever follows.
+        let held = lock(&self.confirm_tokens).remove(&confirmation.token);
+        let now = self.now();
+        let step_dirty = confirmation.kind == WorktreeConfirmationKind::RemoveDirtyWorktree;
+        let valid = held.as_ref().is_some_and(|t| {
+            t.worktree_id == row.id && t.expires_at > now && t.dirty_step == step_dirty
+        });
+        if !valid {
+            return first_prompt(self);
+        }
+        if !step_dirty && status.dirty {
+            let token = self.issue_token(&row.id, true)?;
+            return Err(Self::confirmation_error(
+                ConfirmationKind::RemoveDirtyWorktree,
+                &row,
+                status.changed_files,
+                token,
+            ));
+        }
+        // (5) remove; the dirtiness is the one just read ("re-checked at removal time").
+        self.worktrees
+            .remove(
+                Path::new(&row.repo_path),
+                Path::new(&row.path),
+                status.dirty,
+            )
+            .map_err(from_worktree)?;
+        let at = self.now();
+        self.db(|s| s.worktree_mark_removed(&row.id, at))?;
+        self.data_changed(vec![change(
+            DataEntity::Worktree,
+            &[&row.id],
+            DataChangeOp::Upsert,
+        )]);
+        Ok(())
+    }
+}

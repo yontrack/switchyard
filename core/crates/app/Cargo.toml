@@ -12,22 +12,30 @@ publish = false
 # Test-only clock and hooks. Only switchyard-e2e enables it; the app package never does.
 test-clock = []
 
-# Skeleton phase: dependency edges are declared before the code that uses them. Remove
-# this table when the crate is populated.
-[lints.cargo]
-unused_dependencies = "allow"
-unused_workspace_dependencies = "allow"
-
 [dependencies]
-tokio.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
 tracing.workspace = true
 base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
 switchyard-state.workspace = true
 switchyard-model.workspace = true
 switchyard-store.workspace = true
 switchyard-agent.workspace = true
 switchyard-worktree.workspace = true
 switchyard-platform.workspace = true
-serde.workspace = true
+# The headless terminal emulator behind the in-memory screen model (events.md section 4,
+# rule 4). MIT, maintained (0.18.1), `state_formatted()` produces the snapshot, scrollback
+# is in memory only.
+vt100 = "0.18.1"
+# Random bytes for per-launch hook tokens and worktree confirmation tokens (128 and 256 bits).
+getrandom = "0.4.3"
+# The worktree folder name hash (adapter.md section 8), until the worktree crate provides it.
+
 [dev-dependencies]
+tempfile = "3.27.0"
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
+# Enables the test clock for this crate's own integration tests (a package may name itself).
+switchyard-app = { path = ".", features = ["test-clock"] }
 serde_json.workspace = true

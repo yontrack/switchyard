@@ -38,7 +38,7 @@ pub enum ConfirmationKind {
     QuitWithLiveSessions,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -65,6 +65,58 @@ pub enum ErrorDetails {
         limit: u64,
         actual: u64,
     },
+    /// `branchNotFound` and `worktreePathOccupied` name the blocked directory (errata 14), so
+    /// the UI knows which one without probing.
+    Directory {
+        directory_id: String,
+    },
+}
+
+// Written by hand (errata 22): the worktree confirmation token must never reach a log, and a
+// derived `Debug` would print it.
+impl std::fmt::Debug for ErrorDetails {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ErrorDetails::Validation { field, reason } => f
+                .debug_struct("Validation")
+                .field("field", field)
+                .field("reason", reason)
+                .finish(),
+            ErrorDetails::Confirmation {
+                confirmation,
+                live_session_count,
+                card_ids,
+                changed_files,
+                worktree_path,
+                token,
+            } => f
+                .debug_struct("Confirmation")
+                .field("confirmation", confirmation)
+                .field("live_session_count", live_session_count)
+                .field("card_ids", card_ids)
+                .field("changed_files", changed_files)
+                .field("worktree_path", worktree_path)
+                .field("token", &token.as_ref().map(|_| "<redacted>"))
+                .finish(),
+            ErrorDetails::Git {
+                exit_code,
+                stderr_first_line,
+            } => f
+                .debug_struct("Git")
+                .field("exit_code", exit_code)
+                .field("stderr_first_line", stderr_first_line)
+                .finish(),
+            ErrorDetails::Limit { limit, actual } => f
+                .debug_struct("Limit")
+                .field("limit", limit)
+                .field("actual", actual)
+                .finish(),
+            ErrorDetails::Directory { directory_id } => f
+                .debug_struct("Directory")
+                .field("directory_id", directory_id)
+                .finish(),
+        }
+    }
 }
 
 /// Never contains prompts, terminal content or tokens (`README.md` section 6).
@@ -95,6 +147,40 @@ impl CoreError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn confirmation_debug_hides_the_token() {
+        let details = ErrorDetails::Confirmation {
+            confirmation: ConfirmationKind::RemoveWorktree,
+            live_session_count: None,
+            card_ids: None,
+            changed_files: Some(2),
+            worktree_path: None,
+            token: Some("deadbeefsecret".into()),
+        };
+        let error = CoreError {
+            code: ErrorCode::ConfirmationRequired,
+            message: "confirm".into(),
+            details: Some(Box::new(details.clone())),
+        };
+        assert!(!format!("{details:?}").contains("deadbeefsecret"));
+        assert!(!format!("{error:?}").contains("deadbeefsecret"));
+        assert!(!format!("{error:#?}").contains("deadbeefsecret"));
+        // The wire form still carries it.
+        let wire = serde_json::to_string(&details).unwrap();
+        assert!(wire.contains("deadbeefsecret"));
+    }
+
+    #[test]
+    fn directory_details_wire_form() {
+        let e = ErrorDetails::Directory {
+            directory_id: "d1".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(&e).unwrap(),
+            serde_json::json!({"kind":"directory","directoryId":"d1"})
+        );
+    }
 
     #[test]
     fn error_wire_form() {

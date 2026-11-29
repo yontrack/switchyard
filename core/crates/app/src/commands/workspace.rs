@@ -1,0 +1,430 @@
+//! App, tags, views, cost totals, settings and agents (`commands.md` sections 4.1, 4.5, 4.6,
+//! 4.10 and 4.11).
+
+use std::path::Path;
+use std::sync::Arc;
+
+use switchyard_model::{
+    AgentInfo, AgentKind, AppSnapshot, CardFilter, CardSummary, CoreError, CostScope, CostTotal,
+    CostsTotalsRequest, DataChangeOp, DataEntity, DialogPickDirectoryRequest, ErrorCode, Settings,
+    SettingsUpdateRequest, Tag, TagCreateRequest, TagDeleteRequest, TagUpdateRequest, View,
+    ViewCardsRequest, ViewCreateRequest, ViewDeleteRequest, ViewDisplay, ViewReorderRequest,
+    ViewUpdateRequest,
+};
+use switchyard_state::SessionState;
+use switchyard_store::ViewRow;
+
+use super::common::{check_color, clean_name, validate_filter};
+use crate::assemble::ReadCtx;
+use crate::config::AgentPolicy;
+use crate::core::AppCore;
+use crate::error::{invalid, not_found};
+use crate::inner::{Inner, change, lock, machine_config, new_id};
+use crate::session::SessionMsg;
+
+const BUILTIN_PREFIX: &str = "builtin:";
+const VIEW_NAME_MAX: usize = 200;
+const TAG_NAME_MAX: usize = 50;
+
+/// The three built-in views (`commands.md` section 3), fixed IDs, not stored.
+fn builtin_views() -> Vec<(&'static str, &'static str, CardFilter)> {
+    use SessionState as S;
+    vec![
+        (
+            "builtin:needsMe",
+            "Needs me",
+            CardFilter {
+                states: Some(vec![
+                    S::NeedsPermission,
+                    S::WaitingForMe,
+                    S::Stuck,
+                    S::Failed,
+                ]),
+                ..Default::default()
+            },
+        ),
+        (
+            "builtin:allRunning",
+            "All running",
+            CardFilter {
+                states: Some(vec![
+                    S::Starting,
+                    S::Running,
+                    S::NeedsPermission,
+                    S::WaitingForMe,
+                    S::Stuck,
+                ]),
+                ..Default::default()
+            },
+        ),
+        (
+            "builtin:recentlyEnded",
+            "Recently ended",
+            CardFilter {
+                states: Some(vec![S::Ended, S::Failed]),
+                ended_within_ms: Some(86_400_000),
+                ..Default::default()
+            },
+        ),
+    ]
+}
+
+impl Inner {
+    fn view_of(&self, ctx: &ReadCtx, row: ViewRow) -> Result<View, CoreError> {
+        let count = self.cards_matching(ctx, &row.filter)?.len();
+        Ok(View {
+            id: row.id,
+            name: row.name,
+            built_in: false,
+            filter: row.filter,
+            display: row.display,
+            position: row.position,
+            count: u32::try_from(count).unwrap_or(u32::MAX),
+            highlight: false,
+        })
+    }
+
+    pub(crate) fn all_views(&self, ctx: &ReadCtx) -> Result<Vec<View>, CoreError> {
+        let mut views = Vec::new();
+        for (position, (id, name, filter)) in builtin_views().into_iter().enumerate() {
+            let count = u32::try_from(self.cards_matching(ctx, &filter)?.len()).unwrap_or(u32::MAX);
+            views.push(View {
+                id: id.to_string(),
+                name: name.to_string(),
+                built_in: true,
+                filter,
+                display: ViewDisplay::List,
+                position: u32::try_from(position).unwrap_or(0),
+                count,
+                highlight: id == "builtin:needsMe" && count > 0,
+            });
+        }
+        for row in self.db(|s| s.views_list())? {
+            views.push(self.view_of(ctx, row)?);
+        }
+        Ok(views)
+    }
+
+    fn filter_of_view(&self, view_id: &str) -> Result<CardFilter, CoreError> {
+        if view_id.starts_with(BUILTIN_PREFIX) {
+            return builtin_views()
+                .into_iter()
+                .find(|(id, _, _)| *id == view_id)
+                .map(|(_, _, f)| f)
+                .ok_or_else(|| not_found("view"));
+        }
+        self.db(|s| s.view_get(view_id))?
+            .map(|v| v.filter)
+            .ok_or_else(|| not_found("view"))
+    }
+
+    /// The agents, probed now.
+    pub(crate) async fn agents(self: &Arc<Self>) -> Vec<AgentInfo> {
+        let mut out = Vec::new();
+        for kind in [AgentKind::ClaudeCode, AgentKind::Generic] {
+            let adapter = Arc::clone(self.adapter(kind));
+            let probe = self.probe_agent(kind, None).await;
+            // The Generic adapter has no program of its own: its availability is per command,
+            // checked at launch, so it is always offered.
+            let available = match kind {
+                AgentKind::ClaudeCode => probe.program.is_some(),
+                AgentKind::Generic => true,
+            };
+            out.push(AgentInfo {
+                kind,
+                display_name: adapter.display_name().to_string(),
+                available,
+                program_path: probe
+                    .program
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().into_owned()),
+                version: probe.version,
+                version_tested: probe.version_tested,
+                tested_range: probe.tested_range,
+                capabilities: adapter.capabilities(),
+            });
+        }
+        out
+    }
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        meta.is_file()
+    }
+}
+
+impl AppCore {
+    /// `app_snapshot`.
+    pub async fn app_snapshot(&self) -> Result<AppSnapshot, CoreError> {
+        let inner = &self.inner;
+        let ctx = inner.read_ctx();
+        let (boards, tags, settings) =
+            inner.db(|s| Ok((s.boards_list(false)?, s.tags_list()?, s.settings_get()?)))?;
+        Ok(AppSnapshot {
+            seq: ctx.seq,
+            boards,
+            views: inner.all_views(&ctx)?,
+            tags,
+            settings,
+            agents: inner.agents().await,
+        })
+    }
+
+    /// `dialog_pick_directory`.
+    pub async fn dialog_pick_directory(
+        &self,
+        req: DialogPickDirectoryRequest,
+    ) -> Result<Option<String>, CoreError> {
+        let dialogs = Arc::clone(&self.inner.dialogs);
+        let picked =
+            tokio::task::spawn_blocking(move || dialogs.pick_directory(req.title.as_deref()))
+                .await
+                .map_err(|_| crate::error::internal("the dialog failed"))?;
+        Ok(picked.map(|p| p.to_string_lossy().into_owned()))
+    }
+
+    // ---- tags ---------------------------------------------------------------------------
+
+    /// `tags_list`: by name.
+    pub async fn tags_list(&self) -> Result<Vec<Tag>, CoreError> {
+        self.inner.db(|s| s.tags_list())
+    }
+
+    /// `tag_create`.
+    pub async fn tag_create(&self, req: TagCreateRequest) -> Result<Tag, CoreError> {
+        let name = clean_name(&req.name, "name", TAG_NAME_MAX)?;
+        check_color(&req.color, "color")?;
+        let id = new_id();
+        let tag = self
+            .inner
+            .db(|s| s.tag_create(&id, &name, &req.color, self.inner.now()))
+            .map_err(|e| {
+                if e.code == ErrorCode::InvalidArgument {
+                    invalid("name", "a tag with this name already exists")
+                } else {
+                    e
+                }
+            })?;
+        self.inner
+            .data_changed(vec![change(DataEntity::Tag, &[&id], DataChangeOp::Upsert)]);
+        Ok(tag)
+    }
+
+    /// `tag_update`.
+    pub async fn tag_update(&self, req: TagUpdateRequest) -> Result<Tag, CoreError> {
+        let name = req
+            .name
+            .as_deref()
+            .map(|n| clean_name(n, "name", TAG_NAME_MAX))
+            .transpose()?;
+        if let Some(color) = &req.color {
+            check_color(color, "color")?;
+        }
+        let tag = self
+            .inner
+            .db(|s| s.tag_update(&req.tag_id, name.as_deref(), req.color.as_deref()))
+            .map_err(|e| {
+                if e.code == ErrorCode::InvalidArgument {
+                    invalid("name", "a tag with this name already exists")
+                } else {
+                    e
+                }
+            })?;
+        self.inner.data_changed(vec![change(
+            DataEntity::Tag,
+            &[&req.tag_id],
+            DataChangeOp::Upsert,
+        )]);
+        Ok(tag)
+    }
+
+    /// `tag_delete`: removed from every card.
+    pub async fn tag_delete(&self, req: TagDeleteRequest) -> Result<(), CoreError> {
+        self.inner.db(|s| s.tag_delete(&req.tag_id))?;
+        self.inner.data_changed(vec![change(
+            DataEntity::Tag,
+            &[&req.tag_id],
+            DataChangeOp::Delete,
+        )]);
+        Ok(())
+    }
+
+    // ---- views --------------------------------------------------------------------------
+
+    /// `views_list`: built-ins first, then custom, with live counts.
+    pub async fn views_list(&self) -> Result<Vec<View>, CoreError> {
+        let ctx = self.inner.read_ctx();
+        self.inner.all_views(&ctx)
+    }
+
+    /// `view_cards`: in view order.
+    pub async fn view_cards(&self, req: ViewCardsRequest) -> Result<Vec<CardSummary>, CoreError> {
+        let ctx = self.inner.read_ctx();
+        let filter = self.inner.filter_of_view(&req.view_id)?;
+        self.inner.cards_matching(&ctx, &filter)
+    }
+
+    /// `view_create`.
+    pub async fn view_create(&self, req: ViewCreateRequest) -> Result<View, CoreError> {
+        let name = clean_name(&req.name, "name", VIEW_NAME_MAX)?;
+        validate_filter(&req.filter)?;
+        let ctx = self.inner.read_ctx();
+        let id = new_id();
+        let row = self
+            .inner
+            .db(|s| s.view_create(&id, &name, &req.filter, req.display, self.inner.now()))?;
+        self.inner
+            .data_changed(vec![change(DataEntity::View, &[&id], DataChangeOp::Upsert)]);
+        self.inner.view_of(&ctx, row)
+    }
+
+    /// `view_update`: custom views only.
+    pub async fn view_update(&self, req: ViewUpdateRequest) -> Result<View, CoreError> {
+        if req.view_id.starts_with(BUILTIN_PREFIX) {
+            return Err(invalid("viewId", "a built-in view cannot be changed"));
+        }
+        let name = req
+            .name
+            .as_deref()
+            .map(|n| clean_name(n, "name", VIEW_NAME_MAX))
+            .transpose()?;
+        if let Some(filter) = &req.filter {
+            validate_filter(filter)?;
+        }
+        let ctx = self.inner.read_ctx();
+        let row = self.inner.db(|s| {
+            s.view_update(
+                &req.view_id,
+                name.as_deref(),
+                req.filter.as_ref(),
+                req.display,
+                self.inner.now(),
+            )
+        })?;
+        self.inner.data_changed(vec![change(
+            DataEntity::View,
+            &[&req.view_id],
+            DataChangeOp::Upsert,
+        )]);
+        self.inner.view_of(&ctx, row)
+    }
+
+    /// `view_reorder`: custom views only; the result is every view, built-ins first.
+    pub async fn view_reorder(&self, req: ViewReorderRequest) -> Result<Vec<View>, CoreError> {
+        if req.view_id.starts_with(BUILTIN_PREFIX) {
+            return Err(invalid("viewId", "a built-in view cannot be moved"));
+        }
+        let ctx = self.inner.read_ctx();
+        self.inner
+            .db(|s| s.view_reorder(&req.view_id, req.to_index, self.inner.now()))?;
+        self.inner.data_changed(vec![change(
+            DataEntity::View,
+            &[&req.view_id],
+            DataChangeOp::Upsert,
+        )]);
+        self.inner.all_views(&ctx)
+    }
+
+    /// `view_delete`: custom views only.
+    pub async fn view_delete(&self, req: ViewDeleteRequest) -> Result<(), CoreError> {
+        if req.view_id.starts_with(BUILTIN_PREFIX) {
+            return Err(invalid("viewId", "a built-in view cannot be deleted"));
+        }
+        self.inner.db(|s| s.view_delete(&req.view_id))?;
+        self.inner.data_changed(vec![change(
+            DataEntity::View,
+            &[&req.view_id],
+            DataChangeOp::Delete,
+        )]);
+        Ok(())
+    }
+
+    // ---- cost totals --------------------------------------------------------------------
+
+    /// `costs_totals`: per card, the latest snapshot of each CLI session ID, never summed
+    /// across launches; a total sums its cards.
+    pub async fn costs_totals(&self, req: CostsTotalsRequest) -> Result<CostTotal, CoreError> {
+        let inner = &self.inner;
+        let ids: Vec<String> = match &req.scope {
+            CostScope::Board { board_id } => inner.db(|s| {
+                s.board_get(board_id)?
+                    .ok_or(switchyard_store::StoreError::NotFound("board"))?;
+                s.board_active_card_ids(board_id)
+            })?,
+            CostScope::View { view_id } => {
+                let ctx = inner.read_ctx();
+                let filter = inner.filter_of_view(view_id)?;
+                inner
+                    .cards_matching(&ctx, &filter)?
+                    .into_iter()
+                    .map(|c| c.id)
+                    .collect()
+            }
+        };
+        inner.db(|s| s.cost_total(&ids))
+    }
+
+    // ---- settings -----------------------------------------------------------------------
+
+    /// `settings_get`.
+    pub async fn settings_get(&self) -> Result<Settings, CoreError> {
+        Ok(self.inner.settings_now())
+    }
+
+    /// `settings_update`: ranges, the `claudePath` check, the test-mode guard. New timer values
+    /// apply to timers started afterwards.
+    pub async fn settings_update(&self, req: SettingsUpdateRequest) -> Result<Settings, CoreError> {
+        let inner = &self.inner;
+        if let Some(Some(path)) = &req.patch.claude_path {
+            if !is_executable_file(Path::new(path)) {
+                return Err(invalid("claudePath", "not an executable file"));
+            }
+            if let AgentPolicy::TestOnly { fake_cli } = &inner.policy {
+                let same = match (std::fs::canonicalize(path), std::fs::canonicalize(fake_cli)) {
+                    (Ok(a), Ok(b)) => a == b,
+                    _ => false,
+                };
+                if !same {
+                    return Err(invalid("claudePath", "not the fake CLI (test mode)"));
+                }
+            }
+        }
+        let settings = {
+            let mut store = lock(&inner.store);
+            store
+                .settings_update(&req.patch, inner.now())
+                .map_err(CoreError::from)?
+        };
+        *lock(&inner.settings) = settings.clone();
+        let config = machine_config(&settings);
+        for machine in lock(&inner.machines).values_mut() {
+            machine.set_config(config);
+        }
+        for card_id in inner.live_card_ids() {
+            if let Some(handle) = lock(&inner.sessions).get(&card_id) {
+                let _ = handle.tx.send(SessionMsg::SetConfig(config));
+            }
+        }
+        inner.data_changed(vec![change(
+            DataEntity::Settings,
+            &["settings"],
+            DataChangeOp::Upsert,
+        )]);
+        Ok(settings)
+    }
+
+    /// `agents_list`: probes again.
+    pub async fn agents_list(&self) -> Result<Vec<AgentInfo>, CoreError> {
+        Ok(self.inner.agents().await)
+    }
+}

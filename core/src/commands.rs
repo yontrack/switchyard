@@ -1,0 +1,262 @@
+//! One `#[tauri::command]` per command of `commands.md` section 4, each delegating to the
+//! `AppCore` method of the same name. No behaviour lives here.
+//!
+//! Every command with input takes one argument, `req` (`commands.md` section 1). It arrives as
+//! raw JSON and is deserialised here, so a malformed request or an unknown field is rejected
+//! with a `CoreError` of code `invalidArgument` like every other error, not with Tauri's own
+//! argument error string. The message never echoes the request (it may hold a prompt).
+
+use serde::de::DeserializeOwned;
+use switchyard_app::AppCore;
+use switchyard_model::*;
+use tauri::State;
+use tauri::ipc::Channel;
+
+use crate::frames::ChannelSink;
+
+/// The commands the core registers, exactly the list of `commands.md` section 4. The build
+/// script lists the same names for the permission files, and a test checks the three agree.
+pub const COMMANDS: &[&str] = &[
+    "app_snapshot",
+    "app_quit",
+    "dialog_pick_directory",
+    "boards_list",
+    "board_get",
+    "board_create",
+    "board_rename",
+    "board_reorder",
+    "board_archive",
+    "board_unarchive",
+    "column_create",
+    "column_rename",
+    "column_reorder",
+    "column_archive",
+    "column_unarchive",
+    "card_get",
+    "card_create",
+    "card_update",
+    "card_set_directories",
+    "card_move",
+    "card_archive",
+    "card_unarchive",
+    "card_delete",
+    "card_set_tags",
+    "card_set_color",
+    "cards_search",
+    "tags_list",
+    "tag_create",
+    "tag_update",
+    "tag_delete",
+    "views_list",
+    "view_cards",
+    "view_create",
+    "view_update",
+    "view_reorder",
+    "view_delete",
+    "agents_list",
+    "session_start",
+    "session_resume",
+    "session_stop",
+    "session_write",
+    "session_resize",
+    "session_metadata",
+    "session_history",
+    "terminal_attach",
+    "terminal_detach",
+    "terminal_ack",
+    "directory_inspect",
+    "worktree_list",
+    "worktree_status",
+    "worktree_create",
+    "worktree_remove",
+    "costs_totals",
+    "settings_get",
+    "settings_update",
+];
+
+fn parse<T: DeserializeOwned>(req: serde_json::Value) -> Result<T, CoreError> {
+    serde_json::from_value(req).map_err(|_| CoreError {
+        code: ErrorCode::InvalidArgument,
+        message: "the request does not match the command's shape".to_string(),
+        details: Some(Box::new(ErrorDetails::Validation {
+            field: "req".to_string(),
+            reason: "malformed request".to_string(),
+        })),
+    })
+}
+
+/// A command with a request object.
+macro_rules! command {
+    ($name:ident, $req:ty => $res:ty) => {
+        #[tauri::command]
+        pub async fn $name(
+            core: State<'_, AppCore>,
+            req: serde_json::Value,
+        ) -> Result<$res, CoreError> {
+            core.$name(parse::<$req>(req)?).await
+        }
+    };
+    ($name:ident => $res:ty) => {
+        #[tauri::command]
+        pub async fn $name(core: State<'_, AppCore>) -> Result<$res, CoreError> {
+            core.$name().await
+        }
+    };
+}
+
+// 4.1 App
+command!(app_snapshot => AppSnapshot);
+
+/// `app_quit`: the core stops every session, then this wrapper exits the process
+/// (`commands.md` section 4.1).
+#[tauri::command]
+pub async fn app_quit(
+    app: tauri::AppHandle,
+    core: State<'_, AppCore>,
+    req: serde_json::Value,
+) -> Result<(), CoreError> {
+    core.app_quit(parse::<AppQuitRequest>(req)?).await?;
+    app.exit(0);
+    Ok(())
+}
+command!(dialog_pick_directory, DialogPickDirectoryRequest => Option<String>);
+// 4.2 Boards
+command!(boards_list, BoardsListRequest => Vec<Board>);
+command!(board_get, BoardGetRequest => BoardView);
+command!(board_create, BoardCreateRequest => Board);
+command!(board_rename, BoardRenameRequest => Board);
+command!(board_reorder, BoardReorderRequest => Vec<Board>);
+command!(board_archive, BoardArchiveRequest => Board);
+command!(board_unarchive, BoardUnarchiveRequest => Board);
+// 4.3 Columns
+command!(column_create, ColumnCreateRequest => Column);
+command!(column_rename, ColumnRenameRequest => Column);
+command!(column_reorder, ColumnReorderRequest => Vec<Column>);
+command!(column_archive, ColumnArchiveRequest => Column);
+command!(column_unarchive, ColumnUnarchiveRequest => Column);
+// 4.4 Cards
+command!(card_get, CardGetRequest => CardDetail);
+command!(card_create, CardCreateRequest => CardDetail);
+command!(card_update, CardUpdateRequest => CardDetail);
+command!(card_set_directories, CardSetDirectoriesRequest => CardDetail);
+command!(card_move, CardMoveRequest => CardSummary);
+command!(card_archive, CardArchiveRequest => CardSummary);
+command!(card_unarchive, CardUnarchiveRequest => CardSummary);
+command!(card_delete, CardDeleteRequest => ());
+command!(card_set_tags, CardSetTagsRequest => CardSummary);
+command!(card_set_color, CardSetColorRequest => CardSummary);
+command!(cards_search, CardsSearchRequest => Vec<CardSummary>);
+// 4.5 Tags
+command!(tags_list => Vec<Tag>);
+command!(tag_create, TagCreateRequest => Tag);
+command!(tag_update, TagUpdateRequest => Tag);
+command!(tag_delete, TagDeleteRequest => ());
+// 4.6 Views
+command!(views_list => Vec<View>);
+command!(view_cards, ViewCardsRequest => Vec<CardSummary>);
+command!(view_create, ViewCreateRequest => View);
+command!(view_update, ViewUpdateRequest => View);
+command!(view_reorder, ViewReorderRequest => Vec<View>);
+command!(view_delete, ViewDeleteRequest => ());
+// 4.7 Sessions
+command!(agents_list => Vec<AgentInfo>);
+command!(session_start, SessionStartRequest => SessionStartResult);
+command!(session_resume, SessionResumeRequest => SessionStartResult);
+command!(session_stop, SessionStopRequest => ());
+command!(session_write, SessionWriteRequest => ());
+command!(session_resize, SessionResizeRequest => ());
+command!(session_metadata, SessionMetadataRequest => Option<SessionMetadata>);
+command!(session_history, SessionHistoryRequest => Vec<SessionRecord>);
+// 4.8 Terminal view
+command!(terminal_detach, TerminalDetachRequest => ());
+command!(terminal_ack, TerminalAckRequest => ());
+// 4.9 Repositories and worktrees
+command!(directory_inspect, DirectoryInspectRequest => DirectoryInfo);
+command!(worktree_list, WorktreeListRequest => Vec<WorktreeInfo>);
+command!(worktree_status, WorktreeStatusRequest => WorktreeStatus);
+command!(worktree_create, WorktreeCreateRequest => CardDirectory);
+command!(worktree_remove, WorktreeRemoveRequest => ());
+// 4.10 Costs and 4.11 Settings
+command!(costs_totals, CostsTotalsRequest => CostTotal);
+command!(settings_get => Settings);
+command!(settings_update, SettingsUpdateRequest => Settings);
+
+/// `terminal_attach`: the request plus the ordered `Channel` the frames go to
+/// (`commands.md` section 4.8). JS: `invoke('terminal_attach', { req, onFrame: channel })`.
+#[tauri::command]
+pub async fn terminal_attach(
+    core: State<'_, AppCore>,
+    req: serde_json::Value,
+    on_frame: Channel<TerminalFrame>,
+) -> Result<TerminalAttachResult, CoreError> {
+    core.terminal_attach(
+        parse::<TerminalAttachRequest>(req)?,
+        Box::new(ChannelSink(on_frame)),
+    )
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_malformed_request_is_an_invalid_argument_that_does_not_echo_it() {
+        let secret = serde_json::json!({"cardId": "x", "cols": "my secret prompt", "rows": 24});
+        let err = parse::<SessionStartRequest>(secret).unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidArgument);
+        assert!(!err.message.contains("secret") && !format!("{err:?}").contains("secret"));
+        let unknown = serde_json::json!({"cardId": "x", "cols": 80, "rows": 24, "extra": 1});
+        assert_eq!(
+            parse::<SessionStartRequest>(unknown).unwrap_err().code,
+            ErrorCode::InvalidArgument
+        );
+        let ok = serde_json::json!({"cardId": "x", "cols": 80, "rows": 24});
+        assert!(parse::<SessionStartRequest>(ok).is_ok());
+    }
+
+    #[test]
+    fn the_command_list_is_exhaustive_and_unique() {
+        let mut names: Vec<&str> = COMMANDS.to_vec();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), COMMANDS.len());
+        assert_eq!(COMMANDS.len(), 55);
+    }
+
+    /// The same names are in the build script (which generates `allow-<command>` permissions)
+    /// and in the capability file, and nothing else is.
+    #[test]
+    fn build_script_and_capability_list_exactly_the_commands() {
+        let build = include_str!("../build.rs");
+        let capability = include_str!("../capabilities/default.json");
+        let value: serde_json::Value = serde_json::from_str(capability).unwrap();
+        let mut allowed: Vec<String> = value["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p.as_str())
+            .filter_map(|p| p.strip_prefix("allow-"))
+            .map(|p| p.replace('-', "_"))
+            .collect();
+        allowed.sort();
+        let mut expected: Vec<String> = COMMANDS.iter().map(|c| (*c).to_string()).collect();
+        expected.sort();
+        assert_eq!(allowed, expected);
+        for name in COMMANDS {
+            assert!(
+                build.contains(&format!("\"{name}\"")),
+                "{name} missing from build.rs"
+            );
+        }
+        // And every name in build.rs is a command.
+        let list = build
+            .split("const COMMANDS")
+            .nth(1)
+            .unwrap()
+            .split("];")
+            .next()
+            .unwrap();
+        assert_eq!(list.matches('"').count() / 2, COMMANDS.len());
+    }
+}

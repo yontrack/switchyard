@@ -1,26 +1,36 @@
 //! `switchyard-app`: `AppCore` (session manager, timers and `TestClock`, quit flow, notices).
 //! Does not depend on `tauri`.
 //!
-//! Contract: `docs/contracts/commands.md` section 5 (and sections 1 to 4 for the commands).
-//! Owner: core-engineer.
+//! Contract: `docs/contracts/commands.md` section 5 (and sections 1 to 4 for the commands),
+//! `events.md`, `schema.md`, `state-machine.md` sections 1 to 4 and 6 to 8, `adapter.md`
+//! sections 2, 3, 6, 7 and 10. Owner: core-engineer.
 //!
-//! STATE: the configuration types, the sink traits, `CoreEvent` and `FrameSinkClosed` are
-//! real definitions. The one-method-per-command API (`commands.rs`) is declared with the
-//! contract's request and result types, but every body is a stub that returns the
-//! "not implemented" `CoreError`, and so are `AppCore::open` and the other methods of `core.rs`.
-//! Round 2 of Phase 2 writes the behaviour.
+//! Layout: `core.rs` opens and restores; `commands/` has one method per command;
+//! `session/` is the session manager (one task per live session owning the pseudo-terminal,
+//! the screen model, the adapter session and the machine); `hub.rs` is the one lock of live
+//! status and `seq`; `timers.rs` and `clock.rs` are the clock seam; `screen.rs` is the
+//! in-memory terminal model; `worktree.rs` is worktree creation, recreation and removal.
 
+mod assemble;
 mod clock;
 mod commands;
 mod config;
 mod core;
+mod error;
 mod events;
+mod hub;
+mod inner;
+pub mod logging;
+mod screen;
+mod session;
+mod timers;
+mod worktree;
 
 pub use clock::ClockSource;
 #[cfg(feature = "test-clock")]
 pub use clock::TestClock;
 pub use config::{AgentPolicy, AppCoreConfig};
-pub use core::AppCore;
 #[cfg(feature = "test-clock")]
 pub use core::DeliveryCounts;
+pub use core::{AppCore, AppDeps};
 pub use events::{CoreEvent, Dialogs, EventSink, FrameSink, FrameSinkClosed, SystemNotifier};

@@ -15,13 +15,22 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2.8", features = [] }
 
-# Skeleton phase: dependency edges are declared before the code that uses them. Remove
-# this table when the crate is populated.
-[lints.cargo]
-unused_dependencies = "allow"
-unused_workspace_dependencies = "allow"
-
 [dependencies]
 switchyard-app.workspace = true
 switchyard-model.workspace = true
 tauri = { version = "2.13", features = [] }
+# Desktop notifications and the folder picker behind `SystemNotifier` and `Dialogs`. The
+# 2.x line matching tauri 2.13; `latest` on crates.io is a 3.0 alpha. MIT OR Apache-2.0.
+tauri-plugin-notification = "2.8.1"
+# `gtk3` (the default feature) pulls a gtk-sys that conflicts with the one tauri 2.13 uses on
+# Linux (two crates linking `gtk-3`); the portal backend needs no GTK.
+tauri-plugin-dialog = { version = "2.8.4", default-features = false, features = ["xdg-portal"] }
+switchyard-platform.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+# The log file writer (`switchyard_app::logging::RotatingLog`) behind `tracing`. MIT.
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "ansi"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

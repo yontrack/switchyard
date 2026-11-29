@@ -1,42 +1,487 @@
-//! `AppCore` (`commands.md` section 5). SKELETON: nothing can construct one yet.
+//! `AppCore` (`commands.md` section 5): opening, restoring, quitting and the test seams.
 
-use switchyard_model::CoreError;
+use std::collections::HashMap;
+use std::path::PathBuf;
+#[cfg(feature = "test-clock")]
+use std::sync::Weak;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
+use switchyard_agent::{
+    AgentAdapter, ClaudeCodeAdapter, Delivery, DeliverySink, GenericAdapter, RelayServer,
+    TokenRegistry,
+};
+use switchyard_model::{
+    CardStatusEvent, CauseSource, CoreError, ErrorCode, ExitOutcome, FocusCardEvent, FocusReason,
+    QuitRequestedEvent, SessionExitedEvent, StatusCause,
+};
+use switchyard_platform::paths::{DataDir, ensure_private_file};
+use switchyard_state::{
+    EpochMs, MachineEvent, MachineEventType, MachineInput, SessionMachine, SessionState,
+};
+use switchyard_store::{NewSessionEvent, Store};
+use switchyard_worktree::{GitWorktreeOps, WorktreeOps};
+
+#[cfg(feature = "test-clock")]
+use crate::clock::ClockSource;
 use crate::config::AppCoreConfig;
+use crate::error::{err, internal};
+use crate::events::CoreEvent;
+use crate::hub::{Hub, Live};
+use crate::inner::{FocusState, Inner, lock, machine_config};
+use crate::session::{SessionMsg, Sessions};
+use crate::timers::Timers;
 
 #[cfg(feature = "test-clock")]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DeliveryCounts {
+    /// Bodies accepted for the card's current launch whose handling has finished, including
+    /// bodies the adapter dropped and inputs the machine ignored. Reset when a launch spawns.
     pub processed: u64,
+    /// Requests to this card's routes answered 401 since `open`. Never reset.
     pub rejected: u64,
 }
 
+/// The collaborators `AppCore::open` takes from the environment: the adapters and the git
+/// layer. `AppCore::open` uses the real ones; tests and integration pass others.
+///
+/// `worktrees: None` builds `GitWorktreeOps` from the config's `parent_env` and the PATH
+/// resolved at open (errata 25).
+pub struct AppDeps {
+    pub claude: Arc<dyn AgentAdapter>,
+    pub generic: Arc<dyn AgentAdapter>,
+    pub worktrees: Option<Arc<dyn WorktreeOps>>,
+}
+
+impl Default for AppDeps {
+    fn default() -> Self {
+        AppDeps {
+            claude: Arc::new(ClaudeCodeAdapter::new()),
+            generic: Arc::new(GenericAdapter::new()),
+            worktrees: None,
+        }
+    }
+}
+
 pub struct AppCore {
-    _private: (),
+    pub(crate) inner: Arc<Inner>,
+    #[cfg(feature = "test-clock")]
+    driver: Option<Arc<dyn crate::clock::ClockDriver>>,
+}
+
+#[cfg(feature = "test-clock")]
+struct Driver(Weak<Inner>);
+
+#[cfg(feature = "test-clock")]
+impl crate::clock::ClockDriver for Driver {
+    fn poll_all(&self) -> crate::clock::BoxFuture<'_, ()> {
+        Box::pin(async move {
+            let Some(inner) = self.0.upgrade() else {
+                return;
+            };
+            for card_id in inner.live_card_ids() {
+                let handle = lock(&inner.sessions).get(&card_id).cloned();
+                if let Some(handle) = handle {
+                    let (ack, done) = tokio::sync::oneshot::channel();
+                    if handle.tx.send(SessionMsg::Poll { ack }).is_ok() {
+                        let _ = done.await;
+                    }
+                }
+            }
+        })
+    }
+
+    fn fire_due(&self) -> crate::clock::BoxFuture<'_, usize> {
+        Box::pin(async move {
+            let Some(inner) = self.0.upgrade() else {
+                return 0;
+            };
+            let mut fired = 0;
+            for due in inner.timers.take_due() {
+                let (ack, done) = tokio::sync::oneshot::channel();
+                let sent = due.tx.send(SessionMsg::Timer {
+                    timer: due.timer,
+                    generation: due.generation,
+                    ack: Some(ack),
+                });
+                if sent.is_ok() {
+                    let _ = done.await;
+                    fired += 1;
+                }
+            }
+            fired
+        })
+    }
 }
 
 impl AppCore {
-    /// STUB: always returns `internal` "not implemented". The real one opens the database,
-    /// starts the hook server, probes agents and restores every card.
-    pub async fn open(_config: AppCoreConfig) -> Result<AppCore, CoreError> {
-        Err(CoreError::not_implemented("AppCore::open"))
+    /// Opens or migrates the database in `data_dir`, starts the hook server, restores every
+    /// card and feeds `processLost` to each live one (T29).
+    pub async fn open(config: AppCoreConfig) -> Result<AppCore, CoreError> {
+        Self::open_with(config, AppDeps::default()).await
     }
 
-    /// STUB: reports "no live session, exit now", which is true of the empty skeleton.
+    /// [`AppCore::open`] with the adapters and the git layer given.
+    pub async fn open_with(config: AppCoreConfig, deps: AppDeps) -> Result<AppCore, CoreError> {
+        let AppCoreConfig {
+            data_dir,
+            relay_program,
+            parent_env,
+            path_override,
+            home_dir,
+            managed_settings_dir,
+            agent_policy,
+            clock,
+            events,
+            notifier,
+            dialogs,
+        } = config;
+
+        // The data directory, the database file (0600 before the store opens it, errata 19)
+        // and the leftovers of a crash.
+        let data = DataDir::resolve(Some(data_dir))
+            .map_err(|_| err(ErrorCode::Storage, "the data directory is not usable"))?;
+        data.create_all().map_err(|_| {
+            err(
+                ErrorCode::Storage,
+                "the data directory could not be created",
+            )
+        })?;
+        let db_file = data.db_file();
+        ensure_private_file(&db_file)
+            .map_err(|_| err(ErrorCode::Storage, "the database file could not be created"))?;
+        let store = {
+            let path = db_file.clone();
+            tokio::task::spawn_blocking(move || Store::open(&path))
+                .await
+                .map_err(|_| internal("opening the database failed"))??
+        };
+        let _ = data.remove_stale_runtime_dirs();
+        let settings = store.settings_get()?;
+
+        // The PATH children get: the override, or the login shell's, captured once.
+        let path_env = match path_override {
+            Some(path) => path,
+            None => {
+                let home = home_dir.clone();
+                tokio::task::spawn_blocking(move || switchyard_platform::env::login_path(&home))
+                    .await
+                    .ok()
+                    .and_then(Result::ok)
+                    .unwrap_or_default()
+            }
+        };
+
+        // The git layer. Without `git` on the PATH the core still opens; each worktree command
+        // then fails with `gitFailed`.
+        let worktrees: Arc<dyn WorktreeOps> = match deps.worktrees {
+            Some(ops) => ops,
+            None => match GitWorktreeOps::new(&parent_env, &path_env) {
+                Ok(ops) => Arc::new(ops),
+                Err(_) => Arc::new(GitWorktreeOps::with_program(
+                    PathBuf::from("git"),
+                    switchyard_platform::env::child_env(&parent_env, &path_env),
+                )),
+            },
+        };
+
+        // The emitter task: pops events in `seq` order and calls the sink outside the hub lock.
+        let (event_tx, mut event_rx) = tokio::sync::mpsc::unbounded_channel::<CoreEvent>();
+        let emitter = tokio::spawn(async move {
+            while let Some(event) = event_rx.recv().await {
+                events.emit(event);
+            }
+        });
+        let hub = Hub::new(event_tx);
+
+        // The hook server: one per `AppCore`. Deliveries go to the card's session task.
+        let sessions: Arc<Sessions> = Arc::new(Mutex::new(HashMap::new()));
+        let registry = Arc::new(TokenRegistry::new());
+        let sink_sessions = Arc::clone(&sessions);
+        let sink: DeliverySink = Arc::new(move |delivery: Delivery| {
+            let handle = lock(&sink_sessions).get(&delivery.card_id).cloned();
+            if let Some(handle) = handle
+                && handle.launch_id == delivery.launch_id
+            {
+                let _ = handle.tx.send(SessionMsg::Delivery(delivery));
+            }
+        });
+        let clock_for_relay = clock.clone();
+        let relay = RelayServer::start(
+            Arc::clone(&registry),
+            sink,
+            Arc::new(move || clock_for_relay.now_ms()),
+        )
+        .map_err(|_| internal("the hook server could not start"))?;
+
+        let timers = Timers::new(clock.clone());
+        let inner = Arc::new(Inner {
+            data,
+            relay_program,
+            parent_env,
+            path_env,
+            home_dir,
+            managed_settings_dir,
+            policy: agent_policy,
+            clock,
+            store: Mutex::new(store),
+            hub,
+            notifier,
+            dialogs,
+            claude: deps.claude,
+            generic: deps.generic,
+            worktrees,
+            registry,
+            relay,
+            sessions,
+            machines: Mutex::new(HashMap::new()),
+            settings: Mutex::new(settings),
+            timers,
+            attachments: Mutex::new(HashMap::new()),
+            confirm_tokens: Mutex::new(HashMap::new()),
+            processed: Mutex::new(HashMap::new()),
+            meta: Mutex::new(HashMap::new()),
+            focus: Mutex::new(FocusState::default()),
+            window_focused: AtomicBool::new(true),
+            repo_cache: Mutex::new(HashMap::new()),
+            emitter: Mutex::new(Some(emitter)),
+            shutting_down: AtomicBool::new(false),
+        });
+        inner.restore_cards()?;
+
+        #[cfg(feature = "test-clock")]
+        let driver: Option<Arc<dyn crate::clock::ClockDriver>> =
+            if let ClockSource::Test(test_clock) = &inner.clock {
+                let driver: Arc<dyn crate::clock::ClockDriver> =
+                    Arc::new(Driver(Arc::downgrade(&inner)));
+                test_clock.attach(Arc::clone(&driver));
+                Some(driver)
+            } else {
+                None
+            };
+        Ok(AppCore {
+            inner,
+            #[cfg(feature = "test-clock")]
+            driver,
+        })
+    }
+
+    /// The window close or Cmd-Q path (`commands.md` section 4.1): `true` with no live
+    /// session (the wrapper exits); otherwise `sy:quit-requested` is emitted and `false` returned.
     pub async fn request_quit(&self) -> bool {
-        true
+        let ids = self.inner.live_card_ids();
+        if ids.is_empty() {
+            return true;
+        }
+        let count = u32::try_from(ids.len()).unwrap_or(u32::MAX);
+        self.inner.hub.publish(|p| {
+            p.emit(|seq| {
+                CoreEvent::QuitRequested(QuitRequestedEvent {
+                    seq,
+                    live_session_count: count,
+                    card_ids: ids,
+                })
+            });
+        });
+        false
     }
 
-    /// STUB: ignores the change.
-    pub fn window_focus_changed(&self, _focused: bool) {}
+    /// Window focus changes, for `sy:focus-card` (`events.md` section 3): when the window gains
+    /// focus within 60 s of a system notification shown while it was unfocused, the card of
+    /// the most recent one is focused, once.
+    pub fn window_focus_changed(&self, focused: bool) {
+        self.inner.window_focused.store(focused, Ordering::SeqCst);
+        if !focused {
+            return;
+        }
+        let last = lock(&self.inner.focus).last.take();
+        let now = self.inner.now();
+        if let Some((card_id, shown_at)) = last
+            && now - shown_at < 60_000
+        {
+            self.inner.hub.publish(|p| {
+                p.emit(|seq| {
+                    CoreEvent::FocusCard(FocusCardEvent {
+                        seq,
+                        card_id,
+                        reason: FocusReason::NotificationActivated,
+                        at: now,
+                    })
+                });
+            });
+        }
+    }
 
-    /// STUB: drops the core.
+    /// Stops processing, persists nothing more, terminates every child and waits for them.
+    /// Simulates a crash for the T29 relaunch test.
     #[cfg(feature = "test-clock")]
-    pub async fn crash_for_test(self) {}
+    pub async fn crash_for_test(self) {
+        self.inner.shutting_down.store(true, Ordering::SeqCst);
+        self.inner.timers.cancel_all();
+        let handles: Vec<_> = lock(&self.inner.sessions).values().cloned().collect();
+        for handle in handles {
+            let (ack, done) = tokio::sync::oneshot::channel();
+            if handle.tx.send(SessionMsg::Abort { ack }).is_ok() {
+                let _ = done.await;
+            }
+        }
+        lock(&self.inner.sessions).clear();
+        if let Some(emitter) = lock(&self.inner.emitter).take() {
+            emitter.abort();
+        }
+    }
 
-    /// STUB: always zero.
+    /// Relay deliveries for this card, for the end-to-end harness (`fake-cli.md` section 7).
     #[cfg(feature = "test-clock")]
-    pub fn delivery_counts_for_test(&self, _card_id: &str) -> DeliveryCounts {
-        DeliveryCounts::default()
+    pub fn delivery_counts_for_test(&self, card_id: &str) -> DeliveryCounts {
+        let processed = lock(&self.inner.processed)
+            .get(card_id)
+            .map_or(0, |c| c.load(Ordering::SeqCst));
+        DeliveryCounts {
+            processed,
+            rejected: self.inner.relay.counts_for(card_id).rejected,
+        }
+    }
+}
+
+impl Drop for AppCore {
+    fn drop(&mut self) {
+        #[cfg(feature = "test-clock")]
+        if let (ClockSource::Test(clock), Some(driver)) = (&self.inner.clock, &self.driver) {
+            clock.detach(driver);
+        }
+        let inner = &self.inner;
+        inner.shutting_down.store(true, Ordering::SeqCst);
+        inner.timers.cancel_all();
+        if let Some(emitter) = lock(&inner.emitter).take() {
+            emitter.abort();
+        }
+        // Children must not outlive the core: ask every session task to terminate its process.
+        let handles: Vec<_> = lock(&inner.sessions).values().cloned().collect();
+        for handle in handles {
+            let (ack, _done) = tokio::sync::oneshot::channel();
+            let _ = handle.tx.send(SessionMsg::Abort { ack });
+        }
+    }
+}
+
+/// A card whose process did not survive the app: what its `processLost` step produced.
+struct Lost {
+    card_id: String,
+    session_id: Option<String>,
+    launch_id: Option<String>,
+    out: switchyard_state::StepOutput,
+    at: EpochMs,
+}
+
+impl Inner {
+    /// Restores every card's machine from its persisted status; a card that was live gets
+    /// `processLost` (T29): the process did not survive the app.
+    fn restore_cards(&self) -> Result<(), CoreError> {
+        let config = machine_config(&self.settings_now());
+        let rows = self.db(|s| {
+            s.cards_list(switchyard_store::CardQuery {
+                board_id: None,
+                include_archived: true,
+            })
+        })?;
+        let mut lost: Vec<Lost> = Vec::new();
+        for row in rows {
+            let mut machine = SessionMachine::restore(&row.status, config);
+            if row.status.state.is_live() {
+                let at = self.now();
+                let out = machine.step(MachineInput {
+                    at,
+                    event: MachineEvent::ProcessLost,
+                });
+                let launch_id = self.db(|s| match &row.current_session_id {
+                    Some(id) => Ok(s.launches(id)?.last().map(|l| l.record.id.clone())),
+                    None => Ok(None),
+                })?;
+                self.db(|s| {
+                    s.in_transaction(|s| {
+                        if let (Some(session_id), Some(launch_id)) =
+                            (&row.current_session_id, &launch_id)
+                        {
+                            s.session_event_insert(&NewSessionEvent {
+                                session_id,
+                                launch_id,
+                                at,
+                                source: CauseSource::Process,
+                                event: &MachineEvent::ProcessLost,
+                                disposition: out.disposition,
+                                state_before: out.previous,
+                                state_after: out.status.state,
+                                row_id: out.row,
+                            })?;
+                            if let Some(exit) = &out.status.exit {
+                                s.launch_finish(launch_id, exit, ExitOutcome::Ended)?;
+                            }
+                            s.session_set_ended(session_id, at)?;
+                        }
+                        s.card_write_status(&row.id, &out.status)
+                    })
+                })?;
+                self.hub.insert(&row.id, Live::new(out.status.clone()));
+                lost.push(Lost {
+                    card_id: row.id.clone(),
+                    session_id: row.current_session_id.clone(),
+                    launch_id,
+                    out,
+                    at,
+                });
+            } else {
+                self.hub.insert(&row.id, Live::new(row.status.clone()));
+            }
+            lock(&self.machines).insert(row.id.clone(), machine);
+        }
+        // The events of the restore: the status change and the exit, as for any other exit.
+        for Lost {
+            card_id,
+            session_id,
+            launch_id,
+            out,
+            at,
+        } in lost
+        {
+            let (session_id, launch_id) = (
+                session_id.unwrap_or_default(),
+                launch_id.unwrap_or_default(),
+            );
+            let flags = self.flags_for(&card_id, SessionState::Ended);
+            self.hub.publish(|p| {
+                let seq = p.emit(|seq| {
+                    CoreEvent::CardStatus(CardStatusEvent {
+                        seq,
+                        card_id: card_id.clone(),
+                        session_id: session_id.clone(),
+                        launch_id: launch_id.clone(),
+                        previous_state: out.previous,
+                        status: out.status.clone(),
+                        cause: StatusCause {
+                            event: MachineEventType::ProcessLost,
+                            source: CauseSource::Process,
+                        },
+                        at,
+                    })
+                });
+                p.touch(&card_id, seq);
+                if let Some(exit) = out.status.exit.clone() {
+                    p.emit(|seq| {
+                        CoreEvent::SessionExited(SessionExitedEvent {
+                            seq,
+                            card_id: card_id.clone(),
+                            session_id: session_id.clone(),
+                            launch_id: launch_id.clone(),
+                            outcome: ExitOutcome::Ended,
+                            exit,
+                            resumable: flags.0,
+                            restartable: flags.1,
+                        })
+                    });
+                }
+            });
+        }
+        Ok(())
     }
 }
