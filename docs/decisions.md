@@ -105,3 +105,7 @@ The reviewer found four blockers and about twenty smaller items in the first dra
 - **Silence timer.** Any signal from the CLI resets it: hook events, status line payloads and new transcript records. Terminal output still does not. Hook events alone would turn a long thinking phase into Stuck. This corrects decision 6 of Gate 0, whose wording "the next hook" was also looser than the contract: Needs permission ends on the next tool, stop or permission event.
 - **End-to-end tests run against the core without the webview.** Tauri commands are thin wrappers over a plain core API. Tests build that core with their own data directory, an injected clock and a guard that refuses any agent binary but the fake. This keeps the real CLI and the owner's database out of every test.
 - **Shared files.** The orchestrator integrates `CHANGELOG.md`, the root manifests, `.github/` and `docs/`. Engineers return a changelog line instead of editing the file.
+
+## 2026-11-29: two CodeQL alerts dismissed as test code
+
+CodeQL raised `rust/cleartext-logging` (high) twice in `core/crates/fake-cli/tests/scenarios.rs`, on assertion messages that print the fake CLI's stderr when a test fails. Alerts 1 and 2 are dismissed as "used in tests". The only secrets in reach are per-test tokens that the harness generates for a loopback server and discards. The diagnostic is worth keeping, and no production code is involved. The rule stays active for all other code.
