@@ -4,7 +4,8 @@
 
 - Rust from rustup. The pinned toolchain (1.100.1, with rustfmt and clippy) is in `rust-toolchain.toml` and installs itself on first use. On this Mac rustup is keg-only: prefix cargo commands with `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"`.
 - Node 22.12 or newer (Node 24 LTS recommended) and npm. Use npm, not pnpm or yarn.
-- Platform libraries for Tauri 2: Xcode command line tools on macOS. See https://v2.tauri.app/start/prerequisites/ for Linux and Windows.
+- macOS on Apple silicon, with the Xcode command line tools. This is the only supported development and build platform: there are no Linux or Windows builds and no prerequisites for them.
+- Tests that launch the real app (`core/tests/binary_startup.rs`) run only with `SWITCHYARD_GUI_TESTS=1`. CI sets it. Nobody launches the app on a developer desktop from tests: killing it makes macOS offer to reopen its windows. Without the variable those tests print `SKIPPED` and pass.
 
 ## Layout
 
@@ -37,7 +38,7 @@ npm run build:debug  # tauri build --debug --bundles app: target/debug/bundle/ma
 - `scripts/build-relay.mjs` builds it (`cargo build -p switchyard-relay`, never `--workspace`) and copies it to `core/binaries/switchyard-relay-<host triple>` (ignored by version control), where `bundle.externalBin` expects it. It builds release unless Tauri says the build is a debug one (`TAURI_ENV_DEBUG`) or `--debug` is passed. `npm run relay` runs it by hand.
 - `tauri build` runs it from `beforeBuildCommand` and puts the binary at `Switchyard.app/Contents/MacOS/switchyard-relay`.
 - `tauri dev` starts `cargo run` at the same time as `beforeDevCommand`, so the relay would not be ready in time. `npm run tauri -- dev` goes through `scripts/tauri.mjs`, which builds a debug relay first. Calling the Tauri CLI directly (`npx tauri dev`) skips that step and fails in the build script until `npm run relay -- --debug` has been run once. In dev the app runs from `target/debug/switchyard`, and the debug relay that Cargo builds sits beside it.
-- `bundle.macOS.signingIdentity` is `-` (ad hoc), so Tauri signs the relay and then the whole bundle. `codesign --verify --deep --strict` on the `.app` passes, and CI checks it. Developer ID signing and notarization are Phase 4: they take the identity from the `APPLE_*` environment variables.
+- `bundle.macOS.signingIdentity` is `-` (ad hoc), so Tauri signs the relay and then the whole bundle. `codesign --verify --deep --strict` on the `.app` passes, and CI checks it. Developer ID signing and notarization happen in the release workflow, from the `MACOS_*` and `NOTARY_*` secrets (see Releasing).
 
 ## Checks
 
@@ -70,24 +71,24 @@ node scripts/sync-version.mjs --check  # exit 1 if a copy differs (CI)
 
 ## Continuous integration
 
-Two workflows run on every push to `main` (and by hand with `workflow_dispatch`). `security.yml` also runs every Monday at 05:23 UTC. Both start with `permissions: {}` and give each job only `contents: read` (CodeQL adds `security-events`). Every third-party action is pinned to a commit SHA with its version in a comment. Dependabot (`.github/dependabot.yml`) opens weekly pull requests for cargo, npm (`/` and `/ui`) and GitHub Actions: the only pull requests this repository accepts.
+Two workflows run on every push to `main` (and by hand with `workflow_dispatch`). `security.yml` also runs every Monday at 05:23 UTC. Both start with `permissions: {}` and give each job only `contents: read` (CodeQL adds `security-events`; the release workflow adds `packages: write` to one job). Every third-party action is pinned to a commit SHA with its version in a comment. Dependabot (`.github/dependabot.yml`) opens weekly pull requests for cargo, npm (`/` and `/ui`) and GitHub Actions: the only pull requests this repository accepts.
 
 A red `main` stops the line. Run the Checks above locally before every push.
 
 ### `ci.yml`
 
-| Job | Runs | Warm / cold |
+| Job | Runs | Duration |
 | --- | --- | --- |
 | `frontend` | version check, lint, format check, type check, unit tests in `ui/` | 1 to 2 min |
-| `rust` | `cargo fmt --check`, `clippy -D warnings`, `cargo test` on Linux | 3 / 7 min |
-| `build` | `tauri build --debug` on macOS arm64 (also bundles `Switchyard.app`), Linux and Windows | 2 to 4 / 6 to 9 min |
-| `e2e` | runs `npm run e2e` when the root `package.json` has that script | under 1 min while a placeholder |
+| `rust` | `cargo fmt --check`, `clippy -D warnings`, `cargo test` on macOS 15, with `SWITCHYARD_GUI_TESTS=1` | about 6 min (one recent run: 352 s) |
+| `build` | `tauri build --debug --bundles app` on macOS arm64, then checks the bundle and its signature seal | about 1.5 min (one recent run: 79 s) |
+| `e2e` | `npm run e2e`: the fake CLI suites (`scenarios`, `behaviour`) and the `switchyard-e2e` crate, which drives the core with the fake CLI and no webview | about 2.5 min (one recent run: 143 s) |
 
-The jobs run in parallel, so the wall time is the slowest job: about 4 minutes warm and under 10 minutes cold. Caching: `Swatinem/rust-cache` keeps the cargo registry and `target/` (keyed per job and per platform, from `Cargo.lock` and the toolchain), and `actions/setup-node` caches the npm download cache from both lockfiles. A newer push to the same ref cancels a superseded run.
+The jobs run in parallel, so the wall time is the slowest job, normally under 10 minutes. The CodeQL Rust analysis (see below) is the longest and is skipped when no Rust input changed. Caching: `Swatinem/rust-cache` keeps the cargo registry and `target/` (keyed per job and per platform, from `Cargo.lock` and the toolchain), and `actions/setup-node` caches the npm download cache from both lockfiles. A newer push to the same ref cancels a superseded run.
 
-The `e2e` job is a placeholder. Until the test engineer adds an `e2e` script it prints a notice and a job summary saying that no end-to-end test ran. It does not count as a passing suite.
+The `e2e` job is real: a failing end-to-end test fails the pipeline. It never uses the real `claude` binary.
 
-The Rust toolchain comes from `rust-toolchain.toml` through `rustup toolchain install`. Linux jobs install the webkit2gtk packages listed in the Tauri 2 prerequisites.
+The Rust toolchain comes from `rust-toolchain.toml` through `rustup toolchain install`.
 
 ### `security.yml`
 
@@ -99,7 +100,7 @@ The Rust toolchain comes from `rust-toolchain.toml` through `rustup toolchain in
 | `gitleaks` | gitleaks 8.30.1, checksum pinned, full history | any secret |
 | `codeql` and `codeql-gate` | CodeQL for `actions`, `javascript-typescript` and `rust` | any open high or critical alert on the ref |
 
-CodeQL runs on every push, but the slow Rust analysis (about 9.5 minutes) only when something that it depends on changed. The `codeql-scope` job asks the code scanning API for the last commit analysed for Rust and diffs it against the pushed commit. If `core/`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.github/codeql/` or `security.yml` changed, or the answer is unclear, Rust is analysed; otherwise the earlier result stands and its alerts still count in the gate. Actions and JavaScript/TypeScript are analysed on every push (about 1 to 2 minutes). The weekly run and a manual run analyse everything. CodeQL's Rust extractor has options (`cargo_target_dir` on a persistent directory, `extract_dependencies_as_source`) that may cut the time further. They are not used because they could not be tried without a run.
+CodeQL runs on every push, but the slow Rust analysis (about 9.5 minutes) only when something that it depends on changed. The `codeql-scope` job asks the code scanning API for the last commit with a completed Rust analysis (no error, `rules_count` above 0: a cancelled run leaves an entry with an error and no rules, which does not count) and diffs it against the pushed commit. If `core/`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.github/codeql/` or `security.yml` changed, or the answer is unclear, Rust is analysed; otherwise the earlier result stands and its alerts still count in the gate. Actions and JavaScript/TypeScript are analysed on every push (about 1 to 2 minutes). The weekly run and a manual run analyse everything. CodeQL's Rust extractor has options (`cargo_target_dir` on a persistent directory, `extract_dependencies_as_source`) that may cut the time further. They are not used because they could not be tried without a run.
 
 CodeQL runs as an advanced setup from the workflow, so the repository's "default setup" must stay off. `spike/` and `fixtures/` are excluded in `.github/codeql/codeql-config.yml` (throwaway spike code and recorded test payloads).
 
@@ -117,7 +118,7 @@ npm audit --audit-level=high && npm audit --audit-level=high --prefix ui
 
 ### Repository settings the owner enables
 
-Not changeable from a workflow. In Settings, Advanced Security: enable secret scanning and push protection, Dependabot alerts and Dependabot security updates, and leave code scanning "default setup" off.
+Not changeable from a workflow. In Settings, Advanced Security: enable secret scanning, Dependabot alerts and Dependabot security updates, and leave code scanning "default setup" off. Push protection is recommended but nothing here requires it: the `gitleaks` job scans the full history on every push.
 
 ## Releasing
 
@@ -126,7 +127,7 @@ A release is a tag `vX.Y.Z` on a green commit of `main`. Only the owner creates 
 ### Steps
 
 1. In one commit on `main`: set the version in the root `Cargo.toml`, run `node scripts/sync-version.mjs`, and turn the `[Unreleased]` part of `CHANGELOG.md` into a `## [X.Y.Z] - date` section.
-2. Wait until `ci.yml` and `security.yml` are green for that commit.
+2. Wait until `ci.yml` and `security.yml` are green for that commit. If Rust changed since the last completed CodeQL Rust analysis, the push run of `security.yml` analyses it. If the `check` job still reports that Rust is not covered, run `security.yml` by hand (Actions, security, Run workflow): a manual run analyses every language.
 3. Optionally rehearse: Actions, release, Run workflow, on `main`, with `dry_run` left on. It builds, signs, bottles, installs the bottle on the runner and launches it. It publishes nothing.
 4. The owner pushes the tag: `git tag vX.Y.Z <commit> && git push origin vX.Y.Z`.
 
@@ -136,13 +137,13 @@ Nothing else is done by hand. The workflow ends with the `verify` jobs, which ar
 
 | Job | Runs on | Permissions | Does |
 | --- | --- | --- | --- |
-| `check` | Linux | contents, actions (read) | The tag equals `v` plus the Cargo version, all copies of the version agree, `CHANGELOG.md` has the section, the commit is in the history of `main`, and `ci.yml` and `security.yml` each have a successful push run for the commit (`scripts/release-check.mjs`). |
+| `check` | Linux | contents, actions (read) | The tag equals `v` plus the Cargo version, all copies of the version agree, `CHANGELOG.md` has the section, the commit is in the history of `main`, `ci.yml` and `security.yml` each have a successful push run for the commit, and the newest completed CodeQL Rust analysis covers the commit's Rust tree (`scripts/release-check.mjs`). |
 | `build` | macOS 15 arm64 | contents (read) | `npm run tauri -- build --bundles app` (release relay and front end first), then `packaging/macos/verify-app.sh`: both executables present, arm64 only, version, seal. |
 | `sign` | macOS 15 arm64 | contents (read) | The only job that sees the signing secrets. Developer ID signing and notarization when the secrets exist, otherwise the ad hoc seal is kept. Packs `switchyard-X.Y.Z.tar.gz` (the app and the licence) and checks that it unpacks with the same CDHash. |
 | `bottle` | macOS 15 arm64 | contents (read) | Audits the published formula, installs a formula whose URL is the signed archive with `--build-bottle`, runs `brew test`, makes the bottle, installs the bottle from the local file, checks the seal and launches the app. |
 | `upload` | macOS 15 arm64 | packages (write) | `brew pr-upload` merges the bottle block into the formula and uploads the bottle to `ghcr.io/yontrack/switchyard/switchyard`. Skipped in a dry run. |
 | `tap` | Linux | contents (read) | The only job with `TAP_PUSH_TOKEN`. Commits the formula to `yontrack/homebrew-switchyard`. Skipped in a dry run. |
-| `verify` | macOS 15 and 26 | contents (read) | On a clean runner: asserts nothing is installed, `brew tap`, `brew install yontrack/switchyard/switchyard`, asserts the bottle was poured, the seal and CDHash equal the built app's, no quarantine attribute, then launches the app. Skipped in a dry run. |
+| `verify` | macOS 15 and 26 | contents (read) | On a clean runner: asserts nothing is installed or tapped, runs the README's command `brew install yontrack/switchyard/switchyard` (no prior tap, no `--force-bottle`), asserts from the install receipt that the bottle was poured and not built from source, the seal and CDHash equal the built app's, no quarantine attribute, then launches the app. Skipped in a dry run. |
 
 The artifact is the bottle on GitHub Packages. No GitHub Release is created and nothing is attached to one. The workflow artifacts that pass files between jobs expire after three days.
 
@@ -163,7 +164,7 @@ The artifact is the bottle on GitHub Packages. No GitHub Release is created and 
 
 ### Dry run
 
-Actions, release, Run workflow, choose `main`, keep `dry_run` on. The `check` job reports a missing tag or changelog section as a warning. Look at the `bottle` job: its last steps are the proof that the bottle pours and the app starts.
+Actions, release, Run workflow, choose `main`, keep `dry_run` on. The `check` job reports a missing tag, a missing changelog section or an uncovered Rust analysis as a warning. Look at the `bottle` job: its last steps are the proof that the bottle pours and the app starts.
 
 ## Rust on the PATH
 
