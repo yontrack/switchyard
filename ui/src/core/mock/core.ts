@@ -91,6 +91,7 @@ import type {
   CostScope,
   MachineEventType,
 } from '../types';
+import { COMMAND_NAMES, type CommandMethod } from '../names';
 import { matchesFilter, viewOrderCompare } from './filter';
 import { SCRIPT_TEXT } from './script';
 
@@ -103,6 +104,14 @@ export interface MockCoreOptions {
   trustPrompt?: boolean;
   /** Seed the demo boards of the approved mockup. Default false (empty). */
   seed?: (core: MockCore) => void;
+  /**
+   * Test mode: delay specific commands by this many milliseconds (timer based) before they run,
+   * so a test can make one command resolve after another, as concurrent real commands do.
+   * `holdCommand` does the same until a test releases it.
+   */
+  delayMs?: Partial<Record<CommandMethod, number>>;
+  /** Delay between `session_stop` resolving (signal sent) and the process ending. Default 0 (next timer tick). */
+  stopDelayMs?: number;
 }
 
 type Step =
@@ -126,6 +135,8 @@ interface Run {
   screen: string;
   cols: number;
   rows: number;
+  /** A stop signal was sent; the process ends on a later tick. */
+  stopping: boolean;
 }
 
 interface Attachment {
@@ -313,6 +324,13 @@ export class MockCore implements CoreApi {
   private readonly nowFn: () => number;
   private readonly stepMs: number;
   private readonly trustPrompt: boolean;
+  private readonly delayMs: Partial<Record<CommandMethod, number>>;
+  private readonly stopDelayMs: number;
+  private readonly holds = new Map<CommandMethod, Promise<void>[]>();
+  private readonly outbox: { name: CoreEventName; payload: unknown }[] = [];
+  private draining = false;
+  /** The draft prompt each card had when it last launched (tests check Start used the saved one). */
+  readonly launchedPrompts = new Map<CardId, string>();
   private seqCounter = 0;
   private idCounter = 0;
   private readonly listeners = new Map<CoreEventName, Set<(payload: never) => void>>();
@@ -339,7 +357,60 @@ export class MockCore implements CoreApi {
     this.nowFn = options.now ?? Date.now;
     this.stepMs = options.stepMs ?? 1500;
     this.trustPrompt = options.trustPrompt ?? false;
+    this.delayMs = options.delayMs ?? {};
+    this.stopDelayMs = options.stopDelayMs ?? 0;
+    this.makeCommandsAsynchronous();
     options.seed?.(this);
+  }
+
+  // ---------------------------------------------------------------- asynchrony
+
+  /**
+   * The real core runs every command on another thread: a command's effect and its answer come
+   * later than the call, and concurrent commands interleave. Each command here waits a few
+   * microtask turns (and any configured delay or hold) before its body runs.
+   */
+  private makeCommandsAsynchronous(): void {
+    const target = this as unknown as Record<string, unknown>;
+    for (const name of Object.keys(COMMAND_NAMES) as CommandMethod[]) {
+      const original = this.raw(name) as (...args: unknown[]) => Promise<unknown>;
+      target[name] = async (...args: unknown[]) => {
+        await Promise.resolve();
+        await Promise.resolve();
+        const ms = this.delayMs[name];
+        if (ms !== undefined && ms > 0) await new Promise<void>((r) => setTimeout(r, ms));
+        const held = this.holds.get(name);
+        if (held) await Promise.all(held);
+        return original(...args);
+      };
+    }
+  }
+
+  /** The command's own body, without the latency of `makeCommandsAsynchronous`. */
+  private raw<K extends CommandMethod>(name: K): MockCore[K] {
+    return (MockCore.prototype[name] as (...args: unknown[]) => unknown).bind(this) as MockCore[K];
+  }
+
+  /**
+   * Test mode: calls to `name` wait until the returned function is called. Calls made while held
+   * all wait; a later call is held too until released.
+   */
+  holdCommand(name: CommandMethod): () => void {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const list = this.holds.get(name) ?? [];
+    list.push(gate);
+    this.holds.set(name, list);
+    return () => {
+      const current = this.holds.get(name) ?? [];
+      this.holds.set(
+        name,
+        current.filter((g) => g !== gate),
+      );
+      release();
+    };
   }
 
   // ---------------------------------------------------------------- infrastructure
@@ -361,9 +432,30 @@ export class MockCore implements CoreApi {
   private emit<K extends CoreEventName>(name: K, payload: Omit<CoreEventMap[K], 'seq'>): number {
     this.seqCounter += 1;
     const full = { ...payload, seq: this.seqCounter } as CoreEventMap[K];
-    const set = this.listeners.get(name);
-    if (set) for (const handler of [...set]) (handler as (p: CoreEventMap[K]) => void)(clone(full));
+    this.outbox.push({ name, payload: full });
+    this.scheduleDrain();
     return this.seqCounter;
+  }
+
+  /**
+   * One emitter task, as in the real core (events.md section 2): events keep their seq order but
+   * reach the listeners after the step that raised them, and after a read that already counted them.
+   */
+  private scheduleDrain(): void {
+    if (this.draining) return;
+    this.draining = true;
+    void Promise.resolve()
+      .then(() => undefined)
+      .then(() => undefined)
+      .then(() => {
+        this.draining = false;
+        const batch = this.outbox.splice(0, this.outbox.length);
+        for (const { name, payload } of batch) {
+          const set = this.listeners.get(name);
+          if (!set) continue;
+          for (const handler of [...set]) (handler as (p: unknown) => void)(clone(payload));
+        }
+      });
   }
 
   async on<K extends CoreEventName>(
@@ -509,6 +601,7 @@ export class MockCore implements CoreApi {
             (state === 'needsPermission' ? SCRIPT_TEXT.permission() : ''),
           cols: 80,
           rows: 24,
+          stopping: false,
         };
         this.runs.set(card.id, run);
       }
@@ -950,7 +1043,7 @@ export class MockCore implements CoreApi {
 
   private runStep(run: Run): void {
     const card = this.cards.get(run.cardId);
-    if (!card || this.runs.get(run.cardId) !== run) return;
+    if (!card || this.runs.get(run.cardId) !== run || run.stopping) return;
     const step = STEPS[run.step];
     if (step === undefined) return;
     run.step += 1;
@@ -1085,6 +1178,11 @@ export class MockCore implements CoreApi {
       event,
       event === 'stopRequested' ? 'app' : 'process',
     );
+    // events.md section 2: the status, the notices it changed, the notification it raised, and
+    // then sy:session-exited, which follows the final status of the launch.
+    this.recomputeShared();
+    if (outcome === 'failed')
+      this.notify(card, 'failed', `Failed (exit ${exit.code ?? exit.signal ?? '?'})`);
     const meta = this.metadata.get(card.id);
     if (meta?.cost) {
       meta.cost = { ...meta.cost, final: true };
@@ -1099,15 +1197,12 @@ export class MockCore implements CoreApi {
       resumable: card.resumable,
       restartable: card.restartable,
     });
-    if (outcome === 'failed')
-      this.notify(card, 'failed', `Failed (exit ${exit.code ?? exit.signal ?? '?'})`);
     for (const att of [...this.attachments.values()]) {
       if (att.cardId !== card.id) continue;
       att.seq += 1;
       att.send({ kind: 'exited', seq: att.seq, exit: clone(exit) });
       this.attachments.delete(att.id);
     }
-    this.recomputeShared();
   }
 
   /** For tests and dev tools: make a live session fail with an exit code. */
@@ -1142,8 +1237,8 @@ export class MockCore implements CoreApi {
     return {
       seq: this.seqCounter,
       boards: this.activeBoards().map((b) => this.boardOut(b)),
-      views: await this.viewsList(),
-      tags: await this.tagsList(),
+      views: await this.raw('viewsList')(),
+      tags: await this.raw('tagsList')(),
       settings: clone(this.settings),
       agents: clone(MOCK_AGENTS),
     };
@@ -1672,7 +1767,7 @@ export class MockCore implements CoreApi {
       v.position = 3 + i;
     });
     this.changed([{ entity: 'view', ids: list.map((v) => v.id), op: 'upsert' }]);
-    return this.viewsList();
+    return this.raw('viewsList')();
   }
 
   async viewDelete(req: ViewDeleteRequest): Promise<void> {
@@ -1737,8 +1832,10 @@ export class MockCore implements CoreApi {
       screen: SCRIPT_TEXT.banner() + (this.trustPrompt && fresh ? SCRIPT_TEXT.trustPrompt() : ''),
       cols,
       rows,
+      stopping: false,
     };
     this.runs.set(card.id, run);
+    this.launchedPrompts.set(card.id, card.draftPrompt);
     const exitCleared: Partial<SessionStatus> = {
       state: 'starting',
       exit: null,
@@ -1753,7 +1850,7 @@ export class MockCore implements CoreApi {
     }
     this.recomputeShared();
     this.schedule(run);
-    this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
+    // No sy:data-changed: card state changes are announced by sy:card-status alone (events.md 3).
     const warnings = card.notices.filter(
       (n) => n.kind === 'sharedWorkingDirectory' || n.kind === 'cliVersionUntested',
     );
@@ -1810,14 +1907,23 @@ export class MockCore implements CoreApi {
     const card = this.requireCard(req.cardId);
     const run = this.runs.get(card.id);
     if (!run) fail('sessionNotLive', 'No live session');
+    if (run.stopping) return;
+    // commands.md 4.7: resolves once the stop signal is sent. The process ends afterwards, and
+    // the final state arrives as sy:card-status.
+    run.stopping = true;
+    if (run.timer !== null) clearTimeout(run.timer);
+    run.timer = null;
     this.setStatus(card, { stopRequestedBy: 'user' }, 'stopRequested', 'app');
-    this.output(run, SCRIPT_TEXT.stopRequested());
-    this.finish(
-      card,
-      run,
-      { code: null, signal: 15, stopRequestedBy: 'user', sessionEndReason: null, at: this.now() },
-      'processExited',
-    );
+    setTimeout(() => {
+      if (this.runs.get(card.id) !== run) return;
+      this.output(run, SCRIPT_TEXT.stopRequested());
+      this.finish(
+        card,
+        run,
+        { code: null, signal: 15, stopRequestedBy: 'user', sessionEndReason: null, at: this.now() },
+        'processExited',
+      );
+    }, this.stopDelayMs);
   }
 
   async sessionWrite(req: SessionWriteRequest): Promise<void> {
@@ -2059,7 +2165,7 @@ export class MockCore implements CoreApi {
         .filter((c) => c.boardId === scope.boardId && c.archivedAt === null)
         .map((c) => this.summary(c));
     } else {
-      cards = await this.viewCards({ viewId: scope.viewId });
+      cards = await this.raw('viewCards')({ viewId: scope.viewId });
     }
     const costs = cards.map((c) => c.costUsd).filter((c): c is number => c !== null);
     const incomplete = [...this.metadata.values()].some(

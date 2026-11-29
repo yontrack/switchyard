@@ -45,6 +45,12 @@ async function rejection(promise: Promise<unknown>): Promise<CoreError> {
   throw new Error('expected a rejection');
 }
 
+/** `session_stop` resolves when the signal is sent; the process ends on a later tick. */
+async function stopped(core: MockCore, cardId: string): Promise<void> {
+  await core.sessionStop({ cardId });
+  await vi.advanceTimersByTimeAsync(0);
+}
+
 async function record<K extends CoreEventName>(core: MockCore, name: K) {
   const events: CoreEventMap[K][] = [];
   await core.on(name, (p) => events.push(p));
@@ -101,7 +107,7 @@ describe('boards, columns and ordering', () => {
     expect((await core.boardsList({ includeArchived: false }))[0]?.cardCount).toBe(1);
     await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
     expect((await rejection(core.boardArchive({ boardId: board.id }))).code).toBe('sessionActive');
-    await core.sessionStop({ cardId: card.id });
+    await stopped(core, card.id);
     await core.boardArchive({ boardId: board.id });
     expect(await core.boardsList({})).toHaveLength(0);
     expect(await core.boardsList({ includeArchived: true })).toHaveLength(1);
@@ -231,7 +237,7 @@ describe('cards', () => {
     ).toBe('invalidState');
     const renamed = await core.cardUpdate({ cardId: card.id, patch: { title: 'New title' } });
     expect(renamed.title).toBe('New title');
-    await core.sessionStop({ cardId: card.id });
+    await stopped(core, card.id);
     // ended + restartable (never confirmed? it was never started, so no evidence): editable
     const ended = await core.cardGet({ cardId: card.id });
     expect(ended.restartable).toBe(true);
@@ -275,7 +281,7 @@ describe('cards', () => {
     expect((await rejection(core.cardDelete({ cardId: card.id, confirmed: true }))).code).toBe(
       'sessionActive',
     );
-    await core.sessionStop({ cardId: card.id });
+    await stopped(core, card.id);
     const err = await rejection(core.cardDelete({ cardId: card.id, confirmed: false }));
     expect(err.code).toBe('confirmationRequired');
     expect(err.details).toMatchObject({
@@ -517,7 +523,7 @@ describe('scripted session', () => {
     const { core, card } = await setup();
     await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
     // Stop before the CLI produced any evidence: restartable, not resumable.
-    await core.sessionStop({ cardId: card.id });
+    await stopped(core, card.id);
     let c = await core.cardGet({ cardId: card.id });
     expect([c.resumable, c.restartable]).toEqual([false, true]);
     expect(
@@ -526,7 +532,7 @@ describe('scripted session', () => {
     await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 }); // restart
     expect(await core.sessionHistory({ cardId: card.id })).toHaveLength(2);
     await vi.advanceTimersByTimeAsync(1100); // evidence arrives with sessionStarted
-    await core.sessionStop({ cardId: card.id });
+    await stopped(core, card.id);
     c = await core.cardGet({ cardId: card.id });
     expect([c.resumable, c.restartable]).toEqual([true, false]);
     const first = c.costUsd;
@@ -562,7 +568,7 @@ describe('scripted session', () => {
     expect((await core.cardGet({ cardId: card.id })).notices).toEqual([
       { kind: 'sharedWorkingDirectory', path: REPO, otherCardIds: [other.id] },
     ]);
-    await core.sessionStop({ cardId: other.id });
+    await stopped(core, other.id);
     expect((await core.cardGet({ cardId: card.id })).notices).toEqual([]);
   });
 
@@ -571,6 +577,7 @@ describe('scripted session', () => {
     await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
     const quit = await record(core, 'sy:quit-requested');
     expect(core.requestQuit()).toBe(false);
+    await vi.advanceTimersByTimeAsync(0); // events reach listeners on a later tick
     expect(quit[0]).toMatchObject({ liveSessionCount: 1, cardIds: [card.id] });
     const err = await rejection(core.appQuit({ confirmed: false }));
     expect(err.details).toMatchObject({
@@ -677,7 +684,7 @@ describe('worktrees', () => {
       }),
     );
     await ctx.core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
-    await ctx.core.sessionStop({ cardId: card.id });
+    await stopped(ctx.core, card.id);
     const detail: CardDetail = await ctx.core.cardGet({ cardId: card.id });
     const worktree = detail.directories[0]?.worktree;
     if (!worktree) throw new Error('worktree not created');
@@ -787,7 +794,7 @@ describe('worktrees', () => {
       }),
     );
     await ctx.core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
-    await ctx.core.sessionStop({ cardId: card.id });
+    await stopped(ctx.core, card.id);
     const detail = await ctx.core.cardGet({ cardId: card.id });
     const directory = detail.directories[0];
     if (!directory?.worktree) throw new Error('worktree not created');
@@ -901,5 +908,114 @@ describe('settings', () => {
     });
     expect(next.defaultModel).toBe('opus');
     expect((await core.settingsUpdate({ patch: { defaultModel: null } })).defaultModel).toBeNull();
+  });
+});
+
+describe('asynchrony of the real core', () => {
+  it('delivers events after the step that raised them, in seq order', async () => {
+    const { core, card } = await setup();
+    const seen: number[] = [];
+    await core.on('sy:focus-card', (e) => seen.push(e.seq));
+    core.focusCard(card.id);
+    core.focusCard(card.id);
+    expect(seen).toEqual([]); // not synchronously
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toHaveLength(2);
+    expect(seen[1]).toBe((seen[0] ?? 0) + 1);
+  });
+
+  it('answers a snapshot with a seq whose events may still be on their way', async () => {
+    const { core, card } = await setup();
+    const seen: number[] = [];
+    await core.on('sy:focus-card', (e) => seen.push(e.seq));
+    await vi.advanceTimersByTimeAsync(0);
+    core.focusCard(card.id);
+    const snapshot = await core.appSnapshot();
+    expect(snapshot.seq).toBe(core.currentSeq());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen).toEqual([snapshot.seq]); // delivered with seq <= snapshot.seq: the UI drops it
+  });
+
+  it('runs a command only after its call returns (no synchronous effect)', async () => {
+    const core = new MockCore();
+    const pending = core.boardCreate({ name: 'Later' });
+    expect(core.currentSeq()).toBe(0);
+    await pending;
+    expect(core.currentSeq()).toBe(1);
+  });
+
+  it('delays a command by the configured time', async () => {
+    const delayed = new MockCore({ delayMs: { cardUpdate: 500 } });
+    const board = await delayed.boardCreate({ name: 'B' });
+    const col = await delayed.columnCreate({ boardId: board.id, name: 'C' });
+    const made = await delayed.cardCreate(newCard(board.id, col.id));
+    let done = false;
+    const update = delayed.cardUpdate({ cardId: made.id, patch: { draftPrompt: 'x' } }).then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(499);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(2);
+    await update;
+    expect(done).toBe(true);
+  });
+
+  it('holdCommand keeps every call waiting until released', async () => {
+    const { core, card } = await setup();
+    const release = core.holdCommand('cardUpdate');
+    let done = false;
+    const update = core.cardUpdate({ cardId: card.id, patch: { draftPrompt: 'late' } }).then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(done).toBe(false);
+    release();
+    await update;
+    expect((await core.cardGet({ cardId: card.id })).draftPrompt).toBe('late');
+  });
+
+  it('launching emits no sy:data-changed (card state changes ride on sy:card-status only)', async () => {
+    const { core, card } = await setup();
+    await vi.advanceTimersByTimeAsync(0); // the setup commands' own events
+    const changed = await record(core, 'sy:data-changed');
+    const statuses = await record(core, 'sy:card-status');
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(statuses.map((s) => s.status.state)).toEqual(['starting']);
+    expect(changed).toEqual([]);
+  });
+
+  it('session_stop resolves when the signal is sent and the session ends afterwards', async () => {
+    const { core, card } = await setup();
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    await core.sessionStop({ cardId: card.id });
+    expect((await core.cardGet({ cardId: card.id })).status.state).toBe('starting');
+    await vi.advanceTimersByTimeAsync(0);
+    const c = await core.cardGet({ cardId: card.id });
+    expect(c.status.state).toBe('ended');
+    expect(c.status.exit?.stopRequestedBy).toBe('user');
+  });
+
+  it('orders the end of a launch as the contract says: status, notification, then session-exited', async () => {
+    const { core, card } = await setup();
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    await vi.advanceTimersByTimeAsync(0);
+    const order: string[] = [];
+    for (const name of [
+      'sy:card-status',
+      'sy:card-notices',
+      'sy:notification',
+      'sy:session-exited',
+    ] as const) {
+      await core.on(name, (e) => order.push(`${e.seq}:${name}`));
+    }
+    core.crashSession(card.id, 3);
+    await vi.advanceTimersByTimeAsync(0);
+    const names = order.map((o) => o.split(':').slice(1).join(':'));
+    expect(names.indexOf('sy:card-status')).toBeLessThan(names.indexOf('sy:notification'));
+    expect(names.indexOf('sy:notification')).toBeLessThan(names.indexOf('sy:session-exited'));
+    expect(names.at(-1)).toBe('sy:session-exited');
+    const seqs = order.map((o) => Number(o.split(':')[0]));
+    expect([...seqs].sort((a, b) => a - b)).toEqual(seqs);
   });
 });

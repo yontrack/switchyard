@@ -9,6 +9,9 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke, Channel: FakeChannel }));
 vi.mock('@tauri-apps/api/event', () => ({ listen }));
 
 const { createTauriCore } = await import('./tauri');
+import commandsDoc from '../../../docs/contracts/commands.md?raw';
+import eventsDoc from '../../../docs/contracts/events.md?raw';
+import { COMMAND_NAMES, EVENT_NAMES, NO_REQUEST_COMMANDS, type CommandMethod } from './names';
 
 beforeEach(() => {
   invoke.mockReset();
@@ -83,5 +86,57 @@ describe('Tauri client wrappers (commands.md section 1)', () => {
     expect(seen).toEqual([{ seq: 3 }]);
     off();
     expect(unlisten).toHaveBeenCalled();
+  });
+});
+
+describe('command and event names against the contract', () => {
+  it('lists exactly the commands of commands.md section 4 (the single source in names.ts)', () => {
+    const section4 = commandsDoc.slice(
+      commandsDoc.indexOf('## 4. Commands'),
+      commandsDoc.indexOf('## 5. '),
+    );
+    const fromContract = [...section4.matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]).sort();
+    expect(fromContract.length).toBeGreaterThan(50);
+    expect(Object.values(COMMAND_NAMES).sort()).toEqual(fromContract);
+  });
+
+  it('lists exactly the events of events.md section 3', () => {
+    const section3 = eventsDoc.slice(
+      eventsDoc.indexOf('## 3. Events'),
+      eventsDoc.indexOf('## 4. '),
+    );
+    const fromContract = [...section3.matchAll(/^### `(sy:[a-z-]+)`/gm)].map((m) => m[1]).sort();
+    expect(Object.keys(EVENT_NAMES).sort()).toEqual(fromContract);
+  });
+
+  it('tauri.ts invokes every command by its contract name, with the { req } shape', async () => {
+    invoke.mockResolvedValue(null);
+    const core = createTauriCore();
+    const methods = Object.keys(COMMAND_NAMES) as CommandMethod[];
+    for (const method of methods) {
+      invoke.mockClear();
+      const call = core[method] as (...args: unknown[]) => Promise<unknown>;
+      const request = { sample: method };
+      await (method === 'terminalAttach' ? call(request, () => {}) : call(request));
+      const [name, args] = invoke.mock.calls[0] ?? [];
+      expect(name, method).toBe(COMMAND_NAMES[method]);
+      if (NO_REQUEST_COMMANDS.includes(method)) {
+        expect(args, method).toBeUndefined();
+      } else if (method === 'terminalAttach') {
+        expect(args.req, method).toEqual(request);
+        expect(args.onFrame, method).toBeDefined();
+      } else {
+        expect(args, method).toEqual({ req: request });
+      }
+    }
+  });
+
+  it('tauri.ts listens to every sy: event by its contract name', async () => {
+    listen.mockResolvedValue(() => {});
+    const core = createTauriCore();
+    for (const name of Object.keys(EVENT_NAMES) as (keyof typeof EVENT_NAMES)[]) {
+      await core.on(name, () => {});
+    }
+    expect(listen.mock.calls.map((c) => c[0]).sort()).toEqual(Object.keys(EVENT_NAMES).sort());
   });
 });
