@@ -6,6 +6,7 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Added
 
+- Phase 3 manual check with the real CLI 2.1.326: a gated harness (`core/crates/e2e/examples/real_cli_check.rs`, never run by tests or CI) and `docs/phase3-real-cli-check.md`. Hooks, resume, worktrees and the relay timing hold; `--add-dir` folders raise a trust dialog on every launch.
 - The app bundle embeds `switchyard-relay` (in `Contents/MacOS`), built by `scripts/build-relay.mjs` and signed ad hoc with a verified seal. CI checks the relay and the bundle signature.
 - One app instance per data directory, and a cached CLI version probe.
 - End-to-end suite (`core/crates/e2e`): every file in `fixtures/scenarios/` runs against a real `AppCore` with the fake CLI as the agent, plus cross-cutting tests. `npm run e2e` runs it.
