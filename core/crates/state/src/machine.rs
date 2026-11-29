@@ -1,5 +1,4 @@
 //! Machine input, output and configuration types (`state-machine.md` section 3).
-//! `SessionMachine` itself is not part of the skeleton.
 
 use serde::{Deserialize, Serialize};
 
@@ -56,7 +55,12 @@ pub enum Disposition {
     Stale,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum Effect {
     StartTimer {
         timer: TimerKind,
@@ -72,7 +76,8 @@ pub enum Effect {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StepOutput {
     pub changed: bool,
     pub signal_changed: bool,

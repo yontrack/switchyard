@@ -18,6 +18,39 @@ pub enum SessionState {
     Ended,
 }
 
+impl SessionState {
+    /// `starting`, `running`, `needsPermission`, `waitingForMe`, `stuck`.
+    pub fn is_live(self) -> bool {
+        matches!(
+            self,
+            Self::Starting
+                | Self::Running
+                | Self::NeedsPermission
+                | Self::WaitingForMe
+                | Self::Stuck
+        )
+    }
+
+    /// `draft`, `ended`, `failed`.
+    pub fn is_inactive(self) -> bool {
+        !self.is_live()
+    }
+}
+
+impl TimerKind {
+    /// The four kinds in `TimerKind` order (state-machine.md section 3).
+    pub const ALL: [TimerKind; 4] = [
+        Self::StartupNotice,
+        Self::Degraded,
+        Self::Silence,
+        Self::ToolTimeout,
+    ];
+
+    pub(crate) fn index(self) -> usize {
+        self as usize
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NotificationKind {
