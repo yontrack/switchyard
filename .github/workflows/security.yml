@@ -153,7 +153,7 @@ jobs:
   # build for Rust, so its result depends only on the Rust sources, the manifests and the
   # CodeQL configuration. On a push, the Rust analysis runs when any of those changed since the
   # last commit that CodeQL analysed for Rust (found through the code scanning API, so a
-  # cancelled run is made up for by the next push). Otherwise the earlier result still holds
+  # cancelled run, which leaves an entry with an error and no rules, is ignored and made up for by the next push). Otherwise the earlier result still holds
   # and its alerts still count in the gate below. The weekly run and a manual run always
   # analyse every language. Any doubt (no earlier analysis, an API error) means: run it.
   codeql-scope:
@@ -180,9 +180,14 @@ jobs:
           set -euo pipefail
           rust=true
           if [ "$EVENT" = push ]; then
+            # Only an analysis that completed counts. A run cancelled by the next push still
+            # uploads an entry, with error "unsuccessful execution" and rules_count 0; taking it
+            # as the last analysis once hid every Rust change after it. The list is newest
+            # first. Anything unclear (API error, no completed entry) leaves $last empty, and
+            # Rust is analysed.
             last="$(gh api --method GET "repos/${REPO}/code-scanning/analyses" \
               -f ref=refs/heads/main -f per_page=100 \
-              --jq '[.[] | select(.category == "/language:rust")] | first | .commit_sha // ""' || true)"
+              --jq '[.[] | select(.category == "/language:rust" and (.error // "") == "" and (.rules_count // 0) > 0)] | first | .commit_sha // ""' || true)"
             if [ -n "$last" ] && git cat-file -e "${last}^{commit}" 2>/dev/null; then
               changed="$(git diff --name-only "$last" HEAD)"
               if ! printf '%s\n' "$changed" | grep -Eq '^(core/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.github/codeql/|\.github/workflows/security\.yml$)'; then
