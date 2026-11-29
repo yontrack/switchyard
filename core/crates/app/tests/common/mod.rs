@@ -417,7 +417,21 @@ pub fn post(
 
 // ---- the real git layer -------------------------------------------------------------------
 
-const TEST_PATH: &str = "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin";
+/// No directory that can hold the real `claude` (Homebrew, `~/.local/bin`, npm prefixes).
+const TEST_PATH: &str = "/usr/bin:/bin";
+
+/// The guard of `fake-cli.md` section 7: a real `claude` must not resolve on the test PATH.
+/// Checked before any harness is built, so no test depends on a scripted adapter to stay safe.
+fn assert_no_real_claude() {
+    static CHECKED: std::sync::Once = std::sync::Once::new();
+    CHECKED.call_once(|| {
+        assert!(
+            switchyard_platform::env::resolve_program("claude", &OsString::from(TEST_PATH))
+                .is_none(),
+            "a real `claude` is on the test PATH"
+        );
+    });
+}
 
 /// The production `GitWorktreeOps`, with an environment that cannot read the owner's
 /// configuration: a private HOME, no system or global config and a fixed identity.
@@ -459,6 +473,7 @@ impl Harness {
     }
 
     pub async fn with_script(script: &str) -> Harness {
+        assert_no_real_claude();
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("data");
         let home = tmp.path().join("home");
@@ -490,7 +505,10 @@ impl Harness {
             path_override: Some(OsString::from(TEST_PATH)),
             home_dir: self.home.clone(),
             managed_settings_dir: None,
-            agent_policy: AgentPolicy::Production,
+            // Only the scripted shell may be launched, whatever the PATH holds.
+            agent_policy: AgentPolicy::TestOnly {
+                fake_cli: PathBuf::from("/bin/sh"),
+            },
             clock: ClockSource::Test(self.clock.clone()),
             events: self.events.clone(),
             notifier: self.notifier.clone(),
