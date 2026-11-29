@@ -6,6 +6,7 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Added
 
+- Tests written from the contract text: Rust round trip of the contract fixtures, a 388-case state-machine table with property and restore suites, and a replay of the recorded real-CLI sequences.
 - Core foundations: platform module (PTY, env, paths, process groups), every wire type and request of the command API, and the SQLite store with versioned migrations.
 - Session state machine (79 transitions), Claude Code and Generic adapters, loopback hook relay server and the `switchyard-relay` binary. Not yet wired to a real process.
 - UI: a removed worktree is recreated at the same path on its kept branch. A deleted branch asks before it is recreated, and an occupied folder is reported without touching it.

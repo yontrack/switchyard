@@ -236,3 +236,4 @@ Rulings by the orchestrator on points the skeleton work found. They override the
 20. `worktree_list` for a card returns the worktrees the card created and those its directories point at. A move into an archived column, or of an archived card, is `notFound`. A move into an archived board is `notFound` too, checked by the core.
 21. On Windows the status line command runs through `cmd /C`. Windows-only environment variables pass on Windows only, and `LC_*` on Unix only.
 22. `ErrorDetails::Confirmation` must not print its token in `Debug` output. The core-engineer gives it a hand-written `Debug`.
+23. `status.since` changes only when the state after a step differs from the state before it. A running-arrow row that ends back in the state it started from (for example stuck to stuck through T48 then T14c, or T51e then T18) keeps `since`. Every such case drops its notification, not only T18 through T51e as `state-machine.md` section 6 says.
