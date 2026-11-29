@@ -227,3 +227,12 @@ Rulings by the orchestrator on points the skeleton work found. They override the
 11. Counts, positions, sequence numbers and epoch times are integers. Money and percentages are `f64`.
 12. `exit` is always present for a card in `ended` or `failed`, also after `processLost`.
 13. Unknown fields are rejected in requests and in the patch objects nested in them.
+14. `branchNotFound` and `worktreePathOccupied` carry `details: { kind: "directory", directoryId }`, so the UI knows which directory is blocked without probing. `session_start` on a restart does the same.
+15. `CancelTimer` carries the slot's generation after the increment. The timer rule TM is skipped while the machine is `restored`.
+16. A `Stop` hook with a non-empty `agent_id` is a subagent's and maps to `otherHook`, not `turnStopped`. Untested against the real CLI.
+17. The card's model comes from the status line and `SessionStart`. The model ID in transcript `assistant` records fills it only when neither has given one.
+18. `RelayServer::start(registry, sink, clock)` calls the sink before answering 204, so order per card holds. It exposes `local_addr`, `rejected_total`, `counts_for(card)` and `shutdown`. The chained status line command gets 5 s. The relay exits 0 on bad arguments, with one line on stderr.
+19. `AppCore::open` creates the database file with mode 0600 through the platform module before the store opens it, creates the runtime directory with mode 0700 before `build_launch`, and trims names with Rust's `trim` before writing. The store never reads a clock or creates IDs.
+20. `worktree_list` for a card returns the worktrees the card created and those its directories point at. A move into an archived column, or of an archived card, is `notFound`. A move into an archived board is `notFound` too, checked by the core.
+21. On Windows the status line command runs through `cmd /C`. Windows-only environment variables pass on Windows only, and `LC_*` on Unix only.
+22. `ErrorDetails::Confirmation` must not print its token in `Debug` output. The core-engineer gives it a hand-written `Debug`.
