@@ -899,7 +899,7 @@ div.toast__main {
 .card,
 .column__header,
 .column__name,
-.drawer__header > div,
+.drawer__header > div:first-child,
 .tile,
 .tile__value,
 .repos > li,
@@ -948,6 +948,12 @@ div.toast__main {
 }
 .drawer__info {
   overflow-x: hidden;
+}
+.drawer__header > div:first-child {
+  flex: 1 1 0;
+}
+.drawer__buttons {
+  flex: none;
 }
 
 /* ---------- archived dialog ---------- */
