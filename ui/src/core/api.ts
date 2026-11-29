@@ -1,0 +1,199 @@
+import type {
+  AgentInfo,
+  AppQuitRequest,
+  AppSnapshot,
+  Board,
+  BoardArchiveRequest,
+  BoardCreateRequest,
+  BoardGetRequest,
+  BoardRenameRequest,
+  BoardReorderRequest,
+  BoardUnarchiveRequest,
+  BoardView,
+  BoardsListRequest,
+  CardArchiveRequest,
+  CardCreateRequest,
+  CardDeleteRequest,
+  CardDetail,
+  CardGetRequest,
+  CardMoveRequest,
+  CardSetColorRequest,
+  CardSetDirectoriesRequest,
+  CardSetTagsRequest,
+  CardSummary,
+  CardUnarchiveRequest,
+  CardUpdateRequest,
+  CardsSearchRequest,
+  Column,
+  ColumnArchiveRequest,
+  ColumnCreateRequest,
+  ColumnRenameRequest,
+  ColumnReorderRequest,
+  ColumnUnarchiveRequest,
+  CoreError,
+  CoreEventMap,
+  CoreEventName,
+  CostTotal,
+  CostsTotalsRequest,
+  DialogPickDirectoryRequest,
+  DirectoryInfo,
+  DirectoryInspectRequest,
+  ErrorCode,
+  ErrorDetails,
+  SessionHistoryRequest,
+  SessionMetadata,
+  SessionMetadataRequest,
+  SessionRecord,
+  SessionResizeRequest,
+  SessionResumeRequest,
+  SessionStartRequest,
+  SessionStartResult,
+  SessionStopRequest,
+  SessionWriteRequest,
+  Settings,
+  SettingsUpdateRequest,
+  Tag,
+  TagCreateRequest,
+  TagDeleteRequest,
+  TagUpdateRequest,
+  TerminalAckRequest,
+  TerminalAttachRequest,
+  TerminalAttachResult,
+  TerminalDetachRequest,
+  TerminalFrame,
+  View,
+  ViewCardsRequest,
+  ViewCreateRequest,
+  ViewDeleteRequest,
+  ViewReorderRequest,
+  ViewUpdateRequest,
+  WorktreeCreateRequest,
+  WorktreeInfo,
+  WorktreeListRequest,
+  WorktreeRemoveRequest,
+  WorktreeStatus,
+  WorktreeStatusRequest,
+  CardDirectory,
+} from './types';
+
+export type Unsubscribe = () => void;
+
+/**
+ * The only door from the UI to the core (docs/contracts/README.md section 5). One method per
+ * command of commands.md section 4 (camelCase of the snake_case name) and one subscription
+ * per event of events.md section 3. Every method rejects with a `CoreError`.
+ */
+export interface CoreApi {
+  // 4.1 App
+  appSnapshot(): Promise<AppSnapshot>;
+  appQuit(req: AppQuitRequest): Promise<void>;
+  dialogPickDirectory(req: DialogPickDirectoryRequest): Promise<string | null>;
+  // 4.2 Boards
+  boardsList(req: BoardsListRequest): Promise<Board[]>;
+  boardGet(req: BoardGetRequest): Promise<BoardView>;
+  boardCreate(req: BoardCreateRequest): Promise<Board>;
+  boardRename(req: BoardRenameRequest): Promise<Board>;
+  boardReorder(req: BoardReorderRequest): Promise<Board[]>;
+  boardArchive(req: BoardArchiveRequest): Promise<Board>;
+  boardUnarchive(req: BoardUnarchiveRequest): Promise<Board>;
+  // 4.3 Columns
+  columnCreate(req: ColumnCreateRequest): Promise<Column>;
+  columnRename(req: ColumnRenameRequest): Promise<Column>;
+  columnReorder(req: ColumnReorderRequest): Promise<Column[]>;
+  columnArchive(req: ColumnArchiveRequest): Promise<Column>;
+  columnUnarchive(req: ColumnUnarchiveRequest): Promise<Column>;
+  // 4.4 Cards
+  cardGet(req: CardGetRequest): Promise<CardDetail>;
+  cardCreate(req: CardCreateRequest): Promise<CardDetail>;
+  cardUpdate(req: CardUpdateRequest): Promise<CardDetail>;
+  cardSetDirectories(req: CardSetDirectoriesRequest): Promise<CardDetail>;
+  cardMove(req: CardMoveRequest): Promise<CardSummary>;
+  cardArchive(req: CardArchiveRequest): Promise<CardSummary>;
+  cardUnarchive(req: CardUnarchiveRequest): Promise<CardSummary>;
+  cardDelete(req: CardDeleteRequest): Promise<void>;
+  cardSetTags(req: CardSetTagsRequest): Promise<CardSummary>;
+  cardSetColor(req: CardSetColorRequest): Promise<CardSummary>;
+  cardsSearch(req: CardsSearchRequest): Promise<CardSummary[]>;
+  // 4.5 Tags
+  tagsList(): Promise<Tag[]>;
+  tagCreate(req: TagCreateRequest): Promise<Tag>;
+  tagUpdate(req: TagUpdateRequest): Promise<Tag>;
+  tagDelete(req: TagDeleteRequest): Promise<void>;
+  // 4.6 Views
+  viewsList(): Promise<View[]>;
+  viewCards(req: ViewCardsRequest): Promise<CardSummary[]>;
+  viewCreate(req: ViewCreateRequest): Promise<View>;
+  viewUpdate(req: ViewUpdateRequest): Promise<View>;
+  viewReorder(req: ViewReorderRequest): Promise<View[]>;
+  viewDelete(req: ViewDeleteRequest): Promise<void>;
+  // 4.7 Sessions
+  agentsList(): Promise<AgentInfo[]>;
+  sessionStart(req: SessionStartRequest): Promise<SessionStartResult>;
+  sessionResume(req: SessionResumeRequest): Promise<SessionStartResult>;
+  sessionStop(req: SessionStopRequest): Promise<void>;
+  sessionWrite(req: SessionWriteRequest): Promise<void>;
+  sessionResize(req: SessionResizeRequest): Promise<void>;
+  sessionMetadata(req: SessionMetadataRequest): Promise<SessionMetadata | null>;
+  sessionHistory(req: SessionHistoryRequest): Promise<SessionRecord[]>;
+  // 4.8 Terminal view. The Tauri Channel is hidden behind `onFrame`.
+  terminalAttach(
+    req: TerminalAttachRequest,
+    onFrame: (frame: TerminalFrame) => void,
+  ): Promise<TerminalAttachResult>;
+  terminalDetach(req: TerminalDetachRequest): Promise<void>;
+  terminalAck(req: TerminalAckRequest): Promise<void>;
+  // 4.9 Repositories and worktrees
+  directoryInspect(req: DirectoryInspectRequest): Promise<DirectoryInfo>;
+  worktreeList(req: WorktreeListRequest): Promise<WorktreeInfo[]>;
+  worktreeStatus(req: WorktreeStatusRequest): Promise<WorktreeStatus>;
+  worktreeCreate(req: WorktreeCreateRequest): Promise<CardDirectory>;
+  worktreeRemove(req: WorktreeRemoveRequest): Promise<void>;
+  // 4.10 Cost
+  costsTotals(req: CostsTotalsRequest): Promise<CostTotal>;
+  // 4.11 Settings
+  settingsGet(): Promise<Settings>;
+  settingsUpdate(req: SettingsUpdateRequest): Promise<Settings>;
+  // Events. Resolves once the listener is registered (start-up protocol, events.md section 2).
+  on<K extends CoreEventName>(
+    name: K,
+    handler: (payload: CoreEventMap[K]) => void,
+  ): Promise<Unsubscribe>;
+}
+
+export function isCoreError(value: unknown): value is CoreError {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.code === 'string' && typeof v.message === 'string';
+}
+
+export function makeError(
+  code: ErrorCode,
+  message: string,
+  details: ErrorDetails | null = null,
+): CoreError {
+  return { code, message, details };
+}
+
+/** Normalises anything a rejected command may carry into a `CoreError`. */
+export function toCoreError(value: unknown): CoreError {
+  if (isCoreError(value)) return value;
+  return makeError('internal', 'Unexpected error');
+}
+
+export type CoreMode = 'mock' | 'tauri';
+
+/** Flag: `VITE_SWITCHYARD_CORE`. Unset means mock in dev and tests, tauri in production builds. */
+export function resolveCoreMode(flag: string | undefined, production: boolean): CoreMode {
+  if (flag === 'mock' || flag === 'tauri') return flag;
+  return production ? 'tauri' : 'mock';
+}
+
+export async function createCore(): Promise<CoreApi> {
+  const mode = resolveCoreMode(import.meta.env.VITE_SWITCHYARD_CORE, import.meta.env.PROD);
+  if (mode === 'tauri') {
+    const { createTauriCore } = await import('./tauri');
+    return createTauriCore();
+  }
+  const { createMockCore } = await import('./mock');
+  return createMockCore();
+}

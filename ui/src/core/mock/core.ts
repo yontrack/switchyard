@@ -1,0 +1,2069 @@
+import { makeError, type CoreApi, type Unsubscribe } from '../api';
+import { base64ToText, textToBase64 } from '../base64';
+import type {
+  AgentInfo,
+  AppQuitRequest,
+  AppSnapshot,
+  Board,
+  BoardArchiveRequest,
+  BoardCreateRequest,
+  BoardGetRequest,
+  BoardId,
+  BoardRenameRequest,
+  BoardReorderRequest,
+  BoardUnarchiveRequest,
+  BoardView,
+  BoardsListRequest,
+  CardArchiveRequest,
+  CardCreateRequest,
+  CardDeleteRequest,
+  CardDetail,
+  CardDirectory,
+  CardDirectoryInput,
+  CardGetRequest,
+  CardId,
+  CardMoveRequest,
+  CardNotice,
+  CardSetColorRequest,
+  CardSetDirectoriesRequest,
+  CardSetTagsRequest,
+  CardSummary,
+  CardUnarchiveRequest,
+  CardUpdateRequest,
+  CardsSearchRequest,
+  Column,
+  ColumnArchiveRequest,
+  ColumnCreateRequest,
+  ColumnId,
+  ColumnRenameRequest,
+  ColumnReorderRequest,
+  ColumnUnarchiveRequest,
+  CoreEventMap,
+  CoreEventName,
+  CostTotal,
+  CostsTotalsRequest,
+  DataChange,
+  DialogPickDirectoryRequest,
+  DirectoryInfo,
+  DirectoryInspectRequest,
+  ErrorCode,
+  ExitSummary,
+  NotificationKind,
+  SessionHistoryRequest,
+  SessionId,
+  SessionMetadata,
+  SessionMetadataRequest,
+  SessionRecord,
+  SessionResizeRequest,
+  SessionResumeRequest,
+  SessionStartRequest,
+  SessionStartResult,
+  SessionState,
+  SessionStatus,
+  SessionStopRequest,
+  SessionWriteRequest,
+  Settings,
+  SettingsUpdateRequest,
+  Tag,
+  TagCreateRequest,
+  TagDeleteRequest,
+  TagUpdateRequest,
+  TerminalAckRequest,
+  TerminalAttachRequest,
+  TerminalAttachResult,
+  TerminalDetachRequest,
+  TerminalFrame,
+  View,
+  ViewCardsRequest,
+  ViewCreateRequest,
+  ViewDeleteRequest,
+  ViewId,
+  ViewReorderRequest,
+  ViewUpdateRequest,
+  WorktreeCreateRequest,
+  WorktreeId,
+  WorktreeInfo,
+  WorktreeListRequest,
+  WorktreeRemoveRequest,
+  WorktreeStatus,
+  WorktreeStatusRequest,
+  CostScope,
+  MachineEventType,
+} from '../types';
+import { matchesFilter, viewOrderCompare } from './filter';
+import { SCRIPT_TEXT } from './script';
+
+export interface MockCoreOptions {
+  /** Clock. Default `Date.now`. */
+  now?: () => number;
+  /** Delay between scripted steps in ms. Default 1500. */
+  stepMs?: number;
+  /** Hold a fresh launch in Starting with the trust-dialog notice until Enter is written. */
+  trustPrompt?: boolean;
+  /** Seed the demo boards of the approved mockup. Default false (empty). */
+  seed?: (core: MockCore) => void;
+}
+
+type Step =
+  'sessionStarted' | 'permissionRequested' | 'permissionGranted' | 'turnStopped' | 'sessionEnded';
+const STEPS: readonly Step[] = [
+  'sessionStarted',
+  'permissionRequested',
+  'permissionGranted',
+  'turnStopped',
+  'sessionEnded',
+];
+
+interface Run {
+  cardId: CardId;
+  sessionId: SessionId;
+  launchId: string;
+  step: number;
+  autoplay: boolean;
+  holdForTrust: boolean;
+  timer: ReturnType<typeof setTimeout> | null;
+  screen: string;
+  cols: number;
+  rows: number;
+}
+
+interface Attachment {
+  id: string;
+  cardId: CardId;
+  seq: number;
+  send: (frame: TerminalFrame) => void;
+  sentBytes: number;
+  ackedSeq: number;
+}
+
+interface WorktreeRecord {
+  info: WorktreeInfo;
+  changedFiles: number;
+}
+
+const LIVE: readonly SessionState[] = [
+  'starting',
+  'running',
+  'needsPermission',
+  'waitingForMe',
+  'stuck',
+];
+export const isLive = (s: SessionState): boolean => LIVE.includes(s);
+
+const BUILTIN_FILTERS: Record<
+  string,
+  { name: string; position: number; filter: CardFilterBuiltin }
+> = {
+  'builtin:needsMe': {
+    name: 'Needs me',
+    position: 0,
+    filter: { states: ['needsPermission', 'waitingForMe', 'stuck', 'failed'] },
+  },
+  'builtin:allRunning': {
+    name: 'All running',
+    position: 1,
+    filter: { states: ['starting', 'running', 'needsPermission', 'waitingForMe', 'stuck'] },
+  },
+  'builtin:recentlyEnded': {
+    name: 'Recently ended',
+    position: 2,
+    filter: { states: ['ended', 'failed'], endedWithinMs: 86_400_000 },
+  },
+};
+type CardFilterBuiltin = View['filter'];
+
+const NOTIFICATION_BODY: Partial<Record<NotificationKind, string>> = {
+  needsPermission: 'Needs permission',
+  waitingForMe: 'Waiting for you',
+  answerPrompt: 'Answer the prompt in the terminal',
+};
+
+const COLOR_RE = /^#[0-9a-f]{6}$/;
+const PROMPT_LIMIT = 30_000;
+const MOCK_AGENTS: AgentInfo[] = [
+  {
+    kind: 'claudeCode',
+    displayName: 'Claude Code',
+    available: true,
+    programPath: '/usr/local/bin/claude',
+    version: '2.1.300',
+    versionTested: true,
+    testedRange: '2.1.273 – 2.1.326',
+    capabilities: {
+      hooks: true,
+      resume: true,
+      modelSelection: true,
+      permissionModes: true,
+      additionalDirs: true,
+      initialPrompt: true,
+      cost: true,
+      transcript: true,
+    },
+  },
+  {
+    kind: 'generic',
+    displayName: 'Generic terminal',
+    available: true,
+    programPath: null,
+    version: null,
+    versionTested: true,
+    testedRange: null,
+    capabilities: {
+      hooks: false,
+      resume: false,
+      modelSelection: false,
+      permissionModes: false,
+      additionalDirs: false,
+      initialPrompt: false,
+      cost: false,
+      transcript: false,
+    },
+  },
+];
+
+const DEFAULT_SETTINGS: Settings = {
+  stuckSilenceMinutes: 5,
+  toolTimeoutMinutes: 15,
+  toolFailureThreshold: 5,
+  startupNoticeSeconds: 10,
+  degradedAfterSeconds: 60,
+  notifications: {
+    needsPermission: true,
+    waitingForMe: true,
+    stuck: true,
+    failed: true,
+    answerPrompt: true,
+  },
+  defaultAgent: 'claudeCode',
+  defaultModel: null,
+  defaultPermissionMode: null,
+  claudePath: null,
+};
+
+const clone = <T>(value: T): T => structuredClone(value);
+
+function fail(code: ErrorCode, message: string): never {
+  throw makeError(code, message);
+}
+function invalid(field: string, reason: string): never {
+  throw makeError('invalidArgument', `Invalid ${field}: ${reason}`, {
+    kind: 'validation',
+    field,
+    reason,
+  });
+}
+function confirmation(
+  kind: 'deleteCardWithSession' | 'removeWorktree' | 'removeDirtyWorktree' | 'quitWithLiveSessions',
+  extra: Partial<{
+    liveSessionCount: number;
+    cardIds: CardId[];
+    changedFiles: number;
+    worktreePath: string;
+    token: string;
+  }>,
+): never {
+  throw makeError('confirmationRequired', 'Confirmation required', {
+    kind: 'confirmation',
+    confirmation: kind,
+    liveSessionCount: extra.liveSessionCount ?? null,
+    cardIds: extra.cardIds ?? null,
+    changedFiles: extra.changedFiles ?? null,
+    worktreePath: extra.worktreePath ?? null,
+    token: extra.token ?? null,
+  });
+}
+
+function cleanName(name: string, max: number, field = 'name'): string {
+  const trimmed = name.trim();
+  if (trimmed.length < 1) invalid(field, 'empty');
+  if ([...trimmed].length > max) invalid(field, 'tooLong');
+  return trimmed;
+}
+
+/** Subset of `git check-ref-format` rules, enough for the mock. */
+function validBranchName(name: string): boolean {
+  return (
+    name.length > 0 &&
+    !/[\s~^:?*[\\]/.test(name) &&
+    !name.includes('..') &&
+    !name.startsWith('-') &&
+    !name.startsWith('/') &&
+    !name.endsWith('/') &&
+    !name.endsWith('.lock') &&
+    !name.endsWith('.')
+  );
+}
+
+/**
+ * In-memory implementation of the command API and event protocol. It follows the contract:
+ * `seq` on every event, `liveSeq` on every card, error codes, reorder/move/archive rules, the
+ * snapshot-then-events protocol, worktree removal tokens, and the terminal channel protocol.
+ *
+ * Mock conventions for directories (the real core touches the disk): a path that does not start
+ * with '/' or contains 'missing' does not exist; a path containing '/plain' is not a git repository.
+ */
+export class MockCore implements CoreApi {
+  private readonly nowFn: () => number;
+  private readonly stepMs: number;
+  private readonly trustPrompt: boolean;
+  private seqCounter = 0;
+  private idCounter = 0;
+  private readonly listeners = new Map<CoreEventName, Set<(payload: never) => void>>();
+  private readonly boards = new Map<BoardId, Board>();
+  private readonly columns = new Map<ColumnId, Column>();
+  private readonly cards = new Map<CardId, CardDetail>();
+  private readonly tags = new Map<string, Tag>();
+  private readonly customViews = new Map<ViewId, View>();
+  private settings: Settings = clone(DEFAULT_SETTINGS);
+  private readonly sessions = new Map<CardId, SessionRecord[]>();
+  private readonly metadata = new Map<CardId, SessionMetadata>();
+  private readonly sessionCost = new Map<SessionId, number>();
+  private readonly runs = new Map<CardId, Run>();
+  private readonly attachments = new Map<string, Attachment>();
+  private readonly worktrees = new Map<WorktreeId, WorktreeRecord>();
+  private readonly tokens = new Map<
+    string,
+    { worktreeId: WorktreeId; kind: string; expires: number }
+  >();
+  private pickIndex = 0;
+
+  constructor(options: MockCoreOptions = {}) {
+    this.nowFn = options.now ?? Date.now;
+    this.stepMs = options.stepMs ?? 1500;
+    this.trustPrompt = options.trustPrompt ?? false;
+    options.seed?.(this);
+  }
+
+  // ---------------------------------------------------------------- infrastructure
+
+  now(): number {
+    return this.nowFn();
+  }
+
+  newId(): string {
+    this.idCounter += 1;
+    return `00000000-0000-7000-8000-${this.idCounter.toString(16).padStart(12, '0')}`;
+  }
+
+  /** Last seq assigned (events.md section 2). */
+  currentSeq(): number {
+    return this.seqCounter;
+  }
+
+  private emit<K extends CoreEventName>(name: K, payload: Omit<CoreEventMap[K], 'seq'>): number {
+    this.seqCounter += 1;
+    const full = { ...payload, seq: this.seqCounter } as CoreEventMap[K];
+    const set = this.listeners.get(name);
+    if (set) for (const handler of [...set]) (handler as (p: CoreEventMap[K]) => void)(clone(full));
+    return this.seqCounter;
+  }
+
+  async on<K extends CoreEventName>(
+    name: K,
+    handler: (payload: CoreEventMap[K]) => void,
+  ): Promise<Unsubscribe> {
+    let set = this.listeners.get(name);
+    if (!set) {
+      set = new Set();
+      this.listeners.set(name, set);
+    }
+    const registered = handler as (payload: never) => void;
+    set.add(registered);
+    return () => {
+      set.delete(registered);
+    };
+  }
+
+  private changed(changes: DataChange[]): void {
+    this.emit('sy:data-changed', { changes });
+  }
+
+  // ---------------------------------------------------------------- seeding API (also used by tests)
+
+  /** Direct insertion helpers for seeds. They bypass validation and emit nothing. */
+  seedBoard(name: string, columnNames: string[]): { board: Board; columns: Column[] } {
+    const now = this.now();
+    const board: Board = {
+      id: this.newId(),
+      name,
+      position: this.activeBoards().length,
+      archivedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      cardCount: 0,
+    };
+    this.boards.set(board.id, board);
+    const columns = columnNames.map((n, i): Column => {
+      const column: Column = {
+        id: this.newId(),
+        boardId: board.id,
+        name: n,
+        position: i,
+        archivedAt: null,
+        cardCount: 0,
+      };
+      this.columns.set(column.id, column);
+      return column;
+    });
+    return { board: this.boardOut(board), columns };
+  }
+
+  seedTag(name: string, color: string): Tag {
+    const tag: Tag = { id: this.newId(), name, color };
+    this.tags.set(tag.id, tag);
+    return tag;
+  }
+
+  seedCard(init: {
+    boardId: BoardId;
+    columnId: ColumnId;
+    title: string;
+    state?: SessionState;
+    tagIds?: string[];
+    model?: string | null;
+    minutesAgo?: number;
+    costUsd?: number | null;
+    draftPrompt?: string;
+    directories?: CardDirectoryInput[];
+    live?: boolean;
+    notices?: CardNotice[];
+    worktreeDirty?: number;
+  }): CardDetail {
+    const now = this.now();
+    const state = init.state ?? 'draft';
+    const since = now - (init.minutesAgo ?? 0) * 60_000;
+    const card = this.buildCard({
+      boardId: init.boardId,
+      columnId: init.columnId,
+      title: init.title,
+      model: init.model ?? null,
+      permissionMode: null,
+      draftPrompt: init.draftPrompt ?? '',
+      tagIds: init.tagIds ?? [],
+      directories: init.directories ?? [],
+      position: this.activeCardsIn(init.columnId).length,
+    });
+    card.status = { ...card.status, state, since };
+    if (state !== 'draft') {
+      card.hasSession = true;
+      card.sessionStartedAt = since;
+      card.resolvedModel = init.model ? { id: init.model, displayName: init.model } : null;
+      const sessionId = this.newId();
+      const record: SessionRecord = {
+        id: sessionId,
+        cardId: card.id,
+        agent: card.agent,
+        cliSessionId: this.newId(),
+        cliSessionConfirmedBy: 'sessionStart',
+        createdAt: since,
+        endedAt: isLive(state) ? null : now,
+        launches: [
+          {
+            id: this.newId(),
+            kind: 'fresh',
+            spawnedAt: since,
+            sessionStartAt: since,
+            exitedAt: isLive(state) ? null : now,
+            exit: null,
+            degraded: false,
+            cliVersion: '2.1.300',
+          },
+        ],
+      };
+      this.sessions.set(card.id, [record]);
+      if (init.costUsd !== undefined && init.costUsd !== null) {
+        this.sessionCost.set(sessionId, init.costUsd);
+        card.costUsd = init.costUsd;
+      }
+      if (!isLive(state)) {
+        const exit: ExitSummary = {
+          code: state === 'failed' ? 1 : 0,
+          signal: null,
+          stopRequestedBy: null,
+          sessionEndReason: state === 'failed' ? null : 'prompt_input_exit',
+          at: since,
+        };
+        card.status.exit = exit;
+        const launch = record.launches[0];
+        if (launch) launch.exit = exit;
+      } else if (init.live !== false) {
+        const run: Run = {
+          cardId: card.id,
+          sessionId,
+          launchId: record.launches[0]?.id ?? this.newId(),
+          step: state === 'needsPermission' ? 2 : state === 'waitingForMe' ? 4 : 1,
+          autoplay: false,
+          holdForTrust: false,
+          timer: null,
+          screen:
+            SCRIPT_TEXT.banner() +
+            SCRIPT_TEXT.started() +
+            (state === 'needsPermission' ? SCRIPT_TEXT.permission() : ''),
+          cols: 80,
+          rows: 24,
+        };
+        this.runs.set(card.id, run);
+      }
+      if (state === 'stuck') {
+        card.status.stuckReason = { kind: 'silence', since: since };
+      }
+    }
+    if (init.notices) card.notices = init.notices;
+    this.cards.set(card.id, card);
+    this.refreshFlags(card);
+    const dir = card.directories.find(
+      (d) => d.worktree !== null && init.worktreeDirty !== undefined,
+    );
+    if (dir?.worktree) {
+      const record = this.worktrees.get(dir.worktree.id);
+      if (record) record.changedFiles = init.worktreeDirty ?? 0;
+    }
+    return this.detail(card);
+  }
+
+  // ---------------------------------------------------------------- internal queries
+
+  private activeBoards(): Board[] {
+    return [...this.boards.values()]
+      .filter((b) => b.archivedAt === null)
+      .sort((a, b) => a.position - b.position);
+  }
+  private columnsOf(boardId: BoardId, includeArchived = false): Column[] {
+    return [...this.columns.values()]
+      .filter((c) => c.boardId === boardId && (includeArchived || c.archivedAt === null))
+      .sort((a, b) => a.position - b.position);
+  }
+  private activeCardsIn(columnId: ColumnId): CardDetail[] {
+    return [...this.cards.values()]
+      .filter((c) => c.columnId === columnId && c.archivedAt === null)
+      .sort((a, b) => a.position - b.position);
+  }
+  private boardOut(board: Board): Board {
+    const cardCount = [...this.cards.values()].filter(
+      (c) => c.boardId === board.id && c.archivedAt === null,
+    ).length;
+    return { ...clone(board), cardCount };
+  }
+  private columnOut(column: Column): Column {
+    return { ...clone(column), cardCount: this.activeCardsIn(column.id).length };
+  }
+  private requireBoard(id: BoardId): Board {
+    const board = this.boards.get(id);
+    if (!board) fail('notFound', 'Board not found');
+    return board;
+  }
+  private requireActiveBoard(id: BoardId): Board {
+    const board = this.requireBoard(id);
+    if (board.archivedAt !== null) fail('notFound', 'Board is archived');
+    return board;
+  }
+  private requireColumn(id: ColumnId): Column {
+    const column = this.columns.get(id);
+    if (!column) fail('notFound', 'Column not found');
+    return column;
+  }
+  private requireCard(id: CardId): CardDetail {
+    const card = this.cards.get(id);
+    if (!card) fail('notFound', 'Card not found');
+    return card;
+  }
+
+  private summary(card: CardDetail): CardSummary {
+    return {
+      id: card.id,
+      boardId: card.boardId,
+      columnId: card.columnId,
+      position: card.position,
+      title: card.title,
+      color: card.color,
+      tagIds: [...card.tagIds],
+      agent: card.agent,
+      model: card.model,
+      resolvedModel: card.resolvedModel ? { ...card.resolvedModel } : null,
+      status: clone(card.status),
+      notices: clone(card.notices),
+      sessionStartedAt: card.sessionStartedAt,
+      primaryPath: card.primaryPath,
+      repositoryPaths: [...card.repositoryPaths],
+      costUsd: card.costUsd,
+      hasSession: card.hasSession,
+      resumable: card.resumable,
+      restartable: card.restartable,
+      liveSeq: card.liveSeq,
+      archivedAt: card.archivedAt,
+      updatedAt: card.updatedAt,
+    };
+  }
+  private detail(card: CardDetail): CardDetail {
+    return {
+      ...this.summary(card),
+      draftPrompt: card.draftPrompt,
+      permissionMode: card.permissionMode,
+      genericCommand: card.genericCommand ? [...card.genericCommand] : null,
+      directories: clone(card.directories),
+      createdAt: card.createdAt,
+    };
+  }
+  private touch(card: CardDetail): void {
+    card.updatedAt = this.now();
+  }
+
+  private idleStatus(state: SessionState = 'draft'): SessionStatus {
+    return {
+      state,
+      since: this.now(),
+      toolInFlight: null,
+      stuckReason: null,
+      mode: 'hooks',
+      lastSignalAt: null,
+      stopRequestedBy: null,
+      exit: null,
+    };
+  }
+
+  private buildCard(init: {
+    boardId: BoardId;
+    columnId: ColumnId;
+    title: string;
+    model: string | null;
+    permissionMode: CardDetail['permissionMode'];
+    draftPrompt: string;
+    tagIds: string[];
+    directories: CardDirectoryInput[];
+    position: number;
+    agent?: CardDetail['agent'];
+    genericCommand?: string[] | null;
+    color?: string | null;
+  }): CardDetail {
+    const now = this.now();
+    const card: CardDetail = {
+      id: this.newId(),
+      boardId: init.boardId,
+      columnId: init.columnId,
+      position: init.position,
+      title: init.title,
+      color: init.color ?? null,
+      tagIds: [...init.tagIds],
+      agent: init.agent ?? this.settings.defaultAgent,
+      model: init.model,
+      resolvedModel: null,
+      status: this.idleStatus(),
+      notices: [],
+      sessionStartedAt: null,
+      primaryPath: null,
+      repositoryPaths: [],
+      costUsd: null,
+      hasSession: false,
+      resumable: false,
+      restartable: false,
+      liveSeq: 0,
+      archivedAt: null,
+      updatedAt: now,
+      draftPrompt: init.draftPrompt,
+      permissionMode: init.permissionMode,
+      genericCommand: init.genericCommand ?? null,
+      directories: [],
+      createdAt: now,
+    };
+    this.applyDirectories(card, init.directories);
+    return card;
+  }
+
+  // ---------------------------------------------------------------- directories
+
+  private inspect(path: string): DirectoryInfo {
+    const exists = path.startsWith('/') && !path.includes('missing');
+    const git = exists && !path.includes('/plain');
+    return {
+      path,
+      exists,
+      isDirectory: exists,
+      gitRoot: git ? path : null,
+      currentBranch: git ? 'main' : null,
+      isWorktree: false,
+    };
+  }
+
+  private validateDirectories(inputs: CardDirectoryInput[]): void {
+    if (inputs.filter((d) => d.role === 'primary').length > 1) invalid('directories', 'onePrimary');
+    for (const input of inputs) {
+      if (input.path.trim() === '') invalid('directories', 'emptyPath');
+      const info = this.inspect(input.path);
+      if (!info.exists || !info.isDirectory) fail('directoryNotFound', 'Directory not found');
+      if (input.mode === 'newWorktree') {
+        if (!info.gitRoot) fail('notAGitRepository', 'Not a git repository');
+        if (input.branchName === undefined || !validBranchName(input.branchName)) {
+          invalid('branchName', 'invalidRef');
+        }
+      }
+    }
+  }
+
+  private applyDirectories(card: CardDetail, inputs: CardDirectoryInput[]): void {
+    const ordered = [
+      ...inputs.filter((d) => d.role === 'primary'),
+      ...inputs.filter((d) => d.role === 'additional'),
+    ];
+    let additional = 0;
+    card.directories = ordered.map((input): CardDirectory => {
+      const position = input.role === 'primary' ? 0 : additional++;
+      const dir: CardDirectory = {
+        id: this.newId(),
+        role: input.role,
+        position,
+        path: input.path,
+        mode: input.mode,
+        branchName: input.mode === 'newWorktree' ? (input.branchName ?? null) : null,
+        baseRef: input.mode === 'newWorktree' ? (input.baseRef ?? null) : null,
+        worktree: null,
+        effectivePath: input.path,
+      };
+      return dir;
+    });
+    this.refreshPaths(card);
+  }
+
+  private refreshPaths(card: CardDetail): void {
+    const primary = card.directories.find((d) => d.role === 'primary');
+    card.primaryPath = primary ? primary.effectivePath : null;
+    card.repositoryPaths = card.directories.map((d) => this.inspect(d.path).gitRoot ?? d.path);
+  }
+
+  private createWorktreeFor(card: CardDetail, dir: CardDirectory): void {
+    const branch = dir.branchName ?? `card/${card.id.slice(-6)}`;
+    const reuse = [...this.worktrees.values()].find(
+      (w) =>
+        w.info.createdByCardId === card.id && w.info.branch === branch && w.info.removedAt !== null,
+    );
+    if (!reuse) {
+      const clash = [...this.worktrees.values()].some(
+        (w) =>
+          w.info.repoPath === dir.path && w.info.branch === branch && w.info.removedAt === null,
+      );
+      if (clash || ['main', 'master'].includes(branch))
+        fail('branchExists', 'Branch already exists');
+    }
+    const id = this.newId();
+    const info: WorktreeInfo = {
+      id,
+      repoPath: dir.path,
+      path: `/mock-data/worktrees/${dir.path.split('/').filter(Boolean).pop() ?? 'repo'}/${branch.replace(/\//g, '-')}-${id.slice(-4)}`,
+      branch,
+      baseRef: dir.baseRef ?? 'HEAD',
+      createdByCardId: card.id,
+      createdAt: this.now(),
+      removedAt: null,
+      exists: true,
+    };
+    this.worktrees.set(id, { info, changedFiles: 0 });
+    dir.worktree = clone(info);
+    dir.effectivePath = info.path;
+    this.refreshPaths(card);
+  }
+
+  private ensureWorktrees(card: CardDetail): void {
+    for (const dir of card.directories) {
+      if (
+        dir.mode === 'newWorktree' &&
+        (dir.worktree === null || dir.worktree.removedAt !== null)
+      ) {
+        this.createWorktreeFor(card, dir);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- resumable / restartable
+
+  private refreshFlags(card: CardDetail): void {
+    for (const dir of card.directories) {
+      if (dir.worktree) {
+        const rec = this.worktrees.get(dir.worktree.id);
+        if (rec) dir.worktree = clone(rec.info);
+      }
+    }
+    const state = card.status.state;
+    if (state !== 'ended' && state !== 'failed') {
+      card.resumable = false;
+      card.restartable = false;
+      return;
+    }
+    const session = this.sessions.get(card.id)?.[0];
+    const worktreeMissing = card.directories.some(
+      (d) => d.worktree !== null && d.worktree.removedAt !== null,
+    );
+    if (card.agent === 'generic' || !session || session.cliSessionConfirmedBy === null) {
+      card.resumable = false;
+      card.restartable = true;
+    } else if (worktreeMissing) {
+      card.resumable = false;
+      card.restartable = true;
+    } else {
+      card.resumable = true;
+      card.restartable = false;
+    }
+  }
+
+  // ---------------------------------------------------------------- live status
+
+  private setStatus(
+    card: CardDetail,
+    patch: Partial<SessionStatus>,
+    event: MachineEventType,
+    source: 'hook' | 'process' | 'app' | 'terminal',
+  ): void {
+    const previousState = card.status.state;
+    const now = this.now();
+    const state = patch.state ?? previousState;
+    card.status = {
+      ...card.status,
+      ...patch,
+      state,
+      since: state !== previousState ? now : card.status.since,
+      lastSignalAt: now,
+    };
+    this.refreshFlags(card);
+    this.touch(card);
+    const run = this.runs.get(card.id);
+    const record = this.sessions.get(card.id)?.[0];
+    const seq = this.emit('sy:card-status', {
+      cardId: card.id,
+      sessionId: run?.sessionId ?? record?.id ?? '',
+      launchId: run?.launchId ?? record?.launches.at(-1)?.id ?? '',
+      previousState,
+      status: clone(card.status),
+      cause: { event, source },
+      at: now,
+    });
+    card.liveSeq = seq;
+  }
+
+  private setNotices(card: CardDetail, notices: CardNotice[]): void {
+    if (JSON.stringify(card.notices) === JSON.stringify(notices)) return;
+    card.notices = notices;
+    const seq = this.emit('sy:card-notices', {
+      cardId: card.id,
+      notices: clone(notices),
+      at: this.now(),
+    });
+    card.liveSeq = seq;
+  }
+
+  private notify(card: CardDetail, kind: NotificationKind, body?: string): void {
+    if (!this.settings.notifications[kind]) return;
+    this.emit('sy:notification', {
+      cardId: card.id,
+      kind,
+      title: card.title,
+      body: body ?? NOTIFICATION_BODY[kind] ?? kind,
+      shownBySystem: true,
+      at: this.now(),
+    });
+  }
+
+  private recomputeShared(): void {
+    const live = [...this.cards.values()].filter(
+      (c) => isLive(c.status.state) && this.runs.has(c.id),
+    );
+    for (const card of this.cards.values()) {
+      const others: CardNotice[] = card.notices.filter((n) => n.kind !== 'sharedWorkingDirectory');
+      if (live.includes(card)) {
+        const mine = card.directories
+          .filter((d) => d.mode === 'inPlace')
+          .map((d) => d.effectivePath);
+        for (const path of mine) {
+          const otherIds = live
+            .filter(
+              (o) =>
+                o.id !== card.id &&
+                o.directories.some((d) => d.mode === 'inPlace' && d.effectivePath === path),
+            )
+            .map((o) => o.id);
+          if (otherIds.length > 0) {
+            others.push({ kind: 'sharedWorkingDirectory', path, otherCardIds: otherIds });
+          }
+        }
+      }
+      this.setNotices(card, others);
+    }
+  }
+
+  // ---------------------------------------------------------------- scripted fake session
+
+  private schedule(run: Run): void {
+    if (run.timer !== null) clearTimeout(run.timer);
+    run.timer = null;
+    if (!run.autoplay || run.holdForTrust || run.step >= STEPS.length) return;
+    run.timer = setTimeout(() => {
+      run.timer = null;
+      this.runStep(run);
+    }, this.stepMs);
+  }
+
+  private output(run: Run, text: string): void {
+    run.screen += text;
+    if (run.screen.length > 200_000) run.screen = run.screen.slice(-100_000);
+    for (const att of this.attachments.values()) {
+      if (att.cardId !== run.cardId) continue;
+      const data = textToBase64(text);
+      att.seq += 1;
+      att.sentBytes += data.length;
+      att.send({ kind: 'output', seq: att.seq, data });
+    }
+  }
+
+  private runStep(run: Run): void {
+    const card = this.cards.get(run.cardId);
+    if (!card || this.runs.get(run.cardId) !== run) return;
+    const step = STEPS[run.step];
+    if (step === undefined) return;
+    run.step += 1;
+    const now = this.now();
+    switch (step) {
+      case 'sessionStarted': {
+        const record = this.sessions.get(card.id)?.[0];
+        const launch = record?.launches.at(-1);
+        if (record && launch) {
+          launch.sessionStartAt = now;
+          record.cliSessionConfirmedBy ??= 'sessionStart';
+        }
+        card.hasSession = true;
+        card.sessionStartedAt ??= now;
+        card.resolvedModel = { id: card.model ?? 'sonnet', displayName: card.model ?? 'Sonnet' };
+        this.setNotices(
+          card,
+          card.notices.filter((n) => n.kind !== 'answerPromptInTerminal'),
+        );
+        this.setStatus(card, { state: 'running' }, 'sessionStarted', 'hook');
+        this.output(run, SCRIPT_TEXT.started());
+        this.bumpMetadata(card, run, 0.03);
+        break;
+      }
+      case 'permissionRequested':
+        this.setStatus(
+          card,
+          { state: 'needsPermission', toolInFlight: { toolName: 'Edit', since: now } },
+          'permissionRequested',
+          'hook',
+        );
+        this.output(run, SCRIPT_TEXT.permission());
+        this.notify(card, 'needsPermission');
+        break;
+      case 'permissionGranted':
+        this.setStatus(card, { state: 'running', toolInFlight: null }, 'toolStarted', 'hook');
+        this.output(run, SCRIPT_TEXT.granted());
+        this.bumpMetadata(card, run, 0.12);
+        break;
+      case 'turnStopped':
+        this.setStatus(card, { state: 'waitingForMe', toolInFlight: null }, 'turnStopped', 'hook');
+        this.output(run, SCRIPT_TEXT.stopped());
+        this.bumpMetadata(card, run, 0.05);
+        this.notify(card, 'waitingForMe');
+        break;
+      case 'sessionEnded':
+        this.output(run, SCRIPT_TEXT.ended());
+        this.finish(
+          card,
+          run,
+          {
+            code: 0,
+            signal: null,
+            stopRequestedBy: null,
+            sessionEndReason: 'prompt_input_exit',
+            at: now,
+          },
+          'sessionEnded',
+        );
+        return;
+    }
+    this.schedule(run);
+  }
+
+  private bumpMetadata(card: CardDetail, run: Run, deltaUsd: number): void {
+    const now = this.now();
+    const previous = this.metadata.get(card.id);
+    const usd = Math.round(((this.sessionCost.get(run.sessionId) ?? 0) + deltaUsd) * 100) / 100;
+    this.sessionCost.set(run.sessionId, usd);
+    const record = this.sessions.get(card.id)?.[0];
+    const metadata: SessionMetadata = {
+      cardId: card.id,
+      sessionId: run.sessionId,
+      model: card.resolvedModel ? { ...card.resolvedModel } : null,
+      startedAt: card.sessionStartedAt,
+      activeDurationMs: (previous?.activeDurationMs ?? 0) + this.stepMs,
+      cost: { usd, source: 'statusLine', final: false, incomplete: false },
+      tokens: {
+        input: Math.round(usd * 40_000),
+        output: Math.round(usd * 6_000),
+        cacheRead: Math.round(usd * 90_000),
+        cacheCreation: Math.round(usd * 8_000),
+        thinking: null,
+        source: 'costState',
+      },
+      context: { windowSize: 200_000, usedPercentage: Math.min(95, Math.round(usd * 100)) },
+      rateLimits: { fiveHourUsedPercentage: 12, sevenDayUsedPercentage: 4 },
+      cliVersion: record?.launches.at(-1)?.cliVersion ?? '2.1.300',
+      observedPermissionMode: card.permissionMode ?? 'default',
+      updatedAt: now,
+    };
+    this.metadata.set(card.id, metadata);
+    card.costUsd = this.totalCost(card.id);
+    this.emit('sy:session-metadata', { metadata: clone(metadata) });
+  }
+
+  private totalCost(cardId: CardId): number | null {
+    const records = this.sessions.get(cardId) ?? [];
+    let sum = 0;
+    let any = false;
+    for (const r of records) {
+      const c = this.sessionCost.get(r.id);
+      if (c !== undefined) {
+        sum += c;
+        any = true;
+      }
+    }
+    return any ? Math.round(sum * 100) / 100 : null;
+  }
+
+  private finish(card: CardDetail, run: Run, exit: ExitSummary, event: MachineEventType): void {
+    if (run.timer !== null) clearTimeout(run.timer);
+    run.timer = null;
+    this.runs.delete(card.id);
+    const outcome = exit.code !== null && exit.code !== 0 ? 'failed' : 'ended';
+    const record = this.sessions.get(card.id)?.[0];
+    const launch = record?.launches.at(-1);
+    if (record) record.endedAt = exit.at;
+    if (launch) {
+      launch.exit = exit;
+      launch.exitedAt = exit.at;
+    }
+    this.setStatus(
+      card,
+      {
+        state: outcome,
+        toolInFlight: null,
+        stuckReason: null,
+        exit,
+        stopRequestedBy: exit.stopRequestedBy,
+      },
+      event,
+      event === 'stopRequested' ? 'app' : 'process',
+    );
+    const meta = this.metadata.get(card.id);
+    if (meta?.cost) {
+      meta.cost = { ...meta.cost, final: true };
+      this.emit('sy:session-metadata', { metadata: clone(meta) });
+    }
+    this.emit('sy:session-exited', {
+      cardId: card.id,
+      sessionId: run.sessionId,
+      launchId: run.launchId,
+      outcome,
+      exit: clone(exit),
+      resumable: card.resumable,
+      restartable: card.restartable,
+    });
+    if (outcome === 'failed')
+      this.notify(card, 'failed', `Failed (exit ${exit.code ?? exit.signal ?? '?'})`);
+    for (const att of [...this.attachments.values()]) {
+      if (att.cardId !== card.id) continue;
+      att.seq += 1;
+      att.send({ kind: 'exited', seq: att.seq, exit: clone(exit) });
+      this.attachments.delete(att.id);
+    }
+    this.recomputeShared();
+  }
+
+  /** For tests and dev tools: make a live session fail with an exit code. */
+  crashSession(cardId: CardId, code = 1): void {
+    const card = this.requireCard(cardId);
+    const run = this.runs.get(cardId);
+    if (!run) fail('sessionNotLive', 'No live session');
+    this.finish(
+      card,
+      run,
+      { code, signal: null, stopRequestedBy: null, sessionEndReason: null, at: this.now() },
+      'processExited',
+    );
+  }
+
+  /** The quit path of commands.md 4.1: with live sessions the core asks the UI to confirm. */
+  requestQuit(): boolean {
+    const live = [...this.runs.keys()];
+    if (live.length === 0) return true;
+    this.emit('sy:quit-requested', { liveSessionCount: live.length, cardIds: live });
+    return false;
+  }
+
+  /** Dev and test hook: pretend a system notification was clicked. */
+  focusCard(cardId: CardId): void {
+    this.emit('sy:focus-card', { cardId, reason: 'notificationActivated', at: this.now() });
+  }
+
+  // ---------------------------------------------------------------- 4.1 app
+
+  async appSnapshot(): Promise<AppSnapshot> {
+    return {
+      seq: this.seqCounter,
+      boards: this.activeBoards().map((b) => this.boardOut(b)),
+      views: await this.viewsList(),
+      tags: await this.tagsList(),
+      settings: clone(this.settings),
+      agents: clone(MOCK_AGENTS),
+    };
+  }
+
+  async appQuit(req: AppQuitRequest): Promise<void> {
+    const live = [...this.runs.keys()];
+    if (live.length > 0 && !req.confirmed) {
+      confirmation('quitWithLiveSessions', { liveSessionCount: live.length, cardIds: live });
+    }
+    for (const id of live) {
+      const run = this.runs.get(id);
+      const card = this.cards.get(id);
+      if (!run || !card) continue;
+      this.output(run, SCRIPT_TEXT.stopRequested());
+      this.finish(
+        card,
+        run,
+        {
+          code: null,
+          signal: 15,
+          stopRequestedBy: 'appQuit',
+          sessionEndReason: 'appExited',
+          at: this.now(),
+        },
+        'stopRequested',
+      );
+    }
+  }
+
+  async dialogPickDirectory(req: DialogPickDirectoryRequest): Promise<string | null> {
+    void req;
+    const picks = ['/Users/demo/projects/shop-web', '/Users/demo/projects/shop-api', null];
+    const pick = picks[this.pickIndex % picks.length] ?? null;
+    this.pickIndex += 1;
+    return pick;
+  }
+
+  // ---------------------------------------------------------------- 4.2 boards
+
+  async boardsList(req: BoardsListRequest): Promise<Board[]> {
+    const all = [...this.boards.values()]
+      .filter((b) => req.includeArchived === true || b.archivedAt === null)
+      .sort((a, b) => a.position - b.position);
+    return all.map((b) => this.boardOut(b));
+  }
+
+  async boardGet(req: BoardGetRequest): Promise<BoardView> {
+    const board = this.requireActiveBoard(req.boardId);
+    const columns = this.columnsOf(board.id);
+    const cards = columns.flatMap((c) => this.activeCardsIn(c.id));
+    return {
+      seq: this.seqCounter,
+      board: this.boardOut(board),
+      columns: columns.map((c) => this.columnOut(c)),
+      cards: cards.map((c) => this.summary(c)),
+    };
+  }
+
+  async boardCreate(req: BoardCreateRequest): Promise<Board> {
+    const name = cleanName(req.name, 200);
+    const now = this.now();
+    const board: Board = {
+      id: this.newId(),
+      name,
+      position: this.activeBoards().length,
+      archivedAt: null,
+      createdAt: now,
+      updatedAt: now,
+      cardCount: 0,
+    };
+    this.boards.set(board.id, board);
+    this.changed([{ entity: 'board', ids: [board.id], op: 'upsert' }]);
+    return this.boardOut(board);
+  }
+
+  async boardRename(req: BoardRenameRequest): Promise<Board> {
+    const board = this.requireBoard(req.boardId);
+    board.name = cleanName(req.name, 200);
+    board.updatedAt = this.now();
+    this.changed([{ entity: 'board', ids: [board.id], op: 'upsert' }]);
+    return this.boardOut(board);
+  }
+
+  async boardReorder(req: BoardReorderRequest): Promise<Board[]> {
+    const board = this.requireActiveBoard(req.boardId);
+    if (!Number.isInteger(req.toIndex) || req.toIndex < 0) invalid('toIndex', 'negative');
+    const list = this.activeBoards().filter((b) => b.id !== board.id);
+    list.splice(Math.min(req.toIndex, list.length), 0, board);
+    list.forEach((b, i) => {
+      b.position = i;
+    });
+    this.changed([{ entity: 'board', ids: list.map((b) => b.id), op: 'upsert' }]);
+    return list.map((b) => this.boardOut(b));
+  }
+
+  async boardArchive(req: BoardArchiveRequest): Promise<Board> {
+    const board = this.requireBoard(req.boardId);
+    const live = [...this.cards.values()].some(
+      (c) => c.boardId === board.id && c.archivedAt === null && isLive(c.status.state),
+    );
+    if (live) fail('sessionActive', 'A card on this board has a live process');
+    const now = this.now();
+    board.archivedAt = now;
+    board.updatedAt = now;
+    this.activeBoards().forEach((b, i) => {
+      b.position = i;
+    });
+    this.changed([{ entity: 'board', ids: [board.id], op: 'upsert' }]);
+    return this.boardOut(board);
+  }
+
+  async boardUnarchive(req: BoardUnarchiveRequest): Promise<Board> {
+    const board = this.requireBoard(req.boardId);
+    board.archivedAt = null;
+    board.position = this.activeBoards().length - 1;
+    board.updatedAt = this.now();
+    this.changed([{ entity: 'board', ids: [board.id], op: 'upsert' }]);
+    return this.boardOut(board);
+  }
+
+  // ---------------------------------------------------------------- 4.3 columns
+
+  async columnCreate(req: ColumnCreateRequest): Promise<Column> {
+    const board = this.requireActiveBoard(req.boardId);
+    const name = cleanName(req.name, 200);
+    const list = this.columnsOf(board.id);
+    const column: Column = {
+      id: this.newId(),
+      boardId: board.id,
+      name,
+      position: 0,
+      archivedAt: null,
+      cardCount: 0,
+    };
+    this.columns.set(column.id, column);
+    const index =
+      req.toIndex === undefined ? list.length : Math.max(0, Math.min(req.toIndex, list.length));
+    list.splice(index, 0, column);
+    list.forEach((c, i) => {
+      c.position = i;
+    });
+    this.changed([{ entity: 'column', ids: [column.id], op: 'upsert' }]);
+    return this.columnOut(column);
+  }
+
+  async columnRename(req: ColumnRenameRequest): Promise<Column> {
+    const column = this.requireColumn(req.columnId);
+    column.name = cleanName(req.name, 200);
+    this.changed([{ entity: 'column', ids: [column.id], op: 'upsert' }]);
+    return this.columnOut(column);
+  }
+
+  async columnReorder(req: ColumnReorderRequest): Promise<Column[]> {
+    const column = this.requireColumn(req.columnId);
+    if (!Number.isInteger(req.toIndex) || req.toIndex < 0) invalid('toIndex', 'negative');
+    const list = this.columnsOf(column.boardId).filter((c) => c.id !== column.id);
+    list.splice(Math.min(req.toIndex, list.length), 0, column);
+    list.forEach((c, i) => {
+      c.position = i;
+    });
+    this.changed([{ entity: 'column', ids: list.map((c) => c.id), op: 'upsert' }]);
+    return list.map((c) => this.columnOut(c));
+  }
+
+  async columnArchive(req: ColumnArchiveRequest): Promise<Column> {
+    const column = this.requireColumn(req.columnId);
+    if (this.activeCardsIn(column.id).length > 0)
+      fail('columnNotEmpty', 'The column still holds cards');
+    column.archivedAt = this.now();
+    this.columnsOf(column.boardId).forEach((c, i) => {
+      c.position = i;
+    });
+    this.changed([{ entity: 'column', ids: [column.id], op: 'upsert' }]);
+    return this.columnOut(column);
+  }
+
+  async columnUnarchive(req: ColumnUnarchiveRequest): Promise<Column> {
+    const column = this.requireColumn(req.columnId);
+    column.archivedAt = null;
+    column.position = this.columnsOf(column.boardId).length - 1;
+    this.changed([{ entity: 'column', ids: [column.id], op: 'upsert' }]);
+    return this.columnOut(column);
+  }
+
+  // ---------------------------------------------------------------- 4.4 cards
+
+  async cardGet(req: CardGetRequest): Promise<CardDetail> {
+    return this.detail(this.requireCard(req.cardId));
+  }
+
+  async cardCreate(req: CardCreateRequest): Promise<CardDetail> {
+    const board = this.requireActiveBoard(req.boardId);
+    const column = this.requireColumn(req.columnId);
+    if (column.boardId !== board.id) invalid('columnId', 'notOnBoard');
+    const title = cleanName(req.title, 200, 'title');
+    const agent = req.agent ?? this.settings.defaultAgent;
+    if (agent === 'generic' && (!req.genericCommand || req.genericCommand.length === 0)) {
+      invalid('genericCommand', 'required');
+    }
+    const directories = req.directories ?? [];
+    this.validateDirectories(directories);
+    const tagIds = req.tagIds ?? [];
+    if (req.color !== undefined && !COLOR_RE.test(req.color)) invalid('color', 'format');
+    const siblings = this.activeCardsIn(column.id);
+    const index =
+      req.toIndex === undefined
+        ? siblings.length
+        : Math.max(0, Math.min(req.toIndex, siblings.length));
+    const card = this.buildCard({
+      boardId: board.id,
+      columnId: column.id,
+      title,
+      model: req.model,
+      permissionMode: req.permissionMode,
+      draftPrompt: req.draftPrompt ?? '',
+      tagIds: tagIds.filter((t) => this.tags.has(t)),
+      directories,
+      position: index,
+      agent,
+      genericCommand: agent === 'generic' ? (req.genericCommand ?? null) : null,
+      color: req.color ?? null,
+    });
+    this.cards.set(card.id, card);
+    siblings.splice(index, 0, card);
+    siblings.forEach((c, i) => {
+      c.position = i;
+    });
+    this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
+    return this.detail(card);
+  }
+
+  async cardUpdate(req: CardUpdateRequest): Promise<CardDetail> {
+    const card = this.requireCard(req.cardId);
+    const patch = req.patch;
+    const live = isLive(card.status.state);
+    if (patch.title !== undefined) cleanName(patch.title, 200, 'title');
+    if (patch.draftPrompt !== undefined) {
+      const state = card.status.state;
+      const editable =
+        state === 'draft' || ((state === 'ended' || state === 'failed') && card.restartable);
+      if (!editable) fail('invalidState', 'The draft prompt cannot be edited now');
+    }
+    if (patch.agent !== undefined && card.hasSession) fail('invalidState', 'The agent is locked');
+    if (patch.genericCommand !== undefined && card.hasSession)
+      fail('invalidState', 'The command is locked');
+    if ((patch.model !== undefined || patch.permissionMode !== undefined) && live) {
+      fail('sessionActive', 'The session is live');
+    }
+    const agent = patch.agent ?? card.agent;
+    const command = patch.genericCommand === undefined ? card.genericCommand : patch.genericCommand;
+    if (agent === 'generic' && (command === null || command.length === 0)) {
+      invalid('genericCommand', 'required');
+    }
+    if (patch.title !== undefined) card.title = patch.title.trim();
+    if (patch.draftPrompt !== undefined) card.draftPrompt = patch.draftPrompt;
+    if (patch.agent !== undefined) card.agent = patch.agent;
+    if (patch.genericCommand !== undefined) card.genericCommand = patch.genericCommand;
+    if (patch.model !== undefined) card.model = patch.model;
+    if (patch.permissionMode !== undefined) card.permissionMode = patch.permissionMode;
+    if (card.agent !== 'generic') card.genericCommand = null;
+    this.touch(card);
+    this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
+    return this.detail(card);
+  }
+
+  async cardSetDirectories(req: CardSetDirectoriesRequest): Promise<CardDetail> {
+    const card = this.requireCard(req.cardId);
+    if (card.hasSession) fail('invalidState', 'Directories are locked once the card has a session');
+    this.validateDirectories(req.directories);
+    this.applyDirectories(card, req.directories);
+    this.touch(card);
+    this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
+    return this.detail(card);
+  }
+
+  async cardMove(req: CardMoveRequest): Promise<CardSummary> {
+    const card = this.requireCard(req.cardId);
+    const board = this.requireActiveBoard(req.toBoardId);
+    const column = this.requireColumn(req.toColumnId);
+    if (column.boardId !== board.id) invalid('toColumnId', 'notOnBoard');
+    if (!Number.isInteger(req.toIndex) || req.toIndex < 0) invalid('toIndex', 'negative');
+    const source = this.activeCardsIn(card.columnId).filter((c) => c.id !== card.id);
+    source.forEach((c, i) => {
+      c.position = i;
+    });
+    const dest = column.id === card.columnId ? source : this.activeCardsIn(column.id);
+    dest.splice(Math.min(req.toIndex, dest.length), 0, card);
+    card.boardId = board.id;
+    card.columnId = column.id;
+    dest.forEach((c, i) => {
+      c.position = i;
+    });
+    this.touch(card);
+    this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
+    return this.summary(card);
+  }
+
+  async cardArchive(req: CardArchiveRequest): Promise<CardSummary> {
+    const card = this.requireCard(req.cardId);
+    if (isLive(card.status.state)) fail('sessionActive', 'The card has a live process');
+    card.archivedAt = this.now();
+    this.activeCardsIn(card.columnId).forEach((c, i) => {
+      c.position = i;
+    });
+    this.touch(card);
+    this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
+    return this.summary(card);
+  }
+
+  async cardUnarchive(req: CardUnarchiveRequest): Promise<CardSummary> {
+    const card = this.requireCard(req.cardId);
+    let column: Column | undefined;
+    if (req.toColumnId !== undefined) column = this.requireColumn(req.toColumnId);
+    else {
+      const own = this.columns.get(card.columnId);
+      column = own && own.archivedAt === null ? own : this.columnsOf(card.boardId)[0];
+    }
+    if (!column) fail('notFound', 'No column to restore into');
+    card.boardId = column.boardId;
+    card.columnId = column.id;
+    card.archivedAt = null;
+    card.position = this.activeCardsIn(column.id).filter((c) => c.id !== card.id).length;
+    this.touch(card);
+    this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
+    return this.summary(card);
+  }
+
+  async cardDelete(req: CardDeleteRequest): Promise<void> {
+    const card = this.requireCard(req.cardId);
+    if (isLive(card.status.state)) fail('sessionActive', 'The card has a live process');
+    if (card.hasSession && !req.confirmed)
+      confirmation('deleteCardWithSession', { cardIds: [card.id] });
+    this.cards.delete(card.id);
+    this.sessions.delete(card.id);
+    this.metadata.delete(card.id);
+    for (const w of this.worktrees.values()) {
+      if (w.info.createdByCardId === card.id) w.info.createdByCardId = null;
+    }
+    this.activeCardsIn(card.columnId).forEach((c, i) => {
+      c.position = i;
+    });
+    this.changed([{ entity: 'card', ids: [card.id], op: 'delete' }]);
+  }
+
+  async cardSetTags(req: CardSetTagsRequest): Promise<CardSummary> {
+    const card = this.requireCard(req.cardId);
+    card.tagIds = [...new Set(req.tagIds)].filter((t) => this.tags.has(t));
+    this.touch(card);
+    this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
+    return this.summary(card);
+  }
+
+  async cardSetColor(req: CardSetColorRequest): Promise<CardSummary> {
+    const card = this.requireCard(req.cardId);
+    if (req.color !== null && !COLOR_RE.test(req.color)) invalid('color', 'format');
+    card.color = req.color;
+    this.touch(card);
+    this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
+    return this.summary(card);
+  }
+
+  async cardsSearch(req: CardsSearchRequest): Promise<CardSummary[]> {
+    const now = this.now();
+    return [...this.cards.values()]
+      .filter((c) => {
+        const board = this.boards.get(c.boardId);
+        return matchesFilter(c, board?.archivedAt != null, req.filter, now);
+      })
+      .sort(viewOrderCompare)
+      .map((c) => this.summary(c));
+  }
+
+  // ---------------------------------------------------------------- 4.5 tags
+
+  async tagsList(): Promise<Tag[]> {
+    return [...this.tags.values()]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((t) => ({ ...t }));
+  }
+
+  private checkTagName(name: string, exceptId?: string): string {
+    const trimmed = cleanName(name, 50);
+    const lower = trimmed.toLowerCase();
+    for (const t of this.tags.values()) {
+      if (t.id !== exceptId && t.name.toLowerCase() === lower) invalid('name', 'duplicate');
+    }
+    return trimmed;
+  }
+
+  async tagCreate(req: TagCreateRequest): Promise<Tag> {
+    const name = this.checkTagName(req.name);
+    if (!COLOR_RE.test(req.color)) invalid('color', 'format');
+    const tag: Tag = { id: this.newId(), name, color: req.color };
+    this.tags.set(tag.id, tag);
+    this.changed([{ entity: 'tag', ids: [tag.id], op: 'upsert' }]);
+    return { ...tag };
+  }
+
+  async tagUpdate(req: TagUpdateRequest): Promise<Tag> {
+    const tag = this.tags.get(req.tagId);
+    if (!tag) fail('notFound', 'Tag not found');
+    const name = req.name === undefined ? tag.name : this.checkTagName(req.name, tag.id);
+    if (req.color !== undefined && !COLOR_RE.test(req.color)) invalid('color', 'format');
+    tag.name = name;
+    if (req.color !== undefined) tag.color = req.color;
+    this.changed([{ entity: 'tag', ids: [tag.id], op: 'upsert' }]);
+    return { ...tag };
+  }
+
+  async tagDelete(req: TagDeleteRequest): Promise<void> {
+    if (!this.tags.delete(req.tagId)) fail('notFound', 'Tag not found');
+    const touched: string[] = [];
+    for (const card of this.cards.values()) {
+      if (card.tagIds.includes(req.tagId)) {
+        card.tagIds = card.tagIds.filter((t) => t !== req.tagId);
+        touched.push(card.id);
+      }
+    }
+    this.changed([
+      { entity: 'tag', ids: [req.tagId], op: 'delete' },
+      ...(touched.length > 0
+        ? [{ entity: 'card' as const, ids: touched, op: 'upsert' as const }]
+        : []),
+    ]);
+  }
+
+  // ---------------------------------------------------------------- 4.6 views
+
+  private viewFilterCards(filter: View['filter']): CardSummary[] {
+    const now = this.now();
+    return [...this.cards.values()]
+      .filter((c) => matchesFilter(c, this.boards.get(c.boardId)?.archivedAt != null, filter, now))
+      .sort(viewOrderCompare)
+      .map((c) => this.summary(c));
+  }
+
+  private viewOut(view: View): View {
+    const count = this.viewFilterCards(view.filter).length;
+    return {
+      ...clone(view),
+      count,
+      highlight: view.id === 'builtin:needsMe' && count > 0,
+    };
+  }
+
+  async viewsList(): Promise<View[]> {
+    const builtins = Object.entries(BUILTIN_FILTERS)
+      .sort((a, b) => a[1].position - b[1].position)
+      .map(([id, b]) =>
+        this.viewOut({
+          id,
+          name: b.name,
+          builtIn: true,
+          filter: b.filter,
+          display: 'list',
+          position: b.position,
+          count: 0,
+          highlight: false,
+        }),
+      );
+    const custom = [...this.customViews.values()]
+      .sort((a, b) => a.position - b.position)
+      .map((v) => this.viewOut(v));
+    return [...builtins, ...custom];
+  }
+
+  private findView(viewId: ViewId): View {
+    const builtin = BUILTIN_FILTERS[viewId];
+    if (builtin) {
+      return {
+        id: viewId,
+        name: builtin.name,
+        builtIn: true,
+        filter: builtin.filter,
+        display: 'list',
+        position: builtin.position,
+        count: 0,
+        highlight: false,
+      };
+    }
+    const custom = this.customViews.get(viewId);
+    if (!custom) fail('notFound', 'View not found');
+    return custom;
+  }
+
+  async viewCards(req: ViewCardsRequest): Promise<CardSummary[]> {
+    return this.viewFilterCards(this.findView(req.viewId).filter);
+  }
+
+  async viewCreate(req: ViewCreateRequest): Promise<View> {
+    const name = cleanName(req.name, 200);
+    const view: View = {
+      id: this.newId(),
+      name,
+      builtIn: false,
+      filter: clone(req.filter),
+      display: req.display,
+      position: 3 + this.customViews.size,
+      count: 0,
+      highlight: false,
+    };
+    this.customViews.set(view.id, view);
+    this.changed([{ entity: 'view', ids: [view.id], op: 'upsert' }]);
+    return this.viewOut(view);
+  }
+
+  async viewUpdate(req: ViewUpdateRequest): Promise<View> {
+    const view = this.findView(req.viewId);
+    if (view.builtIn) invalid('viewId', 'builtIn');
+    if (req.name !== undefined) view.name = cleanName(req.name, 200);
+    if (req.filter !== undefined) view.filter = clone(req.filter);
+    if (req.display !== undefined) view.display = req.display;
+    this.changed([{ entity: 'view', ids: [view.id], op: 'upsert' }]);
+    return this.viewOut(view);
+  }
+
+  async viewReorder(req: ViewReorderRequest): Promise<View[]> {
+    const view = this.findView(req.viewId);
+    if (view.builtIn) invalid('viewId', 'builtIn');
+    const list = [...this.customViews.values()]
+      .sort((a, b) => a.position - b.position)
+      .filter((v) => v.id !== view.id);
+    list.splice(Math.max(0, Math.min(req.toIndex, list.length)), 0, view);
+    list.forEach((v, i) => {
+      v.position = 3 + i;
+    });
+    this.changed([{ entity: 'view', ids: list.map((v) => v.id), op: 'upsert' }]);
+    return this.viewsList();
+  }
+
+  async viewDelete(req: ViewDeleteRequest): Promise<void> {
+    const view = this.findView(req.viewId);
+    if (view.builtIn) invalid('viewId', 'builtIn');
+    this.customViews.delete(view.id);
+    [...this.customViews.values()]
+      .sort((a, b) => a.position - b.position)
+      .forEach((v, i) => {
+        v.position = 3 + i;
+      });
+    this.changed([{ entity: 'view', ids: [view.id], op: 'delete' }]);
+  }
+
+  // ---------------------------------------------------------------- 4.7 sessions
+
+  async agentsList(): Promise<AgentInfo[]> {
+    return clone(MOCK_AGENTS);
+  }
+
+  private launch(card: CardDetail, cols: number, rows: number, fresh: boolean): SessionStartResult {
+    const now = this.now();
+    let record = this.sessions.get(card.id)?.[0];
+    if (fresh || !record) {
+      record = {
+        id: this.newId(),
+        cardId: card.id,
+        agent: card.agent,
+        cliSessionId: card.agent === 'claudeCode' ? this.newId() : null,
+        cliSessionConfirmedBy: null,
+        createdAt: now,
+        endedAt: null,
+        launches: [],
+      };
+      const list = this.sessions.get(card.id) ?? [];
+      list.unshift(record);
+      this.sessions.set(card.id, list);
+      card.sessionStartedAt = null;
+    }
+    record.endedAt = null;
+    const launchId = this.newId();
+    record.launches.push({
+      id: launchId,
+      kind: fresh ? 'fresh' : 'resume',
+      spawnedAt: now,
+      sessionStartAt: null,
+      exitedAt: null,
+      exit: null,
+      degraded: false,
+      cliVersion: '2.1.300',
+    });
+    card.hasSession = true;
+    card.sessionStartedAt = card.sessionStartedAt ?? now;
+    const run: Run = {
+      cardId: card.id,
+      sessionId: record.id,
+      launchId,
+      step: 0,
+      autoplay: true,
+      holdForTrust: this.trustPrompt && fresh,
+      timer: null,
+      screen: SCRIPT_TEXT.banner() + (this.trustPrompt && fresh ? SCRIPT_TEXT.trustPrompt() : ''),
+      cols,
+      rows,
+    };
+    this.runs.set(card.id, run);
+    const exitCleared: Partial<SessionStatus> = {
+      state: 'starting',
+      exit: null,
+      stuckReason: null,
+      toolInFlight: null,
+      stopRequestedBy: null,
+    };
+    this.setStatus(card, exitCleared, 'launched', 'app');
+    if (run.holdForTrust) {
+      this.setNotices(card, [...card.notices, { kind: 'answerPromptInTerminal' }]);
+      this.notify(card, 'answerPrompt');
+    }
+    this.recomputeShared();
+    this.schedule(run);
+    this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
+    const warnings = card.notices.filter(
+      (n) => n.kind === 'sharedWorkingDirectory' || n.kind === 'cliVersionUntested',
+    );
+    return {
+      sessionId: record.id,
+      launchId,
+      status: clone(card.status),
+      warnings: clone(warnings),
+    };
+  }
+
+  private checkLaunchable(card: CardDetail): void {
+    if (card.agent === 'generic' && (!card.genericCommand || card.genericCommand.length === 0)) {
+      invalid('genericCommand', 'required');
+    }
+    if (!card.directories.some((d) => d.role === 'primary'))
+      invalid('directories', 'noPrimaryDirectory');
+    for (const dir of card.directories) {
+      if (!this.inspect(dir.path).exists) fail('directoryNotFound', 'Directory not found');
+    }
+    if (card.draftPrompt.length > PROMPT_LIMIT) {
+      throw makeError('promptTooLong', 'The prompt is too long', {
+        kind: 'limit',
+        limit: PROMPT_LIMIT,
+        actual: card.draftPrompt.length,
+      });
+    }
+  }
+
+  async sessionStart(req: SessionStartRequest): Promise<SessionStartResult> {
+    const card = this.requireCard(req.cardId);
+    const state = card.status.state;
+    if (state !== 'draft' && !(card.restartable && (state === 'ended' || state === 'failed'))) {
+      fail('invalidState', 'The card cannot be started now');
+    }
+    this.checkLaunchable(card);
+    this.ensureWorktrees(card);
+    return this.launch(card, req.cols, req.rows, true);
+  }
+
+  async sessionResume(req: SessionResumeRequest): Promise<SessionStartResult> {
+    const card = this.requireCard(req.cardId);
+    const state = card.status.state;
+    if (state !== 'ended' && state !== 'failed')
+      fail('invalidState', 'The card is not ended or failed');
+    if (!card.resumable) fail('notResumable', 'The card is not resumable');
+    for (const dir of card.directories) {
+      if (!this.inspect(dir.path).exists) fail('directoryNotFound', 'Directory not found');
+    }
+    return this.launch(card, req.cols, req.rows, false);
+  }
+
+  async sessionStop(req: SessionStopRequest): Promise<void> {
+    const card = this.requireCard(req.cardId);
+    const run = this.runs.get(card.id);
+    if (!run) fail('sessionNotLive', 'No live session');
+    this.setStatus(card, { stopRequestedBy: 'user' }, 'stopRequested', 'app');
+    this.output(run, SCRIPT_TEXT.stopRequested());
+    this.finish(
+      card,
+      run,
+      { code: null, signal: 15, stopRequestedBy: 'user', sessionEndReason: null, at: this.now() },
+      'processExited',
+    );
+  }
+
+  async sessionWrite(req: SessionWriteRequest): Promise<void> {
+    const run = this.runs.get(req.cardId);
+    const card = this.cards.get(req.cardId);
+    if (!run || !card) {
+      this.requireCard(req.cardId);
+      fail('sessionNotLive', 'No live session');
+    }
+    let text: string;
+    try {
+      text = base64ToText(req.data);
+    } catch {
+      invalid('data', 'base64');
+    }
+    const enter = text.includes('\r') || text.includes('\n');
+    this.output(run, text.replace(/\r/g, '\r\n'));
+    if (run.holdForTrust && enter) {
+      run.holdForTrust = false;
+      run.autoplay = true;
+      this.setNotices(
+        card,
+        card.notices.filter((n) => n.kind !== 'answerPromptInTerminal'),
+      );
+      this.schedule(run);
+    } else if (card.status.state === 'needsPermission' && enter) {
+      run.autoplay = true;
+      this.runStep(run);
+    } else if (card.status.state === 'waitingForMe' && enter) {
+      this.setStatus(card, { state: 'running' }, 'promptSubmitted', 'hook');
+      run.autoplay = true;
+      this.schedule(run);
+    }
+  }
+
+  async sessionResize(req: SessionResizeRequest): Promise<void> {
+    const run = this.runs.get(req.cardId);
+    if (!run) {
+      this.requireCard(req.cardId);
+      fail('sessionNotLive', 'No live session');
+    }
+    for (const [field, value] of [
+      ['cols', req.cols],
+      ['rows', req.rows],
+    ] as const) {
+      if (!Number.isInteger(value) || value < 1 || value > 1000) invalid(field, 'range');
+    }
+    run.cols = req.cols;
+    run.rows = req.rows;
+    for (const att of this.attachments.values()) {
+      if (att.cardId !== req.cardId) continue;
+      att.seq += 1;
+      att.send({ kind: 'resized', seq: att.seq, cols: req.cols, rows: req.rows });
+    }
+  }
+
+  async sessionMetadata(req: SessionMetadataRequest): Promise<SessionMetadata | null> {
+    this.requireCard(req.cardId);
+    const meta = this.metadata.get(req.cardId);
+    return meta ? clone(meta) : null;
+  }
+
+  async sessionHistory(req: SessionHistoryRequest): Promise<SessionRecord[]> {
+    this.requireCard(req.cardId);
+    return clone(this.sessions.get(req.cardId) ?? []);
+  }
+
+  // ---------------------------------------------------------------- 4.8 terminal
+
+  async terminalAttach(
+    req: TerminalAttachRequest,
+    onFrame: (frame: TerminalFrame) => void,
+  ): Promise<TerminalAttachResult> {
+    const run = this.runs.get(req.cardId);
+    if (!run) {
+      this.requireCard(req.cardId);
+      fail('sessionNotLive', 'No live session');
+    }
+    for (const old of [...this.attachments.values()]) {
+      if (old.cardId !== req.cardId) continue;
+      old.seq += 1;
+      old.send({ kind: 'detached', seq: old.seq, reason: 'replaced' });
+      this.attachments.delete(old.id);
+    }
+    run.cols = req.cols;
+    run.rows = req.rows;
+    const att: Attachment = {
+      id: this.newId(),
+      cardId: req.cardId,
+      seq: 0,
+      send: onFrame,
+      sentBytes: 0,
+      ackedSeq: 0,
+    };
+    this.attachments.set(att.id, att);
+    // As in the real core, the snapshot is the first frame and may arrive before the
+    // promise resolves: it is delivered synchronously here.
+    att.seq += 1;
+    att.send({
+      kind: 'snapshot',
+      seq: att.seq,
+      cols: req.cols,
+      rows: req.rows,
+      data: textToBase64(run.screen),
+    });
+    return { attachmentId: att.id, launchId: run.launchId };
+  }
+
+  async terminalDetach(req: TerminalDetachRequest): Promise<void> {
+    const att = this.attachments.get(req.attachmentId);
+    if (!att) return;
+    this.attachments.delete(att.id);
+    att.seq += 1;
+    att.send({ kind: 'detached', seq: att.seq, reason: 'requested' });
+  }
+
+  async terminalAck(req: TerminalAckRequest): Promise<void> {
+    const att = this.attachments.get(req.attachmentId);
+    if (!att) fail('notFound', 'Attachment not found');
+    att.ackedSeq = Math.max(att.ackedSeq, req.seq);
+  }
+
+  /** Test hook: the last acknowledged frame seq of an attachment, or null if it is gone. */
+  ackedSeq(attachmentId: string): number | null {
+    return this.attachments.get(attachmentId)?.ackedSeq ?? null;
+  }
+
+  // ---------------------------------------------------------------- 4.9 worktrees
+
+  async directoryInspect(req: DirectoryInspectRequest): Promise<DirectoryInfo> {
+    return this.inspect(req.path);
+  }
+
+  async worktreeList(req: WorktreeListRequest): Promise<WorktreeInfo[]> {
+    if (req.cardId !== undefined) this.requireCard(req.cardId);
+    return [...this.worktrees.values()]
+      .map((w) => w.info)
+      .filter((w) => req.includeRemoved === true || w.removedAt === null)
+      .filter((w) => req.repoPath === undefined || w.repoPath === req.repoPath)
+      .filter((w) => req.cardId === undefined || w.createdByCardId === req.cardId)
+      .map((w) => clone(w));
+  }
+
+  private requireWorktree(id: WorktreeId): WorktreeRecord {
+    const w = this.worktrees.get(id);
+    if (!w) fail('notFound', 'Worktree not found');
+    return w;
+  }
+
+  async worktreeStatus(req: WorktreeStatusRequest): Promise<WorktreeStatus> {
+    const w = this.requireWorktree(req.worktreeId);
+    return {
+      worktreeId: w.info.id,
+      exists: w.info.removedAt === null,
+      dirty: w.changedFiles > 0,
+      changedFiles: w.changedFiles,
+      branch: w.info.branch,
+    };
+  }
+
+  async worktreeCreate(req: WorktreeCreateRequest): Promise<CardDirectory> {
+    const card = this.requireCard(req.cardId);
+    const dir = card.directories.find((d) => d.id === req.directoryId);
+    if (!dir) fail('notFound', 'Directory not found');
+    if (dir.mode !== 'newWorktree') invalid('directoryId', 'notNewWorktree');
+    if (dir.worktree !== null && dir.worktree.removedAt === null)
+      invalid('directoryId', 'worktreeExists');
+    this.createWorktreeFor(card, dir);
+    this.refreshFlags(card);
+    this.touch(card);
+    this.changed([
+      { entity: 'worktree', ids: [dir.worktree?.id ?? ''], op: 'upsert' },
+      { entity: 'card', ids: [card.id], op: 'upsert' },
+    ]);
+    return clone(dir);
+  }
+
+  async worktreeRemove(req: WorktreeRemoveRequest): Promise<void> {
+    const w = this.requireWorktree(req.worktreeId);
+    if (w.info.removedAt !== null) return;
+    const inUse = [...this.cards.values()].some(
+      (c) =>
+        isLive(c.status.state) &&
+        c.directories.some((d) => d.worktree?.id === w.info.id && d.worktree.removedAt === null),
+    );
+    if (inUse) fail('worktreeInUse', 'A card using this worktree has a live process');
+    const dirty = w.changedFiles > 0;
+    const now = this.now();
+    const presented = req.confirmation;
+    let stored = presented ? this.tokens.get(presented.token) : undefined;
+    if (
+      !presented ||
+      !stored ||
+      stored.worktreeId !== w.info.id ||
+      stored.kind !== presented.kind ||
+      stored.expires < now
+    ) {
+      stored = undefined;
+    }
+    if (presented) this.tokens.delete(presented.token); // single use, consumed at step 4
+    const issue = (kind: 'removeWorktree' | 'removeDirtyWorktree'): never => {
+      const token = this.randomToken();
+      this.tokens.set(token, { worktreeId: w.info.id, kind, expires: now + 5 * 60_000 });
+      return confirmation(kind, { changedFiles: w.changedFiles, worktreePath: w.info.path, token });
+    };
+    if (!stored) return issue('removeWorktree');
+    if (stored.kind === 'removeWorktree' && dirty) return issue('removeDirtyWorktree');
+    w.info.removedAt = now;
+    w.info.exists = false;
+    for (const card of this.cards.values()) {
+      if (card.directories.some((d) => d.worktree?.id === w.info.id)) {
+        this.refreshFlags(card);
+        this.touch(card);
+      }
+    }
+    this.changed([{ entity: 'worktree', ids: [w.info.id], op: 'upsert' }]);
+  }
+
+  private randomToken(): string {
+    let out = '';
+    for (let i = 0; i < 32; i += 1) out += Math.floor(Math.random() * 16).toString(16);
+    return out;
+  }
+
+  /** Test hook: make a worktree dirty. */
+  setWorktreeChangedFiles(worktreeId: WorktreeId, n: number): void {
+    this.requireWorktree(worktreeId).changedFiles = n;
+  }
+
+  // ---------------------------------------------------------------- 4.10 cost, 4.11 settings
+
+  async costsTotals(req: CostsTotalsRequest): Promise<CostTotal> {
+    const scope: CostScope = req.scope;
+    let cards: CardSummary[];
+    if (scope.kind === 'board') {
+      this.requireBoard(scope.boardId);
+      cards = [...this.cards.values()]
+        .filter((c) => c.boardId === scope.boardId && c.archivedAt === null)
+        .map((c) => this.summary(c));
+    } else {
+      cards = await this.viewCards({ viewId: scope.viewId });
+    }
+    const costs = cards.map((c) => c.costUsd).filter((c): c is number => c !== null);
+    const incomplete = [...this.metadata.values()].some(
+      (m) => m.cost?.incomplete === true && cards.some((c) => c.id === m.cardId),
+    );
+    return {
+      usd: Math.round(costs.reduce((a, b) => a + b, 0) * 100) / 100,
+      cardCount: cards.length,
+      cardsWithCost: costs.length,
+      incomplete,
+    };
+  }
+
+  async settingsGet(): Promise<Settings> {
+    return clone(this.settings);
+  }
+
+  async settingsUpdate(req: SettingsUpdateRequest): Promise<Settings> {
+    const p = req.patch;
+    const next = clone(this.settings);
+    const ranged: [keyof Settings, number | undefined, number, number][] = [
+      ['stuckSilenceMinutes', p.stuckSilenceMinutes, 1, 240],
+      ['toolTimeoutMinutes', p.toolTimeoutMinutes, 1, 1440],
+      ['toolFailureThreshold', p.toolFailureThreshold, 2, 20],
+      ['startupNoticeSeconds', p.startupNoticeSeconds, 3, 120],
+      ['degradedAfterSeconds', p.degradedAfterSeconds, 10, 600],
+    ];
+    for (const [field, value, min, max] of ranged) {
+      if (value === undefined) continue;
+      if (!Number.isInteger(value) || value < min || value > max) invalid(field, 'range');
+      (next as unknown as Record<string, number>)[field] = value;
+    }
+    if (next.degradedAfterSeconds < next.startupNoticeSeconds) {
+      invalid('degradedAfterSeconds', 'belowStartupNotice');
+    }
+    if (p.notifications) Object.assign(next.notifications, p.notifications);
+    if (p.defaultAgent !== undefined) next.defaultAgent = p.defaultAgent;
+    if (p.defaultModel !== undefined) next.defaultModel = p.defaultModel;
+    if (p.defaultPermissionMode !== undefined) next.defaultPermissionMode = p.defaultPermissionMode;
+    if (p.claudePath !== undefined) next.claudePath = p.claudePath;
+    this.settings = next;
+    this.changed([{ entity: 'settings', ids: ['settings'], op: 'upsert' }]);
+    return clone(next);
+  }
+}

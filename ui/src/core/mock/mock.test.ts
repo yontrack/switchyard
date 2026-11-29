@@ -1,0 +1,818 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MockCore, seedDemo } from '.';
+import { base64ToText, textToBase64 } from '../base64';
+import type {
+  CardCreateRequest,
+  CardDetail,
+  CardStatusEvent,
+  CoreError,
+  CoreEventMap,
+  CoreEventName,
+  SessionState,
+  TerminalFrame,
+} from '../types';
+
+const REPO = '/Users/demo/projects/shop-web';
+const inPlace = [{ role: 'primary' as const, path: REPO, mode: 'inPlace' as const }];
+
+async function setup(opts: { trustPrompt?: boolean } = {}) {
+  const core = new MockCore({ stepMs: 1000, ...opts });
+  const board = await core.boardCreate({ name: 'Platform' });
+  const todo = await core.columnCreate({ boardId: board.id, name: 'Todo' });
+  const doing = await core.columnCreate({ boardId: board.id, name: 'Doing' });
+  const card = await core.cardCreate(newCard(board.id, todo.id));
+  return { core, board, todo, doing, card };
+}
+
+function newCard(boardId: string, columnId: string, extra: Partial<CardCreateRequest> = {}) {
+  return {
+    boardId,
+    columnId,
+    title: 'Fix it',
+    model: null,
+    permissionMode: null,
+    directories: inPlace,
+    ...extra,
+  } satisfies CardCreateRequest;
+}
+
+async function rejection(promise: Promise<unknown>): Promise<CoreError> {
+  try {
+    await promise;
+  } catch (error) {
+    return error as CoreError;
+  }
+  throw new Error('expected a rejection');
+}
+
+async function record<K extends CoreEventName>(core: MockCore, name: K) {
+  const events: CoreEventMap[K][] = [];
+  await core.on(name, (p) => events.push(p));
+  return events;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('boards, columns and ordering', () => {
+  it('validates names: trimmed, 1 to 200 characters', async () => {
+    const core = new MockCore();
+    const err = await rejection(core.boardCreate({ name: '   ' }));
+    expect(err.code).toBe('invalidArgument');
+    expect(err.details).toMatchObject({ kind: 'validation', field: 'name' });
+    expect((await rejection(core.boardCreate({ name: 'x'.repeat(201) }))).code).toBe(
+      'invalidArgument',
+    );
+    expect((await core.boardCreate({ name: '  Hi  ' })).name).toBe('Hi');
+  });
+
+  it('appends boards last, reorders with toIndex and keeps positions dense', async () => {
+    const core = new MockCore();
+    const a = await core.boardCreate({ name: 'A' });
+    const b = await core.boardCreate({ name: 'B' });
+    const c = await core.boardCreate({ name: 'C' });
+    expect([a.position, b.position, c.position]).toEqual([0, 1, 2]);
+    const order = await core.boardReorder({ boardId: c.id, toIndex: 0 });
+    expect(order.map((x) => x.name)).toEqual(['C', 'A', 'B']);
+    expect(order.map((x) => x.position)).toEqual([0, 1, 2]);
+    const last = await core.boardReorder({ boardId: c.id, toIndex: 99 });
+    expect(last.map((x) => x.name)).toEqual(['A', 'B', 'C']);
+  });
+
+  it('reorders columns and archives only empty ones', async () => {
+    const { core, board, todo, doing } = await setup();
+    const cols = await core.columnReorder({ columnId: doing.id, toIndex: 0 });
+    expect(cols.map((c) => c.name)).toEqual(['Doing', 'Todo']);
+    expect((await rejection(core.columnArchive({ columnId: todo.id }))).code).toBe(
+      'columnNotEmpty',
+    );
+    const archived = await core.columnArchive({ columnId: doing.id });
+    expect(archived.archivedAt).not.toBeNull();
+    const view = await core.boardGet({ boardId: board.id });
+    expect(view.columns.map((c) => c.name)).toEqual(['Todo']);
+  });
+
+  it('archives a board unless a card on it is live, and counts only active cards', async () => {
+    const { core, board, card } = await setup();
+    expect((await core.boardsList({ includeArchived: false }))[0]?.cardCount).toBe(1);
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    expect((await rejection(core.boardArchive({ boardId: board.id }))).code).toBe('sessionActive');
+    await core.sessionStop({ cardId: card.id });
+    await core.boardArchive({ boardId: board.id });
+    expect(await core.boardsList({})).toHaveLength(0);
+    expect(await core.boardsList({ includeArchived: true })).toHaveLength(1);
+    expect((await rejection(core.boardGet({ boardId: board.id }))).code).toBe('notFound');
+    const back = await core.boardUnarchive({ boardId: board.id });
+    expect(back.archivedAt).toBeNull();
+  });
+});
+
+describe('cards', () => {
+  it('creates a draft card at the requested index', async () => {
+    const { core, board, todo, card } = await setup();
+    expect(card.status.state).toBe('draft');
+    expect(card.hasSession).toBe(false);
+    expect(card.liveSeq).toBe(0);
+    const top = await core.cardCreate(newCard(board.id, todo.id, { title: 'Top', toIndex: 0 }));
+    const view = await core.boardGet({ boardId: board.id });
+    expect(view.cards.map((c) => c.title)).toEqual(['Top', 'Fix it']);
+    expect(top.position).toBe(0);
+  });
+
+  it('rejects a column that is not on the board and a generic card without a command', async () => {
+    const { core, board, card } = await setup();
+    const other = await core.boardCreate({ name: 'Other' });
+    const col = await core.columnCreate({ boardId: other.id, name: 'X' });
+    expect((await rejection(core.cardCreate(newCard(board.id, col.id)))).code).toBe(
+      'invalidArgument',
+    );
+    const view = await core.boardGet({ boardId: board.id });
+    const column = view.columns[0];
+    expect(column).toBeDefined();
+    const err = await rejection(
+      core.cardCreate(newCard(board.id, column?.id ?? '', { agent: 'generic' })),
+    );
+    expect(err.details).toMatchObject({ field: 'genericCommand' });
+    expect(card.id).toBeTruthy();
+  });
+
+  it('validates directories: missing, not a repository, bad branch', async () => {
+    const { core, board, todo } = await setup();
+    const make = (directories: CardCreateRequest['directories']) =>
+      core.cardCreate(newCard(board.id, todo.id, { directories }));
+    expect(
+      (await rejection(make([{ role: 'primary', path: '/missing/dir', mode: 'inPlace' }]))).code,
+    ).toBe('directoryNotFound');
+    expect(
+      (
+        await rejection(
+          make([{ role: 'primary', path: '/x/plain', mode: 'newWorktree', branchName: 'a' }]),
+        )
+      ).code,
+    ).toBe('notAGitRepository');
+    expect(
+      (
+        await rejection(
+          make([{ role: 'primary', path: REPO, mode: 'newWorktree', branchName: 'bad name' }]),
+        )
+      ).details,
+    ).toMatchObject({ field: 'branchName' });
+    expect(
+      (
+        await rejection(
+          make([
+            { role: 'primary', path: REPO, mode: 'inPlace' },
+            { role: 'primary', path: REPO, mode: 'inPlace' },
+          ]),
+        )
+      ).code,
+    ).toBe('invalidArgument');
+  });
+
+  it('moves within a column and across columns and boards with toIndex after removal', async () => {
+    const { core, board, todo, doing } = await setup();
+    const b = await core.cardCreate(newCard(board.id, todo.id, { title: 'B' }));
+    const c = await core.cardCreate(newCard(board.id, todo.id, { title: 'C' }));
+    // [Fix it, B, C] -> move C to 0
+    await core.cardMove({ cardId: c.id, toBoardId: board.id, toColumnId: todo.id, toIndex: 0 });
+    let view = await core.boardGet({ boardId: board.id });
+    expect(view.cards.map((x) => x.title)).toEqual(['C', 'Fix it', 'B']);
+    // move B to doing, index beyond the count means last
+    await core.cardMove({ cardId: b.id, toBoardId: board.id, toColumnId: doing.id, toIndex: 99 });
+    view = await core.boardGet({ boardId: board.id });
+    expect(view.cards.filter((x) => x.columnId === todo.id).map((x) => x.position)).toEqual([0, 1]);
+    expect(view.columns.map((x) => x.cardCount)).toEqual([2, 1]);
+    // across boards
+    const other = await core.boardCreate({ name: 'Other' });
+    const oc = await core.columnCreate({ boardId: other.id, name: 'Col' });
+    const moved = await core.cardMove({
+      cardId: b.id,
+      toBoardId: other.id,
+      toColumnId: oc.id,
+      toIndex: 0,
+    });
+    expect(moved.boardId).toBe(other.id);
+    expect((await core.boardsList({})).map((x) => x.cardCount)).toEqual([2, 1]);
+    // column must belong to board
+    const err = await rejection(
+      core.cardMove({ cardId: b.id, toBoardId: board.id, toColumnId: oc.id, toIndex: 0 }),
+    );
+    expect(err.code).toBe('invalidArgument');
+  });
+
+  it('moving a live card keeps its state', async () => {
+    const { core, board, doing, card } = await setup();
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    const moved = await core.cardMove({
+      cardId: card.id,
+      toBoardId: board.id,
+      toColumnId: doing.id,
+      toIndex: 0,
+    });
+    expect(moved.status.state).toBe('starting');
+  });
+
+  it('applies patch rules by state', async () => {
+    const { core, card } = await setup();
+    await core.cardUpdate({ cardId: card.id, patch: { draftPrompt: 'Do it', model: 'opus' } });
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    expect(
+      (await rejection(core.cardUpdate({ cardId: card.id, patch: { draftPrompt: 'x' } }))).code,
+    ).toBe('invalidState');
+    expect(
+      (await rejection(core.cardUpdate({ cardId: card.id, patch: { model: 'sonnet' } }))).code,
+    ).toBe('sessionActive');
+    expect(
+      (await rejection(core.cardUpdate({ cardId: card.id, patch: { agent: 'generic' } }))).code,
+    ).toBe('invalidState');
+    const renamed = await core.cardUpdate({ cardId: card.id, patch: { title: 'New title' } });
+    expect(renamed.title).toBe('New title');
+    await core.sessionStop({ cardId: card.id });
+    // ended + restartable (never confirmed? it was never started, so no evidence): editable
+    const ended = await core.cardGet({ cardId: card.id });
+    expect(ended.restartable).toBe(true);
+    const edited = await core.cardUpdate({ cardId: card.id, patch: { draftPrompt: 'again' } });
+    expect(edited.draftPrompt).toBe('again');
+  });
+
+  it('locks directories once a session exists', async () => {
+    const { core, card } = await setup();
+    const ok = await core.cardSetDirectories({
+      cardId: card.id,
+      directories: [
+        ...inPlace,
+        { role: 'additional', path: '/Users/demo/projects/shop-api', mode: 'inPlace' },
+      ],
+    });
+    expect(ok.directories.map((d) => d.role)).toEqual(['primary', 'additional']);
+    expect(ok.repositoryPaths).toHaveLength(2);
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    const err = await rejection(core.cardSetDirectories({ cardId: card.id, directories: inPlace }));
+    expect(err.code).toBe('invalidState');
+  });
+
+  it('archives, unarchives into its column or the first one, and refuses live cards', async () => {
+    const { core, board, todo, card } = await setup();
+    await core.cardArchive({ cardId: card.id });
+    expect((await core.boardGet({ boardId: board.id })).cards).toHaveLength(0);
+    await core.columnArchive({ columnId: todo.id });
+    const restored = await core.cardUnarchive({ cardId: card.id });
+    expect(restored.archivedAt).toBeNull();
+    expect(restored.columnId).not.toBe(todo.id);
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    expect((await rejection(core.cardArchive({ cardId: card.id }))).code).toBe('sessionActive');
+  });
+
+  it('deleting a card with a session needs confirmation; a draft does not', async () => {
+    const { core, board, todo, card } = await setup();
+    const draft = await core.cardCreate(newCard(board.id, todo.id, { title: 'Draft' }));
+    await core.cardDelete({ cardId: draft.id, confirmed: false });
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    expect((await rejection(core.cardDelete({ cardId: card.id, confirmed: true }))).code).toBe(
+      'sessionActive',
+    );
+    await core.sessionStop({ cardId: card.id });
+    const err = await rejection(core.cardDelete({ cardId: card.id, confirmed: false }));
+    expect(err.code).toBe('confirmationRequired');
+    expect(err.details).toMatchObject({
+      kind: 'confirmation',
+      confirmation: 'deleteCardWithSession',
+    });
+    await core.cardDelete({ cardId: card.id, confirmed: true });
+    expect((await rejection(core.cardGet({ cardId: card.id }))).code).toBe('notFound');
+  });
+
+  it('sets tags and colour with validation', async () => {
+    const { core, card } = await setup();
+    const t1 = await core.tagCreate({ name: 'backend', color: '#6366f1' });
+    const t2 = await core.tagCreate({ name: 'bug', color: '#ef4444' });
+    const tagged = await core.cardSetTags({ cardId: card.id, tagIds: [t1.id, t2.id, t1.id] });
+    expect(tagged.tagIds).toEqual([t1.id, t2.id]);
+    expect((await core.cardSetColor({ cardId: card.id, color: '#112233' })).color).toBe('#112233');
+    expect((await rejection(core.cardSetColor({ cardId: card.id, color: 'red' }))).code).toBe(
+      'invalidArgument',
+    );
+    await core.tagDelete({ tagId: t1.id });
+    expect((await core.cardGet({ cardId: card.id })).tagIds).toEqual([t2.id]);
+  });
+
+  it('tag names: unique ignoring case, max 50', async () => {
+    const core = new MockCore();
+    await core.tagCreate({ name: 'Bug', color: '#ef4444' });
+    expect((await rejection(core.tagCreate({ name: 'bUG', color: '#ef4444' }))).code).toBe(
+      'invalidArgument',
+    );
+    expect((await rejection(core.tagCreate({ name: 'x'.repeat(51), color: '#ef4444' }))).code).toBe(
+      'invalidArgument',
+    );
+  });
+});
+
+describe('search and views', () => {
+  it('filters by text, tag mode, state, model, repository and orders in view order', async () => {
+    const { core, board, todo } = await setup();
+    const t1 = await core.tagCreate({ name: 'a', color: '#111111' });
+    const t2 = await core.tagCreate({ name: 'b', color: '#222222' });
+    const x = await core.cardCreate(
+      newCard(board.id, todo.id, {
+        title: 'Alpha',
+        draftPrompt: 'refactor billing',
+        tagIds: [t1.id, t2.id],
+        model: 'opus',
+      }),
+    );
+    await core.cardCreate(newCard(board.id, todo.id, { title: 'Beta', tagIds: [t1.id] }));
+    expect((await core.cardsSearch({ filter: { text: 'BILLING' } })).map((c) => c.id)).toEqual([
+      x.id,
+    ]);
+    expect(
+      await core.cardsSearch({ filter: { tagIds: [t1.id, t2.id], tagMode: 'any' } }),
+    ).toHaveLength(2);
+    expect(
+      await core.cardsSearch({ filter: { tagIds: [t1.id, t2.id], tagMode: 'all' } }),
+    ).toHaveLength(1);
+    expect(await core.cardsSearch({ filter: { models: ['OPUS'] } })).toHaveLength(1);
+    expect(await core.cardsSearch({ filter: { states: ['running'] } })).toHaveLength(0);
+    expect(await core.cardsSearch({ filter: { repositories: [REPO] } })).toHaveLength(3);
+    expect(await core.cardsSearch({ filter: { repositories: ['/other'] } })).toHaveLength(0);
+  });
+
+  it('computes built-in views, highlights Needs me and orders by state then recency', async () => {
+    const core = new MockCore({ seed: seedDemo });
+    const views = await core.viewsList();
+    expect(views.slice(0, 3).map((v) => v.id)).toEqual([
+      'builtin:needsMe',
+      'builtin:allRunning',
+      'builtin:recentlyEnded',
+    ]);
+    const needs = views[0];
+    expect(needs?.count).toBe(4); // permission, stuck, waiting, failed
+    expect(needs?.highlight).toBe(true);
+    expect(views[1]?.count).toBe(4);
+    expect(views[1]?.highlight).toBe(false);
+    const cards = await core.viewCards({ viewId: 'builtin:needsMe' });
+    expect(cards.map((c) => c.status.state)).toEqual([
+      'needsPermission',
+      'stuck',
+      'failed',
+      'waitingForMe',
+    ]);
+  });
+
+  it('manages custom views and refuses to edit built-ins', async () => {
+    const core = new MockCore({ seed: seedDemo });
+    const v = await core.viewCreate({
+      name: 'Opus',
+      filter: { models: ['opus'] },
+      display: 'boardByState',
+    });
+    expect(v.builtIn).toBe(false);
+    expect(v.count).toBe(2);
+    expect((await rejection(core.viewUpdate({ viewId: 'builtin:needsMe', name: 'x' }))).code).toBe(
+      'invalidArgument',
+    );
+    expect((await rejection(core.viewDelete({ viewId: 'builtin:needsMe' }))).code).toBe(
+      'invalidArgument',
+    );
+    await core.viewDelete({ viewId: v.id });
+    expect((await rejection(core.viewCards({ viewId: v.id }))).code).toBe('notFound');
+  });
+
+  it('totals costs per board and per view', async () => {
+    const core = new MockCore({ seed: seedDemo });
+    const boards = await core.boardsList({});
+    const platform = boards[0];
+    const total = await core.costsTotals({ scope: { kind: 'board', boardId: platform?.id ?? '' } });
+    expect(total.usd).toBeCloseTo(1.82 + 0.42 + 0.9 + 3.1 + 0.61);
+    expect(total.cardCount).toBe(7);
+    expect(total.cardsWithCost).toBe(5);
+    const running = await core.costsTotals({
+      scope: { kind: 'view', viewId: 'builtin:allRunning' },
+    });
+    expect(running.cardCount).toBe(4);
+  });
+});
+
+describe('snapshot then events', () => {
+  it('numbers events strictly by seq and returns the last seq in snapshots', async () => {
+    const { core, card } = await setup();
+    const all: number[] = [];
+    for (const name of [
+      'sy:card-status',
+      'sy:card-notices',
+      'sy:data-changed',
+      'sy:notification',
+      'sy:session-metadata',
+      'sy:session-exited',
+    ] as const) {
+      await core.on(name, (p) => all.push(p.seq));
+    }
+    const snap = await core.appSnapshot();
+    expect(snap.seq).toBe(core.currentSeq());
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(all.length).toBeGreaterThan(5);
+    expect(all.every((s) => s > snap.seq)).toBe(true);
+    const sorted = [...all].sort((a, b) => a - b);
+    expect(new Set(all).size).toBe(all.length);
+    expect(all).toEqual(sorted);
+    const view = await core.boardGet({ boardId: card.boardId });
+    expect(view.seq).toBe(core.currentSeq());
+  });
+
+  it('puts liveSeq on the card of every status event and read', async () => {
+    const { core, card } = await setup();
+    const statuses = await record(core, 'sy:card-status');
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    const read = await core.cardGet({ cardId: card.id });
+    expect(statuses.at(-1)?.seq).toBe(read.liveSeq);
+    await vi.advanceTimersByTimeAsync(1000);
+    const after = await core.cardGet({ cardId: card.id });
+    expect(after.liveSeq).toBeGreaterThan(read.liveSeq);
+  });
+});
+
+describe('scripted session', () => {
+  it('walks Draft, Starting, Running, Needs permission, Waiting for me, Ended', async () => {
+    const { core, card } = await setup();
+    const statuses = await record(core, 'sy:card-status');
+    const notifications = await record(core, 'sy:notification');
+    const exited = await record(core, 'sy:session-exited');
+    const result = await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    expect(result.status.state).toBe('starting');
+    await vi.advanceTimersByTimeAsync(10_000);
+    const states: SessionState[] = statuses.map((s: CardStatusEvent) => s.status.state);
+    expect(states).toEqual([
+      'starting',
+      'running',
+      'needsPermission',
+      'running',
+      'waitingForMe',
+      'ended',
+    ]);
+    expect(statuses.map((s) => s.previousState)).toEqual([
+      'draft',
+      'starting',
+      'running',
+      'needsPermission',
+      'running',
+      'waitingForMe',
+    ]);
+    expect(notifications.map((n) => n.kind)).toEqual(['needsPermission', 'waitingForMe']);
+    expect(exited).toHaveLength(1);
+    expect(exited[0]?.outcome).toBe('ended');
+    expect(exited[0]?.resumable).toBe(true);
+    const done = await core.cardGet({ cardId: card.id });
+    expect(done.status.exit?.code).toBe(0);
+    expect(done.resolvedModel).not.toBeNull();
+    expect(done.costUsd).toBeGreaterThan(0);
+  });
+
+  it('reports model, cost and tokens, and respects notification switches', async () => {
+    const { core, card } = await setup();
+    await core.settingsUpdate({ patch: { notifications: { needsPermission: false } } });
+    const notifications = await record(core, 'sy:notification');
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    expect(await core.sessionMetadata({ cardId: card.id })).toBeNull();
+    await vi.advanceTimersByTimeAsync(2500);
+    const meta = await core.sessionMetadata({ cardId: card.id });
+    expect(meta?.cost?.usd).toBeGreaterThan(0);
+    expect(meta?.tokens?.input).toBeGreaterThan(0);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(notifications.map((n) => n.kind)).toEqual(['waitingForMe']);
+  });
+
+  it('enforces start, stop, write and resume error codes', async () => {
+    const { core, card } = await setup();
+    const noDir = await core.cardCreate({
+      ...newCard(card.boardId, card.columnId),
+      directories: [],
+    });
+    const err = await rejection(core.sessionStart({ cardId: noDir.id, cols: 80, rows: 24 }));
+    expect(err.details).toMatchObject({ field: 'directories', reason: 'noPrimaryDirectory' });
+    expect((await rejection(core.sessionStop({ cardId: card.id }))).code).toBe('sessionNotLive');
+    expect(
+      (await rejection(core.sessionWrite({ cardId: card.id, data: textToBase64('x') }))).code,
+    ).toBe('sessionNotLive');
+    expect(
+      (await rejection(core.sessionResume({ cardId: card.id, cols: 80, rows: 24 }))).code,
+    ).toBe('invalidState');
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    expect((await rejection(core.sessionStart({ cardId: card.id, cols: 80, rows: 24 }))).code).toBe(
+      'invalidState',
+    );
+    expect((await rejection(core.sessionResize({ cardId: card.id, cols: 0, rows: 24 }))).code).toBe(
+      'invalidArgument',
+    );
+    expect(
+      (await rejection(core.sessionResume({ cardId: card.id, cols: 80, rows: 24 }))).code,
+    ).toBe('invalidState');
+  });
+
+  it('resumes a card with evidence and restarts one without, keeping history and cost', async () => {
+    const { core, card } = await setup();
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    // Stop before the CLI produced any evidence: restartable, not resumable.
+    await core.sessionStop({ cardId: card.id });
+    let c = await core.cardGet({ cardId: card.id });
+    expect([c.resumable, c.restartable]).toEqual([false, true]);
+    expect(
+      (await rejection(core.sessionResume({ cardId: card.id, cols: 80, rows: 24 }))).code,
+    ).toBe('notResumable');
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 }); // restart
+    expect(await core.sessionHistory({ cardId: card.id })).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1100); // evidence arrives with sessionStarted
+    await core.sessionStop({ cardId: card.id });
+    c = await core.cardGet({ cardId: card.id });
+    expect([c.resumable, c.restartable]).toEqual([true, false]);
+    const first = c.costUsd;
+    await core.sessionResume({ cardId: card.id, cols: 80, rows: 24 });
+    expect((await core.sessionHistory({ cardId: card.id }))[0]?.launches).toHaveLength(2);
+    expect((await core.cardGet({ cardId: card.id })).costUsd).toBe(first);
+  });
+
+  it('holds in Starting with the answer-the-prompt notice until Enter', async () => {
+    const { core, card } = await setup({ trustPrompt: true });
+    const notices = await record(core, 'sy:card-notices');
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    await vi.advanceTimersByTimeAsync(5000);
+    let c = await core.cardGet({ cardId: card.id });
+    expect(c.status.state).toBe('starting');
+    expect(c.notices).toEqual([{ kind: 'answerPromptInTerminal' }]);
+    await core.sessionWrite({ cardId: card.id, data: textToBase64('1\r') });
+    expect((await core.cardGet({ cardId: card.id })).notices).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1100);
+    c = await core.cardGet({ cardId: card.id });
+    expect(c.status.state).toBe('running');
+    expect(notices.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('warns when two live cards share an in-place directory, and clears it on exit', async () => {
+    const { core, board, todo, card } = await setup();
+    const other = await core.cardCreate(newCard(board.id, todo.id, { title: 'Other' }));
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    const result = await core.sessionStart({ cardId: other.id, cols: 80, rows: 24 });
+    expect(result.warnings).toEqual([
+      { kind: 'sharedWorkingDirectory', path: REPO, otherCardIds: [card.id] },
+    ]);
+    expect((await core.cardGet({ cardId: card.id })).notices).toEqual([
+      { kind: 'sharedWorkingDirectory', path: REPO, otherCardIds: [other.id] },
+    ]);
+    await core.sessionStop({ cardId: other.id });
+    expect((await core.cardGet({ cardId: card.id })).notices).toEqual([]);
+  });
+
+  it('quit flow: confirmation lists live cards, confirmed quit stops them as appQuit', async () => {
+    const { core, card } = await setup();
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    const quit = await record(core, 'sy:quit-requested');
+    expect(core.requestQuit()).toBe(false);
+    expect(quit[0]).toMatchObject({ liveSessionCount: 1, cardIds: [card.id] });
+    const err = await rejection(core.appQuit({ confirmed: false }));
+    expect(err.details).toMatchObject({
+      confirmation: 'quitWithLiveSessions',
+      liveSessionCount: 1,
+    });
+    await core.appQuit({ confirmed: true });
+    const c = await core.cardGet({ cardId: card.id });
+    expect(c.status.state).toBe('ended');
+    expect(c.status.exit?.stopRequestedBy).toBe('appQuit');
+    expect(core.requestQuit()).toBe(true);
+  });
+
+  it('marks a crashed session failed', async () => {
+    const { core, card } = await setup();
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    core.crashSession(card.id, 2);
+    const c = await core.cardGet({ cardId: card.id });
+    expect(c.status.state).toBe('failed');
+    expect(c.status.exit?.code).toBe(2);
+  });
+});
+
+describe('terminal channel protocol', () => {
+  async function attach(core: MockCore, cardId: string) {
+    const frames: TerminalFrame[] = [];
+    const result = await core.terminalAttach({ cardId, cols: 100, rows: 30 }, (f) =>
+      frames.push(f),
+    );
+    return { frames, result };
+  }
+
+  it('sends snapshot first, then output, then exited, with seq 1.. per attachment', async () => {
+    const { core, card } = await setup();
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    const { frames } = await attach(core, card.id);
+    expect(frames[0]).toMatchObject({ kind: 'snapshot', seq: 1, cols: 100, rows: 30 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(frames.map((f) => f.seq)).toEqual(frames.map((_, i) => i + 1));
+    const kinds = frames.map((f) => f.kind);
+    expect(kinds[1]).toBe('output');
+    expect(kinds.at(-1)).toBe('exited');
+    const text = frames
+      .filter((f) => f.kind === 'output')
+      .map((f) => base64ToText(f.data))
+      .join('');
+    expect(text).toContain('Do you want to make this edit?');
+  });
+
+  it('snapshot reproduces earlier output for a late attach', async () => {
+    const { core, card } = await setup();
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    await vi.advanceTimersByTimeAsync(1100);
+    const { frames } = await attach(core, card.id);
+    const first = frames[0];
+    expect(first?.kind === 'snapshot' && base64ToText(first.data)).toContain(
+      'Read tests/checkout.spec.ts',
+    );
+  });
+
+  it('replaces a previous attachment, detaches idempotently and never stops the session', async () => {
+    const { core, card } = await setup();
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    const a = await attach(core, card.id);
+    const b = await attach(core, card.id);
+    expect(a.frames.at(-1)).toMatchObject({ kind: 'detached', reason: 'replaced' });
+    await core.terminalDetach({ attachmentId: b.result.attachmentId });
+    await core.terminalDetach({ attachmentId: b.result.attachmentId });
+    expect(b.frames.at(-1)).toMatchObject({ kind: 'detached', reason: 'requested' });
+    expect((await core.cardGet({ cardId: card.id })).status.state).toBe('starting');
+  });
+
+  it('echoes written input, acks are recorded, unknown acks are notFound, resize sends a frame', async () => {
+    const { core, card } = await setup();
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    const { frames, result } = await attach(core, card.id);
+    await core.sessionWrite({ cardId: card.id, data: textToBase64('hi') });
+    expect(frames.at(-1)).toMatchObject({ kind: 'output' });
+    await core.terminalAck({ attachmentId: result.attachmentId, seq: 2 });
+    expect(core.ackedSeq(result.attachmentId)).toBe(2);
+    expect((await rejection(core.terminalAck({ attachmentId: 'nope', seq: 1 }))).code).toBe(
+      'notFound',
+    );
+    await core.sessionResize({ cardId: card.id, cols: 120, rows: 40 });
+    expect(frames.at(-1)).toMatchObject({ kind: 'resized', cols: 120, rows: 40 });
+  });
+
+  it('refuses to attach to a card without a live session', async () => {
+    const { core, card } = await setup();
+    expect(
+      (await rejection(core.terminalAttach({ cardId: card.id, cols: 80, rows: 24 }, () => {})))
+        .code,
+    ).toBe('sessionNotLive');
+  });
+});
+
+describe('worktrees', () => {
+  async function worktreeCard() {
+    const ctx = await setup();
+    const card = await ctx.core.cardCreate(
+      newCard(ctx.board.id, ctx.todo.id, {
+        title: 'WT',
+        directories: [{ role: 'primary', path: REPO, mode: 'newWorktree', branchName: 'fix/a' }],
+      }),
+    );
+    await ctx.core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    await ctx.core.sessionStop({ cardId: card.id });
+    const detail: CardDetail = await ctx.core.cardGet({ cardId: card.id });
+    const worktree = detail.directories[0]?.worktree;
+    if (!worktree) throw new Error('worktree not created');
+    return { ...ctx, card: detail, worktree };
+  }
+
+  it('creates pending worktrees at session start and shows them in the card', async () => {
+    const { card, worktree, core } = await worktreeCard();
+    expect(worktree.branch).toBe('fix/a');
+    expect(card.directories[0]?.effectivePath).toBe(worktree.path);
+    expect(await core.worktreeList({ cardId: card.id })).toHaveLength(1);
+  });
+
+  it('removes a clean worktree after one confirmation with a single-use token', async () => {
+    const { core, worktree, card } = await worktreeCard();
+    const first = await rejection(core.worktreeRemove({ worktreeId: worktree.id }));
+    expect(first.code).toBe('confirmationRequired');
+    expect(first.details).toMatchObject({
+      confirmation: 'removeWorktree',
+      worktreePath: worktree.path,
+    });
+    const token = first.details?.kind === 'confirmation' ? (first.details.token ?? '') : '';
+    expect(token).toMatch(/^[0-9a-f]{32}$/);
+    // a wrong kind is rejected and consumes the token
+    const wrong = await rejection(
+      core.worktreeRemove({
+        worktreeId: worktree.id,
+        confirmation: { kind: 'removeDirtyWorktree', token },
+      }),
+    );
+    expect(wrong.details).toMatchObject({ confirmation: 'removeWorktree' });
+    const retry = await rejection(
+      core.worktreeRemove({
+        worktreeId: worktree.id,
+        confirmation: { kind: 'removeWorktree', token },
+      }),
+    );
+    expect(retry.code).toBe('confirmationRequired'); // used token no longer valid
+    const t2 = retry.details?.kind === 'confirmation' ? (retry.details.token ?? '') : '';
+    await core.worktreeRemove({
+      worktreeId: worktree.id,
+      confirmation: { kind: 'removeWorktree', token: t2 },
+    });
+    // idempotent afterwards
+    await core.worktreeRemove({ worktreeId: worktree.id });
+    const after = await core.cardGet({ cardId: card.id });
+    expect(after.directories[0]?.worktree?.exists).toBe(false);
+    expect([after.resumable, after.restartable]).toEqual([false, true]);
+  });
+
+  it('asks a second time when the worktree is dirty', async () => {
+    const { core, worktree } = await worktreeCard();
+    core.setWorktreeChangedFiles(worktree.id, 3);
+    const d1 = await rejection(core.worktreeRemove({ worktreeId: worktree.id }));
+    const tok1 = d1.details?.kind === 'confirmation' ? (d1.details.token ?? '') : '';
+    const d2 = await rejection(
+      core.worktreeRemove({
+        worktreeId: worktree.id,
+        confirmation: { kind: 'removeWorktree', token: tok1 },
+      }),
+    );
+    expect(d2.details).toMatchObject({ confirmation: 'removeDirtyWorktree', changedFiles: 3 });
+    const tok2 = d2.details?.kind === 'confirmation' ? (d2.details.token ?? '') : '';
+    expect((await core.worktreeStatus({ worktreeId: worktree.id })).dirty).toBe(true);
+    await core.worktreeRemove({
+      worktreeId: worktree.id,
+      confirmation: { kind: 'removeDirtyWorktree', token: tok2 },
+    });
+    expect((await core.worktreeList({ includeRemoved: false })).length).toBe(0);
+  });
+
+  it('refuses while a card with the worktree is live, before any token', async () => {
+    const { core, worktree, card } = await worktreeCard();
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    expect((await rejection(core.worktreeRemove({ worktreeId: worktree.id }))).code).toBe(
+      'worktreeInUse',
+    );
+  });
+
+  it('recreates a removed worktree on the kept branch and makes the card resumable again', async () => {
+    const { core, worktree, card } = await worktreeCard();
+    // give the session evidence so resumability is meaningful
+    await core.sessionResume({ cardId: card.id, cols: 80, rows: 24 }).catch(() => undefined);
+    const t1 = await rejection(core.worktreeRemove({ worktreeId: worktree.id }));
+    const token = t1.details?.kind === 'confirmation' ? (t1.details.token ?? '') : '';
+    await core.worktreeRemove({
+      worktreeId: worktree.id,
+      confirmation: { kind: 'removeWorktree', token },
+    });
+    const dirId = card.directories[0]?.id ?? '';
+    const dir = await core.worktreeCreate({ cardId: card.id, directoryId: dirId });
+    expect(dir.worktree?.id).not.toBe(worktree.id);
+    expect(dir.worktree?.branch).toBe('fix/a');
+    expect(
+      (await rejection(core.worktreeCreate({ cardId: card.id, directoryId: dirId }))).code,
+    ).toBe('invalidArgument');
+  });
+
+  it('rejects a branch that already exists on a live worktree of the same repository', async () => {
+    const { core, board, todo } = await worktreeCard();
+    const other = await core.cardCreate(
+      newCard(board.id, todo.id, {
+        directories: [{ role: 'primary', path: REPO, mode: 'newWorktree', branchName: 'fix/a' }],
+      }),
+    );
+    expect(
+      (await rejection(core.sessionStart({ cardId: other.id, cols: 80, rows: 24 }))).code,
+    ).toBe('branchExists');
+  });
+});
+
+describe('settings', () => {
+  it('validates ranges and the degraded-after rule, and patches notifications by key', async () => {
+    const core = new MockCore();
+    expect((await rejection(core.settingsUpdate({ patch: { stuckSilenceMinutes: 0 } }))).code).toBe(
+      'invalidArgument',
+    );
+    expect(
+      (
+        await rejection(
+          core.settingsUpdate({ patch: { startupNoticeSeconds: 100, degradedAfterSeconds: 50 } }),
+        )
+      ).code,
+    ).toBe('invalidArgument');
+    const next = await core.settingsUpdate({
+      patch: { notifications: { stuck: false }, defaultModel: 'opus' },
+    });
+    expect(next.notifications).toEqual({
+      needsPermission: true,
+      waitingForMe: true,
+      stuck: false,
+      failed: true,
+      answerPrompt: true,
+    });
+    expect(next.defaultModel).toBe('opus');
+    expect((await core.settingsUpdate({ patch: { defaultModel: null } })).defaultModel).toBeNull();
+  });
+});

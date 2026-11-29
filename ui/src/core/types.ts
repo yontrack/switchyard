@@ -1,0 +1,731 @@
+/**
+ * Wire types transcribed from docs/contracts/commands.md (sections 2 to 4) and
+ * docs/contracts/events.md (sections 3 and 4). Names, optionality and unions follow the
+ * contract exactly. Do not add UI-only types here.
+ */
+
+export type EpochMs = number;
+export type BoardId = string;
+export type ColumnId = string;
+export type CardId = string;
+export type TagId = string;
+/** Custom: UUID. Built-in: 'builtin:allRunning' | 'builtin:needsMe' | 'builtin:recentlyEnded'. */
+export type ViewId = string;
+export type SessionId = string;
+export type LaunchId = string;
+export type WorktreeId = string;
+export type DirectoryId = string;
+/** '#rrggbb', lowercase hex. */
+export type Color = string;
+
+export type SessionState =
+  | 'draft'
+  | 'starting'
+  | 'running'
+  | 'needsPermission'
+  | 'waitingForMe'
+  | 'stuck'
+  | 'failed'
+  | 'ended';
+export type AgentKind = 'claudeCode' | 'generic';
+export type PermissionMode =
+  'default' | 'acceptEdits' | 'auto' | 'bypassPermissions' | 'dontAsk' | 'plan';
+export type NotificationKind =
+  'needsPermission' | 'waitingForMe' | 'stuck' | 'failed' | 'answerPrompt';
+export type StopRequester = 'user' | 'appQuit';
+export type SignalMode = 'hooks' | 'activity';
+
+// ---- Errors (commands.md section 2) ----
+
+export type ErrorCode =
+  | 'notFound'
+  | 'invalidArgument'
+  | 'invalidState'
+  | 'confirmationRequired'
+  | 'sessionActive'
+  | 'sessionNotLive'
+  | 'notResumable'
+  | 'agentUnavailable'
+  | 'spawnFailed'
+  | 'directoryNotFound'
+  | 'notAGitRepository'
+  | 'gitFailed'
+  | 'branchExists'
+  | 'worktreeInUse'
+  | 'columnNotEmpty'
+  | 'promptTooLong'
+  | 'storage'
+  | 'internal';
+
+export type ConfirmationKind =
+  'deleteCardWithSession' | 'removeWorktree' | 'removeDirtyWorktree' | 'quitWithLiveSessions';
+
+export type ErrorDetails =
+  | { kind: 'validation'; field: string; reason: string }
+  | {
+      kind: 'confirmation';
+      confirmation: ConfirmationKind;
+      liveSessionCount: number | null;
+      cardIds: CardId[] | null;
+      changedFiles: number | null;
+      worktreePath: string | null;
+      token: string | null;
+    }
+  | { kind: 'git'; exitCode: number | null; stderrFirstLine: string }
+  | { kind: 'limit'; limit: number; actual: number };
+
+export interface CoreError {
+  code: ErrorCode;
+  message: string;
+  details: ErrorDetails | null;
+}
+
+// ---- Shared types (commands.md section 3) ----
+
+export type StuckReason =
+  | { kind: 'silence'; since: EpochMs | null }
+  | { kind: 'toolTimeout'; toolName: string | null; since: EpochMs }
+  | { kind: 'repeatedToolFailures'; count: number }
+  | { kind: 'rateLimit' };
+
+export interface ExitSummary {
+  code: number | null;
+  signal: number | null;
+  stopRequestedBy: StopRequester | null;
+  sessionEndReason: string | null;
+  at: EpochMs;
+}
+
+export interface SessionStatus {
+  state: SessionState;
+  since: EpochMs;
+  toolInFlight: { toolName: string | null; since: EpochMs } | null;
+  stuckReason: StuckReason | null;
+  mode: SignalMode;
+  lastSignalAt: EpochMs | null;
+  stopRequestedBy: StopRequester | null;
+  exit: ExitSummary | null;
+}
+
+export type CardNotice =
+  | { kind: 'answerPromptInTerminal' }
+  | { kind: 'degradedMode' }
+  | { kind: 'permissionDenied'; toolName: string; reason: string | null; at: EpochMs }
+  | { kind: 'turnError'; error: string; at: EpochMs }
+  | { kind: 'sharedWorkingDirectory'; path: string; otherCardIds: CardId[] }
+  | { kind: 'cliVersionUntested'; found: string; testedRange: string }
+  | { kind: 'transcriptUnavailable' };
+
+export interface Board {
+  id: BoardId;
+  name: string;
+  position: number;
+  archivedAt: EpochMs | null;
+  createdAt: EpochMs;
+  updatedAt: EpochMs;
+  cardCount: number;
+}
+
+export interface Column {
+  id: ColumnId;
+  boardId: BoardId;
+  name: string;
+  position: number;
+  archivedAt: EpochMs | null;
+  cardCount: number;
+}
+
+export interface Tag {
+  id: TagId;
+  name: string;
+  color: Color;
+}
+
+export interface ModelInfo {
+  id: string;
+  displayName: string | null;
+}
+
+export interface CardSummary {
+  id: CardId;
+  boardId: BoardId;
+  columnId: ColumnId;
+  position: number;
+  title: string;
+  color: Color | null;
+  tagIds: TagId[];
+  agent: AgentKind;
+  model: string | null;
+  resolvedModel: ModelInfo | null;
+  status: SessionStatus;
+  notices: CardNotice[];
+  sessionStartedAt: EpochMs | null;
+  primaryPath: string | null;
+  repositoryPaths: string[];
+  costUsd: number | null;
+  hasSession: boolean;
+  resumable: boolean;
+  restartable: boolean;
+  liveSeq: number;
+  archivedAt: EpochMs | null;
+  updatedAt: EpochMs;
+}
+
+export type DirectoryMode = 'inPlace' | 'newWorktree';
+
+export interface WorktreeInfo {
+  id: WorktreeId;
+  repoPath: string;
+  path: string;
+  branch: string;
+  baseRef: string;
+  createdByCardId: CardId | null;
+  createdAt: EpochMs;
+  removedAt: EpochMs | null;
+  exists: boolean;
+}
+
+export interface CardDirectory {
+  id: DirectoryId;
+  role: 'primary' | 'additional';
+  position: number;
+  path: string;
+  mode: DirectoryMode;
+  branchName: string | null;
+  baseRef: string | null;
+  worktree: WorktreeInfo | null;
+  effectivePath: string;
+}
+
+export interface CardDirectoryInput {
+  role: 'primary' | 'additional';
+  path: string;
+  mode: DirectoryMode;
+  branchName?: string;
+  baseRef?: string;
+}
+
+export interface CardDetail extends CardSummary {
+  draftPrompt: string;
+  permissionMode: PermissionMode | null;
+  genericCommand: string[] | null;
+  directories: CardDirectory[];
+  createdAt: EpochMs;
+}
+
+export interface WorktreeStatus {
+  worktreeId: WorktreeId;
+  exists: boolean;
+  dirty: boolean;
+  changedFiles: number;
+  branch: string | null;
+}
+
+export interface TokenCounts {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheCreation: number;
+  thinking: number | null;
+  source: 'costState' | 'transcript' | 'costStatePlusTranscript';
+}
+
+export interface CostEstimate {
+  usd: number;
+  source: 'statusLine' | 'costState';
+  final: boolean;
+  incomplete: boolean;
+}
+
+export interface SessionMetadata {
+  cardId: CardId;
+  sessionId: SessionId;
+  model: ModelInfo | null;
+  startedAt: EpochMs | null;
+  activeDurationMs: number;
+  cost: CostEstimate | null;
+  tokens: TokenCounts | null;
+  context: { windowSize: number | null; usedPercentage: number | null } | null;
+  rateLimits: {
+    fiveHourUsedPercentage: number | null;
+    sevenDayUsedPercentage: number | null;
+  } | null;
+  cliVersion: string | null;
+  observedPermissionMode: PermissionMode | null;
+  updatedAt: EpochMs;
+}
+
+export interface LaunchRecord {
+  id: LaunchId;
+  kind: 'fresh' | 'resume';
+  spawnedAt: EpochMs;
+  sessionStartAt: EpochMs | null;
+  exitedAt: EpochMs | null;
+  exit: ExitSummary | null;
+  degraded: boolean;
+  cliVersion: string | null;
+}
+
+export interface SessionRecord {
+  id: SessionId;
+  cardId: CardId;
+  agent: AgentKind;
+  cliSessionId: string | null;
+  cliSessionConfirmedBy: 'sessionStart' | 'hook' | 'statusLine' | 'transcript' | null;
+  createdAt: EpochMs;
+  endedAt: EpochMs | null;
+  launches: LaunchRecord[];
+}
+
+export interface CardFilter {
+  text?: string;
+  tagIds?: TagId[];
+  tagMode?: 'any' | 'all';
+  states?: SessionState[];
+  models?: string[];
+  repositories?: string[];
+  boardIds?: BoardId[];
+  endedWithinMs?: number;
+  includeArchived?: boolean;
+}
+
+export type ViewDisplay = 'list' | 'boardByState';
+
+export interface View {
+  id: ViewId;
+  name: string;
+  builtIn: boolean;
+  filter: CardFilter;
+  display: ViewDisplay;
+  position: number;
+  count: number;
+  highlight: boolean;
+}
+
+export interface AdapterCapabilities {
+  hooks: boolean;
+  resume: boolean;
+  modelSelection: boolean;
+  permissionModes: boolean;
+  additionalDirs: boolean;
+  initialPrompt: boolean;
+  cost: boolean;
+  transcript: boolean;
+}
+
+export interface AgentInfo {
+  kind: AgentKind;
+  displayName: string;
+  available: boolean;
+  programPath: string | null;
+  version: string | null;
+  versionTested: boolean;
+  testedRange: string | null;
+  capabilities: AdapterCapabilities;
+}
+
+export interface Settings {
+  stuckSilenceMinutes: number;
+  toolTimeoutMinutes: number;
+  toolFailureThreshold: number;
+  startupNoticeSeconds: number;
+  degradedAfterSeconds: number;
+  notifications: Record<NotificationKind, boolean>;
+  defaultAgent: AgentKind;
+  defaultModel: string | null;
+  defaultPermissionMode: PermissionMode | null;
+  claudePath: string | null;
+}
+
+export interface CostTotal {
+  usd: number;
+  cardCount: number;
+  cardsWithCost: number;
+  incomplete: boolean;
+}
+
+export interface SettingsPatch {
+  stuckSilenceMinutes?: number;
+  toolTimeoutMinutes?: number;
+  toolFailureThreshold?: number;
+  startupNoticeSeconds?: number;
+  degradedAfterSeconds?: number;
+  notifications?: Partial<Record<NotificationKind, boolean>>;
+  defaultAgent?: AgentKind;
+  defaultModel?: string | null;
+  defaultPermissionMode?: PermissionMode | null;
+  claudePath?: string | null;
+}
+
+export type DataEntity = 'board' | 'column' | 'card' | 'tag' | 'view' | 'settings' | 'worktree';
+
+// ---- Commands (commands.md section 4) ----
+
+export interface AppSnapshot {
+  seq: number;
+  boards: Board[];
+  views: View[];
+  tags: Tag[];
+  settings: Settings;
+  agents: AgentInfo[];
+}
+
+export interface BoardView {
+  seq: number;
+  board: Board;
+  columns: Column[];
+  cards: CardSummary[];
+}
+
+export interface CardCreateRequest {
+  boardId: BoardId;
+  columnId: ColumnId;
+  title: string;
+  model: string | null;
+  permissionMode: PermissionMode | null;
+  toIndex?: number;
+  draftPrompt?: string;
+  agent?: AgentKind;
+  genericCommand?: string[];
+  color?: Color;
+  tagIds?: TagId[];
+  directories?: CardDirectoryInput[];
+}
+
+export interface CardPatch {
+  title?: string;
+  draftPrompt?: string;
+  agent?: AgentKind;
+  genericCommand?: string[] | null;
+  model?: string | null;
+  permissionMode?: PermissionMode | null;
+}
+
+export interface SessionStartResult {
+  sessionId: SessionId;
+  launchId: LaunchId;
+  status: SessionStatus;
+  warnings: CardNotice[];
+}
+
+export interface TerminalAttachRequest {
+  cardId: CardId;
+  cols: number;
+  rows: number;
+}
+export interface TerminalAttachResult {
+  attachmentId: string;
+  launchId: LaunchId;
+}
+
+export interface DirectoryInfo {
+  path: string;
+  exists: boolean;
+  isDirectory: boolean;
+  gitRoot: string | null;
+  currentBranch: string | null;
+  isWorktree: boolean;
+}
+export interface WorktreeRemoveConfirmation {
+  kind: 'removeWorktree' | 'removeDirtyWorktree';
+  token: string;
+}
+
+export type CostScope = { kind: 'board'; boardId: BoardId } | { kind: 'view'; viewId: ViewId };
+
+// Request types: `<Command>Request` per commands.md section 1.
+export interface AppQuitRequest {
+  confirmed: boolean;
+}
+export interface DialogPickDirectoryRequest {
+  title?: string;
+}
+export interface BoardsListRequest {
+  includeArchived?: boolean;
+}
+export interface BoardGetRequest {
+  boardId: BoardId;
+}
+export interface BoardCreateRequest {
+  name: string;
+}
+export interface BoardRenameRequest {
+  boardId: BoardId;
+  name: string;
+}
+export interface BoardReorderRequest {
+  boardId: BoardId;
+  toIndex: number;
+}
+export interface BoardArchiveRequest {
+  boardId: BoardId;
+}
+export interface BoardUnarchiveRequest {
+  boardId: BoardId;
+}
+export interface ColumnCreateRequest {
+  boardId: BoardId;
+  name: string;
+  toIndex?: number;
+}
+export interface ColumnRenameRequest {
+  columnId: ColumnId;
+  name: string;
+}
+export interface ColumnReorderRequest {
+  columnId: ColumnId;
+  toIndex: number;
+}
+export interface ColumnArchiveRequest {
+  columnId: ColumnId;
+}
+export interface ColumnUnarchiveRequest {
+  columnId: ColumnId;
+}
+export interface CardGetRequest {
+  cardId: CardId;
+}
+export interface CardUpdateRequest {
+  cardId: CardId;
+  patch: CardPatch;
+}
+export interface CardSetDirectoriesRequest {
+  cardId: CardId;
+  directories: CardDirectoryInput[];
+}
+export interface CardMoveRequest {
+  cardId: CardId;
+  toBoardId: BoardId;
+  toColumnId: ColumnId;
+  toIndex: number;
+}
+export interface CardArchiveRequest {
+  cardId: CardId;
+}
+export interface CardUnarchiveRequest {
+  cardId: CardId;
+  toColumnId?: ColumnId;
+}
+export interface CardDeleteRequest {
+  cardId: CardId;
+  confirmed: boolean;
+}
+export interface CardSetTagsRequest {
+  cardId: CardId;
+  tagIds: TagId[];
+}
+export interface CardSetColorRequest {
+  cardId: CardId;
+  color: Color | null;
+}
+export interface CardsSearchRequest {
+  filter: CardFilter;
+}
+export interface TagCreateRequest {
+  name: string;
+  color: Color;
+}
+export interface TagUpdateRequest {
+  tagId: TagId;
+  name?: string;
+  color?: Color;
+}
+export interface TagDeleteRequest {
+  tagId: TagId;
+}
+export interface ViewCardsRequest {
+  viewId: ViewId;
+}
+export interface ViewCreateRequest {
+  name: string;
+  filter: CardFilter;
+  display: ViewDisplay;
+}
+export interface ViewUpdateRequest {
+  viewId: ViewId;
+  name?: string;
+  filter?: CardFilter;
+  display?: ViewDisplay;
+}
+export interface ViewReorderRequest {
+  viewId: ViewId;
+  toIndex: number;
+}
+export interface ViewDeleteRequest {
+  viewId: ViewId;
+}
+export interface SessionStartRequest {
+  cardId: CardId;
+  cols: number;
+  rows: number;
+}
+export interface SessionResumeRequest {
+  cardId: CardId;
+  cols: number;
+  rows: number;
+  prompt?: string;
+}
+export interface SessionStopRequest {
+  cardId: CardId;
+}
+export interface SessionWriteRequest {
+  cardId: CardId;
+  /** base64 bytes */
+  data: string;
+}
+export interface SessionResizeRequest {
+  cardId: CardId;
+  cols: number;
+  rows: number;
+}
+export interface SessionMetadataRequest {
+  cardId: CardId;
+}
+export interface SessionHistoryRequest {
+  cardId: CardId;
+}
+export interface TerminalDetachRequest {
+  attachmentId: string;
+}
+export interface TerminalAckRequest {
+  attachmentId: string;
+  seq: number;
+}
+export interface DirectoryInspectRequest {
+  path: string;
+}
+export interface WorktreeListRequest {
+  repoPath?: string;
+  cardId?: CardId;
+  includeRemoved?: boolean;
+}
+export interface WorktreeStatusRequest {
+  worktreeId: WorktreeId;
+}
+export interface WorktreeCreateRequest {
+  cardId: CardId;
+  directoryId: DirectoryId;
+}
+export interface WorktreeRemoveRequest {
+  worktreeId: WorktreeId;
+  confirmation?: WorktreeRemoveConfirmation;
+}
+export interface CostsTotalsRequest {
+  scope: CostScope;
+}
+export interface SettingsUpdateRequest {
+  patch: SettingsPatch;
+}
+
+// ---- Events (events.md sections 3 and 4) ----
+
+export type MachineEventType =
+  | 'launched'
+  | 'sessionStarted'
+  | 'promptSubmitted'
+  | 'toolStarted'
+  | 'toolSucceeded'
+  | 'toolFailed'
+  | 'toolBatchFinished'
+  | 'permissionRequested'
+  | 'permissionDenied'
+  | 'turnStopped'
+  | 'turnFailed'
+  | 'idlePrompt'
+  | 'quotaAutoResumed'
+  | 'sessionEnded'
+  | 'otherHook'
+  | 'statusLine'
+  | 'transcriptRejected'
+  | 'transcriptInterrupted'
+  | 'terminalBusy'
+  | 'terminalQuiet'
+  | 'stopRequested'
+  | 'processExited'
+  | 'processLost'
+  | 'timerFired'
+  | 'transcriptActivity';
+
+export interface CardStatusEvent {
+  seq: number;
+  cardId: CardId;
+  sessionId: SessionId;
+  launchId: LaunchId;
+  previousState: SessionState;
+  status: SessionStatus;
+  cause: {
+    event: MachineEventType;
+    source: 'hook' | 'statusLine' | 'transcript' | 'terminal' | 'process' | 'timer' | 'app';
+  };
+  at: EpochMs;
+}
+export interface CardNoticesEvent {
+  seq: number;
+  cardId: CardId;
+  notices: CardNotice[];
+  at: EpochMs;
+}
+export interface SessionMetadataEvent {
+  seq: number;
+  metadata: SessionMetadata;
+}
+export interface SessionExitedEvent {
+  seq: number;
+  cardId: CardId;
+  sessionId: SessionId;
+  launchId: LaunchId;
+  outcome: 'ended' | 'failed';
+  exit: ExitSummary;
+  resumable: boolean;
+  restartable: boolean;
+}
+export interface NotificationEvent {
+  seq: number;
+  cardId: CardId;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  shownBySystem: boolean;
+  at: EpochMs;
+}
+export interface FocusCardEvent {
+  seq: number;
+  cardId: CardId;
+  reason: 'notificationActivated';
+  at: EpochMs;
+}
+export interface DataChange {
+  entity: DataEntity;
+  ids: string[];
+  op: 'upsert' | 'delete';
+}
+export interface DataChangedEvent {
+  seq: number;
+  changes: DataChange[];
+}
+export interface QuitRequestedEvent {
+  seq: number;
+  liveSessionCount: number;
+  cardIds: CardId[];
+}
+
+/** Event name (`sy:` prefix) to payload. */
+export interface CoreEventMap {
+  'sy:card-status': CardStatusEvent;
+  'sy:card-notices': CardNoticesEvent;
+  'sy:session-metadata': SessionMetadataEvent;
+  'sy:session-exited': SessionExitedEvent;
+  'sy:notification': NotificationEvent;
+  'sy:focus-card': FocusCardEvent;
+  'sy:data-changed': DataChangedEvent;
+  'sy:quit-requested': QuitRequestedEvent;
+}
+export type CoreEventName = keyof CoreEventMap;
+
+export type DetachReason = 'replaced' | 'requested' | 'sessionGone';
+export type TerminalFrame =
+  | { kind: 'snapshot'; seq: number; cols: number; rows: number; data: string }
+  | { kind: 'output'; seq: number; data: string }
+  | { kind: 'resized'; seq: number; cols: number; rows: number }
+  | { kind: 'exited'; seq: number; exit: ExitSummary }
+  | { kind: 'detached'; seq: number; reason: DetachReason };
