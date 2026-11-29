@@ -1,0 +1,1183 @@
+/**
+ * Contract fixtures, UI side (docs/contracts/README.md section 5).
+ *
+ * `fixtures/contract/**` holds literal wire JSON written from the contract text. This file checks
+ * every case against the TypeScript types of `types.ts`:
+ *
+ *  - Compile time: each schema below is declared as `Schema<T>` for a type of `types.ts`. The shape
+ *    helpers are exhaustive and exact, so `tsc` fails when a field, a union member or an enum value
+ *    of `types.ts` has no schema entry, or when the schema names one `types.ts` does not have.
+ *  - Run time: the schemas are strict (no missing field, no unknown field, no wrong type), so a
+ *    fixture that the types cannot represent fails the test.
+ *  - Coverage: every union member and enum value must have a fixture, and every fixture file must
+ *    belong to a known type. A missing fixture fails a test.
+ *
+ * Where `types.ts` disagrees with the contract, the schema is written against the contract (a local
+ * `Contract*` type), and a separate `it.fails` test records the disagreement (see the end of file).
+ */
+import { describe, expect, it } from 'vitest';
+import typesSource from './types.ts?raw';
+import { MockCore, seedDemo } from './mock';
+import type * as T from './types';
+
+// ---- a tiny exact schema language ----
+
+interface Schema<V> {
+  readonly check: (value: unknown, path: string) => string[];
+  // Invariant phantom members: Schema<A> is assignable to Schema<B> only when A and B are equal.
+  readonly _in?: (value: V) => void;
+  readonly _out?: () => V;
+}
+/** What the registry and the runner need: a schema with its type erased. */
+interface Checker {
+  readonly check: (value: unknown, path: string) => string[];
+}
+interface EnumInfo extends Checker {
+  readonly values: readonly string[];
+}
+interface UnionInfo extends Checker {
+  readonly kinds: readonly string[];
+  readonly variants: Readonly<Record<string, Checker>>;
+}
+interface Optional<V> {
+  readonly optional: Schema<V>;
+}
+type Shape<O> = {
+  [K in keyof O]-?: Pick<O, K> extends Required<Pick<O, K>>
+    ? Schema<O[K]>
+    : Optional<Exclude<O[K], undefined>>;
+};
+type Variant<U extends { kind: string }, K extends U['kind']> = Extract<U, { kind: K }>;
+
+interface EnumSchema<V extends string> extends Schema<V> {
+  readonly values: readonly V[];
+}
+interface UnionSchema<U extends { kind: string }> extends Schema<U> {
+  readonly kinds: readonly U['kind'][];
+  readonly variants: Readonly<Record<string, Checker>>;
+}
+
+/** Ids are lowercase UUIDs on the wire (commands.md section 1); relaxed for the mock core. */
+let strictIds = true;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+function make<V>(check: (value: unknown, path: string) => string[]): Schema<V> {
+  return { check };
+}
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+function show(value: unknown): string {
+  return JSON.stringify(value) ?? String(value);
+}
+
+const str = make<string>((v, p) =>
+  typeof v === 'string' ? [] : [`${p}: expected string, got ${show(v)}`],
+);
+const bool = make<boolean>((v, p) =>
+  typeof v === 'boolean' ? [] : [`${p}: expected boolean, got ${show(v)}`],
+);
+/** A JSON number that Rust may hold as f64 (money, percentages): any finite number. */
+const num = make<number>((v, p) =>
+  typeof v === 'number' && Number.isFinite(v) ? [] : [`${p}: expected number, got ${show(v)}`],
+);
+/** A JSON integer (counts, positions, epoch milliseconds, sequence numbers). */
+const int = make<number>((v, p) =>
+  typeof v === 'number' && Number.isInteger(v) ? [] : [`${p}: expected integer, got ${show(v)}`],
+);
+const id = make<string>((v, p) => {
+  if (typeof v !== 'string') return [`${p}: expected id string, got ${show(v)}`];
+  if (strictIds) return UUID.test(v) ? [] : [`${p}: expected a lowercase UUID, got ${show(v)}`];
+  return v.length > 0 ? [] : [`${p}: empty id`];
+});
+const viewId = make<string>((v, p) =>
+  typeof v === 'string' && v.startsWith('builtin:') ? [] : id.check(v, p),
+);
+const color = make<string>((v, p) =>
+  typeof v === 'string' && /^#[0-9a-f]{6}$/.test(v)
+    ? []
+    : [`${p}: expected #rrggbb lowercase, got ${show(v)}`],
+);
+const base64 = make<string>((v, p) => {
+  if (typeof v !== 'string' || !BASE64.test(v))
+    return [`${p}: expected padded base64, got ${show(v)}`];
+  return [];
+});
+const hexToken = make<string>((v, p) =>
+  typeof v === 'string' && /^[0-9a-f]{32}$/.test(v)
+    ? []
+    : [`${p}: expected 128 bit lowercase hex, got ${show(v)}`],
+);
+
+function lit<L extends string>(expected: L): Schema<L> {
+  return make<L>((v, p) =>
+    v === expected ? [] : [`${p}: expected ${show(expected)}, got ${show(v)}`],
+  );
+}
+function nullable<V>(inner: Schema<V>): Schema<V | null> {
+  return make<V | null>((v, p) => (v === null ? [] : inner.check(v, p)));
+}
+function arr<V>(inner: Schema<V>): Schema<V[]> {
+  return make<V[]>((v, p) =>
+    Array.isArray(v)
+      ? v.flatMap((item, i) => inner.check(item, `${p}[${i}]`))
+      : [`${p}: expected array, got ${show(v)}`],
+  );
+}
+function opt<V>(schema: Schema<V>): Optional<V> {
+  return { optional: schema };
+}
+/** Every member of `V` must be a key, and no other key is allowed. */
+function enumOf<V extends string>(members: Record<V, true>): EnumSchema<V> {
+  const values = Object.keys(members) as V[];
+  return {
+    values,
+    check: (v, p) =>
+      typeof v === 'string' && (values as string[]).includes(v)
+        ? []
+        : [`${p}: ${show(v)} is not one of ${values.join(', ')}`],
+  };
+}
+/** An exact object: every required key present, optional keys may be absent, nothing else. */
+function obj<O extends object>(shape: Shape<O>): Schema<O> {
+  const entries = Object.entries(shape as Record<string, Schema<unknown> | Optional<unknown>>);
+  return make<O>((v, p) => {
+    if (!isRecord(v)) return [`${p}: expected object, got ${show(v)}`];
+    const errors: string[] = [];
+    for (const [key, field] of entries) {
+      const present = Object.prototype.hasOwnProperty.call(v, key);
+      if ('optional' in field) {
+        if (present) errors.push(...field.optional.check(v[key], `${p}.${key}`));
+      } else if (!present) {
+        errors.push(`${p}.${key}: missing`);
+      } else {
+        errors.push(...field.check(v[key], `${p}.${key}`));
+      }
+    }
+    for (const key of Object.keys(v)) {
+      if (!entries.some(([k]) => k === key)) errors.push(`${p}.${key}: unknown field`);
+    }
+    return errors;
+  });
+}
+/** A union tagged by `kind`; one entry per member, so a member missing from `types.ts` or here fails tsc. */
+function union<U extends { kind: string }>(variants: {
+  [K in U['kind']]: Schema<Variant<U, K>>;
+}): UnionSchema<U> {
+  const table = variants as Record<string, Checker>;
+  return {
+    kinds: Object.keys(table) as U['kind'][],
+    variants: table,
+    check: (v, p) => {
+      if (!isRecord(v)) return [`${p}: expected object, got ${show(v)}`];
+      const variant = typeof v.kind === 'string' ? table[v.kind] : undefined;
+      return variant
+        ? variant.check(v, p)
+        : [`${p}.kind: ${show(v.kind)} is not a declared member`];
+    },
+  };
+}
+
+// ---- enums (one `true` per member of the union in types.ts) ----
+
+const sessionState = enumOf<T.SessionState>({
+  draft: true,
+  starting: true,
+  running: true,
+  needsPermission: true,
+  waitingForMe: true,
+  stuck: true,
+  failed: true,
+  ended: true,
+});
+const agentKind = enumOf<T.AgentKind>({ claudeCode: true, generic: true });
+const permissionMode = enumOf<T.PermissionMode>({
+  default: true,
+  acceptEdits: true,
+  auto: true,
+  bypassPermissions: true,
+  dontAsk: true,
+  plan: true,
+});
+const notificationKind = enumOf<T.NotificationKind>({
+  needsPermission: true,
+  waitingForMe: true,
+  stuck: true,
+  failed: true,
+  answerPrompt: true,
+});
+const stopRequester = enumOf<T.StopRequester>({ user: true, appQuit: true });
+const signalMode = enumOf<T.SignalMode>({ hooks: true, activity: true });
+/** The contract lists two codes `types.ts` lacks (see the end of file). */
+type ContractErrorCode = T.ErrorCode | 'branchNotFound' | 'worktreePathOccupied';
+const errorCode = enumOf<ContractErrorCode>({
+  notFound: true,
+  invalidArgument: true,
+  invalidState: true,
+  confirmationRequired: true,
+  sessionActive: true,
+  sessionNotLive: true,
+  notResumable: true,
+  agentUnavailable: true,
+  spawnFailed: true,
+  directoryNotFound: true,
+  notAGitRepository: true,
+  gitFailed: true,
+  branchExists: true,
+  branchNotFound: true,
+  worktreePathOccupied: true,
+  worktreeInUse: true,
+  columnNotEmpty: true,
+  promptTooLong: true,
+  storage: true,
+  internal: true,
+});
+const confirmationKind = enumOf<T.ConfirmationKind>({
+  deleteCardWithSession: true,
+  removeWorktree: true,
+  removeDirtyWorktree: true,
+  quitWithLiveSessions: true,
+});
+const directoryMode = enumOf<T.DirectoryMode>({ inPlace: true, newWorktree: true });
+const directoryRole = enumOf<'primary' | 'additional'>({ primary: true, additional: true });
+const viewDisplay = enumOf<T.ViewDisplay>({ list: true, boardByState: true });
+const dataEntity = enumOf<T.DataEntity>({
+  board: true,
+  column: true,
+  card: true,
+  tag: true,
+  view: true,
+  settings: true,
+  worktree: true,
+});
+const machineEventType = enumOf<T.MachineEventType>({
+  launched: true,
+  sessionStarted: true,
+  promptSubmitted: true,
+  toolStarted: true,
+  toolSucceeded: true,
+  toolFailed: true,
+  toolBatchFinished: true,
+  permissionRequested: true,
+  permissionDenied: true,
+  turnStopped: true,
+  turnFailed: true,
+  idlePrompt: true,
+  quotaAutoResumed: true,
+  sessionEnded: true,
+  otherHook: true,
+  statusLine: true,
+  transcriptRejected: true,
+  transcriptInterrupted: true,
+  terminalBusy: true,
+  terminalQuiet: true,
+  stopRequested: true,
+  processExited: true,
+  processLost: true,
+  timerFired: true,
+  transcriptActivity: true,
+});
+const tokenSource = enumOf<T.TokenCounts['source']>({
+  costState: true,
+  transcript: true,
+  costStatePlusTranscript: true,
+});
+const costSource = enumOf<T.CostEstimate['source']>({ statusLine: true, costState: true });
+const evidenceKind = enumOf<NonNullable<T.SessionRecord['cliSessionConfirmedBy']>>({
+  sessionStart: true,
+  hook: true,
+  statusLine: true,
+  transcript: true,
+});
+const launchRecordKind = enumOf<T.LaunchRecord['kind']>({ fresh: true, resume: true });
+const tagMode = enumOf<NonNullable<T.CardFilter['tagMode']>>({ any: true, all: true });
+const worktreeConfirmationKind = enumOf<T.WorktreeRemoveConfirmation['kind']>({
+  removeWorktree: true,
+  removeDirtyWorktree: true,
+});
+const causeSource = enumOf<T.CardStatusEvent['cause']['source']>({
+  hook: true,
+  statusLine: true,
+  transcript: true,
+  terminal: true,
+  process: true,
+  timer: true,
+  app: true,
+});
+const exitOutcome = enumOf<T.SessionExitedEvent['outcome']>({ ended: true, failed: true });
+const dataChangeOp = enumOf<T.DataChange['op']>({ upsert: true, delete: true });
+const focusReason = enumOf<T.FocusCardEvent['reason']>({ notificationActivated: true });
+const detachReason = enumOf<T.DetachReason>({ replaced: true, requested: true, sessionGone: true });
+
+// ---- unions ----
+
+const stuckReason = union<T.StuckReason>({
+  silence: obj<Variant<T.StuckReason, 'silence'>>({ kind: lit('silence'), since: nullable(int) }),
+  toolTimeout: obj<Variant<T.StuckReason, 'toolTimeout'>>({
+    kind: lit('toolTimeout'),
+    toolName: nullable(str),
+    since: int,
+  }),
+  repeatedToolFailures: obj<Variant<T.StuckReason, 'repeatedToolFailures'>>({
+    kind: lit('repeatedToolFailures'),
+    count: int,
+  }),
+  rateLimit: obj<Variant<T.StuckReason, 'rateLimit'>>({ kind: lit('rateLimit') }),
+});
+const cardNotice = union<T.CardNotice>({
+  answerPromptInTerminal: obj<Variant<T.CardNotice, 'answerPromptInTerminal'>>({
+    kind: lit('answerPromptInTerminal'),
+  }),
+  degradedMode: obj<Variant<T.CardNotice, 'degradedMode'>>({ kind: lit('degradedMode') }),
+  permissionDenied: obj<Variant<T.CardNotice, 'permissionDenied'>>({
+    kind: lit('permissionDenied'),
+    toolName: str,
+    reason: nullable(str),
+    at: int,
+  }),
+  turnError: obj<Variant<T.CardNotice, 'turnError'>>({
+    kind: lit('turnError'),
+    error: str,
+    at: int,
+  }),
+  sharedWorkingDirectory: obj<Variant<T.CardNotice, 'sharedWorkingDirectory'>>({
+    kind: lit('sharedWorkingDirectory'),
+    path: str,
+    otherCardIds: arr(id),
+  }),
+  cliVersionUntested: obj<Variant<T.CardNotice, 'cliVersionUntested'>>({
+    kind: lit('cliVersionUntested'),
+    found: str,
+    testedRange: str,
+  }),
+  transcriptUnavailable: obj<Variant<T.CardNotice, 'transcriptUnavailable'>>({
+    kind: lit('transcriptUnavailable'),
+  }),
+});
+const errorDetails = union<T.ErrorDetails>({
+  validation: obj<Variant<T.ErrorDetails, 'validation'>>({
+    kind: lit('validation'),
+    field: str,
+    reason: str,
+  }),
+  confirmation: obj<Variant<T.ErrorDetails, 'confirmation'>>({
+    kind: lit('confirmation'),
+    confirmation: confirmationKind,
+    liveSessionCount: nullable(int),
+    cardIds: nullable(arr(id)),
+    changedFiles: nullable(int),
+    worktreePath: nullable(str),
+    token: nullable(hexToken),
+  }),
+  git: obj<Variant<T.ErrorDetails, 'git'>>({
+    kind: lit('git'),
+    exitCode: nullable(int),
+    stderrFirstLine: str,
+  }),
+  limit: obj<Variant<T.ErrorDetails, 'limit'>>({ kind: lit('limit'), limit: int, actual: int }),
+});
+const costScope = union<T.CostScope>({
+  board: obj<Variant<T.CostScope, 'board'>>({ kind: lit('board'), boardId: id }),
+  view: obj<Variant<T.CostScope, 'view'>>({ kind: lit('view'), viewId }),
+});
+
+// ---- structs ----
+
+type ContractCoreError = Omit<T.CoreError, 'code'> & { code: ContractErrorCode };
+const coreError = obj<ContractCoreError>({
+  code: errorCode,
+  message: str,
+  details: nullable(errorDetails),
+});
+const toolInFlight = obj<NonNullable<T.SessionStatus['toolInFlight']>>({
+  toolName: nullable(str),
+  since: int,
+});
+const exitSummary = obj<T.ExitSummary>({
+  code: nullable(int),
+  signal: nullable(int),
+  stopRequestedBy: nullable(stopRequester),
+  sessionEndReason: nullable(str),
+  at: int,
+});
+const sessionStatus = obj<T.SessionStatus>({
+  state: sessionState,
+  since: int,
+  toolInFlight: nullable(toolInFlight),
+  stuckReason: nullable(stuckReason),
+  mode: signalMode,
+  lastSignalAt: nullable(int),
+  stopRequestedBy: nullable(stopRequester),
+  exit: nullable(exitSummary),
+});
+const board = obj<T.Board>({
+  id,
+  name: str,
+  position: int,
+  archivedAt: nullable(int),
+  createdAt: int,
+  updatedAt: int,
+  cardCount: int,
+});
+const column = obj<T.Column>({
+  id,
+  boardId: id,
+  name: str,
+  position: int,
+  archivedAt: nullable(int),
+  cardCount: int,
+});
+const tag = obj<T.Tag>({ id, name: str, color });
+const modelInfo = obj<T.ModelInfo>({ id: str, displayName: nullable(str) });
+const cardSummaryShape = {
+  id,
+  boardId: id,
+  columnId: id,
+  position: int,
+  title: str,
+  color: nullable(color),
+  tagIds: arr(id),
+  agent: agentKind,
+  model: nullable(str),
+  resolvedModel: nullable(modelInfo),
+  status: sessionStatus,
+  notices: arr(cardNotice),
+  sessionStartedAt: nullable(int),
+  primaryPath: nullable(str),
+  repositoryPaths: arr(str),
+  costUsd: nullable(num),
+  hasSession: bool,
+  resumable: bool,
+  restartable: bool,
+  liveSeq: int,
+  archivedAt: nullable(int),
+  updatedAt: int,
+};
+const cardSummary = obj<T.CardSummary>(cardSummaryShape);
+const worktreeInfo = obj<T.WorktreeInfo>({
+  id,
+  repoPath: str,
+  path: str,
+  branch: str,
+  baseRef: str,
+  createdByCardId: nullable(id),
+  createdAt: int,
+  removedAt: nullable(int),
+  exists: bool,
+});
+const cardDirectory = obj<T.CardDirectory>({
+  id,
+  role: directoryRole,
+  position: int,
+  path: str,
+  mode: directoryMode,
+  branchName: nullable(str),
+  baseRef: nullable(str),
+  worktree: nullable(worktreeInfo),
+  effectivePath: str,
+});
+const cardDirectoryInput = obj<T.CardDirectoryInput>({
+  role: directoryRole,
+  path: str,
+  mode: directoryMode,
+  branchName: opt(str),
+  baseRef: opt(str),
+});
+const cardDetail = obj<T.CardDetail>({
+  ...cardSummaryShape,
+  draftPrompt: str,
+  permissionMode: nullable(permissionMode),
+  genericCommand: nullable(arr(str)),
+  directories: arr(cardDirectory),
+  createdAt: int,
+});
+const worktreeStatus = obj<T.WorktreeStatus>({
+  worktreeId: id,
+  exists: bool,
+  dirty: bool,
+  changedFiles: int,
+  branch: nullable(str),
+});
+const tokenCounts = obj<T.TokenCounts>({
+  input: int,
+  output: int,
+  cacheRead: int,
+  cacheCreation: int,
+  thinking: nullable(int),
+  source: tokenSource,
+});
+const costEstimate = obj<T.CostEstimate>({
+  usd: num,
+  source: costSource,
+  final: bool,
+  incomplete: bool,
+});
+const contextUsage = obj<NonNullable<T.SessionMetadata['context']>>({
+  windowSize: nullable(int),
+  usedPercentage: nullable(num),
+});
+const rateLimitUsage = obj<NonNullable<T.SessionMetadata['rateLimits']>>({
+  fiveHourUsedPercentage: nullable(num),
+  sevenDayUsedPercentage: nullable(num),
+});
+const sessionMetadata = obj<T.SessionMetadata>({
+  cardId: id,
+  sessionId: id,
+  model: nullable(modelInfo),
+  startedAt: nullable(int),
+  activeDurationMs: int,
+  cost: nullable(costEstimate),
+  tokens: nullable(tokenCounts),
+  context: nullable(contextUsage),
+  rateLimits: nullable(rateLimitUsage),
+  cliVersion: nullable(str),
+  observedPermissionMode: nullable(permissionMode),
+  updatedAt: int,
+});
+const launchRecord = obj<T.LaunchRecord>({
+  id,
+  kind: launchRecordKind,
+  spawnedAt: int,
+  sessionStartAt: nullable(int),
+  exitedAt: nullable(int),
+  exit: nullable(exitSummary),
+  degraded: bool,
+  cliVersion: nullable(str),
+});
+const sessionRecord = obj<T.SessionRecord>({
+  id,
+  cardId: id,
+  agent: agentKind,
+  cliSessionId: nullable(str),
+  cliSessionConfirmedBy: nullable(evidenceKind),
+  createdAt: int,
+  endedAt: nullable(int),
+  launches: arr(launchRecord),
+});
+const cardFilter = obj<T.CardFilter>({
+  text: opt(str),
+  tagIds: opt(arr(id)),
+  tagMode: opt(tagMode),
+  states: opt(arr(sessionState)),
+  models: opt(arr(str)),
+  repositories: opt(arr(str)),
+  boardIds: opt(arr(id)),
+  endedWithinMs: opt(int),
+  includeArchived: opt(bool),
+});
+const view = obj<T.View>({
+  id: viewId,
+  name: str,
+  builtIn: bool,
+  filter: cardFilter,
+  display: viewDisplay,
+  position: int,
+  count: int,
+  highlight: bool,
+});
+const adapterCapabilities = obj<T.AdapterCapabilities>({
+  hooks: bool,
+  resume: bool,
+  modelSelection: bool,
+  permissionModes: bool,
+  additionalDirs: bool,
+  initialPrompt: bool,
+  cost: bool,
+  transcript: bool,
+});
+const agentInfo = obj<T.AgentInfo>({
+  kind: agentKind,
+  displayName: str,
+  available: bool,
+  programPath: nullable(str),
+  version: nullable(str),
+  versionTested: bool,
+  testedRange: nullable(str),
+  capabilities: adapterCapabilities,
+});
+const notificationSwitches = obj<Record<T.NotificationKind, boolean>>({
+  needsPermission: bool,
+  waitingForMe: bool,
+  stuck: bool,
+  failed: bool,
+  answerPrompt: bool,
+});
+const notificationSwitchesPatch = obj<Partial<Record<T.NotificationKind, boolean>>>({
+  needsPermission: opt(bool),
+  waitingForMe: opt(bool),
+  stuck: opt(bool),
+  failed: opt(bool),
+  answerPrompt: opt(bool),
+});
+const settings = obj<T.Settings>({
+  stuckSilenceMinutes: int,
+  toolTimeoutMinutes: int,
+  toolFailureThreshold: int,
+  startupNoticeSeconds: int,
+  degradedAfterSeconds: int,
+  notifications: notificationSwitches,
+  defaultAgent: agentKind,
+  defaultModel: nullable(str),
+  defaultPermissionMode: nullable(permissionMode),
+  claudePath: nullable(str),
+});
+const costTotal = obj<T.CostTotal>({
+  usd: num,
+  cardCount: int,
+  cardsWithCost: int,
+  incomplete: bool,
+});
+const settingsPatch = obj<T.SettingsPatch>({
+  stuckSilenceMinutes: opt(int),
+  toolTimeoutMinutes: opt(int),
+  toolFailureThreshold: opt(int),
+  startupNoticeSeconds: opt(int),
+  degradedAfterSeconds: opt(int),
+  notifications: opt(notificationSwitchesPatch),
+  defaultAgent: opt(agentKind),
+  defaultModel: opt(nullable(str)),
+  defaultPermissionMode: opt(nullable(permissionMode)),
+  claudePath: opt(nullable(str)),
+});
+const cardPatch = obj<T.CardPatch>({
+  title: opt(str),
+  draftPrompt: opt(str),
+  agent: opt(agentKind),
+  genericCommand: opt(nullable(arr(str))),
+  model: opt(nullable(str)),
+  permissionMode: opt(nullable(permissionMode)),
+});
+const appSnapshot = obj<T.AppSnapshot>({
+  seq: int,
+  boards: arr(board),
+  views: arr(view),
+  tags: arr(tag),
+  settings,
+  agents: arr(agentInfo),
+});
+const boardView = obj<T.BoardView>({
+  seq: int,
+  board,
+  columns: arr(column),
+  cards: arr(cardSummary),
+});
+const sessionStartResult = obj<T.SessionStartResult>({
+  sessionId: id,
+  launchId: id,
+  status: sessionStatus,
+  warnings: arr(cardNotice),
+});
+const terminalAttachResult = obj<T.TerminalAttachResult>({ attachmentId: id, launchId: id });
+const directoryInfo = obj<T.DirectoryInfo>({
+  path: str,
+  exists: bool,
+  isDirectory: bool,
+  gitRoot: nullable(str),
+  currentBranch: nullable(str),
+  isWorktree: bool,
+});
+const worktreeRemoveConfirmation = obj<T.WorktreeRemoveConfirmation>({
+  kind: worktreeConfirmationKind,
+  token: hexToken,
+});
+
+// ---- events and terminal frames ----
+
+const statusCause = obj<T.CardStatusEvent['cause']>({
+  event: machineEventType,
+  source: causeSource,
+});
+const cardStatusEvent = obj<T.CardStatusEvent>({
+  seq: int,
+  cardId: id,
+  sessionId: id,
+  launchId: id,
+  previousState: sessionState,
+  status: sessionStatus,
+  cause: statusCause,
+  at: int,
+});
+const cardNoticesEvent = obj<T.CardNoticesEvent>({
+  seq: int,
+  cardId: id,
+  notices: arr(cardNotice),
+  at: int,
+});
+const sessionMetadataEvent = obj<T.SessionMetadataEvent>({ seq: int, metadata: sessionMetadata });
+const sessionExitedEvent = obj<T.SessionExitedEvent>({
+  seq: int,
+  cardId: id,
+  sessionId: id,
+  launchId: id,
+  outcome: exitOutcome,
+  exit: exitSummary,
+  resumable: bool,
+  restartable: bool,
+});
+const notificationEvent = obj<T.NotificationEvent>({
+  seq: int,
+  cardId: id,
+  kind: notificationKind,
+  title: str,
+  body: str,
+  shownBySystem: bool,
+  at: int,
+});
+const focusCardEvent = obj<T.FocusCardEvent>({
+  seq: int,
+  cardId: id,
+  reason: focusReason,
+  at: int,
+});
+const dataChange = obj<T.DataChange>({ entity: dataEntity, ids: arr(str), op: dataChangeOp });
+const dataChangedEvent = obj<T.DataChangedEvent>({ seq: int, changes: arr(dataChange) });
+const quitRequestedEvent = obj<T.QuitRequestedEvent>({
+  seq: int,
+  liveSessionCount: int,
+  cardIds: arr(id),
+});
+const terminalFrame = union<T.TerminalFrame>({
+  snapshot: obj<Variant<T.TerminalFrame, 'snapshot'>>({
+    kind: lit('snapshot'),
+    seq: int,
+    cols: int,
+    rows: int,
+    data: base64,
+  }),
+  output: obj<Variant<T.TerminalFrame, 'output'>>({ kind: lit('output'), seq: int, data: base64 }),
+  resized: obj<Variant<T.TerminalFrame, 'resized'>>({
+    kind: lit('resized'),
+    seq: int,
+    cols: int,
+    rows: int,
+  }),
+  exited: obj<Variant<T.TerminalFrame, 'exited'>>({
+    kind: lit('exited'),
+    seq: int,
+    exit: exitSummary,
+  }),
+  detached: obj<Variant<T.TerminalFrame, 'detached'>>({
+    kind: lit('detached'),
+    seq: int,
+    reason: detachReason,
+  }),
+});
+
+// ---- requests (one per command with input, commands.md section 4) ----
+
+type ContractWorktreeCreateRequest = T.WorktreeCreateRequest & { recreateBranch?: boolean };
+const requests = {
+  AppQuitRequest: obj<T.AppQuitRequest>({ confirmed: bool }),
+  DialogPickDirectoryRequest: obj<T.DialogPickDirectoryRequest>({ title: opt(str) }),
+  BoardsListRequest: obj<T.BoardsListRequest>({ includeArchived: opt(bool) }),
+  BoardGetRequest: obj<T.BoardGetRequest>({ boardId: id }),
+  BoardCreateRequest: obj<T.BoardCreateRequest>({ name: str }),
+  BoardRenameRequest: obj<T.BoardRenameRequest>({ boardId: id, name: str }),
+  BoardReorderRequest: obj<T.BoardReorderRequest>({ boardId: id, toIndex: int }),
+  BoardArchiveRequest: obj<T.BoardArchiveRequest>({ boardId: id }),
+  BoardUnarchiveRequest: obj<T.BoardUnarchiveRequest>({ boardId: id }),
+  ColumnCreateRequest: obj<T.ColumnCreateRequest>({ boardId: id, name: str, toIndex: opt(int) }),
+  ColumnRenameRequest: obj<T.ColumnRenameRequest>({ columnId: id, name: str }),
+  ColumnReorderRequest: obj<T.ColumnReorderRequest>({ columnId: id, toIndex: int }),
+  ColumnArchiveRequest: obj<T.ColumnArchiveRequest>({ columnId: id }),
+  ColumnUnarchiveRequest: obj<T.ColumnUnarchiveRequest>({ columnId: id }),
+  CardGetRequest: obj<T.CardGetRequest>({ cardId: id }),
+  CardCreateRequest: obj<T.CardCreateRequest>({
+    boardId: id,
+    columnId: id,
+    title: str,
+    model: nullable(str),
+    permissionMode: nullable(permissionMode),
+    toIndex: opt(int),
+    draftPrompt: opt(str),
+    agent: opt(agentKind),
+    genericCommand: opt(arr(str)),
+    color: opt(color),
+    tagIds: opt(arr(id)),
+    directories: opt(arr(cardDirectoryInput)),
+  }),
+  CardUpdateRequest: obj<T.CardUpdateRequest>({ cardId: id, patch: cardPatch }),
+  CardSetDirectoriesRequest: obj<T.CardSetDirectoriesRequest>({
+    cardId: id,
+    directories: arr(cardDirectoryInput),
+  }),
+  CardMoveRequest: obj<T.CardMoveRequest>({
+    cardId: id,
+    toBoardId: id,
+    toColumnId: id,
+    toIndex: int,
+  }),
+  CardArchiveRequest: obj<T.CardArchiveRequest>({ cardId: id }),
+  CardUnarchiveRequest: obj<T.CardUnarchiveRequest>({ cardId: id, toColumnId: opt(id) }),
+  CardDeleteRequest: obj<T.CardDeleteRequest>({ cardId: id, confirmed: bool }),
+  CardSetTagsRequest: obj<T.CardSetTagsRequest>({ cardId: id, tagIds: arr(id) }),
+  CardSetColorRequest: obj<T.CardSetColorRequest>({ cardId: id, color: nullable(color) }),
+  CardsSearchRequest: obj<T.CardsSearchRequest>({ filter: cardFilter }),
+  TagCreateRequest: obj<T.TagCreateRequest>({ name: str, color }),
+  TagUpdateRequest: obj<T.TagUpdateRequest>({ tagId: id, name: opt(str), color: opt(color) }),
+  TagDeleteRequest: obj<T.TagDeleteRequest>({ tagId: id }),
+  ViewCardsRequest: obj<T.ViewCardsRequest>({ viewId }),
+  ViewCreateRequest: obj<T.ViewCreateRequest>({
+    name: str,
+    filter: cardFilter,
+    display: viewDisplay,
+  }),
+  ViewUpdateRequest: obj<T.ViewUpdateRequest>({
+    viewId,
+    name: opt(str),
+    filter: opt(cardFilter),
+    display: opt(viewDisplay),
+  }),
+  ViewReorderRequest: obj<T.ViewReorderRequest>({ viewId, toIndex: int }),
+  ViewDeleteRequest: obj<T.ViewDeleteRequest>({ viewId }),
+  SessionStartRequest: obj<T.SessionStartRequest>({ cardId: id, cols: int, rows: int }),
+  SessionResumeRequest: obj<T.SessionResumeRequest>({
+    cardId: id,
+    cols: int,
+    rows: int,
+    prompt: opt(str),
+  }),
+  SessionStopRequest: obj<T.SessionStopRequest>({ cardId: id }),
+  SessionWriteRequest: obj<T.SessionWriteRequest>({ cardId: id, data: base64 }),
+  SessionResizeRequest: obj<T.SessionResizeRequest>({ cardId: id, cols: int, rows: int }),
+  SessionMetadataRequest: obj<T.SessionMetadataRequest>({ cardId: id }),
+  SessionHistoryRequest: obj<T.SessionHistoryRequest>({ cardId: id }),
+  TerminalAttachRequest: obj<T.TerminalAttachRequest>({ cardId: id, cols: int, rows: int }),
+  TerminalDetachRequest: obj<T.TerminalDetachRequest>({ attachmentId: id }),
+  TerminalAckRequest: obj<T.TerminalAckRequest>({ attachmentId: id, seq: int }),
+  DirectoryInspectRequest: obj<T.DirectoryInspectRequest>({ path: str }),
+  WorktreeListRequest: obj<T.WorktreeListRequest>({
+    repoPath: opt(str),
+    cardId: opt(id),
+    includeRemoved: opt(bool),
+  }),
+  WorktreeStatusRequest: obj<T.WorktreeStatusRequest>({ worktreeId: id }),
+  WorktreeCreateRequest: obj<ContractWorktreeCreateRequest>({
+    cardId: id,
+    directoryId: id,
+    recreateBranch: opt(bool),
+  }),
+  WorktreeRemoveRequest: obj<T.WorktreeRemoveRequest>({
+    worktreeId: id,
+    confirmation: opt(worktreeRemoveConfirmation),
+  }),
+  CostsTotalsRequest: obj<T.CostsTotalsRequest>({ scope: costScope }),
+  SettingsUpdateRequest: obj<T.SettingsUpdateRequest>({ patch: settingsPatch }),
+};
+
+// ---- registry: fixture file stem to schema ----
+
+const enumSchemas: Record<string, EnumInfo> = {
+  SessionState: sessionState,
+  AgentKind: agentKind,
+  PermissionMode: permissionMode,
+  NotificationKind: notificationKind,
+  StopRequester: stopRequester,
+  SignalMode: signalMode,
+  ErrorCode: errorCode,
+  ConfirmationKind: confirmationKind,
+  DirectoryMode: directoryMode,
+  DirectoryRole: directoryRole,
+  ViewDisplay: viewDisplay,
+  DataEntity: dataEntity,
+  MachineEventType: machineEventType,
+  TokenSource: tokenSource,
+  CostSource: costSource,
+  EvidenceKind: evidenceKind,
+  LaunchRecordKind: launchRecordKind,
+  TagMode: tagMode,
+  WorktreeConfirmationKind: worktreeConfirmationKind,
+  CauseSource: causeSource,
+  ExitOutcome: exitOutcome,
+  DataChangeOp: dataChangeOp,
+  FocusReason: focusReason,
+  DetachReason: detachReason,
+};
+const unionSchemas: Record<string, UnionInfo> = {
+  StuckReason: stuckReason,
+  CardNotice: cardNotice,
+  ErrorDetails: errorDetails,
+  CostScope: costScope,
+  TerminalFrame: terminalFrame,
+};
+const structSchemas: Record<string, Checker> = {
+  CoreError: coreError,
+  ToolInFlight: toolInFlight,
+  ExitSummary: exitSummary,
+  SessionStatus: sessionStatus,
+  Board: board,
+  Column: column,
+  Tag: tag,
+  ModelInfo: modelInfo,
+  CardSummary: cardSummary,
+  WorktreeInfo: worktreeInfo,
+  WorktreeStatus: worktreeStatus,
+  CardDirectory: cardDirectory,
+  CardDirectoryInput: cardDirectoryInput,
+  CardDetail: cardDetail,
+  TokenCounts: tokenCounts,
+  CostEstimate: costEstimate,
+  ContextUsage: contextUsage,
+  RateLimitUsage: rateLimitUsage,
+  SessionMetadata: sessionMetadata,
+  LaunchRecord: launchRecord,
+  SessionRecord: sessionRecord,
+  CardFilter: cardFilter,
+  View: view,
+  AdapterCapabilities: adapterCapabilities,
+  AgentInfo: agentInfo,
+  NotificationSwitches: notificationSwitches,
+  NotificationSwitchesPatch: notificationSwitchesPatch,
+  Settings: settings,
+  CostTotal: costTotal,
+  SettingsPatch: settingsPatch,
+  CardPatch: cardPatch,
+  AppSnapshot: appSnapshot,
+  BoardView: boardView,
+  SessionStartResult: sessionStartResult,
+  TerminalAttachResult: terminalAttachResult,
+  DirectoryInfo: directoryInfo,
+  WorktreeRemoveConfirmation: worktreeRemoveConfirmation,
+  StatusCause: statusCause,
+  CardStatusEvent: cardStatusEvent,
+  CardNoticesEvent: cardNoticesEvent,
+  SessionMetadataEvent: sessionMetadataEvent,
+  SessionExitedEvent: sessionExitedEvent,
+  NotificationEvent: notificationEvent,
+  FocusCardEvent: focusCardEvent,
+  DataChange: dataChange,
+  DataChangedEvent: dataChangedEvent,
+  QuitRequestedEvent: quitRequestedEvent,
+  ...(requests as Record<string, Checker>),
+};
+
+/** Expected fixture file stems and the schema each is checked with. */
+const expected = new Map<string, Checker>();
+for (const [name, schema] of Object.entries(enumSchemas)) expected.set(name, schema);
+for (const [name, schema] of Object.entries(structSchemas)) expected.set(name, schema);
+for (const [name, schema] of Object.entries(unionSchemas)) {
+  for (const kind of schema.kinds)
+    expected.set(`${name}.${kind}`, schema.variants[kind] as Checker);
+}
+
+// ---- fixtures ----
+
+interface Case {
+  name: string;
+  value: unknown;
+}
+interface InvalidCase extends Case {
+  reason: string;
+}
+const fixtureModules = import.meta.glob<Case[]>('../../../fixtures/contract/*.json', {
+  eager: true,
+  import: 'default',
+});
+const invalidModules = import.meta.glob<InvalidCase[]>(
+  '../../../fixtures/contract/invalid/*.json',
+  { eager: true, import: 'default' },
+);
+const stem = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/\.json$/, '');
+const fixtures = new Map(
+  Object.entries(fixtureModules).map(([path, cases]) => [stem(path), cases]),
+);
+const invalid = new Map(Object.entries(invalidModules).map(([path, cases]) => [stem(path), cases]));
+const typeOf = (name: string): string => name.split('.')[0] ?? name;
+
+function problems(schema: Checker, value: unknown): string[] {
+  return schema.check(value, '$');
+}
+
+describe('contract fixtures: layout', () => {
+  it('finds the fixture directory', () => {
+    expect(fixtures.size).toBeGreaterThan(100);
+  });
+
+  it.each([...expected.keys()])('has a fixture file for %s', (name) => {
+    expect(fixtures.has(name), `fixtures/contract/${name}.json is missing`).toBe(true);
+  });
+
+  it('has no fixture file for an unknown type or union member', () => {
+    const unknown = [...fixtures.keys()].filter((name) => !expected.has(name));
+    expect(unknown).toEqual([]);
+  });
+
+  it.each([...fixtures.entries()])(
+    '%s is a non-empty array of uniquely named {name, value} cases',
+    (_name, cases) => {
+      expect(Array.isArray(cases)).toBe(true);
+      expect(cases.length).toBeGreaterThan(0);
+      for (const c of cases) expect(Object.keys(c).sort()).toEqual(['name', 'value']);
+      const names = cases.map((c) => c.name);
+      expect(new Set(names).size).toBe(names.length);
+    },
+  );
+
+  it('keeps the invalid cases next to a known type', () => {
+    expect(
+      [...invalid.keys()].filter(
+        (name) => !expected.has(name) && !expected.has(typeOf(name)) && !(name in unionSchemas),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('contract fixtures: every case matches the types of types.ts', () => {
+  for (const [name, cases] of fixtures) {
+    const schema = expected.get(name);
+    if (!schema) continue;
+    describe(name, () => {
+      it.each(cases)('$name', ({ value }) => {
+        expect(problems(schema, value)).toEqual([]);
+      });
+    });
+  }
+});
+
+describe('contract fixtures: invalid cases are rejected by the types', () => {
+  for (const [name, cases] of invalid) {
+    const schema = expected.get(name) ?? unionSchemas[typeOf(name)] ?? expected.get(typeOf(name));
+    it.each(cases)(`${name}: $name`, ({ value }) => {
+      expect(schema, `no schema for ${name}`).toBeDefined();
+      expect(problems(schema as Checker, value).length).toBeGreaterThan(0);
+    });
+  }
+});
+
+describe('contract fixtures: coverage of unions and enums', () => {
+  it.each(Object.entries(enumSchemas))('%s fixtures cover every member', (name, schema) => {
+    const covered = (fixtures.get(name) ?? []).map((c) => c.value);
+    expect([...new Set(covered)].sort()).toEqual([...schema.values].sort());
+  });
+
+  it.each(Object.entries(unionSchemas))('%s has a fixture for every member', (name, schema) => {
+    for (const kind of schema.kinds) {
+      const cases = fixtures.get(`${name}.${kind}`) ?? [];
+      expect(cases.length, `${name}.${kind}.json has no case`).toBeGreaterThan(0);
+      for (const c of cases) expect((c.value as { kind: string }).kind).toBe(kind);
+    }
+  });
+
+  const values = (name: string): Record<string, unknown>[] =>
+    (fixtures.get(name) ?? []).map((c) => c.value as Record<string, unknown>);
+
+  it('CoreError covers every error code and every details shape', () => {
+    const errors = values('CoreError');
+    expect(new Set(errors.map((e) => e.code))).toEqual(new Set(errorCode.values));
+    const kinds = errors.map((e) => (e.details as { kind: string } | null)?.kind).filter(Boolean);
+    expect(new Set(kinds)).toEqual(new Set(errorDetails.kinds));
+    expect(errors.some((e) => e.details === null)).toBe(true);
+    const confirmations = errors
+      .map((e) => e.details as { kind: string; confirmation?: string } | null)
+      .filter((d) => d?.kind === 'confirmation');
+    expect(confirmations.length).toBeGreaterThan(0);
+  });
+
+  it('SessionStatus covers all 8 states, every stuck reason, tool in flight and exit summaries', () => {
+    const statuses = values('SessionStatus') as unknown as T.SessionStatus[];
+    expect(new Set(statuses.map((s) => s.state))).toEqual(new Set(sessionState.values));
+    expect(new Set(statuses.map((s) => s.stuckReason?.kind).filter(Boolean))).toEqual(
+      new Set(stuckReason.kinds),
+    );
+    expect(statuses.some((s) => s.toolInFlight !== null)).toBe(true);
+    expect(statuses.some((s) => s.toolInFlight === null)).toBe(true);
+    expect(statuses.some((s) => s.exit !== null)).toBe(true);
+    expect(statuses.some((s) => s.mode === 'activity')).toBe(true);
+    for (const s of statuses) {
+      // commands.md section 3: stuckReason is non-null iff state is 'stuck'.
+      expect(s.stuckReason !== null).toBe(s.state === 'stuck');
+    }
+  });
+
+  it('CardStatusEvent causes cover every source', () => {
+    const sources = (fixtures.get('StatusCause') ?? []).map(
+      (c) => (c.value as { source: string }).source,
+    );
+    expect(new Set(sources)).toEqual(new Set(causeSource.values));
+  });
+
+  it('NotificationEvent covers every notification kind', () => {
+    expect(new Set(values('NotificationEvent').map((e) => e.kind))).toEqual(
+      new Set(notificationKind.values),
+    );
+  });
+
+  it('keeps the tri-state cases: absent, null and a value', () => {
+    const patches = values('CardPatch');
+    expect(patches.some((p) => !('model' in p))).toBe(true);
+    expect(patches.some((p) => p.model === null)).toBe(true);
+    expect(patches.some((p) => typeof p.model === 'string')).toBe(true);
+    const settingsPatches = values('SettingsPatch');
+    expect(settingsPatches.some((p) => p.defaultModel === null)).toBe(true);
+    expect(settingsPatches.some((p) => !('defaultModel' in p))).toBe(true);
+  });
+});
+
+describe('contract fixtures: the mocked core returns the same shapes', () => {
+  it('app snapshot, boards and cards of the demo seed validate', async () => {
+    strictIds = false; // the mock mints its own ids
+    try {
+      const core = new MockCore({ seed: seedDemo });
+      const snapshot = await core.appSnapshot();
+      expect(problems(appSnapshot, snapshot)).toEqual([]);
+      expect(snapshot.boards.length).toBeGreaterThan(0);
+      for (const b of snapshot.boards) {
+        const full = await core.boardGet({ boardId: b.id });
+        expect(problems(boardView, full)).toEqual([]);
+        for (const c of full.cards)
+          expect(problems(cardDetail, await core.cardGet({ cardId: c.id }))).toEqual([]);
+      }
+      expect(problems(settings, await core.settingsGet())).toEqual([]);
+      for (const v of await core.viewsList()) expect(problems(view, v)).toEqual([]);
+    } finally {
+      strictIds = true;
+    }
+  });
+});
+
+// ---- disagreements between types.ts and the contract (reported, not fixed here) ----
+//
+// Each test below states what the contract requires of types.ts. The ones in KNOWN_GAPS fail today
+// and are marked `it.fails`; once types.ts is corrected the marker fails the run, which says: delete
+// the entry. The schemas above already follow the contract (ContractErrorCode,
+// ContractWorktreeCreateRequest), so the fixture cases pass either way.
+
+const KNOWN_GAPS = new Set<string>([
+  "ErrorCode 'branchNotFound' (commands.md:68; types.ts:40-58)",
+  "ErrorCode 'worktreePathOccupied' (commands.md:69; types.ts:40-58)",
+  'WorktreeCreateRequest.recreateBranch (commands.md:526; types.ts:605-608)',
+]);
+
+function declaredIn(source: string, header: RegExp): string {
+  const start = source.search(header);
+  if (start < 0) return '';
+  const end = source.indexOf('\n}', start);
+  const semi = source.indexOf(';\n', start);
+  return source.slice(start, end > 0 ? end : semi);
+}
+
+describe('types.ts matches the contract text', () => {
+  const errorCodeBlock = declaredIn(typesSource, /export type ErrorCode =/).split(';')[0] ?? '';
+  const worktreeCreateBlock = declaredIn(typesSource, /export interface WorktreeCreateRequest/);
+
+  const checks: [string, boolean][] = [
+    ...errorCode.values
+      .filter((code) => code === 'branchNotFound' || code === 'worktreePathOccupied')
+      .map((code): [string, boolean] => [
+        `ErrorCode '${code}' (${code === 'branchNotFound' ? 'commands.md:68' : 'commands.md:69'}; types.ts:40-58)`,
+        errorCodeBlock.includes(`'${code}'`),
+      ]),
+    [
+      'WorktreeCreateRequest.recreateBranch (commands.md:526; types.ts:605-608)',
+      /recreateBranch\?:\s*boolean/.test(worktreeCreateBlock),
+    ],
+  ];
+
+  for (const [name, declared] of checks) {
+    const run = KNOWN_GAPS.has(name) ? it.fails : it;
+    run(name, () => {
+      expect(declared).toBe(true);
+    });
+  }
+});
