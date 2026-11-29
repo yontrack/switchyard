@@ -88,12 +88,12 @@ CREATE INDEX card_tags_tag ON card_tags(tag_id);
 CREATE TABLE worktrees (
   id                 TEXT PRIMARY KEY,
   repo_path          TEXT NOT NULL,             -- repository root (git rev-parse --show-toplevel)
-  path               TEXT NOT NULL UNIQUE,      -- worktree folder, under <data dir>/worktrees/ (adapter.md §8)
+  path               TEXT NOT NULL UNIQUE,      -- worktree folder, under <data dir>/worktrees/ (adapter.md §8); kept, and reserved, after removal
   branch             TEXT NOT NULL,
   base_ref           TEXT NOT NULL,             -- resolved commit SHA at creation
   created_by_card_id TEXT REFERENCES cards(id) ON DELETE SET NULL,
   created_at         INTEGER NOT NULL,
-  removed_at         INTEGER
+  removed_at         INTEGER                    -- set by worktree_remove; cleared when the worktree is recreated (§4)
 ) STRICT;
 CREATE INDEX worktrees_repo ON worktrees(repo_path);
 
@@ -225,7 +225,7 @@ Missing `settings` rows mean the default from `commands.md` §3.
 - **Archive** sets `archived_at`. It hides the row from lists, views, counts and totals (`includeArchived` shows it). Archiving a board hides its columns and cards with it, without touching their own `archived_at`. Archiving is refused for any card with a live process, a board holding one (`sessionActive`), and a column holding non-archived cards (`columnNotEmpty`).
 - **Delete** exists for cards (`card_delete`), tags and custom views only. Boards and columns are archived, never deleted, in version 1.
 - **Card state** columns (`state`, `state_since`, `status_json`) are written only by the session task from `StepOutput.status`, in the same transaction as the `session_events` row of that step. They serve the next start-up (`SessionMachine::restore`); live reads come from memory (events.md §2). A step with only `signal_changed` updates `status_json` at most once per 15 s.
-- **Session directories on resume.** A resume passes, per `session_directories` row, the `path` of the `worktrees` row named by `worktree_id`, or `effective_path` when `worktree_id` is null (`commands.md` §4.7, `adapter.md` §6). `worktree_create` on a directory whose worktree was removed inserts the new `worktrees` row, sets `card_directories.worktree_id` to it, and in the same transaction runs `UPDATE session_directories SET worktree_id = :new WHERE worktree_id = :old AND session_id IN (SELECT id FROM sessions WHERE card_id = :card)`. `effective_path` is never rewritten.
+- **Session directories on resume.** A resume passes, per `session_directories` row, the `path` of the `worktrees` row named by `worktree_id`, or `effective_path` when `worktree_id` is null (`commands.md` §4.7, `adapter.md` §6). **Recreating a removed worktree** (decided at Gate 1, 2026-11-29; `commands.md` §4.9) re-adds it at the same `path` and revives the same row: `UPDATE worktrees SET removed_at = NULL WHERE id = :id`, nothing else. No `worktrees` row is inserted, and neither `card_directories.worktree_id` nor `session_directories.worktree_id` is rewritten, so a resume resolves to the same folder as before. `effective_path` is never rewritten. A `worktrees` row is never deleted by the app, so a removed row keeps its `path` reserved under `UNIQUE`.
 - **Board and column of a card** always agree: the composite foreign key `(column_id, board_id)` makes a card whose column is on another board impossible; `card_move` updates both columns in one statement.
 
 ## 5. What is not stored

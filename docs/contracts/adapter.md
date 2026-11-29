@@ -355,13 +355,13 @@ The core builds the resume `LaunchRequest` from the session record, not from the
 | --- | --- | --- |
 | `--resume <cliSessionId>` | always | O |
 | `--add-dir` | always, the session's additional directories resolved as below (the CLI does not restore them) | O: not restored; re-passing works (2.1.326 `resume-adddir`) |
-| cwd | the session's primary directory resolved as below | O for an unchanged folder; a recreated worktree folder: U |
+| cwd | the session's primary directory resolved as below | O for an unchanged folder; a worktree recreated at the same path: U, expected to work |
 | `--model` | `card.model` if set; otherwise **omitted** | O: without `--model` a resume kept the session's saved model (2.1.326) |
 | `--permission-mode` | `card.permissionMode` if set; else `sessions.permission_mode_observed` if any; else omitted | Decision 2026-11-29; O: a resume without the flag kept the previous mode |
 | `--settings` | always, a new file with a new token | O |
 | prompt | only if the user typed one in the resume dialog | O |
 
-**Resolving the session's directories** (`commands.md` §4.7, schema.md `session_directories`). For each `session_directories` row in (role, position) order: if `worktree_id` is null (an in-place directory), the path is `effective_path`; otherwise it is the `path` of the `worktrees` row named by `worktree_id`. When a removed worktree is recreated (`worktree_create`), the core repoints `session_directories.worktree_id` of the card's sessions to the new row in the same transaction (schema.md §4), so the resume uses the recreated folder. If that row is removed (`removed_at` set) the session is not resumable (`commands.md` §4.7). **Unverified:** the CLI stores a session under a folder derived from its working directory (the recorded `transcript_path` values are `~/.claude/projects/<cwd slug>/<id>.jsonl`), and a recreated worktree is at a new path (§8, `-2` suffix), so `--resume` from it may answer "No conversation found". That case already ends `failed` without `sessionStarted`, which makes the card restartable (`commands.md` §4.7). Checked in the Phase 3 manual run.
+**Resolving the session's directories** (`commands.md` §4.7, schema.md `session_directories`). For each `session_directories` row in (role, position) order: if `worktree_id` is null (an in-place directory), the path is `effective_path`; otherwise it is the `path` of the `worktrees` row named by `worktree_id`. If that row is removed (`removed_at` set) the session is not resumable (`commands.md` §4.7). Recreating it (`worktree_create`) re-adds the worktree at the **same path** and revives the same row (decided at Gate 1, 2026-11-29; schema.md §4, §8), so `session_directories` is untouched and the resume runs in the same working directory. The CLI stores a session under a folder derived from its working directory (the recorded `transcript_path` values are `~/.claude/projects/<cwd slug>/<id>.jsonl`), so the same path gives the same slug and `--resume` is **expected to find the session; unverified until the Phase 3 manual run**. If it answers "No conversation found", the launch ends `failed` without `sessionStarted`, which makes the card restartable (`commands.md` §4.7).
 
 **Deliberate deviation (decision after the contract review):** `BUILD_PROMPT.md` §3 says "Pass the model … again on every resume". Switchyard passes `--model` on resume only when the card has a model. With none, the CLI keeps the model the session was saved with (O on 2.1.326), which is the model the user saw; passing a default instead could silently switch it.
 
@@ -397,6 +397,7 @@ pub trait WorktreeOps: Send + Sync {
     fn inspect(&self, path: &Path) -> Result<RepoInfo, WorktreeError>;
     fn create(&self, req: &CreateWorktree) -> Result<CreatedWorktree, WorktreeError>;
     fn list(&self, repo_root: &Path) -> Result<Vec<GitWorktree>, WorktreeError>;
+    fn branch_exists(&self, repo_root: &Path, branch: &str) -> Result<bool, WorktreeError>;
     fn status(&self, worktree_path: &Path) -> Result<GitStatus, WorktreeError>;
     fn remove(&self, repo_root: &Path, worktree_path: &Path, force: bool) -> Result<(), WorktreeError>;
 }
@@ -408,10 +409,12 @@ pub struct RepoInfo {
 }
 pub struct CreateWorktree {
     pub repo_root: PathBuf,
-    pub path: PathBuf,                 // from worktree_path(), below; chosen by the core
+    pub path: PathBuf,                 // new worktree: from worktree_path(), below; recreation: the row's kept path
     pub branch: String,
     pub base_ref: Option<String>,
-    pub existing_branch: bool,         // true when re-adding a removed worktree on its kept branch
+    pub existing_branch: bool,         // true when re-adding a removed worktree on its kept branch;
+                                       // false with base_ref = the row's base_ref when that branch was deleted
+                                       // and the caller asked for recreateBranch (commands.md §4.9)
 }
 pub struct CreatedWorktree { pub path: PathBuf, pub branch: String, pub base_commit: String }
 pub struct GitWorktree { pub path: PathBuf, pub head: Option<String>, pub branch: Option<String>, pub prunable: bool }
@@ -430,8 +433,9 @@ Implemented with the `git` CLI resolved through the platform PATH, run with `-C 
 | --- | --- |
 | inspect | `git -C <path> rev-parse --show-toplevel`, `--abbrev-ref HEAD`, `--path-format=absolute --git-common-dir` vs `--path-format=absolute --git-dir` (worktree if they differ; `main_root` = parent of the common dir) |
 | branch name check | `git check-ref-format --branch <name>`; then `git -C <root> rev-parse --verify --quiet refs/heads/<name>` must fail, else `BranchExists` (skipped when `existing_branch`) |
-| create | `git -C <root> worktree add -b <branch> <path> <base_ref or HEAD>`; with `existing_branch`: `git -C <root> worktree add <path> <branch>`; then `git -C <path> rev-parse HEAD` for `base_commit` |
+| create | `git -C <root> worktree add -b <branch> <path> <base_ref or HEAD>`; with `existing_branch`: `git -C <root> worktree add <path> <branch>`; then `git -C <path> rev-parse HEAD` for `base_commit`. `<path>` must not exist or be an empty directory (git accepts both; O locally, git 2.50.1); never `-f` |
 | list | `git -C <root> worktree list --porcelain -z` (git ≥ 2.36; checked locally with 2.50.1) |
+| branch_exists | `git -C <root> rev-parse --verify --quiet refs/heads/<branch>`: exit 0 → true, exit 1 → false, else `Git` |
 | status | `git -C <path> status --porcelain=v1 -z --untracked-files=normal`; dirty = any entry |
 | remove | `git -C <root> worktree remove [--force] <path>`; never deletes the branch |
 
@@ -443,7 +447,8 @@ Implemented with the `git` CLI resolved through the platform PATH, run with `-C 
 
 - `<repo slug>`: the last component of the canonical repository root, with every character outside `[A-Za-z0-9._-]` replaced by `-`, cut to 40 characters, never empty (`repo`).
 - `<repo hash>`: the first 8 lowercase hex digits of SHA-256 over the UTF-8 bytes of `platform::paths::canonical_for_compare(repo root)`.
-- `<branch slug>`: the branch name with `/` and `\`, the characters `<>:"|?*`, and control characters (U+0000 to U+001F, U+007F) replaced by `-`; trailing dots and spaces removed; a leading `.` replaced by `_`; cut to 80 characters; if the result is a Windows reserved name (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, any case, with or without an extension) it gets a `_` prefix. If the folder is already taken (on disk or in the `worktrees` table), append `-2`, `-3`, … until free.
+- `<branch slug>`: the branch name with `/` and `\`, the characters `<>:"|?*`, and control characters (U+0000 to U+001F, U+007F) replaced by `-`; trailing dots and spaces removed; a leading `.` replaced by `_`; cut to 80 characters; if the result is a Windows reserved name (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, any case, with or without an extension) it gets a `_` prefix. If the folder is already taken (on disk or in the `worktrees` table, removed rows included), append `-2`, `-3`, … until free. This applies to new worktrees only.
+- **Recreation keeps the path** (decided at Gate 1, 2026-11-29). Recreating a removed worktree never calls `worktree_path`: it re-adds the worktree at the removed row's `path`, on its kept branch, and revives that row (`commands.md` §4.9, which defines the checks: adopt an existing registration, clear a stale one, `worktreePathOccupied` if the folder holds anything else, `branchNotFound` if the branch was deleted). The removed row keeps the path reserved, so no other worktree takes it meanwhile.
 - `git worktree add` itself records the worktree in the repository's own administrative area (`<git common dir>/worktrees/`) and creates the branch. That is git's bookkeeping for the worktree the user asked for, not a Switchyard file.
 - Trust: whether the CLI shows its workspace trust dialog in such a folder is **U, checked in the Phase 3 manual run**. If it does, the Starting notice and notification (`answerPromptInTerminal`, state-machine T05) tell the user to answer it in the terminal, and a declined dialog leaves the card restartable.
 
@@ -482,4 +487,4 @@ Additional session rules: the reader runs on its own thread and never blocks on 
 
 ## 11. Unverified, to check in the Phase 3 manual run
 
-Exec-form hooks for the eleven events other than `SessionStart`, and the relay timing budget (§4); `PermissionDenied` and `StopFailure` payloads; `agent_id` on hooks fired inside a subagent, including `PermissionRequest`; `--add-dir` with two directories; `--` before a prompt starting with `-`; trust of a worktree under `<app data>/worktrees/`; the bundle location of `switchyard-relay`; Esc while text streams; `/clear` changing the session ID; the project settings lookup for chaining (§5.7) and status lines set by MDM, registry or server-managed settings; the proxy and certificate env pass-through; `--resume` from a recreated worktree folder (§6); everything on Linux and Windows. No longer open: a status line payload can arrive before `SessionStart` (O: `sequences/failed-sighup.jsonl` with `statusline/failed-sighup.json`, status line at 525 ms, `SessionStart` at 527 ms).
+Exec-form hooks for the eleven events other than `SessionStart`, and the relay timing budget (§4); `PermissionDenied` and `StopFailure` payloads; `agent_id` on hooks fired inside a subagent, including `PermissionRequest`; `--add-dir` with two directories; `--` before a prompt starting with `-`; trust of a worktree under `<app data>/worktrees/`; the bundle location of `switchyard-relay`; Esc while text streams; `/clear` changing the session ID; the project settings lookup for chaining (§5.7) and status lines set by MDM, registry or server-managed settings; the proxy and certificate env pass-through; `--resume` from a worktree recreated at the same path (§6; expected to work); everything on Linux and Windows. No longer open: a status line payload can arrive before `SessionStart` (O: `sequences/failed-sighup.jsonl` with `statusline/failed-sighup.json`, status line at 525 ms, `SessionStart` at 527 ms).

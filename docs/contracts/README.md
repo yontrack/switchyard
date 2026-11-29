@@ -162,9 +162,9 @@ A script (kept out of the repository) parses the six files and checks:
 
 ## 9. Decisions to review first at Gate 1
 
-**Awaiting the owner's confirmation at Gate 1: the relay is a separate binary.** Item 10 below changes Gate 0 decision 4, "Every hook goes through a relay: the app binary in relay mode" (`docs/decisions.md`, "Gate 0 approved, with seven decisions"). The contracts are written for the separate `switchyard-relay` binary (`adapter.md` §4), for start-up cost, the Windows console subsystem and testability.
+**Approved by the owner at Gate 1 on 2026-11-29.** The list below is kept as a record; items 10, 28 and 30 carry the owner's three Gate 1 decisions.
 
-*Fallback if the owner says no, a contained change:* the crate `switchyard-relay` becomes a library linked into the app binary; `main` of `switchyard` checks `argv[1]` for `hook` or `statusline` first, before any Tauri, WebKit or window code runs, and calls the same library code with the same arguments; `AppCoreConfig.relay_program` becomes `current_exe()`; `bundle.externalBin` and the Homebrew formula's extra file go away; the end-to-end harness runs the built app binary in relay mode instead of `switchyard-relay` (it exits before Tauri starts, so no webview is needed, but CI must build the `switchyard` package before `cargo test -p switchyard-e2e`); the Phase 3 timing budget applies to the app binary (the dynamic loader still maps WebKit before `main`, which the measurement will show); on Windows the GUI-subsystem binary reads hook stdin from a pipe (U). No wire type, command, event, state row or scenario changes.
+**The relay is a separate binary, decided at Gate 1 (2026-11-29).** Item 10 replaces Gate 0 decision 4, "Every hook goes through a relay: the app binary in relay mode" (`docs/decisions.md`, "Gate 0 approved, with seven decisions"). The relay is the separate `switchyard-relay` binary (`adapter.md` §4), for start-up cost, the Windows console subsystem and testability.
 
 **Decided by the orchestrator after the first review** (recorded in `docs/decisions.md`, 2026-11-29; listed so the owner sees them):
 
@@ -182,7 +182,7 @@ A script (kept out of the repository) parses the six files and checks:
 
 **Made in revision 2, for the owner to confirm:**
 
-10. **The hook relay is a separate small binary** (`switchyard-relay`), shipped next to the app, not a mode of the Tauri binary: the app binary loads WebKit before `main`, and every synchronous hook pays its start-up (adapter §4). Its timing is measured in Phase 3 against a budget.
+10. **The hook relay is a separate small binary** (`switchyard-relay`), shipped next to the app, not a mode of the Tauri binary: the app binary loads WebKit before `main`, and every synchronous hook pays its start-up (adapter §4). Its timing is measured in Phase 3 against a budget. **Decided at Gate 1 (2026-11-29).**
 11. **Live status comes from memory with a per-card `liveSeq`**, so a read never shows an older state than an event already applied (events §2).
 12. **Worktree removal uses single-use confirmation tokens**, so the core enforces both prompts (commands §4.9).
 13. **Notification clicks on the desktop** are inferred from the window gaining focus within 60 s of a notification, because the Tauri plugin reports actions on mobile only (events `sy:focus-card`, unverified).
@@ -206,6 +206,6 @@ A script (kept out of the repository) parses the six files and checks:
 **Made in revision 3, for the owner to confirm:**
 
 27. **A hook other than `SessionEnd` is session evidence** (a lost `SessionStart` still makes the card resumable); `SessionEnd` is not, because a refused `--resume` sends it (commands §4.7).
-28. **A removed worktree makes the card restart-only until it is recreated;** recreating it repoints the session to the new folder, and resume from that folder is unverified (commands §4.7, adapter §6).
+28. **A removed worktree makes the card restart-only until it is recreated;** recreation re-adds it on the kept branch at the same folder path and revives the same `worktrees` row, so the session's directories are unchanged and resume is expected to work (unverified until the Phase 3 manual run). An occupied folder gives `worktreePathOccupied`, a deleted branch `branchNotFound` unless the user asks to recreate it at its recorded base (commands §4.7, §4.9, adapter §6, §8). **Decided at Gate 1 (2026-11-29),** replacing "re-add at a new folder and repoint the session".
 29. **Late hooks in degraded mode notify** according to the row they reach (a late `Stop` notifies Waiting for me, a late permission request notifies Needs permission), and any late hook clears the start-up notices (state T33, §6).
-30. **Status line chaining reads only file-based managed settings,** not MDM, registry or server-managed ones (adapter §5.7), and the project-local file at the repository root, as the CLI docs now describe.
+30. **Status line chaining reads only file-based managed settings,** not MDM, registry or server-managed ones (adapter §5.7), and the project-local file at the repository root, as the CLI docs now describe. **Decided at Gate 1 (2026-11-29)** for version 1.

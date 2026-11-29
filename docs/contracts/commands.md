@@ -65,6 +65,8 @@ type ErrorCode =
   | 'notAGitRepository'      // a worktree was requested outside a git repository
   | 'gitFailed'              // git returned an error; details.kind = 'git'
   | 'branchExists'           // the requested worktree branch already exists
+  | 'branchNotFound'         // recreating a removed worktree: its kept branch no longer exists (§4.9)
+  | 'worktreePathOccupied'   // recreating a removed worktree: its folder holds something else (§4.9)
   | 'worktreeInUse'          // the worktree belongs to a card with a live process
   | 'columnNotEmpty'         // archiving a column that still holds active cards
   | 'promptTooLong'          // the draft prompt exceeds the platform's command-line limit
@@ -467,7 +469,7 @@ Tags are global, shared by all boards.
 | Command | Request | Result | Errors |
 | --- | --- | --- | --- |
 | `agents_list` | none | `AgentInfo[]` (probes again) | |
-| `session_start` | `{ cardId, cols: number, rows: number }` | `SessionStartResult` | `invalidState` (the card is not `draft` and not restartable), `invalidArgument` (`field: 'directories'`, `reason: 'noPrimaryDirectory'`: the card has no primary directory; `field: 'genericCommand'`: generic with no command), `agentUnavailable`, `directoryNotFound`, `notAGitRepository`, `branchExists`, `gitFailed`, `promptTooLong`, `spawnFailed` |
+| `session_start` | `{ cardId, cols: number, rows: number }` | `SessionStartResult` | `invalidState` (the card is not `draft` and not restartable), `invalidArgument` (`field: 'directories'`, `reason: 'noPrimaryDirectory'`: the card has no primary directory; `field: 'genericCommand'`: generic with no command), `agentUnavailable`, `directoryNotFound`, `notAGitRepository`, `branchExists`, `branchNotFound`, `worktreePathOccupied` (both from recreating a removed worktree in step 3, §4.9), `gitFailed`, `promptTooLong`, `spawnFailed` |
 | `session_resume` | `{ cardId, cols, rows, prompt?: string }` | `SessionStartResult` | `invalidState` (not `ended`/`failed`), `notResumable`, `agentUnavailable`, `directoryNotFound`, `promptTooLong`, `spawnFailed` |
 | `session_stop` | `{ cardId }` | `void` (resolves once the stop signal is sent; the final state arrives as `sy:card-status`) | `sessionNotLive` |
 | `session_write` | `{ cardId, data: string }` (base64 bytes, as produced by xterm.js `onData`/`onBinary`) | `void` | `sessionNotLive` |
@@ -492,13 +494,13 @@ interface SessionStartResult {
 | Card | `resumable` | `restartable` |
 | --- | --- | --- |
 | Claude Code, `ended`/`failed`, current session has a `cliSessionId` and evidence, and every directory resolves (below) | true | true only if the last launch was a resume that ended `failed` without `sessionStarted` (the CLI refused the ID, `sequences/failed-bad-resume.jsonl`); else false |
-| Claude Code, `ended`/`failed`, evidence, but a worktree directory of the session does not resolve (its worktree was removed and not recreated) | false | true |
+| Claude Code, `ended`/`failed`, evidence, but a worktree directory of the session does not resolve (its worktree is removed and not yet recreated) | false | true |
 | Claude Code, `ended`/`failed`, no evidence (declined trust dialog, hooks and status line disabled with no transcript, crash before start) | false | true |
 | Generic, `ended`/`failed` | false | true |
 
-**Directory resolution for a resume** (`adapter.md` §6): each `session_directories` row with a `worktree_id` resolves to the `path` of that `worktrees` row if its `removed_at` is null; an in-place row resolves to its `effective_path`. A removed worktree does not resolve. Recreating it (`worktree_create`, §4.9) repoints the session rows to the new worktree row (schema.md §4), so the card becomes resumable again, from the new folder. Whether the CLI accepts `--resume` from a different folder is unverified (Phase 3 manual run); if it refuses, the launch ends `failed` without `sessionStarted` and the card is restartable (first row above). A resolved folder missing on disk gives `directoryNotFound` at `session_resume`; `resumable` is computed from the database only.
+**Directory resolution for a resume** (`adapter.md` §6): each `session_directories` row with a `worktree_id` resolves to the `path` of that `worktrees` row if its `removed_at` is null; an in-place row resolves to its `effective_path`. A removed worktree does not resolve. Recreating it (`worktree_create`, §4.9) re-adds it at the **same folder path** and revives the **same `worktrees` row** (`removed_at` cleared, same ID), so `session_directories.worktree_id` needs no change, the card becomes resumable again, and the resume runs in the same working directory as the original session, where the CLI stores it (adapter.md §6). That resume is expected to work but stays unverified until the Phase 3 manual run; if the CLI refuses, the launch ends `failed` without `sessionStarted` and the card is restartable (first row above). A resolved folder missing on disk gives `directoryNotFound` at `session_resume`; `resumable` is computed from the database only.
 
-So an ended or failed card always has at least one way forward. `session_resume` requires `resumable` (else `notResumable`). `session_start` accepts `draft`, or `ended`/`failed` with `restartable` (else `invalidState`). A **restart** creates a new session record with a new CLI session ID (Claude) and launches it fresh with the card's current draft prompt, model and permission mode, and the card's directories (worktrees already created and not removed are reused; removed ones are recreated on their kept branch in step 3 of `session_start`). The previous session stays in `session_history`, and `costs_totals` keeps counting it (§4.10). The `launched` input is the same as for a first launch (`resume: false`), and the machine applies T52 (`state-machine.md`).
+So an ended or failed card always has at least one way forward. `session_resume` requires `resumable` (else `notResumable`). `session_start` accepts `draft`, or `ended`/`failed` with `restartable` (else `invalidState`). A **restart** creates a new session record with a new CLI session ID (Claude) and launches it fresh with the card's current draft prompt, model and permission mode, and the card's directories (worktrees already created and not removed are reused; removed ones are recreated on their kept branch at their old path in step 3 of `session_start`, by the rules of §4.9 with `recreateBranch` absent). The previous session stays in `session_history`, and `costs_totals` keeps counting it (§4.10). The `launched` input is the same as for a first launch (`resume: false`), and the machine applies T52 (`state-machine.md`).
 
 ### 4.8 Terminal view
 
@@ -521,7 +523,7 @@ Attach also resizes the session to `cols × rows`. A session has at most one att
 | `directory_inspect` | `{ path }` | `DirectoryInfo` | |
 | `worktree_list` | `{ repoPath?: string; cardId?: CardId; includeRemoved?: boolean }` | `WorktreeInfo[]` | `notFound` |
 | `worktree_status` | `{ worktreeId }` | `WorktreeStatus` | `notFound`, `gitFailed` |
-| `worktree_create` | `{ cardId, directoryId }` | `CardDirectory` (with `worktree` set) | `notFound`, `invalidArgument` (mode is not `newWorktree`, or its worktree exists and is not removed), `notAGitRepository`, `branchExists`, `gitFailed` |
+| `worktree_create` | `{ cardId, directoryId, recreateBranch?: boolean }` | `CardDirectory` (with `worktree` set) | `notFound`, `invalidArgument` (mode is not `newWorktree`, or its worktree exists and is not removed, or `recreateBranch` given for a directory with no removed worktree), `notAGitRepository`, `branchExists`, `branchNotFound`, `worktreePathOccupied`, `gitFailed` |
 | `worktree_remove` | `{ worktreeId, confirmation?: WorktreeRemoveConfirmation }` | `void` | `notFound`, `worktreeInUse`, `confirmationRequired`, `gitFailed` |
 
 ```ts
@@ -529,7 +531,20 @@ interface DirectoryInfo { path: string; exists: boolean; isDirectory: boolean; g
 interface WorktreeRemoveConfirmation { kind: 'removeWorktree' | 'removeDirtyWorktree'; token: string }
 ```
 
-`worktree_create` on a directory whose worktree was removed re-adds it on the kept branch (`adapter.md` §8, `existing_branch`), at a new folder, links the new `worktrees` row to the card directory, and, in the same transaction, repoints every `session_directories` row of the card that named the removed worktree to the new row (schema.md §4).
+**Recreating a removed worktree** (decided at Gate 1, 2026-11-29). `worktree_create` on a directory whose `card_directories.worktree_id` names a row with `removed_at` set re-adds the worktree **at that row's `path`, on that row's `branch`**, and revives the row: `removed_at` set to null, same `id`, `path`, `branch`, `repo_path`, `created_at` and `created_by_card_id`; `base_ref` unchanged. No new `worktrees` row is inserted and no `session_directories` row is touched (schema.md §4). The removed row keeps its `path` under `UNIQUE`, so no other worktree can take that folder meanwhile (`adapter.md` §8). The core decides from `WorktreeOps::list(repo_path)` and the file system, in this order, each stopping the call:
+
+1. `notAGitRepository` if `repo_path` is no longer a git repository.
+2. **Branch check:** `WorktreeOps::branch_exists(repo_path, branch)`. If the branch is missing and `recreateBranch` is not `true`: `branchNotFound`, nothing changed. The UI explains that the branch was deleted and offers to recreate it; with `recreateBranch: true` the branch is created anew at `base_ref` (the commit recorded at first creation), `adapter.md` §8 `existing_branch: false`; if that commit no longer exists, `gitFailed`. `recreateBranch` is ignored when the branch exists.
+3. **Path check**, with `P` = the row's `path`:
+   - git lists a worktree at `P` (paths compared with `platform::paths::canonical_for_compare`), not `prunable`, on `branch`: **adopt** it, no git command (someone re-added it by hand).
+   - git lists a worktree at `P`, not `prunable`, on another branch or detached: `worktreePathOccupied`.
+   - git lists `P` as `prunable` (registered, folder missing): first clear that one stale registration with `WorktreeOps::remove(repo_path, P, false)` (git accepts it for a missing folder and deletes nothing on disk; O locally, git 2.50.1), then re-add normally. A locked registration makes that fail: `gitFailed`.
+   - git does not list `P`, and `P` does not exist or is an empty directory: re-add normally.
+   - git does not list `P`, and `P` exists and is a file or a non-empty directory (the folder is there but git no longer knows it, or something else was put there): `worktreePathOccupied`. Nothing is deleted, moved or overwritten; the user clears the folder and retries.
+4. `git worktree add` (`adapter.md` §8); a branch checked out in another worktree, or any other git error, gives `gitFailed` with nothing changed in the database.
+5. One transaction: clear `removed_at`. Then `sy:data-changed`.
+
+`worktreePathOccupied` and `branchNotFound` carry `details: null`; the folder is the `path` of the directory's `WorktreeInfo`.
 
 **`worktree_remove` confirmation protocol.** The core enforces both steps with single-use tokens, so no caller can skip the first prompt:
 
@@ -541,7 +556,7 @@ interface WorktreeRemoveConfirmation { kind: 'removeWorktree' | 'removeDirtyWork
 
 Order of checks, each stopping the call: (1) `notFound` if no `worktrees` row has this ID; (2) **already removed** (`removedAt` set): return `void` at once, without a confirmation, a token or git (idempotent); (3) `worktreeInUse` if a card using this worktree (as `card_directories.worktree_id` or `session_directories.worktree_id` of its current session) has a live process; checked before any token is issued or consumed, so a presented token stays valid; (4) the token protocol above, with the dirtiness read by `worktree_status`; (5) `git worktree remove`, `gitFailed` on error.
 
-Tokens: 128 random bits, lowercase hex, held in memory only, bound to the worktree ID and the step, valid for 5 minutes, consumed by any call that presents them and reaches step 4 (also when that call then fails). A `removeDirtyWorktree` token is issued only after a valid `removeWorktree` token. The core re-checks dirtiness at removal time. Removal never deletes the branch. A removed worktree keeps its row with `removedAt` set; the card directory then shows `exists: false`, and the card is not resumable, only restartable, until the user recreates it (`worktree_create`, §4.7).
+Tokens: 128 random bits, lowercase hex, held in memory only, bound to the worktree ID and the step, valid for 5 minutes, consumed by any call that presents them and reaches step 4 (also when that call then fails). A `removeDirtyWorktree` token is issued only after a valid `removeWorktree` token. The core re-checks dirtiness at removal time. Removal never deletes the branch. A removed worktree keeps its row with `removedAt` set; the card directory then shows `exists: false`, and the card is not resumable, only restartable, until the user recreates it at the same path (`worktree_create`, above and §4.7).
 
 ### 4.10 Cost and totals
 
