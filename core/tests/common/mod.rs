@@ -13,18 +13,20 @@
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use switchyard_app::{AgentPolicy, Dialogs, SystemNotifier};
 use switchyard_lib::startup::Startup;
-use switchyard_lib::{Overrides, build_app};
+use switchyard_lib::{Overrides, build_app, on_run_event};
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponseBody};
 use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder};
 use tauri::webview::InvokeRequest;
-use tauri::{App, Listener, Manager, WebviewWindow};
+use tauri::{AppHandle, Listener, Manager, WebviewWindow};
 use tempfile::TempDir;
 
 /// The system directories only; no `claude` may be on it ([`assert_no_claude_on_path`]).
@@ -119,8 +121,16 @@ pub struct ChannelMessage {
     pub body: Value,
 }
 
+/// One app at a time per test process. When the event loop is ready Tauri (a development
+/// build, on macOS) sets the dock icon through AppKit, which is not thread-safe, and the mock
+/// loop runs off the main thread: two apps doing that at once crash the process inside
+/// CoreGraphics. Held for the life of a [`Harness`].
+static ONE_APP_AT_A_TIME: Mutex<()> = Mutex::new(());
+
 pub struct Harness {
-    pub app: App<MockRuntime>,
+    /// Released when the app has ended (`Drop for Harness` joins the event loop first).
+    _one_at_a_time: std::sync::MutexGuard<'static, ()>,
+    pub handle: AppHandle<MockRuntime>,
     pub webview: WebviewWindow<MockRuntime>,
     pub tmp: TempDir,
     pub data: PathBuf,
@@ -129,6 +139,9 @@ pub struct Harness {
     pub notifier: Arc<RecordingNotifier>,
     events_rx: Receiver<(String, Value)>,
     channel_rx: Receiver<ChannelMessage>,
+    exit_rx: Receiver<i32>,
+    stop: Arc<AtomicBool>,
+    event_loop: Option<JoinHandle<()>>,
     /// Every event received so far, in order.
     pub log: Vec<(String, Value)>,
     /// Every channel message received so far, in order.
@@ -137,8 +150,13 @@ pub struct Harness {
 }
 
 impl Harness {
-    /// The production app on the mock runtime, the fake as the only agent.
+    /// The production app on the mock runtime, the fake as the only agent. The app is built and
+    /// its mock event loop (`App::run`, the production run-event handler) runs on its own thread,
+    /// because the mock `App` is not `Send`; this thread talks to it through IPC only.
     pub fn new() -> Harness {
+        let guard = ONE_APP_AT_A_TIME
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         assert_no_claude_on_path();
         let tmp = tempfile::Builder::new()
             .prefix("sy-ipc-")
@@ -154,21 +172,11 @@ impl Harness {
         let notifier = Arc::new(RecordingNotifier::default());
 
         let (chan_tx, channel_rx) = channel::<ChannelMessage>();
-        let chan_tx = Mutex::new(chan_tx);
-        let builder = mock_builder().channel_interceptor(move |_webview, callback, index, body| {
-            let body = match body {
-                InvokeResponseBody::Json(text) => {
-                    serde_json::from_str(text).expect("a frame is JSON")
-                }
-                InvokeResponseBody::Raw(_) => panic!("a terminal frame must be JSON"),
-            };
-            let _ = chan_tx.lock().unwrap().send(ChannelMessage {
-                callback: callback.0,
-                index,
-                body,
-            });
-            true
-        });
+        let (ev_tx, events_rx) = channel::<(String, Value)>();
+        let (exit_tx, exit_rx) = channel::<i32>();
+        let (ready_tx, ready_rx) = channel::<AppHandle<MockRuntime>>();
+        let stop = Arc::new(AtomicBool::new(false));
+
         let overrides = Overrides {
             relay_program: Some(relay),
             parent_env: Some(vec![
@@ -179,6 +187,12 @@ impl Harness {
             home_dir: Some(home.clone()),
             notifier: Some(notifier.clone()),
             dialogs: Some(Arc::new(ScriptedDialogs(None))),
+            exit: Some({
+                let exit_tx = Mutex::new(exit_tx);
+                Arc::new(move |code| {
+                    let _ = exit_tx.lock().unwrap().send(code);
+                })
+            }),
         };
         let startup = Startup {
             data_dir: Some(data.clone()),
@@ -186,27 +200,68 @@ impl Harness {
                 fake_cli: fake.clone(),
             },
         };
-        let app = build_app(builder, switchyard_lib::context(), startup, overrides)
-            .expect("the production configuration builds on the mock runtime");
-        let mut app = app;
-        // Tauri runs the set-up hook (and creates the window of `tauri.conf.json`, label
-        // "main") when the event loop is ready. One iteration of the mock loop does that.
-        #[allow(deprecated)]
-        app.run_iteration(|_, _| {});
-        let webview = app
+        let stop_flag = stop.clone();
+        let event_loop = std::thread::Builder::new()
+            .name("mock-event-loop".into())
+            .spawn(move || {
+                let chan_tx = Mutex::new(chan_tx);
+                let builder =
+                    mock_builder().channel_interceptor(move |_webview, callback, index, body| {
+                        let body = match body {
+                            InvokeResponseBody::Json(text) => {
+                                serde_json::from_str(text).expect("a frame is JSON")
+                            }
+                            InvokeResponseBody::Raw(_) => panic!("a terminal frame must be JSON"),
+                        };
+                        let _ = chan_tx.lock().unwrap().send(ChannelMessage {
+                            callback: callback.0,
+                            index,
+                            body,
+                        });
+                        true
+                    });
+                let app = build_app(builder, switchyard_lib::context(), startup, overrides)
+                    .expect("the production configuration builds on the mock runtime");
+                for name in EVENT_NAMES {
+                    let tx: Sender<(String, Value)> = ev_tx.clone();
+                    app.listen(name, move |event| {
+                        let payload =
+                            serde_json::from_str(event.payload()).expect("payload is JSON");
+                        let _ = tx.send((name.to_owned(), payload));
+                    });
+                }
+                // `run` sets the app up (the core opens, the window of `tauri.conf.json`,
+                // label "main", is created) and then loops, one message per second.
+                app.run(move |handle, event| {
+                    match &event {
+                        tauri::RunEvent::Ready => {
+                            let _ = ready_tx.send(handle.clone());
+                        }
+                        // Test teardown: let the exit through instead of running the quit flow.
+                        tauri::RunEvent::ExitRequested { .. }
+                            if stop_flag.load(Ordering::SeqCst) =>
+                        {
+                            return;
+                        }
+                        _ => {}
+                    }
+                    on_run_event(handle, event);
+                });
+            })
+            .expect("spawn the event loop");
+        let handle = match ready_rx.recv_timeout(Duration::from_secs(60)) {
+            Ok(handle) => handle,
+            Err(_) => match event_loop.join() {
+                Err(panic) => std::panic::resume_unwind(panic),
+                Ok(()) => panic!("the app ended before it was ready"),
+            },
+        };
+        let webview = handle
             .get_webview_window("main")
             .expect("the configured main window exists");
-
-        let (ev_tx, events_rx) = channel::<(String, Value)>();
-        for name in EVENT_NAMES {
-            let tx: Sender<(String, Value)> = ev_tx.clone();
-            app.listen(name, move |event| {
-                let payload = serde_json::from_str(event.payload()).expect("payload is JSON");
-                let _ = tx.send((name.to_owned(), payload));
-            });
-        }
         Harness {
-            app,
+            _one_at_a_time: guard,
+            handle,
             webview,
             tmp,
             data,
@@ -215,10 +270,26 @@ impl Harness {
             notifier,
             events_rx,
             channel_rx,
+            exit_rx,
+            stop,
+            event_loop: Some(event_loop),
             log: Vec::new(),
             frames: Vec::new(),
             next_channel: 1,
         }
+    }
+
+    /// Waits for the app to ask the process to exit (the quit flow's last step) and returns the
+    /// exit code.
+    pub fn wait_exit(&self) -> i32 {
+        self.exit_rx
+            .recv_timeout(WAIT)
+            .expect("the app never asked to exit")
+    }
+
+    /// Asserts that no exit was requested.
+    pub fn assert_no_exit(&self) {
+        assert!(self.exit_rx.try_recv().is_err(), "an exit was requested");
     }
 
     fn request(cmd: &str, body: Value) -> InvokeRequest {
@@ -372,6 +443,19 @@ impl Harness {
             }),
         );
         (card["id"].as_str().unwrap().to_owned(), work)
+    }
+}
+
+impl Drop for Harness {
+    /// Ends the mock event loop: with `stop` set the run-event handler lets the exit through,
+    /// and destroying the only window asks for it. Joins, so the core (and the sessions it
+    /// owns) is gone before the temporary tree is removed.
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let _ = self.webview.destroy();
+        if let Some(event_loop) = self.event_loop.take() {
+            let _ = event_loop.join();
+        }
     }
 }
 

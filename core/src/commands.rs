@@ -112,13 +112,13 @@ command!(app_snapshot => AppSnapshot);
 /// `app_quit`: the core stops every session, then this wrapper exits the process
 /// (`commands.md` section 4.1).
 #[tauri::command]
-pub async fn app_quit<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
+pub async fn app_quit(
+    exit: State<'_, crate::AppExit>,
     core: State<'_, AppCore>,
     req: Option<serde_json::Value>,
 ) -> Result<(), CoreError> {
     core.app_quit(parse::<AppQuitRequest>(req)?).await?;
-    app.exit(0);
+    exit.exit(0);
     Ok(())
 }
 command!(dialog_pick_directory, DialogPickDirectoryRequest => Option<String>);

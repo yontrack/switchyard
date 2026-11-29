@@ -55,6 +55,18 @@ pub struct Overrides {
     pub notifier: Option<Arc<dyn SystemNotifier>>,
     /// Instead of the dialog plugin (which would open a real folder picker).
     pub dialogs: Option<Arc<dyn Dialogs>>,
+    /// Instead of `AppHandle::exit` (the mock runtime has no way to exit).
+    pub exit: Option<Arc<dyn Fn(i32) + Send + Sync>>,
+}
+
+/// How the app ends the process once the quit flow has decided to: `AppHandle::exit`, or a test
+/// double. Managed state, read by `app_quit` and the window-close path.
+pub struct AppExit(Arc<dyn Fn(i32) + Send + Sync>);
+
+impl AppExit {
+    pub fn exit(&self, code: i32) {
+        (self.0)(code);
+    }
 }
 
 /// Builds the `AppCoreConfig` the app binary uses: `SWITCHYARD_DATA_DIR` or the per-user
@@ -98,14 +110,21 @@ fn build_config<R: Runtime>(
 /// The window close and Cmd-Q path (`commands.md` section 4.1): with no live session the app
 /// exits; otherwise the core asks the UI (`sy:quit-requested`) and the UI answers with
 /// `app_quit`.
-fn request_quit<R: Runtime>(app: &AppHandle<R>) {
+pub fn request_quit<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let core = app.state::<AppCore>();
         if core.request_quit().await {
-            app.exit(0);
+            app.state::<AppExit>().exit(0);
         }
     });
+}
+
+/// The window gained or lost focus (for `sy:focus-card`, `events.md` section 3).
+pub fn on_focus_changed<R: Runtime>(app: &AppHandle<R>, focused: bool) {
+    if let Some(core) = app.try_state::<AppCore>() {
+        core.window_focus_changed(focused);
+    }
 }
 
 /// Configures `builder` exactly as the production app is: plugins, set-up (the core is opened
@@ -126,7 +145,12 @@ pub fn build_app<R: Runtime>(
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
-            let (startup, overrides) = state.take().ok_or("the app was set up twice")?;
+            let (startup, mut overrides) = state.take().ok_or("the app was set up twice")?;
+            let exit = overrides.exit.take().unwrap_or_else(|| {
+                let handle = app.handle().clone();
+                Arc::new(move |code| handle.exit(code))
+            });
+            app.manage(AppExit(exit));
             let config = build_config(app.handle(), startup, overrides)?;
             let data = switchyard_platform::paths::DataDir::resolve(Some(config.data_dir.clone()))?;
             if data.create_all().is_ok() {
@@ -152,11 +176,7 @@ pub fn build_app<R: Runtime>(
                 api.prevent_close();
                 request_quit(window.app_handle());
             }
-            WindowEvent::Focused(focused) => {
-                if let Some(core) = window.app_handle().try_state::<AppCore>() {
-                    core.window_focus_changed(*focused);
-                }
-            }
+            WindowEvent::Focused(focused) => on_focus_changed(window.app_handle(), *focused),
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
@@ -248,16 +268,19 @@ pub fn run() {
     )
     .expect("error while building Switchyard");
 
-    app.run(|handle, event| {
-        // Cmd-Q and the last window closing: the quit flow decides. `code` is `Some` when the
-        // exit was asked for by the app itself (after the flow), which must go through.
-        if let RunEvent::ExitRequested { api, code, .. } = event
-            && code.is_none()
-        {
-            api.prevent_exit();
-            request_quit(handle);
-        }
-    });
+    app.run(on_run_event);
+}
+
+/// The run-loop callback: Cmd-Q and the last window closing go through the quit flow. `code` is
+/// `Some` when the exit was asked for by the app itself (after the flow), which must go
+/// through.
+pub fn on_run_event<R: Runtime>(handle: &AppHandle<R>, event: RunEvent) {
+    if let RunEvent::ExitRequested { api, code, .. } = event
+        && code.is_none()
+    {
+        api.prevent_exit();
+        request_quit(handle);
+    }
 }
 
 #[cfg(test)]
