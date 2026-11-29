@@ -3,11 +3,30 @@
 //!
 //! Contract: `docs/contracts/adapter.md` sections 2 to 7. Owner: adapter-engineer.
 //!
-//! Round 1 delivered everything that needs no running process: settings file, argument
-//! vector, hook, status line and transcript parsing, the relay server and token registry,
-//! the activity detector and the Generic adapter. Platform services (private files, the
-//! command-line limit, quoting, `--version`, PATH lookup) come through [`PlatformOps`], so
-//! the crate builds and is tested while `switchyard-platform` is still being written.
+//! Platform services (private files, the command-line limit, quoting, `--version`, PATH
+//! lookup) come through [`PlatformOps`]; [`SystemPlatform`] forwards them to
+//! `switchyard-platform`, and the adapters' `new()` constructors use it.
+//!
+//! Running one session, in the order the core calls it:
+//!
+//! 1. `adapter.probe(&ProbeContext)` -> [`AgentProbe`] (`agentUnavailable` if `program` is
+//!    `None`; `version_tested == false` adds the `cliVersionUntested` notice).
+//! 2. Create `platform::paths::DataDir::create_runtime_dir(launch_id)` (0700), make a token,
+//!    `TokenRegistry::register(card, launch, token)`; the [`RelayServer`] (one per app run,
+//!    started with a [`DeliverySink`] that forwards to the session task) is already up.
+//! 3. `adapter.build_launch(&LaunchRequest, Some(&RelayRegistration), &probe)` ->
+//!    [`LaunchSpec`]. Spawn it with `platform::pty::spawn(PtySpawnSpec { program, args, env,
+//!    cwd, size })`. On spawn failure, `unregister` and `adapter.cleanup(&spec)`.
+//! 4. `adapter.open_session(&req, &spec)` -> `Box<dyn AgentSession>`; feed
+//!    `SessionMachine` `launched{..}` first.
+//! 5. One task serialises into the machine: relay deliveries (`on_hook` / `on_status_line`),
+//!    PTY output and input (`on_pty_output` / `on_pty_input`), `poll(at)` every 200 ms or
+//!    more often, process exit and timers. Each [`AdapterOutput::Machine`] goes to
+//!    `SessionMachine::step`; [`AdapterOutput::Metadata`] updates the card (model precedence:
+//!    [`MetadataUpdate::authoritative_model`] always replaces,
+//!    [`MetadataUpdate::fallback_model`] only fills an empty model); `Evidence` and `Notice`
+//!    go to the card's session evidence and notices.
+//! 6. After exit: `registry.unregister(card, launch)`, `adapter.cleanup(&spec)`.
 
 pub mod activity;
 pub mod claude;
