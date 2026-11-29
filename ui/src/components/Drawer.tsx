@@ -8,7 +8,7 @@ import {
   type PointerEvent,
 } from 'react';
 import { toCoreError } from '../core/api';
-import type { CardDetail, CardSummary, SessionMetadata } from '../core/types';
+import type { CardDetail, CardDirectory, CardSummary, SessionMetadata } from '../core/types';
 import {
   COST_LABEL,
   formatCost,
@@ -21,7 +21,14 @@ import { useApp, useCore, useNow } from '../state/AppProvider';
 import { openCard as selectOpenCard } from '../state/selectors';
 import { TagChip } from './CardFace';
 import { ConfirmDialog, Dialog, PromptDialog } from './Dialog';
-import { NoticeList, RepositoriesSection, SetupSection } from './DrawerSections';
+import {
+  findRestartBlock,
+  NoticeList,
+  occupiedMessage,
+  RecreateBranchDialog,
+  RepositoriesSection,
+  SetupSection,
+} from './DrawerSections';
 import { StateBadge } from './StateBadge';
 import { TerminalView } from './TerminalView';
 
@@ -287,6 +294,7 @@ export function Drawer() {
   const [width, setWidth] = useState(loadWidth);
   const [expanded, setExpanded] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [branchPrompt, setBranchPrompt] = useState<CardDirectory | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [moving, setMoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -361,6 +369,27 @@ export function Drawer() {
   }
 
   const id = summary.id;
+
+  /** Restart; a removed worktree whose branch is gone asks the user instead of recreating silently. */
+  async function startOrAsk(current: CardDetail | null): Promise<void> {
+    try {
+      await core.sessionStart({ cardId: id, cols: 120, rows: 32 });
+    } catch (e) {
+      const code = toCoreError(e).code;
+      if ((code === 'branchNotFound' || code === 'worktreePathOccupied') && current) {
+        const block = await findRestartBlock(core, current);
+        if (block?.kind === 'branchNotFound') {
+          setBranchPrompt(block.dir);
+          return;
+        }
+        if (block?.kind === 'worktreePathOccupied') {
+          setError(occupiedMessage(block.path));
+          return;
+        }
+      }
+      throw e;
+    }
+  }
   const detailCard = detail;
   const primaryMissing =
     detailCard !== null && !detailCard.directories.some((d) => d.role === 'primary');
@@ -470,9 +499,7 @@ export function Drawer() {
                 type="button"
                 className="btn btn--primary"
                 disabled={busy}
-                onClick={() =>
-                  void run(() => core.sessionStart({ cardId: id, cols: 120, rows: 32 }))
-                }
+                onClick={() => void run(() => startOrAsk(detail))}
               >
                 Restart session
               </button>
@@ -568,6 +595,20 @@ export function Drawer() {
           onSubmit={(name) => {
             setRenaming(false);
             void run(() => core.cardUpdate({ cardId: id, patch: { title: name } }));
+          }}
+        />
+      )}
+      {branchPrompt && (
+        <RecreateBranchDialog
+          dir={branchPrompt}
+          onCancel={() => setBranchPrompt(null)}
+          onRecreate={() => {
+            const dir = branchPrompt;
+            setBranchPrompt(null);
+            void run(async () => {
+              await core.worktreeCreate({ cardId: id, directoryId: dir.id, recreateBranch: true });
+              await startOrAsk(await core.cardGet({ cardId: id }));
+            });
           }}
         />
       )}

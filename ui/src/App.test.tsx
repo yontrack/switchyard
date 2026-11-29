@@ -287,7 +287,7 @@ describe('destructive actions ask first', () => {
     expect(trigger).toHaveFocus();
   });
 
-  async function worktreeScene(dirty: number) {
+  async function worktreeScene(dirty: number, repo = '/repo', branch = 'fix/x') {
     const core = new MockCore({ stepMs: 400 });
     const board = await core.boardCreate({ name: 'Work' });
     const col = await core.columnCreate({ boardId: board.id, name: 'Todo' });
@@ -297,7 +297,7 @@ describe('destructive actions ask first', () => {
       title: 'WT card',
       model: null,
       permissionMode: null,
-      directories: [{ role: 'primary', path: '/repo', mode: 'newWorktree', branchName: 'fix/x' }],
+      directories: [{ role: 'primary', path: repo, mode: 'newWorktree', branchName: branch }],
     });
     await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
     await core.sessionStop({ cardId: card.id });
@@ -359,6 +359,73 @@ describe('destructive actions ask first', () => {
       expect(within(drawer).getByRole('button', { name: 'Recreate worktree' })).toBeInTheDocument(),
     );
     expect((await core.worktreeList({})).length).toBe(0);
+  });
+
+  async function removedScene(repo: string, branch: string) {
+    const scene = await worktreeScene(0, repo, branch);
+    fireEvent.click(await within(scene.drawer).findByRole('button', { name: 'Remove worktree' }));
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Remove worktree' })).getByRole('button', {
+        name: 'Remove worktree',
+      }),
+    );
+    await within(scene.drawer).findByRole('button', { name: 'Recreate worktree' });
+    return scene;
+  }
+
+  it('asks before recreating a deleted branch, and cancelling changes nothing', async () => {
+    const { core, drawer, worktree } = await removedScene('/repo', 'gone/x');
+    const spy = vi.spyOn(core, 'worktreeCreate');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Recreate worktree' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Branch no longer exists' });
+    expect(dialog).toHaveTextContent('gone/x');
+    expect(dialog).toHaveTextContent(worktree.path);
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(spy).toHaveBeenCalledTimes(1); // the probe only, never with recreateBranch
+    expect(spy.mock.calls[0]?.[0].recreateBranch).toBeUndefined();
+    expect(await core.worktreeList({})).toHaveLength(0);
+  });
+
+  it('recreates the branch and the same worktree once the user agrees', async () => {
+    const { core, drawer, worktree } = await removedScene('/repo', 'gone/x');
+    const spy = vi.spyOn(core, 'worktreeCreate');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Recreate worktree' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Branch no longer exists' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Recreate branch and worktree' }));
+    await waitFor(() =>
+      expect(within(drawer).getByRole('button', { name: 'Remove worktree' })).toBeInTheDocument(),
+    );
+    expect(spy.mock.calls[1]?.[0].recreateBranch).toBe(true);
+    const list = await core.worktreeList({});
+    expect(list.map((w) => [w.id, w.path])).toEqual([[worktree.id, worktree.path]]);
+  });
+
+  it('a restart that needs the deleted branch asks, then starts after the user agrees', async () => {
+    const { core, drawer } = await removedScene('/repo', 'gone/x');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Restart session' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Branch no longer exists' });
+    expect(await core.worktreeList({})).toHaveLength(0); // nothing was recreated silently
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Recreate branch and worktree' }));
+    await waitFor(() =>
+      expect(within(drawer).getByRole('button', { name: 'Stop' })).toBeInTheDocument(),
+    );
+    expect(await core.worktreeList({})).toHaveLength(1);
+  });
+
+  it('names the folder when it is occupied and deletes nothing', async () => {
+    const { core, drawer, worktree } = await removedScene('/occupied/repo', 'fix/x');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Recreate worktree' }));
+    const alert = await within(drawer).findByRole('alert');
+    expect(alert).toHaveTextContent(worktree.path);
+    expect(alert).toHaveTextContent('Nothing was deleted or overwritten');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await core.worktreeList({})).toHaveLength(0);
+    // a restart reports the same thing
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Restart session' }));
+    await waitFor(() => expect(within(drawer).getByRole('alert')).toHaveTextContent(worktree.path));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 

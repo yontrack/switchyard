@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { toCoreError } from '../core/api';
+import { toCoreError, type CoreApi } from '../core/api';
 import type {
   CardDetail,
   CardDirectory,
@@ -48,6 +48,71 @@ export function NoticeList({ notices }: { notices: readonly CardNotice[] }) {
 
 // ---------------------------------------------------------------- repositories and worktrees
 
+/** Shown when a removed worktree cannot come back because its kept branch was deleted. */
+export function RecreateBranchDialog({
+  dir,
+  onRecreate,
+  onCancel,
+}: {
+  dir: CardDirectory;
+  onRecreate: () => void;
+  onCancel: () => void;
+}) {
+  const worktree = dir.worktree;
+  return (
+    <ConfirmDialog
+      title="Branch no longer exists"
+      message={
+        <>
+          The branch <code>{worktree?.branch ?? dir.branchName}</code> was deleted, so the worktree
+          at <code>{worktree?.path ?? dir.path}</code> cannot be recreated on it. Recreate the
+          branch at its original base <code>{worktree?.baseRef ?? dir.baseRef ?? 'HEAD'}</code>, or
+          cancel and leave everything as it is.
+        </>
+      }
+      confirmLabel="Recreate branch and worktree"
+      danger={false}
+      onCancel={onCancel}
+      onConfirm={onRecreate}
+    />
+  );
+}
+
+export function occupiedMessage(path: string): string {
+  return `The folder ${path} already holds something else, so the worktree was not recreated. Nothing was deleted or overwritten. Clear or move that folder, then try again.`;
+}
+
+export type RestartBlock =
+  | { kind: 'branchNotFound'; dir: CardDirectory }
+  | { kind: 'worktreePathOccupied'; dir: CardDirectory; path: string };
+
+/**
+ * session_start answers branchNotFound or worktreePathOccupied without naming the directory
+ * (details is null). Recreate the removed worktrees one by one, as the restart would, and report
+ * the first one that is blocked. CONTRACT-GAP: no field identifies the directory.
+ */
+export async function findRestartBlock(
+  core: CoreApi,
+  card: CardDetail,
+): Promise<RestartBlock | null> {
+  for (const dir of card.directories) {
+    if (dir.mode !== 'newWorktree' || dir.worktree === null || dir.worktree.removedAt === null) {
+      continue;
+    }
+    try {
+      await core.worktreeCreate({ cardId: card.id, directoryId: dir.id });
+    } catch (e) {
+      const err = toCoreError(e);
+      if (err.code === 'branchNotFound') return { kind: 'branchNotFound', dir };
+      if (err.code === 'worktreePathOccupied') {
+        return { kind: 'worktreePathOccupied', dir, path: dir.worktree.path };
+      }
+      throw e;
+    }
+  }
+  return null;
+}
+
 type RemovalStep = {
   kind: 'removeWorktree' | 'removeDirtyWorktree';
   token: string;
@@ -67,6 +132,7 @@ function WorktreeRow({
   const core = useCore();
   const [step, setStep] = useState<RemovalStep | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [branchPrompt, setBranchPrompt] = useState(false);
   const worktree = dir.worktree;
 
   async function remove(confirmation?: { kind: RemovalStep['kind']; token: string }) {
@@ -104,13 +170,26 @@ function WorktreeRow({
     }
   }
 
-  async function recreate() {
+  async function recreate(recreateBranch = false) {
     setError(null);
     try {
-      await core.worktreeCreate({ cardId, directoryId: dir.id });
+      await core.worktreeCreate(
+        recreateBranch
+          ? { cardId, directoryId: dir.id, recreateBranch: true }
+          : { cardId, directoryId: dir.id },
+      );
+      setBranchPrompt(false);
       onChanged();
     } catch (e) {
-      setError(toCoreError(e).message);
+      const err = toCoreError(e);
+      setBranchPrompt(false);
+      if (err.code === 'branchNotFound' && !recreateBranch) {
+        setBranchPrompt(true);
+      } else if (err.code === 'worktreePathOccupied') {
+        setError(occupiedMessage(worktree?.path ?? dir.path));
+      } else {
+        setError(err.message);
+      }
     }
   }
 
@@ -145,6 +224,13 @@ function WorktreeRow({
         <p role="alert" className="form__error">
           {error}
         </p>
+      )}
+      {branchPrompt && (
+        <RecreateBranchDialog
+          dir={dir}
+          onCancel={() => setBranchPrompt(false)}
+          onRecreate={() => void recreate(true)}
+        />
       )}
       {step?.kind === 'removeWorktree' && (
         <ConfirmDialog
