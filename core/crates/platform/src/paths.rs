@@ -325,10 +325,7 @@ fn volume_is_case_insensitive(existing_or_virtual: &Path) -> bool {
     if cfg!(windows) {
         return true;
     }
-    match probe_case_insensitive(existing_or_virtual) {
-        Some(answer) => answer,
-        None => cfg!(target_os = "macos"),
-    }
+    probe_case_insensitive(existing_or_virtual).unwrap_or(cfg!(target_os = "macos"))
 }
 
 /// Asks the file system: does the same path with the case of its last lettered component

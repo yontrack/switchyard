@@ -1,0 +1,10 @@
+# Secret scanning configuration. Reasons for every exclusion are in docs/decisions.md.
+[extend]
+useDefault = true
+
+# fixtures/contract/ holds example wire payloads written from the contract text.
+# The worktree-removal confirmation tokens in them are made-up 32-hex strings.
+[[allowlists]]
+description = "Made-up confirmation tokens in the contract fixtures"
+targetRules = ["generic-api-key"]
+paths = ['''^fixtures/contract/''']

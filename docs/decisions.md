@@ -134,3 +134,9 @@ The owner approved the contracts (revision 3) and three recommendations:
 - A card with no live process shows no terminal content once its drawer was closed, because scrollback is not persisted in version 1.
 - Columns and boards reorder through menu items, not drag and drop. Cards use drag and drop.
 - The mocked core ships in the production bundle behind a dynamic import. It costs size only.
+
+## 2026-11-29: scan findings after the first build round
+
+- **0BSD is allowed** in the npm licence list. `tslib` uses it. It is a public-domain-equivalent licence, more permissive than MIT, so this is a correction of the list, not an exception.
+- **gitleaks allowlist for `fixtures/contract/`**, rule `generic-api-key` only, in `.gitleaks.toml`. The contract fixtures contain made-up 32-character confirmation tokens as example payloads. No real secret exists there. Every other path and rule stays scanned.
+- **Cross-platform lint.** A lint error in Linux-only code reached `main` because local checks ran on macOS only. From now on the orchestrator runs clippy for the Linux and Windows targets before each push. CI itself lints on Linux only.
