@@ -25,12 +25,8 @@ pub struct AgentProbe {
     pub tested_range: Option<String>,
 }
 
-/// Same name as `switchyard_platform::pty::PtySize`; see the open question in the task report.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PtySize {
-    pub cols: u16,
-    pub rows: u16,
-}
+/// Defined once, in `switchyard-platform` (contracts README section 10, erratum 3).
+pub use switchyard_platform::pty::PtySize;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LaunchKind {

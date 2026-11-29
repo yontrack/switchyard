@@ -2953,11 +2953,11 @@ name = "switchyard-agent"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "switchyard-model",
  "switchyard-platform",
  "switchyard-state",
  "thiserror 2.0.21",
- "tokio",
  "tracing",
  "uuid",
 ]

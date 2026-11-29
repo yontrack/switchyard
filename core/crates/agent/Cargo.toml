@@ -8,18 +8,13 @@ repository.workspace = true
 rust-version.workspace = true
 publish = false
 
-# Skeleton phase: dependency edges are declared before the code that uses them. Remove
-# this table when the crate is populated.
-[lints.cargo]
-unused_dependencies = "allow"
-unused_workspace_dependencies = "allow"
-
 [dependencies]
-tokio.workspace = true
-tracing.workspace = true
 switchyard-state.workspace = true
 switchyard-model.workspace = true
 switchyard-platform.workspace = true
 serde.workspace = true
+# `raw_value` lets the transcript parser look at a field without copying a large tool result.
+serde_json = { workspace = true, features = ["raw_value"] }
 thiserror.workspace = true
+tracing.workspace = true
 uuid.workspace = true

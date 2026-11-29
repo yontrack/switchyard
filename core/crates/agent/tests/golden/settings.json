@@ -1,0 +1,224 @@
+{
+  "hooks": {
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "args": [
+              "hook",
+              "--url",
+              "http://127.0.0.1:50123/v1/hook/card-1",
+              "--token-file",
+              "<RUNTIME>/token"
+            ],
+            "command": "/opt/switchyard/switchyard-relay",
+            "timeout": 3,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PermissionDenied": [
+      {
+        "hooks": [
+          {
+            "args": [
+              "hook",
+              "--url",
+              "http://127.0.0.1:50123/v1/hook/card-1",
+              "--token-file",
+              "<RUNTIME>/token"
+            ],
+            "command": "/opt/switchyard/switchyard-relay",
+            "timeout": 3,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "args": [
+              "hook",
+              "--url",
+              "http://127.0.0.1:50123/v1/hook/card-1",
+              "--token-file",
+              "<RUNTIME>/token"
+            ],
+            "command": "/opt/switchyard/switchyard-relay",
+            "timeout": 3,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "args": [
+              "hook",
+              "--url",
+              "http://127.0.0.1:50123/v1/hook/card-1",
+              "--token-file",
+              "<RUNTIME>/token"
+            ],
+            "command": "/opt/switchyard/switchyard-relay",
+            "timeout": 3,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "args": [
+              "hook",
+              "--url",
+              "http://127.0.0.1:50123/v1/hook/card-1",
+              "--token-file",
+              "<RUNTIME>/token"
+            ],
+            "command": "/opt/switchyard/switchyard-relay",
+            "timeout": 3,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "args": [
+              "hook",
+              "--url",
+              "http://127.0.0.1:50123/v1/hook/card-1",
+              "--token-file",
+              "<RUNTIME>/token"
+            ],
+            "command": "/opt/switchyard/switchyard-relay",
+            "timeout": 3,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "args": [
+              "hook",
+              "--url",
+              "http://127.0.0.1:50123/v1/hook/card-1",
+              "--token-file",
+              "<RUNTIME>/token"
+            ],
+            "command": "/opt/switchyard/switchyard-relay",
+            "timeout": 3,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "args": [
+              "hook",
+              "--url",
+              "http://127.0.0.1:50123/v1/hook/card-1",
+              "--token-file",
+              "<RUNTIME>/token"
+            ],
+            "command": "/opt/switchyard/switchyard-relay",
+            "timeout": 3,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "args": [
+              "hook",
+              "--url",
+              "http://127.0.0.1:50123/v1/hook/card-1",
+              "--token-file",
+              "<RUNTIME>/token"
+            ],
+            "command": "/opt/switchyard/switchyard-relay",
+            "timeout": 3,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "args": [
+              "hook",
+              "--url",
+              "http://127.0.0.1:50123/v1/hook/card-1",
+              "--token-file",
+              "<RUNTIME>/token"
+            ],
+            "command": "/opt/switchyard/switchyard-relay",
+            "timeout": 3,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "args": [
+              "hook",
+              "--url",
+              "http://127.0.0.1:50123/v1/hook/card-1",
+              "--token-file",
+              "<RUNTIME>/token"
+            ],
+            "command": "/opt/switchyard/switchyard-relay",
+            "timeout": 3,
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "args": [
+              "hook",
+              "--url",
+              "http://127.0.0.1:50123/v1/hook/card-1",
+              "--token-file",
+              "<RUNTIME>/token"
+            ],
+            "command": "/opt/switchyard/switchyard-relay",
+            "timeout": 3,
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "command": "/opt/switchyard/switchyard-relay statusline --url http://127.0.0.1:50123/v1/statusline/card-1 --token-file <RUNTIME>/token",
+    "type": "command"
+  }
+}
