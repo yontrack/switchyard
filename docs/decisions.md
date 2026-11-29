@@ -156,3 +156,9 @@ Two independent reviews, one of the Rust side and one of the front end, found no
 - **The `claude --version` probe is cached** for the app run, per program path.
 - **A panic in a session task ends the card as Failed through the state machine** and kills the process group. The terminal emulator parses raw CLI output and is the likeliest source.
 - **The mocked core is asynchronous like the real one.** Every UI defect the review found had been hidden by the mock answering synchronously.
+
+## 2026-11-29: CodeQL suspended on push
+
+The owner's decision, to save time. CodeQL for Rust takes about 9.5 minutes per push, close to the ten-minute pipeline target, and growing. CodeQL and its gate job now run on the weekly schedule and on manual dispatch only. The dependency audits, licence checks and secret scan still run on every push.
+
+This departs from the rule "static analysis on every push to `main`" until it is restored. It must be restored, run and clean before release 0.1.0, because the definition of done requires `main` green with the security scans and no open finding of high severity. The reminder is in `docs/plan.md`.

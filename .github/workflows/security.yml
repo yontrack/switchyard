@@ -150,6 +150,9 @@ jobs:
   # This is the advanced setup. GitHub's "default setup" must stay off, or
   # the two conflict.
   codeql:
+    # Suspended on push by the owner on 2026-11-29 to save time: it still runs weekly
+    # and on manual dispatch. Restore before the 0.1.0 release (docs/decisions.md).
+    if: github.event_name != 'push'
     name: codeql (${{ matrix.language }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -180,6 +183,9 @@ jobs:
   # CodeQL uploads results but does not fail a run by itself. This job fails
   # the pipeline when the branch has an open alert of high or critical severity.
   codeql-gate:
+    # Suspended on push by the owner on 2026-11-29 to save time: it still runs weekly
+    # and on manual dispatch. Restore before the 0.1.0 release (docs/decisions.md).
+    if: github.event_name != 'push'
     name: codeql gate (no high or critical alerts)
     needs: codeql
     runs-on: ubuntu-24.04

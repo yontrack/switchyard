@@ -33,5 +33,6 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Changed
 
+- CodeQL no longer runs on every push, only weekly and on manual dispatch, until the release is prepared.
 - macOS is the only target for now. CI no longer builds on Linux or Windows, and the Rust checks run on macOS.
 - macOS on Intel is not supported. Bottles are built for Apple silicon only.
