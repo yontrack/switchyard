@@ -14,14 +14,15 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## In progress
 
-- architect: rerun of `main`, `interrupt` and `deny` on CLI 2.1.326, and a `portable-pty` smoke test in `spike/pty-smoke/`.
+- Done in Phase 1: scaffold, CI and security workflows (green on `main`), spike recheck on CLI 2.1.326, `portable-pty` smoke test, first draft of the contracts in `docs/contracts/`.
+- architect: fixing the contracts after the independent review (4 blockers, see `docs/decisions.md`).
+- test-engineer: fake CLI in `core/crates/fake-cli/` and scenarios.
+- Owner action pending: enable secret scanning, push protection and Dependabot alerts in the repository settings.
 
-## Next (Phase 1)
+## Next
 
-1. architect: project scaffold that builds and opens an empty window, then the contracts in `docs/contracts/`: UI-to-core command API, event protocol, database schema, adapter interface, state transition table.
-2. test-engineer: fake CLI driven by a scenario file. The scenario format must carry hooks, transcript records, status line payloads, spawn and exit with timestamps, and app-initiated stops.
-3. release-engineer: CI pipeline from section 7 with the security scans, green on `main`. Includes a real Tauri bundle through the brew path.
-5. Gate 1: the owner reviews the contracts.
+1. Second review of the fixed contracts, then Gate 1: the owner reviews `docs/contracts/`, starting with README section 9.
+2. Phase 2: core-engineer, adapter-engineer and ui-engineer build in parallel against the contracts. The core-engineer's first commit creates every crate skeleton.
 
 ## Open questions
 

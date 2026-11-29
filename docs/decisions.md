@@ -91,3 +91,17 @@ The owner approved Gate 0 and every recommendation in `docs/spike-report.md`:
 - **Model IDs are not stable.** `haiku` resolved to Haiku 4.5 on 2.1.273 and to Haiku 5.5 on 2.1.326. Tests and fixtures never depend on a model ID.
 - **Transcript privacy.** The transcript now has a `session-owner` record with account and organisation identifiers. The adapter reads only the record types it needs and never stores or logs that one.
 - **`portable-pty` 0.9.0 works** on macOS with the real CLI. Its six rules for the session contract are in `docs/spike-report.md`: clear the environment, check the working directory, keep the writer, drop the slave handle, read `signal()` before `exit_code()`, and kill the process group, not the child.
+
+## 2026-11-29: decisions after the Gate 1 contract review
+
+The reviewer found four blockers and about twenty smaller items in the first draft of the contracts. The architect fixes them. These choices were made on the way:
+
+- **Worktree location.** Worktrees live under the app data directory, not inside the user's repository. The first draft put them in `<repo>/.switchyard/worktrees/` and added a line to `.git/info/exclude`, which writes in the owner's repository. Whether the CLI shows its trust dialog in such a folder is checked in the Phase 3 manual run.
+- **Cards that never started.** A Claude card whose launch produced no session can be started again with a new session ID, so no card becomes dead.
+- **Model on resume.** `--model` is passed when the card has a model. When it has none it is omitted, and the CLI keeps the session's saved model, as observed on 2.1.326. This deviates from "pass the model again on every resume".
+- **Repeated tool failures.** Stuck after 5 consecutive failures in a turn, a setting. Three would flag an ordinary test-and-fix loop.
+- **Subagent permission requests** count as Needs permission. Unverified.
+- **Degraded mode** takes the transcript path from the status line payload when no hook gave it.
+- **Silence timer.** Any signal from the CLI resets it: hook events, status line payloads and new transcript records. Terminal output still does not. Hook events alone would turn a long thinking phase into Stuck. This corrects decision 6 of Gate 0, whose wording "the next hook" was also looser than the contract: Needs permission ends on the next tool, stop or permission event.
+- **End-to-end tests run against the core without the webview.** Tauri commands are thin wrappers over a plain core API. Tests build that core with their own data directory, an injected clock and a guard that refuses any agent binary but the fake. This keeps the real CLI and the owner's database out of every test.
+- **Shared files.** The orchestrator integrates `CHANGELOG.md`, the root manifests, `.github/` and `docs/`. Engineers return a changelog line instead of editing the file.
