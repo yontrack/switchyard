@@ -24,6 +24,7 @@ import {
   formatStarted,
   isLiveState,
   modelLabel,
+  NOTICE_TEXT,
 } from '../domain/format';
 import { useApp, useCore, useNow } from '../state/AppProvider';
 import { openCard as selectOpenCard } from '../state/selectors';
@@ -363,6 +364,7 @@ export function Drawer() {
   // The size for a launch: the mounted terminal's fitted size, else an estimate from the pane.
   const termSize = useRef<TerminalSize | null>(null);
   const emptyPane = useRef<HTMLDivElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
   const onTermSize = useCallback((cols: number, rows: number) => {
     termSize.current = { cols, rows };
   }, []);
@@ -386,6 +388,22 @@ export function Drawer() {
     card !== null && (live || (track.had && (cardState === 'ended' || cardState === 'failed')));
 
   if (!summary || !card) return null;
+
+  // Failed after the start-up question and before ever running: say why, in words.
+  const exit = card.status.exit;
+  const failedBeforeStart =
+    cardState === 'failed' &&
+    state.startupPrompt[card.id] === true &&
+    exit !== null &&
+    exit.code !== null &&
+    exit.code !== 0 &&
+    exit.stopRequestedBy === null;
+
+  function goToTerminal() {
+    const host = drawerRef.current?.querySelector<HTMLElement>('.terminal');
+    host?.scrollIntoView?.({ block: 'nearest' });
+    host?.querySelector<HTMLElement>('textarea')?.focus();
+  }
 
   function onPointerDown(event: PointerEvent<HTMLDivElement>) {
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -483,6 +501,7 @@ export function Drawer() {
 
   return (
     <aside
+      ref={drawerRef}
       className={expanded ? 'drawer drawer--expanded' : 'drawer'}
       style={style}
       aria-label={`Card ${title}`}
@@ -545,7 +564,25 @@ export function Drawer() {
       </div>
 
       <div className={showTerminal ? 'drawer__info drawer__info--compact' : 'drawer__info'}>
-        <NoticeList notices={card.notices} />
+        <NoticeList notices={card.notices} onGoToTerminal={goToTerminal} />
+        {failedBeforeStart && (
+          <div role="status" className="notice notice--failedBeforeStart">
+            {NOTICE_TEXT.failedBeforeStart}
+            {detail && card.restartable && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  disabled={busy}
+                  onClick={() => void run(() => startOrAsk(detail))}
+                >
+                  Restart session
+                </button>
+              </>
+            )}
+          </div>
+        )}
         {detailCard && (
           <RepositoriesSection
             card={detailCard}

@@ -100,7 +100,7 @@ describe('CardFace', () => {
         now={0}
       />,
     );
-    expect(screen.getByText('Answer the prompt in the terminal.')).toBeInTheDocument();
+    expect(screen.getByText('Waiting for your answer in the terminal.')).toBeInTheDocument();
   });
 
   it('keeps the state badge independent of the column: it renders from status only', () => {
@@ -128,7 +128,7 @@ describe('NoticeList', () => {
     ];
     render(<NoticeList notices={notices} />);
     const items = screen.getAllByRole('listitem').map((li) => li.textContent);
-    expect(items[0]).toContain('Answer the prompt in the terminal');
+    expect(items[0]).toContain('waiting for an answer in its terminal');
     expect(items[1]).toContain('Degraded mode');
     expect(items[2]).toContain('Bash');
     expect(items[3]).toContain('overloaded');

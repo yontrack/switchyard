@@ -371,3 +371,31 @@ describe('board state and selectors', () => {
     expect(s.columns).toBe(before);
   });
 });
+
+describe('start-up question tracking', () => {
+  it('remembers the answer-in-terminal notice until the card runs, and rewords its toast', () => {
+    let s = withBoard();
+    s = run(s, {
+      type: 'cardNotices',
+      event: { seq: 6, cardId: 'a', notices: [{ kind: 'answerPromptInTerminal' }], at: 0 },
+    });
+    expect(s.startupPrompt).toEqual({ a: true });
+    s = run(s, { type: 'cardNotices', event: { seq: 7, cardId: 'a', notices: [], at: 0 } });
+    expect(s.startupPrompt).toEqual({ a: true });
+    s = run(s, {
+      type: 'notification',
+      event: {
+        seq: 8,
+        cardId: 'a',
+        kind: 'answerPrompt',
+        title: 'T',
+        body: 'raw core text',
+        shownBySystem: false,
+        at: 0,
+      },
+    });
+    expect(s.toasts[0]?.body).toContain('choose the option that accepts');
+    s = run(s, { type: 'cardStatus', event: statusEvent(9, 'a', 'running') });
+    expect(s.startupPrompt).toEqual({});
+  });
+});

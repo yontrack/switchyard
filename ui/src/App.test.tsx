@@ -240,7 +240,7 @@ describe('card drawer', () => {
     render(<App core={core} />);
     const drawer = await openCardByTitle('B');
     const notices = await within(drawer).findByRole('list', { name: 'Notices' });
-    expect(notices).toHaveTextContent('Answer the prompt in the terminal.');
+    expect(notices).toHaveTextContent('waiting for an answer in its terminal');
     expect(notices).toHaveTextContent('Shared working directory');
   });
 });

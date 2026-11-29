@@ -36,7 +36,7 @@ export const NUMERIC_FIELDS = [
   {
     key: 'startupNoticeSeconds',
     label: 'Start-up notice after (seconds)',
-    help: 'Time before the card asks you to answer the prompt in the terminal.',
+    help: 'Time before the card says it is waiting for your answer in the terminal.',
     min: 3,
     max: 120,
     def: 10,
@@ -58,7 +58,7 @@ export const NOTIFICATION_FIELDS: readonly { kind: NotificationKind; label: stri
   { kind: 'waitingForMe', label: 'Waiting for me' },
   { kind: 'stuck', label: 'Stuck' },
   { kind: 'failed', label: 'Failed' },
-  { kind: 'answerPrompt', label: 'Answer the prompt in the terminal' },
+  { kind: 'answerPrompt', label: 'Waiting for an answer in the terminal' },
 ];
 
 export interface SettingsForm {

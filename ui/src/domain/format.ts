@@ -109,7 +109,15 @@ export function silentFor(card: CardSummary, now: number): string | null {
 }
 
 export const NOTICE_TEXT = {
-  answerPromptInTerminal: 'Answer the prompt in the terminal.',
+  answerPromptInTerminal: 'Waiting for your answer in the terminal.',
+  answerPromptDetail:
+    'This session is waiting for an answer in its terminal before it can start. Usually the CLI is asking whether to trust a folder, once for each additional directory. Answer in the terminal below. The default choice of that dialog exits the session, so choose the option that accepts instead of just pressing Enter.',
+  answerPromptToast:
+    'Waiting for an answer in its terminal. Open the card and choose the option that accepts; the default exits.',
+  additionalDirsHint:
+    'The CLI will ask to trust each additional directory at every start. Answer each question in the terminal.',
+  failedBeforeStart:
+    'The session exited before it started, usually because the trust question was answered with its default "no". Restart it and choose the option that accepts.',
   degradedMode:
     'Degraded mode: no start event arrived from the CLI, so the state follows terminal activity until a hook arrives.',
   transcriptUnavailable: 'The session transcript is unavailable, so some signals are missing.',

@@ -104,6 +104,11 @@ export interface MockCoreOptions {
   stepMs?: number;
   /** Hold a fresh launch in Starting with the trust-dialog notice until Enter is written. */
   trustPrompt?: boolean;
+  /**
+   * With `trustPrompt`: like the real dialog, Enter alone takes the default "No, exit" and ends
+   * the session with exit code 1; a write that holds the Down arrow (ESC [ B) before Enter accepts.
+   */
+  trustDefaultExits?: boolean;
   /** Seed the demo boards of the approved mockup. Default false (empty). */
   seed?: (core: MockCore) => void;
   /**
@@ -189,7 +194,7 @@ type CardFilterBuiltin = View['filter'];
 const NOTIFICATION_BODY: Partial<Record<NotificationKind, string>> = {
   needsPermission: 'Needs permission',
   waitingForMe: 'Waiting for you',
-  answerPrompt: 'Answer the prompt in the terminal',
+  answerPrompt: 'Waiting for an answer in the terminal',
 };
 
 const COLOR_RE = /^#[0-9a-f]{6}$/;
@@ -340,6 +345,7 @@ export class MockCore implements CoreApi {
   private readonly nowFn: () => number;
   private readonly stepMs: number;
   private readonly trustPrompt: boolean;
+  private readonly trustDefaultExits: boolean;
   private readonly delayMs: Partial<Record<CommandMethod, number>>;
   private readonly stopDelayMs: number;
   private readonly holds = new Map<CommandMethod, Promise<void>[]>();
@@ -374,6 +380,7 @@ export class MockCore implements CoreApi {
     this.nowFn = options.now ?? Date.now;
     this.stepMs = options.stepMs ?? 1500;
     this.trustPrompt = options.trustPrompt ?? false;
+    this.trustDefaultExits = options.trustDefaultExits ?? false;
     this.delayMs = options.delayMs ?? {};
     this.stopDelayMs = options.stopDelayMs ?? 0;
     this.makeCommandsAsynchronous();
@@ -1979,7 +1986,18 @@ export class MockCore implements CoreApi {
     }
     const enter = text.includes('\r') || text.includes('\n');
     this.output(run, text.replace(/\r/g, '\r\n'));
-    if (run.holdForTrust && enter) {
+    if (run.holdForTrust && enter && this.trustDefaultExits && !text.includes('\x1b[B')) {
+      this.setNotices(
+        card,
+        card.notices.filter((n) => n.kind !== 'answerPromptInTerminal'),
+      );
+      this.finish(
+        card,
+        run,
+        { code: 1, signal: null, stopRequestedBy: null, sessionEndReason: null, at: this.now() },
+        'processExited',
+      );
+    } else if (run.holdForTrust && enter) {
       run.holdForTrust = false;
       run.autoplay = true;
       this.setNotices(

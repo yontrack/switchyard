@@ -19,7 +19,7 @@ import { MODEL_SUGGESTIONS, PERMISSION_MODES } from './NewCardDialog';
 export function noticeText(notice: CardNotice): string {
   switch (notice.kind) {
     case 'answerPromptInTerminal':
-      return NOTICE_TEXT.answerPromptInTerminal;
+      return NOTICE_TEXT.answerPromptDetail;
     case 'degradedMode':
       return NOTICE_TEXT.degradedMode;
     case 'transcriptUnavailable':
@@ -35,13 +35,28 @@ export function noticeText(notice: CardNotice): string {
   }
 }
 
-export function NoticeList({ notices }: { notices: readonly CardNotice[] }) {
+export function NoticeList({
+  notices,
+  onGoToTerminal,
+}: {
+  notices: readonly CardNotice[];
+  /** Offered next to the answer-in-terminal notice. */
+  onGoToTerminal?: () => void;
+}) {
   if (notices.length === 0) return null;
   return (
     <ul className="notices" aria-label="Notices">
       {notices.map((n, i) => (
         <li key={`${n.kind}-${i}`} className={`notice notice--${n.kind}`}>
           {noticeText(n)}
+          {n.kind === 'answerPromptInTerminal' && onGoToTerminal && (
+            <>
+              {' '}
+              <button type="button" className="btn" onClick={onGoToTerminal}>
+                Go to terminal
+              </button>
+            </>
+          )}
         </li>
       ))}
     </ul>
@@ -562,6 +577,9 @@ export function SetupSection({ card, onChanged }: { card: CardDetail; onChanged:
 
   return (
     <div className="setup">
+      {promptEditable && card.directories.some((d) => d.role === 'additional') && (
+        <p className="muted">{NOTICE_TEXT.additionalDirsHint}</p>
+      )}
       {promptEditable && <DraftPrompt card={card} onSaved={onChanged} />}
       {!promptEditable && card.draftPrompt !== '' && (
         <p className="muted">The prompt was sent when the session started.</p>

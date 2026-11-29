@@ -271,7 +271,7 @@ describe('settings screen', () => {
       'Waiting for me',
       'Stuck',
       'Failed',
-      'Answer the prompt in the terminal',
+      'Waiting for an answer in the terminal',
     ]) {
       fireEvent.click(within(dialog).getByRole('checkbox', { name: label }));
     }
