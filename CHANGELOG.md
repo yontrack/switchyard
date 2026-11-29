@@ -21,6 +21,10 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 - Phase 0 CLI spike: throwaway harness in `spike/`, recorded hook, status line and transcript fixtures in `fixtures/spike/`, and `docs/spike-report.md`.
 - Phase 0 delivery spike: a placeholder app, the manual `spike-delivery` workflow and `docs/spike/delivery.md`. The placeholder installs with brew from `yontrack/homebrew-switchyard`, from a bottle on GitHub Packages.
 
+### Fixed
+
+- A state-machine step that ends in the state it started from keeps the card's "since" time, so a stuck card that passes through a running row no longer shows a fresh time.
+
 ### Changed
 
 - macOS on Intel is not supported. Bottles are built for Apple silicon only.

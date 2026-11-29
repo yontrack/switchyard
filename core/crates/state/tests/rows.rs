@@ -3533,15 +3533,8 @@ fn cases() -> Vec<Case> {
 
 /// Documented expected failures: case ID prefix -> finding. A case whose ID starts with the
 /// prefix is allowed to fail; a prefix that matches no failing case fails the suite.
-const KNOWN_FAILURES: &[(&str, &str)] = &[
-    // F-STATE-1: state-machine.md section 7 ("`since` changes only when `state` changes") and
-    // section 6 item 3 (T18 reached through T51e is "the same state") against a machine that
-    // moves `since` to the event time when a stuck card goes stuck again through T51e.
-    ("T51e/rate-limit-from-silence-is-dropped", "F-STATE-1"),
-    ("T51e/rate-limit-while-rate-limited", "F-STATE-1"),
-    ("T48/silence-batch-reaches-threshold-again", "F-STATE-1"),
-    ("T50/rateLimit-batch-reaches-threshold", "F-STATE-1"),
-];
+// Empty since finding F-STATE-1 was fixed (errata 23).
+const KNOWN_FAILURES: &[(&str, &str)] = &[];
 
 fn known(id: &str) -> Option<&'static str> {
     KNOWN_FAILURES

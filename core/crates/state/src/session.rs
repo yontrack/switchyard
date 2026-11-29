@@ -262,6 +262,7 @@ impl SessionMachine {
         let MachineInput { at, event } = input;
         let prev_status = self.status();
         let prev_state = self.state;
+        let prev_since = self.since;
         let prev_notices = self.notices.clone();
         let prev_progress = self.tool_progress_at;
         let prev_signal = self.last_signal_at;
@@ -302,6 +303,11 @@ impl SessionMachine {
             Some((row, via)) => (Some(row), via),
             None => (None, None),
         };
+
+        // A running-arrow row that ends in the starting state keeps `since` (errata 23).
+        if self.state == prev_state {
+            self.since = prev_since;
+        }
 
         // 4. Timer rule TM. A restored machine only waits for `processLost`.
         if !self.restored {
