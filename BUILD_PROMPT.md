@@ -230,7 +230,7 @@ Run these in CI on every push to `main`, and again on a weekly schedule:
 
 - vulnerability audits of the Rust and npm dependency trees;
 - static analysis with CodeQL, for each of our languages it supports;
-- secret scanning on the repository and in CI. Push protection is off for now;
+- secret scanning on the repository and in CI. Push protection is not required for now;
 - a licence and source check on dependencies.
 
 A finding of high or critical severity fails the pipeline. Never silence a finding without a written reason in `docs/decisions.md`. Check each tool's current language support before choosing it.
