@@ -8,17 +8,13 @@ repository.workspace = true
 rust-version.workspace = true
 publish = false
 
-# Skeleton phase: dependency edges are declared before the code that uses them. Remove
-# this table when the crate is populated.
-[lints.cargo]
-unused_dependencies = "allow"
-unused_workspace_dependencies = "allow"
-
 [dependencies]
 base64.workspace = true
 switchyard-app = { workspace = true, features = ["test-clock"] }
 switchyard-model.workspace = true
 
 [dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true
 switchyard-agent.workspace = true
 switchyard-state.workspace = true

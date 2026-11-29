@@ -2,4 +2,8 @@
 //!
 //! Contract: `docs/contracts/fake-cli.md` section 7. Owner: test-engineer.
 //!
-//! SKELETON: empty. Tests go under `tests/`; the harness grows here.
+//! The tests under `tests/` are the contract-fixture round trip and the fixture replay. The
+//! `AppCore` scenario harness is the next step and will grow here; the `AppCore` dependency
+//! (with its `test-clock` feature, README section 10 item 5) is already declared for it.
+
+use switchyard_app as _;

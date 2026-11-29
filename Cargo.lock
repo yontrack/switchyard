@@ -2984,6 +2984,8 @@ name = "switchyard-e2e"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "serde",
+ "serde_json",
  "switchyard-agent",
  "switchyard-app",
  "switchyard-model",
