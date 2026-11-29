@@ -51,6 +51,8 @@ export type ErrorCode =
   | 'notAGitRepository'
   | 'gitFailed'
   | 'branchExists'
+  | 'branchNotFound'
+  | 'worktreePathOccupied'
   | 'worktreeInUse'
   | 'columnNotEmpty'
   | 'promptTooLong'
@@ -605,6 +607,8 @@ export interface WorktreeStatusRequest {
 export interface WorktreeCreateRequest {
   cardId: CardId;
   directoryId: DirectoryId;
+  /** Recreate a deleted kept branch at the worktree's base ref (commands.md 4.9). */
+  recreateBranch?: boolean;
 }
 export interface WorktreeRemoveRequest {
   worktreeId: WorktreeId;

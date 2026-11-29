@@ -209,9 +209,7 @@ const notificationKind = enumOf<T.NotificationKind>({
 });
 const stopRequester = enumOf<T.StopRequester>({ user: true, appQuit: true });
 const signalMode = enumOf<T.SignalMode>({ hooks: true, activity: true });
-/** The contract lists two codes `types.ts` lacks (see the end of file). */
-type ContractErrorCode = T.ErrorCode | 'branchNotFound' | 'worktreePathOccupied';
-const errorCode = enumOf<ContractErrorCode>({
+const errorCode = enumOf<T.ErrorCode>({
   notFound: true,
   invalidArgument: true,
   invalidState: true,
@@ -384,8 +382,7 @@ const costScope = union<T.CostScope>({
 
 // ---- structs ----
 
-type ContractCoreError = Omit<T.CoreError, 'code'> & { code: ContractErrorCode };
-const coreError = obj<ContractCoreError>({
+const coreError = obj<T.CoreError>({
   code: errorCode,
   message: str,
   details: nullable(errorDetails),
@@ -766,7 +763,6 @@ const terminalFrame = union<T.TerminalFrame>({
 
 // ---- requests (one per command with input, commands.md section 4) ----
 
-type ContractWorktreeCreateRequest = T.WorktreeCreateRequest & { recreateBranch?: boolean };
 const requests = {
   AppQuitRequest: obj<T.AppQuitRequest>({ confirmed: bool }),
   DialogPickDirectoryRequest: obj<T.DialogPickDirectoryRequest>({ title: opt(str) }),
@@ -853,7 +849,7 @@ const requests = {
     includeRemoved: opt(bool),
   }),
   WorktreeStatusRequest: obj<T.WorktreeStatusRequest>({ worktreeId: id }),
-  WorktreeCreateRequest: obj<ContractWorktreeCreateRequest>({
+  WorktreeCreateRequest: obj<T.WorktreeCreateRequest>({
     cardId: id,
     directoryId: id,
     recreateBranch: opt(bool),
@@ -1143,11 +1139,7 @@ describe('contract fixtures: the mocked core returns the same shapes', () => {
 // the entry. The schemas above already follow the contract (ContractErrorCode,
 // ContractWorktreeCreateRequest), so the fixture cases pass either way.
 
-const KNOWN_GAPS = new Set<string>([
-  "ErrorCode 'branchNotFound' (commands.md:68; types.ts:40-58)",
-  "ErrorCode 'worktreePathOccupied' (commands.md:69; types.ts:40-58)",
-  'WorktreeCreateRequest.recreateBranch (commands.md:526; types.ts:605-608)',
-]);
+const KNOWN_GAPS = new Set<string>([]);
 
 function declaredIn(source: string, header: RegExp): string {
   const start = source.search(header);
