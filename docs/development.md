@@ -117,6 +117,52 @@ npm audit --audit-level=high && npm audit --audit-level=high --prefix ui
 
 Not changeable from a workflow. In Settings, Advanced Security: enable secret scanning and push protection, Dependabot alerts and Dependabot security updates, and leave code scanning "default setup" off.
 
+## Releasing
+
+A release is a tag `vX.Y.Z` on a green commit of `main`. Only the owner creates the tag. Everything after it is automatic (`.github/workflows/release.yml`).
+
+### Steps
+
+1. In one commit on `main`: set the version in the root `Cargo.toml`, run `node scripts/sync-version.mjs`, and turn the `[Unreleased]` part of `CHANGELOG.md` into a `## [X.Y.Z] - date` section.
+2. Wait until `ci.yml` and `security.yml` are green for that commit.
+3. Optionally rehearse: Actions, release, Run workflow, on `main`, with `dry_run` left on. It builds, signs, bottles, installs the bottle on the runner and launches it. It publishes nothing.
+4. The owner pushes the tag: `git tag vX.Y.Z <commit> && git push origin vX.Y.Z`.
+
+Nothing else is done by hand. The workflow ends with the `verify` jobs, which are the proof that `brew install` works.
+
+### What the workflow does
+
+| Job | Runs on | Permissions | Does |
+| --- | --- | --- | --- |
+| `check` | Linux | contents, actions (read) | The tag equals `v` plus the Cargo version, all copies of the version agree, `CHANGELOG.md` has the section, the commit is in the history of `main`, and `ci.yml` and `security.yml` each have a successful push run for the commit (`scripts/release-check.mjs`). |
+| `build` | macOS 15 arm64 | contents (read) | `npm run tauri -- build --bundles app` (release relay and front end first), then `packaging/macos/verify-app.sh`: both executables present, arm64 only, version, seal. |
+| `sign` | macOS 15 arm64 | contents (read) | The only job that sees the signing secrets. Developer ID signing and notarization when the secrets exist, otherwise the ad hoc seal is kept. Packs `switchyard-X.Y.Z.tar.gz` (the app and the licence) and checks that it unpacks with the same CDHash. |
+| `bottle` | macOS 15 arm64 | contents (read) | Audits the published formula, installs a formula whose URL is the signed archive with `--build-bottle`, runs `brew test`, makes the bottle, installs the bottle from the local file, checks the seal and launches the app. |
+| `upload` | macOS 15 arm64 | packages (write) | `brew pr-upload` merges the bottle block into the formula and uploads the bottle to `ghcr.io/yontrack/switchyard/switchyard`. Skipped in a dry run. |
+| `tap` | Linux | contents (read) | The only job with `TAP_PUSH_TOKEN`. Commits the formula to `yontrack/homebrew-switchyard`. Skipped in a dry run. |
+| `verify` | macOS 15 and 26 | contents (read) | On a clean runner: asserts nothing is installed, `brew tap`, `brew install yontrack/switchyard/switchyard`, asserts the bottle was poured, the seal and CDHash equal the built app's, no quarantine attribute, then launches the app. Skipped in a dry run. |
+
+The artifact is the bottle on GitHub Packages. No GitHub Release is created and nothing is attached to one. The workflow artifacts that pass files between jobs expire after three days.
+
+### Decisions behind it
+
+- **Formula and bottle, not a cask.** Homebrew applies quarantine to cask downloads, and official casks must pass Gatekeeper ([Security and Supply Chain](https://docs.brew.sh/Homebrew-Security-and-Supply-Chain), [Cask Cookbook](https://docs.brew.sh/Cask-Cookbook)). An ad hoc signed app in a cask would hit Gatekeeper at the first launch. A bottle is a plain tarball poured by Homebrew, and the spike run showed no quarantine attribute on the result. Nothing read on 2026-11-29 changes that: tap trust (Homebrew 6.0.0) is the one new rule for third-party taps, and installing by the fully qualified name trusts that formula only ([Tap Trust](https://docs.brew.sh/Tap-Trust), [Taps](https://docs.brew.sh/Taps)). The cask on GitHub Pages stays the fallback if bottles stop working; it needs notarization to be usable.
+- **The formula installs a prebuilt app.** It never compiles. The bottle is built from `switchyard-X.Y.Z.tar.gz`, which the workflow made and signed, using a formula with a `file://` URL in a local tap. The published formula has the same body, but its URL is the tag's source archive on github.com and its checksum is that archive's. Homebrew reads that URL only for a source build, and the formula's `install` stops with a clear message if the app is missing. Casks cannot be bottled; formulae cannot install into `/Applications`, so the caveats tell the user to link the app.
+- **`switchyard` launcher.** `switchyard` opens the app with `open`. `switchyard --version` prints `switchyard X.Y.Z`. `switchyard --foreground` runs the app in the terminal, with its environment, which is how CI launches it with `SWITCHYARD_DATA_DIR` on a temporary directory and waits for the log line "switchyard started" and the database file.
+- **Bottle tag.** One bottle, `arm64_sequoia`, built on `macos-15`. The spike showed it pours on `macos-26`, and the `verify` job checks that each time. The formula needs macOS 15 or later and Apple silicon, so older systems get a clear refusal, not a source build.
+- **Upload.** `brew pr-upload` is a developer command of Homebrew, and it needs `skopeo`. Instead of pinning skopeo (homebrew-core serves one current version, and the Homebrew install checks the bottle checksum from its own metadata), the job is isolated: it has `packages: write` and no other secret, the install step has no token in its environment, and the tap token is in a different job that runs no brew. The skopeo version is printed in the log. Unproven: this job has not run yet.
+- **Signing.** Developer ID signing is inside out (`packaging/macos/sign-app.sh`: nested Mach-O files first, then the bundle, hardened runtime, timestamp), not `--deep`. Secrets: `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGN_IDENTITY` (all three switch on signing), and `NOTARY_APPLE_ID`, `NOTARY_TEAM_ID`, `NOTARY_PASSWORD` (all three switch on notarization). With the hardened runtime on, the first Developer ID build must be launched once by hand to confirm it starts; no entitlements are configured.
+
+### If a release run fails
+
+- Before `upload`: fix, then push a new commit and a new tag, or re-run the workflow. Nothing was published.
+- After `upload`, before `tap`: the bottle exists on GitHub Packages. Re-run the failed jobs. `brew pr-upload` refuses a bottle that already exists, so delete that package version in the organisation's package settings first, or release the next patch version.
+- Never move or delete a published tag. Release the next version.
+
+### Dry run
+
+Actions, release, Run workflow, choose `main`, keep `dry_run` on. The `check` job reports a missing tag or changelog section as a warning. Look at the `bottle` job: its last steps are the proof that the bottle pours and the app starts.
+
 ## Rust on the PATH
 
 rustup installed through Homebrew is keg-only, so a plain shell has no `cargo`. The npm scripts that need Rust (`npm run tauri`, `npm run relay`) look in `~/.cargo/bin` and the Homebrew rustup folder and add the first one that has `cargo`. For direct `cargo` commands, add it yourself: `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"`.

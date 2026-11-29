@@ -1,5 +1,9 @@
 # Delivery-path spike (Phase 0, step 3)
 
+> Record only. The spike workflow and the placeholder app were removed in Phase 4. The real
+> release is `.github/workflows/release.yml` with `packaging/macos/` and `packaging/homebrew/`;
+> the design and the changes from this spike are in `docs/development.md`, "Releasing".
+
 Date: 2026-11-29. Homebrew tested locally: 7.0.16. Status: **the path works**
 with a placeholder app. The workflow ran green once (run 46243392921, commit
 `7173b7a`), and the placeholder package and tap formula are published. Apple
