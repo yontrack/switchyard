@@ -301,6 +301,12 @@ function validBranchName(name: string): boolean {
  *
  * Mock conventions for directories (the real core touches the disk): a path that does not start
  * with '/' or contains 'missing' does not exist; a path containing '/plain' is not a git repository.
+ *
+ * Recreating a removed worktree (commands.md 4.9): the same id and path come back. A branch name
+ * containing 'gone' is deleted while its worktree is removed, so the recreation answers
+ * `branchNotFound` until `recreateBranch: true` is sent (`deleteBranch` does the same on demand).
+ * A repository path containing '/occupied' has something else in the worktree's folder, so the
+ * recreation answers `worktreePathOccupied` and changes nothing.
  */
 export class MockCore implements CoreApi {
   private readonly nowFn: () => number;
@@ -321,6 +327,7 @@ export class MockCore implements CoreApi {
   private readonly runs = new Map<CardId, Run>();
   private readonly attachments = new Map<string, Attachment>();
   private readonly worktrees = new Map<WorktreeId, WorktreeRecord>();
+  private readonly missingBranches = new Set<string>();
   private readonly tokens = new Map<
     string,
     { worktreeId: WorktreeId; kind: string; expires: number }
@@ -729,20 +736,43 @@ export class MockCore implements CoreApi {
     card.repositoryPaths = card.directories.map((d) => this.inspect(d.path).gitRoot ?? d.path);
   }
 
-  private createWorktreeFor(card: CardDetail, dir: CardDirectory): void {
-    const branch = dir.branchName ?? `card/${card.id.slice(-6)}`;
-    const reuse = [...this.worktrees.values()].find(
-      (w) =>
-        w.info.createdByCardId === card.id && w.info.branch === branch && w.info.removedAt !== null,
-    );
-    if (!reuse) {
-      const clash = [...this.worktrees.values()].some(
-        (w) =>
-          w.info.repoPath === dir.path && w.info.branch === branch && w.info.removedAt === null,
-      );
-      if (clash || ['main', 'master'].includes(branch))
-        fail('branchExists', 'Branch already exists');
+  /** commands.md 4.9: same row, same path, same branch; the checks run in the contract's order. */
+  private recreateWorktreeFor(card: CardDetail, dir: CardDirectory, recreateBranch: boolean): void {
+    const record = dir.worktree ? this.worktrees.get(dir.worktree.id) : undefined;
+    if (!record || record.info.removedAt === null) invalid('directoryId', 'worktreeExists');
+    const info = record.info;
+    if (!this.inspect(info.repoPath).gitRoot) fail('notAGitRepository', 'Not a git repository');
+    const key = `${info.repoPath}\u0000${info.branch}`;
+    if (this.missingBranches.has(key) && !recreateBranch) {
+      fail('branchNotFound', `The branch ${info.branch} no longer exists`);
     }
+    if (info.repoPath.includes('/occupied')) {
+      fail('worktreePathOccupied', `The folder ${info.path} already holds something else`);
+    }
+    this.missingBranches.delete(key);
+    info.removedAt = null;
+    info.exists = true;
+    dir.worktree = clone(info);
+    dir.effectivePath = info.path;
+    this.refreshPaths(card);
+  }
+
+  /** Test hook: the branch was deleted behind the app's back. */
+  deleteBranch(repoPath: string, branch: string): void {
+    this.missingBranches.add(`${repoPath}\u0000${branch}`);
+  }
+
+  private createWorktreeFor(card: CardDetail, dir: CardDirectory, recreateBranch = false): void {
+    if (dir.worktree !== null) {
+      this.recreateWorktreeFor(card, dir, recreateBranch);
+      return;
+    }
+    if (recreateBranch) invalid('recreateBranch', 'noRemovedWorktree');
+    const branch = dir.branchName ?? `card/${card.id.slice(-6)}`;
+    const clash = [...this.worktrees.values()].some(
+      (w) => w.info.repoPath === dir.path && w.info.branch === branch && w.info.removedAt === null,
+    );
+    if (clash || ['main', 'master'].includes(branch)) fail('branchExists', 'Branch already exists');
     const id = this.newId();
     const info: WorktreeInfo = {
       id,
@@ -1948,7 +1978,7 @@ export class MockCore implements CoreApi {
     if (dir.mode !== 'newWorktree') invalid('directoryId', 'notNewWorktree');
     if (dir.worktree !== null && dir.worktree.removedAt === null)
       invalid('directoryId', 'worktreeExists');
-    this.createWorktreeFor(card, dir);
+    this.createWorktreeFor(card, dir, req.recreateBranch === true);
     this.refreshFlags(card);
     this.touch(card);
     this.changed([
@@ -1990,6 +2020,7 @@ export class MockCore implements CoreApi {
     if (stored.kind === 'removeWorktree' && dirty) return issue('removeDirtyWorktree');
     w.info.removedAt = now;
     w.info.exists = false;
+    if (w.info.branch.includes('gone')) this.deleteBranch(w.info.repoPath, w.info.branch);
     for (const card of this.cards.values()) {
       if (card.directories.some((d) => d.worktree?.id === w.info.id)) {
         this.refreshFlags(card);

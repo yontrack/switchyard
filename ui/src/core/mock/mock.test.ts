@@ -769,11 +769,94 @@ describe('worktrees', () => {
     });
     const dirId = card.directories[0]?.id ?? '';
     const dir = await core.worktreeCreate({ cardId: card.id, directoryId: dirId });
-    expect(dir.worktree?.id).not.toBe(worktree.id);
+    expect(dir.worktree?.id).toBe(worktree.id);
+    expect(dir.worktree?.path).toBe(worktree.path);
+    expect(dir.worktree?.removedAt).toBeNull();
+    expect(await core.worktreeList({ cardId: card.id })).toHaveLength(1);
     expect(dir.worktree?.branch).toBe('fix/a');
     expect(
       (await rejection(core.worktreeCreate({ cardId: card.id, directoryId: dirId }))).code,
     ).toBe('invalidArgument');
+  });
+
+  async function removed(repoPath: string, branchName: string) {
+    const ctx = await setup();
+    const card = await ctx.core.cardCreate(
+      newCard(ctx.board.id, ctx.todo.id, {
+        directories: [{ role: 'primary', path: repoPath, mode: 'newWorktree', branchName }],
+      }),
+    );
+    await ctx.core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    await ctx.core.sessionStop({ cardId: card.id });
+    const detail = await ctx.core.cardGet({ cardId: card.id });
+    const directory = detail.directories[0];
+    if (!directory?.worktree) throw new Error('worktree not created');
+    const t1 = await rejection(ctx.core.worktreeRemove({ worktreeId: directory.worktree.id }));
+    const token = t1.details?.kind === 'confirmation' ? (t1.details.token ?? '') : '';
+    await ctx.core.worktreeRemove({
+      worktreeId: directory.worktree.id,
+      confirmation: { kind: 'removeWorktree', token },
+    });
+    return { ...ctx, card, directory, worktree: directory.worktree };
+  }
+
+  it('answers branchNotFound unless recreateBranch is true, and changes nothing meanwhile', async () => {
+    const { core, card, directory, worktree } = await removed(REPO, 'gone/a');
+    const refused = await rejection(
+      core.worktreeCreate({ cardId: card.id, directoryId: directory.id }),
+    );
+    expect(refused.code).toBe('branchNotFound');
+    expect(refused.details).toBeNull();
+    expect((await core.worktreeList({ includeRemoved: true }))[0]?.removedAt).not.toBeNull();
+    // a restart refuses the same way (recreateBranch is absent there)
+    expect((await rejection(core.sessionStart({ cardId: card.id, cols: 80, rows: 24 }))).code).toBe(
+      'branchNotFound',
+    );
+    const back = await core.worktreeCreate({
+      cardId: card.id,
+      directoryId: directory.id,
+      recreateBranch: true,
+    });
+    expect([back.worktree?.id, back.worktree?.path]).toEqual([worktree.id, worktree.path]);
+    // the branch exists again: a later recreation needs no flag
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+  });
+
+  it('ignores recreateBranch when the branch exists, and rejects it with no removed worktree', async () => {
+    const { core, card, directory } = await removed(REPO, 'fix/b');
+    const back = await core.worktreeCreate({
+      cardId: card.id,
+      directoryId: directory.id,
+      recreateBranch: true,
+    });
+    expect(back.worktree?.removedAt).toBeNull();
+    expect(
+      (
+        await rejection(
+          core.worktreeCreate({ cardId: card.id, directoryId: directory.id, recreateBranch: true }),
+        )
+      ).code,
+    ).toBe('invalidArgument');
+  });
+
+  it('deleteBranch makes any removed worktree answer branchNotFound', async () => {
+    const { core, card, directory } = await removed(REPO, 'fix/c');
+    core.deleteBranch(REPO, 'fix/c');
+    expect(
+      (await rejection(core.worktreeCreate({ cardId: card.id, directoryId: directory.id }))).code,
+    ).toBe('branchNotFound');
+  });
+
+  it('answers worktreePathOccupied for a repository path containing /occupied, even with recreateBranch', async () => {
+    const { core, card, directory } = await removed('/Users/demo/occupied/shop', 'fix/d');
+    for (const recreateBranch of [false, true]) {
+      const err = await rejection(
+        core.worktreeCreate({ cardId: card.id, directoryId: directory.id, recreateBranch }),
+      );
+      expect(err.code).toBe('worktreePathOccupied');
+      expect(err.message).toContain('/mock-data/worktrees/');
+    }
+    expect((await core.worktreeList({ includeRemoved: true }))[0]?.removedAt).not.toBeNull();
   });
 
   it('rejects a branch that already exists on a live worktree of the same repository', async () => {
