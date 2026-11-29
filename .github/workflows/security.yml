@@ -149,11 +149,61 @@ jobs:
   # shipped. See .github/codeql/codeql-config.yml.
   # This is the advanced setup. GitHub's "default setup" must stay off, or
   # the two conflict.
+  # Rust is the slow analysis (about 9.5 minutes, the pipeline's critical path). CodeQL needs no
+  # build for Rust, so its result depends only on the Rust sources, the manifests and the
+  # CodeQL configuration. On a push, the Rust analysis runs when any of those changed since the
+  # last commit that CodeQL analysed for Rust (found through the code scanning API, so a
+  # cancelled run is made up for by the next push). Otherwise the earlier result still holds
+  # and its alerts still count in the gate below. The weekly run and a manual run always
+  # analyse every language. Any doubt (no earlier analysis, an API error) means: run it.
+  codeql-scope:
+    name: codeql scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: read
+    outputs:
+      languages: ${{ steps.scope.outputs.languages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Choose the languages
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          rust=true
+          if [ "$EVENT" = push ]; then
+            last="$(gh api --method GET "repos/${REPO}/code-scanning/analyses" \
+              -f ref=refs/heads/main -f per_page=100 \
+              --jq '[.[] | select(.category == "/language:rust")] | first | .commit_sha // ""' || true)"
+            if [ -n "$last" ] && git cat-file -e "${last}^{commit}" 2>/dev/null; then
+              changed="$(git diff --name-only "$last" HEAD)"
+              if ! printf '%s\n' "$changed" | grep -Eq '^(core/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.github/codeql/|\.github/workflows/security\.yml$)'; then
+                rust=false
+              fi
+              echo "last Rust analysis: ${last}"
+            else
+              echo "No earlier Rust analysis found: analysing Rust."
+            fi
+          fi
+          if [ "$rust" = true ]; then
+            languages='["actions","javascript-typescript","rust"]'
+          else
+            languages='["actions","javascript-typescript"]'
+            echo "No Rust change since the last analysis: skipping the Rust analysis."
+          fi
+          echo "languages=${languages}" >> "$GITHUB_OUTPUT"
+
   codeql:
-    # Suspended on push by the owner on 2026-11-29 to save time: it still runs weekly
-    # and on manual dispatch. Restore before the 0.1.0 release (docs/decisions.md).
-    if: github.event_name != 'push'
     name: codeql (${{ matrix.language }})
+    needs: codeql-scope
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -163,7 +213,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [actions, javascript-typescript, rust]
+        language: ${{ fromJSON(needs.codeql-scope.outputs.languages) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -183,9 +233,6 @@ jobs:
   # CodeQL uploads results but does not fail a run by itself. This job fails
   # the pipeline when the branch has an open alert of high or critical severity.
   codeql-gate:
-    # Suspended on push by the owner on 2026-11-29 to save time: it still runs weekly
-    # and on manual dispatch. Restore before the 0.1.0 release (docs/decisions.md).
-    if: github.event_name != 'push'
     name: codeql gate (no high or critical alerts)
     needs: codeql
     runs-on: ubuntu-24.04

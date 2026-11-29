@@ -99,6 +99,8 @@ The Rust toolchain comes from `rust-toolchain.toml` through `rustup toolchain in
 | `gitleaks` | gitleaks 8.30.1, checksum pinned, full history | any secret |
 | `codeql` and `codeql-gate` | CodeQL for `actions`, `javascript-typescript` and `rust` | any open high or critical alert on the ref |
 
+CodeQL runs on every push, but the slow Rust analysis (about 9.5 minutes) only when something that it depends on changed. The `codeql-scope` job asks the code scanning API for the last commit analysed for Rust and diffs it against the pushed commit. If `core/`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.github/codeql/` or `security.yml` changed, or the answer is unclear, Rust is analysed; otherwise the earlier result stands and its alerts still count in the gate. Actions and JavaScript/TypeScript are analysed on every push (about 1 to 2 minutes). The weekly run and a manual run analyse everything. CodeQL's Rust extractor has options (`cargo_target_dir` on a persistent directory, `extract_dependencies_as_source`) that may cut the time further. They are not used because they could not be tried without a run.
+
 CodeQL runs as an advanced setup from the workflow, so the repository's "default setup" must stay off. `spike/` and `fixtures/` are excluded in `.github/codeql/codeql-config.yml` (throwaway spike code and recorded test payloads).
 
 Cargo-deny fails on a vulnerability of any severity, because RustSec advisories rarely carry a CVSS score.
