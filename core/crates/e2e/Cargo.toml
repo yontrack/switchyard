@@ -18,3 +18,4 @@ serde.workspace = true
 serde_json.workspace = true
 switchyard-agent.workspace = true
 switchyard-state.workspace = true
+tempfile = "3.27.0"

@@ -2990,6 +2990,7 @@ dependencies = [
  "switchyard-app",
  "switchyard-model",
  "switchyard-state",
+ "tempfile",
 ]
 
 [[package]]
