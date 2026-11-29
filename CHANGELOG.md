@@ -6,6 +6,8 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Added
 
+- `ExitSummary.reachedSessionStart` tells the UI that a launch exited before it started, typically because the trust question was answered "No".
+- `board_get` takes `includeArchived` and lists archived columns, which can be restored with `column_unarchive`.
 - Release pipeline: a tag `vX.Y.Z` builds the release app, signs it (ad hoc, or Developer ID and notarization when the secrets exist), bottles it for Apple silicon, uploads the bottle to GitHub Packages, updates the Homebrew tap, then installs it with brew on clean macOS 15 and 26 runners and launches it. A manual dry run does everything except publish.
 - `README.md`: install, first launch, upgrade, uninstall, data location, privacy and known limits.
 - UI: the New card dialog takes the working directory (prefilled per board, checked for missing folders and non-git paths). The drawer shows "Set working directory" and explains a disabled Start, directories show as locked after launch, and Settings and empty boards say where repositories are set.
@@ -47,6 +49,7 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Changed
 
+- `card_unarchive` on a card whose board is archived returns `invalidState`, where it used to unarchive the card into a hidden board.
 - New app icon, in the Indigo palette, for the bundle, the sidebar and the page icon. Its source is `docs/design/icon.svg`.
 - CodeQL runs on every push. The Rust analysis, the slowest part, runs only when Rust sources, manifests or its configuration changed since the last analysed commit, and always in the weekly run.
 - macOS is the only target for now. CI no longer builds on Linux or Windows, and the Rust checks run on macOS.
