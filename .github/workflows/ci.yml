@@ -65,12 +65,10 @@ jobs:
         run: npm test
         working-directory: ui
 
-  # Rust: format, clippy and unit tests on Linux (the Tauri crate needs the
-  # webkit2gtk system packages and the built front end to compile).
-  # Warm run: about 3 minutes. Cold run: about 7 minutes.
+  # Rust: format, clippy and unit tests on macOS, the only target for now.
   rust:
     name: rust format, lint and tests
-    runs-on: ubuntu-24.04
+    runs-on: macos-15
     timeout-minutes: 15
     permissions:
       contents: read
@@ -78,13 +76,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Tauri system packages
-        # Debian list from https://v2.tauri.app/start/prerequisites/
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
-            libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - name: Install the pinned Rust toolchain
         # Reads rust-toolchain.toml: channel and components.
         run: rustup toolchain install --profile minimal
@@ -123,12 +114,6 @@ jobs:
             os: macos-15
             # Compile and bundle Switchyard.app.
             tauri_args: "--debug --bundles app"
-          - name: linux
-            os: ubuntu-24.04
-            tauri_args: "--debug --no-bundle"
-          - name: windows
-            os: windows-2025
-            tauri_args: "--debug --no-bundle"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -175,7 +160,7 @@ jobs:
   # job reports plainly that nothing ran. It never pretends to have passed a test.
   e2e:
     name: end-to-end tests (fake CLI)
-    runs-on: ubuntu-24.04
+    runs-on: macos-15
     timeout-minutes: 15
     permissions:
       contents: read

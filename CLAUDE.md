@@ -12,7 +12,7 @@ Switchyard is a desktop app that manages AI coding sessions as cards on kanban b
 - Tauri 2 shell, Rust core, React front end in strict TypeScript, built with Vite.
 - xterm.js for terminals, `portable-pty` for pseudo-terminals, SQLite with versioned migrations.
 - `core/` holds Rust, `ui/` holds the front end, plus `docs/` and `fixtures/`.
-- macOS is the primary platform. The build stays green on Linux and Windows.
+- macOS on Apple silicon is the only target for now. Linux and Windows are not built, linted or tested, by the owner's decision of 2026-11-29.
 
 ## Working rules
 
@@ -23,7 +23,7 @@ These rules bind every agent, the orchestrator included.
 - **Protect the subscription.** Automated tests use the fake CLI only. The real `claude` binary runs in the Phase 0 spike and in one manual check per gate, nowhere else. At most three subagents run in parallel.
 - **Protect the machine.** Never modify files outside this repository, except app data in the standard per-user directory and worktrees the app creates. Switchyard itself never writes under `~/.claude` or to `~/.claude.json`, and every `settings*.json` file stays byte-identical. The CLI that Switchyard launches writes its own transcripts and state there, which is expected. Reading the settings and the session transcript is allowed, read-only. Never edit global or project Claude settings: per-session configuration is injected at launch through CLI flags or environment.
 - **Never handle credentials.** The app never reads, stores or transmits Claude credentials or tokens.
-- **Stay portable.** No macOS-only API without an abstraction. Paths, shells and pseudo-terminal handling go through one platform module.
+- **Keep the platform seam.** Paths, shells and pseudo-terminal handling go through one platform module, so other platforms can be added later. Do not spend time writing or testing Linux or Windows code now.
 - **Report honestly.** No stubs presented as finished. Say what is untested or incomplete.
 - **Decide and record.** Between gates, make reasonable decisions without asking, and log each in `docs/decisions.md` with its reason. Escalate only a choice that is costly to reverse.
 - **Keep state on disk.** `docs/plan.md` always shows the phase, what is done, what is in progress, what is next and the open questions.
@@ -54,7 +54,7 @@ These rules bind every agent, the orchestrator included.
 - Trunk-based. Commit small, one logical change per commit, straight to `main`. No long-lived branches. No pull requests apart from automated dependency updates.
 - Every commit leaves `main` buildable. Unfinished features hide behind a flag, not on a branch.
 - Run format, lint, type check and unit tests locally before each push.
-- GitHub Actions validates every push to `main`: format, lint, type check, unit tests, end-to-end tests with the fake CLI, builds on macOS, Linux and Windows, and the security scans.
+- GitHub Actions validates every push to `main`: format, lint, type check, unit tests, end-to-end tests with the fake CLI, a build on macOS, and the security scans.
 - A red `main` stops the line. Whoever broke it fixes or reverts it before any new work starts.
 - Engineers working in parallel may use local worktrees. Each rebases on `main` and pushes after every green unit of work.
 - The pipeline stays under ten minutes, with caching.
@@ -88,7 +88,7 @@ A high or critical finding fails the pipeline. Never silence a finding without a
 - Sign ad hoc until Developer ID secrets exist. The workflow switches to Developer ID signing and notarization when they are added.
 - Creating the tap repository, or any other repository or package, needs the owner's approval first.
 - Homebrew's rules for third-party taps and unsigned apps changed during 2026. Check https://docs.brew.sh before building on any of them.
-- Linux and Windows packages are out of scope for version 1.
+- Linux and Windows are out of scope for version 1.
 
 ## Return format for subagents
 

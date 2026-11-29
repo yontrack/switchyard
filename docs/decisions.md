@@ -140,3 +140,7 @@ The owner approved the contracts (revision 3) and three recommendations:
 - **0BSD is allowed** in the npm licence list. `tslib` uses it. It is a public-domain-equivalent licence, more permissive than MIT, so this is a correction of the list, not an exception.
 - **gitleaks allowlist for `fixtures/contract/`**, rule `generic-api-key` only, in `.gitleaks.toml`. The contract fixtures contain made-up 32-character confirmation tokens as example payloads. No real secret exists there. Every other path and rule stays scanned.
 - **Cross-platform lint.** A lint error in Linux-only code reached `main` because local checks ran on macOS only. From now on the orchestrator runs clippy for the Linux and Windows targets before each push. CI itself lints on Linux only.
+
+## 2026-11-29: macOS only for now
+
+The owner's decision, to save time: Windows and Linux are not targets. CI drops the Linux and Windows builds, and the Rust checks and the fake CLI suite move from a Linux runner to a macOS one, so that Linux-only failures no longer stop the line. The security scans and the front end checks stay on Linux runners, because they only run tools. The platform module stays as the single place for platform-specific code. Existing Linux and Windows branches are left as they are, unmaintained and untested. The contracts' Windows and Linux statements are no longer requirements.

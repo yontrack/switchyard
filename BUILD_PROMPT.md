@@ -16,7 +16,7 @@ Core concepts:
 
 Opening a card expands it into a real terminal running the CLI. I interact with it exactly as I would in my own terminal.
 
-macOS is the primary platform. The code must stay portable to Windows and Linux.
+macOS on Apple silicon is the only target for now. Windows and Linux are out of scope for version 1. Platform-specific code still goes through one platform module.
 
 ## 2. Requirements
 
@@ -203,7 +203,7 @@ Work through the phases in order. At each gate, run the reviewer, fix what it fi
 - **Contracts first.** Engineers code against `docs/contracts/`. Only you change a contract, and you tell every affected agent.
 - **Protect my subscription.** Automated tests use the fake CLI only. The real CLI runs in the Phase 0 spike and in one manual check per gate. Run at most three subagents in parallel.
 - **Protect my machine.** Never modify files outside this repository, except app data in the standard per-user directory and worktrees the app creates. Switchyard itself never writes under `~/.claude` or to `~/.claude.json`, and every `settings*.json` file stays byte-identical. The CLI that Switchyard launches writes its own transcripts and state there, which is expected. Reading the settings and the session transcript is allowed, read-only.
-- **Stay portable.** No macOS-only API without an abstraction. Paths, shells and pseudo-terminal handling go through one platform module.
+- **Keep the platform seam.** Paths, shells and pseudo-terminal handling go through one platform module. No time is spent on Linux or Windows code for now.
 - **Report honestly.** No stubs presented as finished. Say what is untested or incomplete.
 - **Decide and record.** Between gates, make reasonable decisions without asking, and log each in `docs/decisions.md` with its reason. Ask me only when a choice is costly to reverse.
 - **Keep state on disk.** `docs/plan.md` always shows the phase, what is done, what is in progress, what is next and the open questions. A fresh session must be able to resume from it.
@@ -218,7 +218,7 @@ Work through the phases in order. At each gate, run the reviewer, fix what it fi
 - Work trunk-based. Commit small and often, straight to `main`. No long-lived branches, and no pull requests in this repository apart from automated dependency updates.
 - Every commit leaves `main` buildable. Hide unfinished features behind a flag, not on a branch.
 - Run format, lint, type check and unit tests locally before each push.
-- GitHub Actions validates every push to `main`: format, lint, type check, unit tests, end-to-end tests with the fake CLI, a build on macOS, Linux and Windows, and the security scans below.
+- GitHub Actions validates every push to `main`: format, lint, type check, unit tests, end-to-end tests with the fake CLI, a build on macOS, and the security scans below.
 - A red `main` stops the line. Whoever broke it fixes or reverts it before any new work starts.
 - Parallel engineers may use local worktrees for isolation. Each one rebases on `main` and pushes after every green unit of work, several times a day.
 - Keep the pipeline under ten minutes with caching, so frequent pushes stay practical.
@@ -253,7 +253,7 @@ A finding of high or critical severity fails the pipeline. Never silence a findi
 - Creating the tap repository, or any other repository or package, needs my approval first.
 - The tap repository may follow Homebrew's own pull-request flow for bottles.
 - Homebrew's rules for third-party taps and for unsigned apps changed during 2026. Check https://docs.brew.sh before building on any of them.
-- Linux and Windows packages are out of scope for version 1. Keep the build green on both.
+- Linux and Windows are out of scope for version 1. They are not built or tested.
 
 ## 8. Definition of done for version 1
 

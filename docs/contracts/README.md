@@ -243,3 +243,4 @@ Rulings by the orchestrator on points the skeleton work found. They override the
 27. `ProbeContext` carries the allowlisted base environment as well as `path_env`, and the probe runs `--version` with it. A child with `PATH` only may not start on Windows.
 28. Test harnesses find `switchyard-fake-cli` and `switchyard-relay` through `SWITCHYARD_E2E_BIN_DIR`, else by walking up from the test executable to the nearest directory that holds the binary.
 29. The fake CLI creates its transcript file, empty, at start-up, as the real CLI's file exists long before the first prompt. The scenario `resume` covers rows T52, T03 and T45, because the chain resumes without a prompt.
+30. macOS on Apple silicon is the only target (owner's decision, 2026-11-29). Every Windows and Linux statement in these contracts is suspended: no engineer writes, lints or tests code for them. A path that is not macOS may return a clear "unsupported platform" error.
