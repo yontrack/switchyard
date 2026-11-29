@@ -74,7 +74,8 @@ export type ErrorDetails =
       token: string | null;
     }
   | { kind: 'git'; exitCode: number | null; stderrFirstLine: string }
-  | { kind: 'limit'; limit: number; actual: number };
+  | { kind: 'limit'; limit: number; actual: number }
+  | { kind: 'directory'; directoryId: DirectoryId };
 
 export interface CoreError {
   code: ErrorCode;

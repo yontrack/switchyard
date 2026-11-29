@@ -12,8 +12,8 @@
  *  - Coverage: every union member and enum value must have a fixture, and every fixture file must
  *    belong to a known type. A missing fixture fails a test.
  *
- * Where `types.ts` disagrees with the contract, the schema is written against the contract (a local
- * `Contract*` type), and a separate `it.fails` test records the disagreement (see the end of file).
+ * The schemas follow the contract text. A disagreement between `types.ts` and the contract that is
+ * not yet fixed is recorded as an `it.fails` test in `KNOWN_GAPS` at the end of the file.
  */
 import { describe, expect, it } from 'vitest';
 import typesSource from './types.ts?raw';
@@ -374,6 +374,7 @@ const errorDetails = union<T.ErrorDetails>({
     stderrFirstLine: str,
   }),
   limit: obj<Variant<T.ErrorDetails, 'limit'>>({ kind: lit('limit'), limit: int, actual: int }),
+  directory: obj<Variant<T.ErrorDetails, 'directory'>>({ kind: lit('directory'), directoryId: id }),
 });
 const costScope = union<T.CostScope>({
   board: obj<Variant<T.CostScope, 'board'>>({ kind: lit('board'), boardId: id }),
@@ -1063,6 +1064,15 @@ describe('contract fixtures: coverage of unions and enums', () => {
     expect(new Set(errors.map((e) => e.code))).toEqual(new Set(errorCode.values));
     const kinds = errors.map((e) => (e.details as { kind: string } | null)?.kind).filter(Boolean);
     expect(new Set(kinds)).toEqual(new Set(errorDetails.kinds));
+    expect(errorDetails.kinds).toHaveLength(5);
+    for (const code of ['branchNotFound', 'worktreePathOccupied']) {
+      const withDirectory = errors.filter(
+        (e) => e.code === code && (e.details as { kind?: string } | null)?.kind === 'directory',
+      );
+      expect(withDirectory.length, `${code} needs a case with directory details`).toBeGreaterThan(
+        0,
+      );
+    }
     expect(errors.some((e) => e.details === null)).toBe(true);
     const confirmations = errors
       .map((e) => e.details as { kind: string; confirmation?: string } | null)
@@ -1136,8 +1146,7 @@ describe('contract fixtures: the mocked core returns the same shapes', () => {
 //
 // Each test below states what the contract requires of types.ts. The ones in KNOWN_GAPS fail today
 // and are marked `it.fails`; once types.ts is corrected the marker fails the run, which says: delete
-// the entry. The schemas above already follow the contract (ContractErrorCode,
-// ContractWorktreeCreateRequest), so the fixture cases pass either way.
+// the entry. The schemas above follow the contract text.
 
 const KNOWN_GAPS = new Set<string>([]);
 

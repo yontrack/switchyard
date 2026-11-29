@@ -146,11 +146,33 @@
     }
   },
   {
+    "name": "branchNotFound with the blocked directory",
+    "value": {
+      "code": "branchNotFound",
+      "message": "the kept branch no longer exists",
+      "details": {
+        "kind": "directory",
+        "directoryId": "0190a0b0-0000-7000-8000-000000000020"
+      }
+    }
+  },
+  {
     "name": "worktreePathOccupied",
     "value": {
       "code": "worktreePathOccupied",
       "message": "the folder holds something else",
       "details": null
+    }
+  },
+  {
+    "name": "worktreePathOccupied with the blocked directory",
+    "value": {
+      "code": "worktreePathOccupied",
+      "message": "the folder holds something else",
+      "details": {
+        "kind": "directory",
+        "directoryId": "0190a0b0-0000-7000-8000-000000000020"
+      }
     }
   },
   {
