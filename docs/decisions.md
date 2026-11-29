@@ -1,0 +1,19 @@
+# Decisions
+
+Decisions made between gates, newest last. Each has a date and a reason.
+
+## 2026-11-29: agent tool sets
+
+Engineers get `Read, Grep, Glob, Bash, Write, Edit`. The architect, the adapter engineer and the release engineer also get web access, because they must check the CLI and Homebrew documentation. The reviewer gets `Read, Grep, Glob, Bash` only, so it cannot edit code. Bash stays on the reviewer because it has to build and run tests.
+
+Reason: the build prompt asks that each agent get only the tools it needs.
+
+## 2026-11-29: agent file format checked against the documentation
+
+Frontmatter fields `name`, `description`, `model` and `tools` were checked against https://code.claude.com/docs/en/sub-agents with CLI 2.1.273. The aliases `opus` and `sonnet` are valid. The tool names `WebFetch` and `WebSearch` were not confirmed from the page text, which was truncated. They match the names this CLI exposes.
+
+The same page says agent files in `.claude/agents/` are picked up without a restart. The build prompt asks for a restart anyway, so the plan keeps it.
+
+## 2026-11-29: spike code lives in `spike/`
+
+Throwaway code from Phase 0 goes under `spike/`, apart from `core/` and `ui/`, so it cannot be mistaken for feature code.

@@ -1,5 +1,97 @@
 # switchyard
 
+Switchyard is a desktop app that manages AI coding sessions as cards on kanban boards. It is a front end for the locally installed Claude Code CLI and never calls a model API itself.
+
+- Full specification: `BUILD_PROMPT.md`. Read the sections your brief points to.
+- Current state of the work: `docs/plan.md`. Read it first in any fresh session.
+- Decisions made between gates: `docs/decisions.md`.
+- Contracts: `docs/contracts/`. Spike findings: `docs/spike-report.md`.
+
+## Stack and layout
+
+- Tauri 2 shell, Rust core, React front end in strict TypeScript, built with Vite.
+- xterm.js for terminals, `portable-pty` for pseudo-terminals, SQLite with versioned migrations.
+- `core/` holds Rust, `ui/` holds the front end, plus `docs/` and `fixtures/`.
+- macOS is the primary platform. The build stays green on Linux and Windows.
+
+## Working rules
+
+These rules bind every agent, the orchestrator included.
+
+- **Verify, don't assume.** CLI flags, hook event names and payload fields change between versions. Check each against `claude --help` and https://code.claude.com/docs before building on it. Record the CLI version tested. Do not rely on memory.
+- **Contracts first.** Engineers code against `docs/contracts/`. Only the orchestrator changes a contract. If a contract looks wrong, stop and report it instead of working around it.
+- **Protect the subscription.** Automated tests use the fake CLI only. The real `claude` binary runs in the Phase 0 spike and in one manual check per gate, nowhere else. At most three subagents run in parallel.
+- **Protect the machine.** Never modify files outside this repository, except app data in the standard per-user directory and worktrees the app creates. Never touch `~/.claude`. Never edit global or project Claude settings: per-session configuration is injected at launch through CLI flags or environment.
+- **Never handle credentials.** The app never reads, stores or transmits Claude credentials or tokens.
+- **Stay portable.** No macOS-only API without an abstraction. Paths, shells and pseudo-terminal handling go through one platform module.
+- **Report honestly.** No stubs presented as finished. Say what is untested or incomplete.
+- **Decide and record.** Between gates, make reasonable decisions without asking, and log each in `docs/decisions.md` with its reason. Escalate only a choice that is costly to reverse.
+- **Keep state on disk.** `docs/plan.md` always shows the phase, what is done, what is in progress, what is next and the open questions.
+- **Keep it local and private.** The hook endpoint binds to loopback or a local socket and requires a per-launch token. Prompts and terminal content stay in the local database and out of the logs.
+- **Confirm destructive actions.** Deleting a card that has a session, or removing a worktree, always asks first. A worktree with uncommitted changes needs a second confirmation.
+- **Stay in your lane.** Edit only the files your brief says you own.
+
+## Architecture invariants
+
+- The session runs the real `claude` binary interactively in a pseudo-terminal. No print mode, no Agent SDK.
+- All CLI-specific behaviour sits behind the agent adapter interface.
+- One pure, deterministic state machine in the core is the only writer of card state. It is unit-tested from recorded event fixtures.
+- State derives from hook events first. Terminal activity and process exit are fallbacks.
+- Every launched session is tagged with its card ID.
+- Model and cost come from the CLI's own data. Cost is always labelled "API-equivalent estimate", never presented as a bill.
+- Terminal scrollback is not persisted in version 1.
+
+## Commits and continuous integration
+
+- Trunk-based. Commit small, one logical change per commit, straight to `main`. No long-lived branches. No pull requests apart from automated dependency updates.
+- Every commit leaves `main` buildable. Unfinished features hide behind a flag, not on a branch.
+- Run format, lint, type check and unit tests locally before each push.
+- GitHub Actions validates every push to `main`: format, lint, type check, unit tests, end-to-end tests with the fake CLI, builds on macOS, Linux and Windows, and the security scans.
+- A red `main` stops the line. Whoever broke it fixes or reverts it before any new work starts.
+- Engineers working in parallel may use local worktrees. Each rebases on `main` and pushes after every green unit of work.
+- The pipeline stays under ten minutes, with caching.
+- Third-party actions are pinned to a commit SHA. Each workflow gets the least permissions it needs.
+- Update `CHANGELOG.md` in the same commit as the change it describes.
+
+## Security scans
+
+On every push to `main` and on a weekly schedule:
+
+- vulnerability audits of the Rust and npm dependency trees;
+- CodeQL static analysis for each of our languages it supports;
+- secret scanning, with push protection enabled on the repository;
+- a licence and source check on dependencies.
+
+A high or critical finding fails the pipeline. Never silence a finding without a written reason in `docs/decisions.md`. Check each tool's current language support before choosing it.
+
+## Versioning
+
+- Semantic versioning, starting at 0.1.0.
+- One source of truth for the version. The build copies it wherever else it is needed.
+- A release is a tag `vX.Y.Z` on a green commit of `main`. Only the owner creates or approves a tag.
+
+## Delivery
+
+- Publish through GitHub Packages or GitHub Pages only.
+- macOS installs with Homebrew from our own tap, and upgrades with `brew upgrade`.
+- Default path: a formula in a tap repository, with prebuilt bottles for Apple silicon and Intel on GitHub Packages. Fallback: a cask whose installer is served from GitHub Pages.
+- The tag triggers a release workflow that builds, publishes and updates the tap with no manual step.
+- CI proves each release by installing it with brew on a clean macOS runner and launching it.
+- Sign ad hoc until Developer ID secrets exist. The workflow switches to Developer ID signing and notarization when they are added.
+- Creating the tap repository, or any other repository or package, needs the owner's approval first.
+- Homebrew's rules for third-party taps and unsigned apps changed during 2026. Check https://docs.brew.sh before building on any of them.
+- Linux and Windows packages are out of scope for version 1.
+
+## Return format for subagents
+
+End every task with these five parts:
+
+1. Summary
+2. Files changed
+3. Test output, as run, including failures
+4. Deviations from the brief or the contracts
+5. Open questions
+
 ## Agent skills
 
 ### Issue tracker
