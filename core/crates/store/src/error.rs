@@ -1,0 +1,69 @@
+//! The store's error type and its mapping to `CoreError`.
+
+use switchyard_model::{CoreError, ErrorCode};
+
+pub type Result<T> = std::result::Result<T, StoreError>;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    /// The database was written by a newer app: `PRAGMA user_version` is above the highest
+    /// migration this build knows. The app refuses to open it (`schema.md` section 1).
+    #[error(
+        "this database was written by a newer version of Switchyard (schema {found}, this build \
+         supports up to {supported}); update Switchyard to open it"
+    )]
+    SchemaTooNew { found: i64, supported: i64 },
+    /// The row does not exist, or is archived where the operation needs an active one.
+    #[error("not found: {0}")]
+    NotFound(&'static str),
+    /// Archiving a column that still holds non-archived cards (`columnNotEmpty`).
+    #[error("column is not empty")]
+    ColumnNotEmpty,
+    /// A CHECK, UNIQUE, NOT NULL or foreign key constraint refused the write. SQLite's
+    /// message names the constraint, never a value.
+    #[error("constraint failed: {0}")]
+    Constraint(String),
+    /// The caller passed something the store refuses before touching the database.
+    #[error("invalid argument: {0}")]
+    Invalid(String),
+    /// A stored value cannot be read back (an unknown enum string, malformed JSON). Never
+    /// produced by this crate's own writes; means the file was edited or is corrupt.
+    #[error("corrupt row: {0}")]
+    Corrupt(String),
+    #[error("sqlite error: {0}")]
+    Sqlite(rusqlite::Error),
+}
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(e: rusqlite::Error) -> Self {
+        match &e {
+            rusqlite::Error::SqliteFailure(failure, message)
+                if failure.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                StoreError::Constraint(message.clone().unwrap_or_else(|| failure.to_string()))
+            }
+            _ => StoreError::Sqlite(e),
+        }
+    }
+}
+
+impl From<serde_json::Error> for StoreError {
+    fn from(e: serde_json::Error) -> Self {
+        StoreError::Corrupt(format!("json: {e}"))
+    }
+}
+
+impl From<StoreError> for CoreError {
+    fn from(e: StoreError) -> CoreError {
+        match &e {
+            StoreError::NotFound(_) => CoreError::new(ErrorCode::NotFound, e.to_string()),
+            StoreError::ColumnNotEmpty => CoreError::new(ErrorCode::ColumnNotEmpty, e.to_string()),
+            StoreError::Constraint(_) | StoreError::Invalid(_) => {
+                CoreError::new(ErrorCode::InvalidArgument, e.to_string())
+            }
+            StoreError::SchemaTooNew { .. } | StoreError::Corrupt(_) | StoreError::Sqlite(_) => {
+                CoreError::new(ErrorCode::Storage, e.to_string())
+            }
+        }
+    }
+}

@@ -8,12 +8,16 @@ repository.workspace = true
 rust-version.workspace = true
 publish = false
 
-# Skeleton phase: dependency edges are declared before the code that uses them. Remove
-# this table when the crate is populated.
-[lints.cargo]
-unused_dependencies = "allow"
-unused_workspace_dependencies = "allow"
-
 [dependencies]
 switchyard-model.workspace = true
 switchyard-state.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# SQLite with the library compiled in (`bundled`), so Linux and Windows CI need no system
+# libraries and the SQLite version is the same on every platform (schema.md section 1).
+# MIT licence, accepted by deny.toml.
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "cache"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
