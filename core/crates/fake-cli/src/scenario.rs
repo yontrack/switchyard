@@ -94,6 +94,8 @@ pub struct Expectation {
     pub notification: Option<Option<String>>,
     pub resumable: Option<bool>,
     pub restartable: Option<bool>,
+    pub tool_in_flight: Option<bool>,
+    pub session_end_reason: Option<String>,
     pub within_ms: Option<u64>,
     pub advance_timer: Option<String>,
 }

@@ -1,6 +1,6 @@
 # Contract: UI-to-core command API
 
-Status: draft for Gate 1, revision 2. Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
+Status: draft for Gate 1, revision 3. Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
 
 ## 1. Conventions
 
@@ -9,6 +9,29 @@ These apply to every command, event and type in `commands.md` and `events.md`.
 - **Transport.** Tauri 2 commands (`#[tauri::command]`), called from the UI with `invoke` from `@tauri-apps/api/core`.
 - **Command names** are `snake_case`, `<noun>_<verb>` (`card_create`). The list in section 4 is exhaustive: the core registers exactly these and the mock core implements exactly these.
 - **One request object.** Every command with input takes a single argument named `req`. JS: `invoke('card_create', { req: {...} })`. Rust: `fn card_create(req: CardCreateRequest, ...)`. The only exception is `terminal_attach`, which also takes the channel `onFrame` (section 4.8). Commands without input take no argument.
+- **Type names, derivable for every command.** The request type of a command with input is the command name in PascalCase plus `Request`: `board_get` → `BoardGetRequest`, `cards_search` → `CardsSearchRequest`, `session_start` → `SessionStartRequest`, `worktree_status` → `WorktreeStatusRequest`, `costs_totals` → `CostsTotalsRequest`. Its fields are the request column of section 4, in that order. The result type is the one named in the result column, mapped as: `void` → `()` (serialised `null`), `T[]` → `Vec<T>`, `T | null` → `Option<T>`, `string` → `String`. The one inline result, of `terminal_attach`, is named `TerminalAttachResult`. Commands without input (`app_snapshot`, `tags_list`, `views_list`, `agents_list`, `settings_get`) have no request type.
+- **Names of inline types.** A TypeScript field typed inline gets this Rust name, defined in the same crate as the type holding it:
+
+  | Field | Rust type |
+  | --- | --- |
+  | `SessionStatus.toolInFlight` | `ToolInFlight` (`switchyard-state`) |
+  | `CardDirectory.role`, `CardDirectoryInput.role` | `DirectoryRole` |
+  | `TokenCounts.source` | `TokenSource` |
+  | `CostEstimate.source` | `CostSource` |
+  | `SessionMetadata.context`, `.rateLimits` | `ContextUsage`, `RateLimitUsage` |
+  | `SessionRecord.cliSessionConfirmedBy` | `EvidenceKind` |
+  | `LaunchRecord.kind` | `LaunchRecordKind` |
+  | `CardFilter.tagMode` | `TagMode` |
+  | `Settings.notifications`, `SettingsPatch.notifications` | `NotificationSwitches`, `NotificationSwitchesPatch` (§4.11) |
+  | `WorktreeRemoveConfirmation.kind` | `WorktreeConfirmationKind` |
+  | `CardStatusEvent.cause`, its `source` | `StatusCause`, `CauseSource` (events.md) |
+  | `SessionExitedEvent.outcome` | `ExitOutcome` |
+  | `DataChange.op` | `DataChangeOp` |
+  | `FocusCardEvent.reason` | `FocusReason` |
+  | `TerminalFrame` `detached` `reason` | `DetachReason` |
+
+  ID aliases (`BoardId`, `CardId`, …) are `pub type X = String;` in `switchyard-model`.
+- **Both directions.** Every wire type, request or response, derives both `Serialize` and `Deserialize`, so the contract fixtures round-trip (`README.md` §5).
 - **Field names on the wire are camelCase.** Every Rust struct is `#[serde(rename_all = "camelCase")]`. Every Rust enum of plain values is `#[serde(rename_all = "camelCase")]` and serialises to a string. Every tagged union is `#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]` (TypeScript: a discriminated union on `kind`). The state-machine input enum uses `type` as its tag instead (`state-machine.md` §4).
 - **Optional fields.** TS `field?: T` ⇔ Rust `#[serde(default, skip_serializing_if = "Option::is_none")] field: Option<T>`. TS `field: T | null` ⇔ Rust `Option<T>` always serialised (as `null`). Responses use `T | null`, never `?`. Requests use `?: T` (absent = the stated default) or `: T | null` (required, null meaningful), never both on one field. **The only tri-state fields** (`?: T | null`: absent = unchanged, `null` = clear, value = set) are in types whose name ends in `Patch` (`CardPatch`, `SettingsPatch`); Rust uses `Option<Option<T>>` with `#[serde(default, with = "::serde_with::rust::double_option")]` or an equivalent.
 - **Unknown fields** in requests are rejected (`#[serde(deny_unknown_fields)]`) with `invalidArgument`.
@@ -231,7 +254,7 @@ interface SessionMetadata {
 interface SessionRecord {
   id: SessionId; cardId: CardId; agent: AgentKind;
   cliSessionId: string | null;
-  cliSessionConfirmedBy: 'sessionStart' | 'statusLine' | 'transcript' | null; // first session evidence (§4.7)
+  cliSessionConfirmedBy: 'sessionStart' | 'hook' | 'statusLine' | 'transcript' | null; // first session evidence (§4.7)
   createdAt: EpochMs; endedAt: EpochMs | null;
   launches: LaunchRecord[];
 }
@@ -328,7 +351,7 @@ Card order in a view: `needsPermission`, `stuck`, `failed`, `waitingForMe`, `run
 
 ```ts
 interface AppSnapshot {
-  seq: number;                 // last event seq emitted before the snapshot (events.md §2)
+  seq: number;                 // last event seq assigned before the snapshot (events.md §2)
   boards: Board[];             // non-archived, by position
   views: View[];               // built-ins first, then custom by position
   tags: Tag[];
@@ -462,17 +485,20 @@ interface SessionStartResult {
 
 `session_start` order of work, all before it resolves: (1) validate the request and the card (state, primary directory, generic command, directories exist); (2) probe the agent (`agentUnavailable` stops here, before anything is created); (3) create pending worktrees (§4.9); (4) build the launch spec; (5) spawn; (6) feed `launched`. If any step fails, the card stays in its state, worktrees created by this call are kept (they hold no work yet and are listed), and the error is returned. `session_resume` follows the same order without step 3, and passes the session's directories, the card's model and permission mode (`adapter.md` §6).
 
-**Session evidence.** A session has evidence that the CLI created it once any launch of it produced one of: a `sessionStarted` (hooks); a status line payload carrying its CLI session ID (the CLI shows no status line before the trust dialog is accepted, D); or the transcript file at the `transcript_path` named by a payload was opened by the tailer. The core records the first kind in `sessions.cli_session_confirmed_by` (schema.md) from the adapter's `Evidence` output.
+**Session evidence.** A session has evidence that the CLI created it once any launch of it produced one of: a `sessionStarted` (hooks); any other hook except `SessionEnd` carrying its CLI session ID (a lost `SessionStart`, row T04; `SessionEnd` does not count because a refused `--resume` sends it, `adapter.md` §5.5); a status line payload carrying its CLI session ID (the CLI shows no status line before the trust dialog is accepted, D; it can arrive before `SessionStart`, O: `sequences/failed-sighup.jsonl`); or the transcript file at the `transcript_path` named by a payload was opened by the tailer. The core records the first kind in `sessions.cli_session_confirmed_by` (schema.md) from the adapter's `Evidence` output.
 
 **Resumable and restartable** (computed by the core for every `CardSummary`; both false for draft and live cards):
 
 | Card | `resumable` | `restartable` |
 | --- | --- | --- |
-| Claude Code, `ended`/`failed`, current session has a `cliSessionId` and evidence | true | true only if the last launch was a resume that ended `failed` without `sessionStarted` (the CLI refused the ID, `sequences/failed-bad-resume.jsonl`); else false |
+| Claude Code, `ended`/`failed`, current session has a `cliSessionId` and evidence, and every directory resolves (below) | true | true only if the last launch was a resume that ended `failed` without `sessionStarted` (the CLI refused the ID, `sequences/failed-bad-resume.jsonl`); else false |
+| Claude Code, `ended`/`failed`, evidence, but a worktree directory of the session does not resolve (its worktree was removed and not recreated) | false | true |
 | Claude Code, `ended`/`failed`, no evidence (declined trust dialog, hooks and status line disabled with no transcript, crash before start) | false | true |
 | Generic, `ended`/`failed` | false | true |
 
-So an ended or failed card always has at least one way forward. `session_resume` requires `resumable` (else `notResumable`). `session_start` accepts `draft`, or `ended`/`failed` with `restartable` (else `invalidState`). A **restart** creates a new session record with a new CLI session ID (Claude) and launches it fresh with the card's current draft prompt, model and permission mode, and the card's directories (worktrees already created are reused; removed ones are recreated on their kept branch). The previous session stays in `session_history`, and `costs_totals` keeps counting it (§4.10). The `launched` input is the same as for a first launch (`resume: false`), and the machine applies T52 (`state-machine.md`).
+**Directory resolution for a resume** (`adapter.md` §6): each `session_directories` row with a `worktree_id` resolves to the `path` of that `worktrees` row if its `removed_at` is null; an in-place row resolves to its `effective_path`. A removed worktree does not resolve. Recreating it (`worktree_create`, §4.9) repoints the session rows to the new worktree row (schema.md §4), so the card becomes resumable again, from the new folder. Whether the CLI accepts `--resume` from a different folder is unverified (Phase 3 manual run); if it refuses, the launch ends `failed` without `sessionStarted` and the card is restartable (first row above). A resolved folder missing on disk gives `directoryNotFound` at `session_resume`; `resumable` is computed from the database only.
+
+So an ended or failed card always has at least one way forward. `session_resume` requires `resumable` (else `notResumable`). `session_start` accepts `draft`, or `ended`/`failed` with `restartable` (else `invalidState`). A **restart** creates a new session record with a new CLI session ID (Claude) and launches it fresh with the card's current draft prompt, model and permission mode, and the card's directories (worktrees already created and not removed are reused; removed ones are recreated on their kept branch in step 3 of `session_start`). The previous session stays in `session_history`, and `costs_totals` keeps counting it (§4.10). The `launched` input is the same as for a first launch (`resume: false`), and the machine applies T52 (`state-machine.md`).
 
 ### 4.8 Terminal view
 
@@ -503,7 +529,7 @@ interface DirectoryInfo { path: string; exists: boolean; isDirectory: boolean; g
 interface WorktreeRemoveConfirmation { kind: 'removeWorktree' | 'removeDirtyWorktree'; token: string }
 ```
 
-`worktree_create` on a directory whose worktree was removed re-adds it on the kept branch (`adapter.md` §8, `existing_branch`), at a new folder, and links the new `worktrees` row.
+`worktree_create` on a directory whose worktree was removed re-adds it on the kept branch (`adapter.md` §8, `existing_branch`), at a new folder, links the new `worktrees` row to the card directory, and, in the same transaction, repoints every `session_directories` row of the card that named the removed worktree to the new row (schema.md §4).
 
 **`worktree_remove` confirmation protocol.** The core enforces both steps with single-use tokens, so no caller can skip the first prompt:
 
@@ -513,7 +539,9 @@ interface WorktreeRemoveConfirmation { kind: 'removeWorktree' | 'removeDirtyWork
 | `{kind: 'removeWorktree', token: T1}` | removed | `confirmationRequired` `removeDirtyWorktree`, `token` T2 (with `changedFiles`) |
 | `{kind: 'removeDirtyWorktree', token: T2}` | removed | removed (forced) |
 
-Tokens: 128 random bits, lowercase hex, held in memory only, bound to the worktree ID and the step, valid for 5 minutes, consumed by the call that presents them (also when it fails). A `removeDirtyWorktree` token is issued only after a valid `removeWorktree` token. The core re-checks dirtiness at removal time. Removal never deletes the branch. A worktree whose card has a live process returns `worktreeInUse`. A removed worktree keeps its row with `removedAt` set; the card directory then shows `exists: false`, and resuming the card returns `directoryNotFound` until the user recreates it (`worktree_create`).
+Order of checks, each stopping the call: (1) `notFound` if no `worktrees` row has this ID; (2) **already removed** (`removedAt` set): return `void` at once, without a confirmation, a token or git (idempotent); (3) `worktreeInUse` if a card using this worktree (as `card_directories.worktree_id` or `session_directories.worktree_id` of its current session) has a live process; checked before any token is issued or consumed, so a presented token stays valid; (4) the token protocol above, with the dirtiness read by `worktree_status`; (5) `git worktree remove`, `gitFailed` on error.
+
+Tokens: 128 random bits, lowercase hex, held in memory only, bound to the worktree ID and the step, valid for 5 minutes, consumed by any call that presents them and reaches step 4 (also when that call then fails). A `removeDirtyWorktree` token is issued only after a valid `removeWorktree` token. The core re-checks dirtiness at removal time. Removal never deletes the branch. A removed worktree keeps its row with `removedAt` set; the card directory then shows `exists: false`, and the card is not resumable, only restartable, until the user recreates it (`worktree_create`, §4.7).
 
 ### 4.10 Cost and totals
 
@@ -534,7 +562,21 @@ Rule: a card's cost is the sum, over its distinct CLI session IDs, of the latest
 | `settings_get` | none | `Settings` | |
 | `settings_update` | `{ patch: SettingsPatch }` (§3) | `Settings` | `invalidArgument` (range, `degradedAfterSeconds < startupNoticeSeconds`, `claudePath` not an executable file, or not the fake under the test-mode guard) |
 
-Rust: `SettingsUpdateRequest { patch: SettingsPatch }`, where `SettingsPatch` has every non-nullable `Settings` field as `Option<T>`, the nullable fields (`defaultModel`, `defaultPermissionMode`, `claudePath`) as `Option<Option<T>>` (§1), and `notifications: Option<NotificationSwitchesPatch>` with one `Option<bool>` per `NotificationKind`.
+Rust: `SettingsUpdateRequest { patch: SettingsPatch }`, where `SettingsPatch` has every non-nullable `Settings` field as `Option<T>`, the nullable fields (`defaultModel`, `defaultPermissionMode`, `claudePath`) as `Option<Option<T>>` (§1), and `notifications: Option<NotificationSwitchesPatch>`.
+
+```rust
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NotificationSwitches {            // Settings.notifications: every kind present
+    pub needs_permission: bool, pub waiting_for_me: bool, pub stuck: bool, pub failed: bool, pub answer_prompt: bool,
+}
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NotificationSwitchesPatch {       // absent = unchanged; not tri-state (a switch is never null)
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub needs_permission: Option<bool>,
+    // … the same for waiting_for_me, stuck, failed, answer_prompt
+}
+```
+
+The JSON keys are the `NotificationKind` values, so `Record<NotificationKind, boolean>` and these structs have the same wire form. In the patch, `null` for a switch is treated as absent.
 
 New timer values apply to timers started after the change (`state-machine.md` §3).
 
@@ -550,6 +592,10 @@ pub struct AppCoreConfig {
     pub relay_program: PathBuf,            // absolute path of switchyard-relay (adapter.md §4)
     pub parent_env: Vec<(OsString, OsString)>, // what the child env allowlist filters; the app passes std::env::vars_os()
     pub path_override: Option<OsString>,   // Some: used instead of platform::env::login_path(); the login shell is not run
+    pub home_dir: PathBuf,                 // the user's home for every lookup the core and adapters make: status line chaining
+                                           // (adapter.md §5.7), the login PATH fallback. App: platform::paths::home_dir(). Tests: <tmp>/home
+    pub managed_settings_dir: Option<PathBuf>, // the CLI's file-based managed settings directory (adapter.md §5.7).
+                                           // App: Some(platform::paths::managed_settings_dir()). Tests: None (nothing is read)
     pub agent_policy: AgentPolicy,
     pub clock: ClockSource,
     pub events: Arc<dyn EventSink>,
@@ -584,6 +630,11 @@ pub enum CoreEvent { CardStatus(CardStatusEvent), CardNotices(CardNoticesEvent),
 pub trait FrameSink: Send + 'static {              // terminal_attach; Tauri: wraps Channel<TerminalFrame>
     fn send(&self, frame: TerminalFrame) -> Result<(), FrameSinkClosed>;
 }
+/// The receiving side is gone (the webview dropped the Channel, or a test dropped its receiver).
+/// The core then drops the attachment as if `terminal_detach` had been called, sends it nothing
+/// more (no `detached` frame), and the session keeps running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameSinkClosed;
 pub trait SystemNotifier: Send + Sync + 'static {  // Tauri: the notification plugin; tests: a recorder
     fn show(&self, title: &str, body: &str) -> bool; // false if the OS refused
 }
@@ -609,12 +660,28 @@ impl AppCore {
     /// for the children to exit. Simulates a crash for the T29 relaunch test.
     #[cfg(feature = "test-clock")]
     pub async fn crash_for_test(self);
+    /// Relay deliveries for this card, for the end-to-end harness (fake-cli.md §7, `afterStep`).
+    #[cfg(feature = "test-clock")]
+    pub fn delivery_counts_for_test(&self, card_id: &str) -> DeliveryCounts;
+}
+
+#[cfg(feature = "test-clock")]
+pub struct DeliveryCounts {
+    /// Bodies on either route (`hook`, `statusline`) accepted with 204 for the card's current launch
+    /// whose handling has finished: the adapter's outputs stepped, persisted, and their events
+    /// enqueued (events.md §2), including bodies the adapter dropped and inputs the machine ignored.
+    /// Reset to 0 when a launch is spawned.
+    pub processed: u64,
+    /// Requests to this card's routes answered 401 since `open`. Never reset.
+    pub rejected: u64,
 }
 ```
 
+With the `test-clock` feature the hook server also counts per card; without it nothing is counted.
+
 - **Async runtime:** tokio, multi-threaded (Tauri's runtime in production; `#[tokio::test(flavor = "multi_thread")]` in tests).
-- **Relaunch** = drop the `AppCore` (after `app_quit`, or after `crash_for_test`) and call `AppCore::open` again with the same `data_dir`.
-- **The app binary** builds `AppCoreConfig` from: `SWITCHYARD_DATA_DIR` (absolute path, optional; default the per-user app data dir), `relay_program` next to `current_exe()`, `parent_env = std::env::vars_os()`, `path_override = None`, `ClockSource::System`. If `SWITCHYARD_TEST_MODE=1`, it uses `AgentPolicy::TestOnly { fake_cli: SWITCHYARD_FAKE_CLI }` and refuses to start (exit code 2, one line on stderr) unless both `SWITCHYARD_FAKE_CLI` (an existing file) and `SWITCHYARD_DATA_DIR` are set. Otherwise `AgentPolicy::Production`. No `SWITCHYARD_*` variable reaches a child (adapter.md §9).
+- **Relaunch** = drop the `AppCore` (after `app_quit`, or after `crash_for_test`) and call `AppCore::open` again with the same `data_dir`. In tests the new config passes a **clone of the same `TestClock`**, so time continues where it was (below).
+- **The app binary** builds `AppCoreConfig` from: `SWITCHYARD_DATA_DIR` (absolute path, optional; default the per-user app data dir), `relay_program` next to `current_exe()`, `parent_env = std::env::vars_os()`, `path_override = None`, `home_dir = platform::paths::home_dir()`, `managed_settings_dir = Some(platform::paths::managed_settings_dir())`, `ClockSource::System`. Nothing else in the core calls `platform::paths::home_dir()`. If `SWITCHYARD_TEST_MODE=1`, it uses `AgentPolicy::TestOnly { fake_cli: SWITCHYARD_FAKE_CLI }` and refuses to start (exit code 2, one line on stderr) unless both `SWITCHYARD_FAKE_CLI` (an existing file) and `SWITCHYARD_DATA_DIR` are set. Otherwise `AgentPolicy::Production`. No `SWITCHYARD_*` variable reaches a child (adapter.md §9).
 - **Test clock** (`test-clock` Cargo feature of `switchyard-app`; the `switchyard` app package never enables it, so release builds cannot construct one):
 
 ```rust
@@ -623,14 +690,19 @@ impl AppCore {
 pub struct TestClock { /* shared */ }
 #[cfg(feature = "test-clock")]
 impl TestClock {
-    pub fn new() -> TestClock;                 // offset 0
+    pub fn new() -> TestClock;                 // offset 0; the only constructor
     /// now = system time + offset. Time keeps flowing, so the 50 ms guard and real pauses behave as in production.
     pub fn now_ms(&self) -> EpochMs;
-    /// offset += ms; then fires every armed timer whose deadline ≤ now, ordered by (deadline, card ID, TimerKind),
-    /// and returns once each resulting `timerFired` has been stepped, persisted and its events emitted.
+    /// 1. offset += ms.
+    /// 2. For every live session, in card ID order, one `poll(now)` (adapter.md §3) run by the session's
+    ///    task after every input already queued for it (PTY chunks read before this call, relay
+    ///    deliveries), and its outputs stepped. The activity detector thus sees the jump (adapter.md §7.1).
+    /// 3. Fires every armed timer whose deadline ≤ now, ordered by (deadline, card ID, TimerKind),
+    ///    each through its session's task.
+    /// Returns once every step of 2 and 3 has been persisted and its events enqueued (events.md §2).
     /// Returns the number of timers fired.
     pub async fn advance(&self, ms: u64) -> usize;
 }
 ```
 
-The core's timer service takes every deadline from the `ClockSource`; with `Test`, a timer also fires on its own when real time reaches its deadline. The fake-CLI expectation `advanceTimer: k` means `advance(d)` where `d` is the current setting for `k` (`startupNoticeSeconds`, `degradedAfterSeconds`, `stuckSilenceMinutes` or `toolTimeoutMinutes`, in ms). Advancing for a timer that is not armed fires nothing.
+A `TestClock` drives the `AppCore` most recently opened with it: `AppCore::open` with `ClockSource::Test(clock)` attaches its timer service to the clock, replacing any earlier attachment; dropping that `AppCore` (or `crash_for_test`) detaches it. Clones share the offset. The core's timer service takes every deadline from the `ClockSource`; with `Test`, a timer also fires on its own when real time reaches its deadline. Every `at` the core gives the machine and the adapter (`on_hook`, `on_status_line`, `on_pty_output`, `on_pty_input`, `poll`) is `now_ms()` of the same clock, so the activity detector's windows run on the injected clock too. Step 2 makes the degraded-mode rows deterministic in tests: a scenario that pauses at a `waitInput` gate with a quiet terminal and then advances `degraded` (60 s) gets the quiet edge first, then T06, never T06b. The fake-CLI expectation `advanceTimer: k` means `advance(d)` where `d` is the current setting for `k` (`startupNoticeSeconds`, `degradedAfterSeconds`, `stuckSilenceMinutes` or `toolTimeoutMinutes`, in ms). Advancing for a timer that is not armed fires nothing.

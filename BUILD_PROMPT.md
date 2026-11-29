@@ -55,7 +55,7 @@ The drawer is resizable and can expand to the full window for long terminal work
 | Running | The agent is working | Prompt submitted, or tool activity |
 | Needs permission | The agent waits for me to approve an action | Permission request event. It ends on the first of: the next tool, stop or permission event, the transcript denial record, or a status line payload received after the request |
 | Waiting for me | The turn finished and my input is expected | Stop event, or the transcript record of an interrupt or a denied permission, which fire no hook |
-| Stuck | Running, but silent or failing repeatedly | No hook event for a configurable time (default 5 minutes), repeated tool failures, or a rate limit. Terminal output is not a signal, because it never goes quiet during a turn. While a tool is in flight the silence timer pauses, and a separate tool timeout (default 15 minutes) applies |
+| Stuck | Running, but silent or failing repeatedly | No signal from the CLI (hook event, status line payload or new transcript record) for a configurable time (default 5 minutes), repeated tool failures (default 5 in a turn), or a rate limit. Terminal output is not a signal, because it never goes quiet during a turn. While a tool is in flight the silence timer pauses, and a separate tool timeout (default 15 minutes) applies |
 | Failed | The process exited with an error | Exit code |
 | Ended | The session closed normally | Session end event, clean exit, or a stop requested by the app |
 

@@ -1,6 +1,6 @@
 {
   "name": "auto-denied",
-  "description": "DOCS ONLY. PreToolUse, then PermissionDenied with the same tool_use_id and a reason while running (auto mode refused the call). The card then shows no tool in flight; the Expectation type has no field for that, so the harness cannot check it yet.",
+  "description": "DOCS ONLY. PreToolUse, then PermissionDenied with the same tool_use_id and a reason while running (auto mode refused the call). The card then shows no tool in flight.",
   "rows": ["T16"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
@@ -14,7 +14,7 @@
     {"do": "exit", "afterMs": 50, "code": 0}
   ],
   "expect": [
-    {"afterStep": "denied", "state": "running", "notices": ["permissionDenied"]},
+    {"afterStep": "denied", "state": "running", "notices": ["permissionDenied"], "toolInFlight": false},
     {"afterStep": "stopped", "state": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]

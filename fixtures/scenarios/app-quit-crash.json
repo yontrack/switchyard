@@ -1,6 +1,6 @@
 {
   "name": "app-quit-crash",
-  "description": "As app-quit, but the harness crashes the app instead of quitting (children get SIGHUP when the PTYs drop), then relaunches: both cards end as ended with sessionEndReason appExited (T29, processLost), resumable. The Expectation type has no field for sessionEndReason, so the harness cannot check it yet.",
+  "description": "As app-quit, but the harness crashes the app instead of quitting (children get SIGHUP when the PTYs drop), then relaunches: both cards end as ended with sessionEndReason appExited (T29, processLost), resumable.",
   "rows": ["T27", "T28", "T29"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
@@ -10,6 +10,6 @@
   "expect": [
     {"afterStep": "prompted", "state": "running", "appAction": "crash"},
     {"appAction": "relaunch"},
-    {"state": "ended", "resumable": true, "restartable": false}
+    {"state": "ended", "resumable": true, "restartable": false, "sessionEndReason": "appExited"}
   ]
 }

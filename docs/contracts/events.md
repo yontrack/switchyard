@@ -1,6 +1,6 @@
 # Contract: core-to-UI event protocol
 
-Status: draft for Gate 1, revision 2. Owner of the code: core-engineer (`core/crates/app` produces `CoreEvent` values through `EventSink`, `commands.md` §5; `core/src/events/` is the Tauri `EventSink`). Consumer: ui-engineer. Types and wire conventions: `commands.md` §1 and §3.
+Status: draft for Gate 1, revision 3. Owner of the code: core-engineer (`core/crates/app` produces `CoreEvent` values through `EventSink`, `commands.md` §5; `core/src/events/` is the Tauri `EventSink`). Consumer: ui-engineer. Types and wire conventions: `commands.md` §1 and §3.
 
 ## 1. Two transports
 
@@ -14,10 +14,17 @@ Event names are prefixed `sy:`. Every event is emitted to all webviews (`emit`).
 ## 2. Ordering and the sequence number
 
 - One emitter task in the core serialises every Tauri event. Each payload carries `seq: number`, strictly increasing by 1 per event over the app run, starting at 1. The UI may use gaps for diagnostics only; it must not depend on receiving every seq.
-- `app_snapshot` and `board_get` return the `seq` of the last event emitted before their read. Start-up protocol for the UI: (1) register all listeners, (2) call `app_snapshot`, (3) drop any event with `seq ≤ snapshot.seq`, (4) apply the rest in order. The same applies to `board_get` for its board.
+- `app_snapshot` and `board_get` return the `seq` of the last event assigned before their read (rule 4 below); that event may still be in the emitter queue. Start-up protocol for the UI: (1) register all listeners, (2) call `app_snapshot`, (3) drop any event with `seq ≤ snapshot.seq`, (4) apply the rest in order. The same applies to `board_get` for its board.
 - Per card, the core guarantees this order: `sy:card-status` for a transition, then the `sy:card-notices` it changed, then the `sy:notification` it raised. `sy:session-exited` follows the final `sy:card-status` (`ended` or `failed`) of that launch.
 - `sy:data-changed` is emitted after the database commit it describes.
-- **Live status and its sequence.** The session task holds the card's live record: the last `SessionStatus`, the merged notices and `liveSeq`. For each step that changes them it takes one lock, assigns the next `seq`, updates the record (`liveSeq = seq`), hands the event to the emitter, and releases the lock. Every read of a card DTO (`card_get`, `board_get`, `cards_search`, `view_cards`, `card_move` and the other commands returning a card) copies `status`, `notices` and `liveSeq` from that record under the same lock. Filters on `states` and `endedWithinMs` use it too. A read therefore returns either the state before an event together with the older `liveSeq`, or the state after it together with its `seq`. Persistence follows in the same task and may lag; it is used only at the next start-up.
+- **One lock for live status and every `seq`.** The core has exactly **one** lock for this, global to the `AppCore`, not one per card (call it the live hub). It guards: the `seq` counter; every card's live record (the last `SessionStatus`, the merged notices, `liveSeq`); and the sending side of the single emitter queue. Rules:
+  1. **Every event of §3, of every kind and for every card,** is given its `seq` and pushed onto the emitter queue inside one critical section of this lock. Queue order is therefore `seq` order across all cards.
+  2. **A step that changes a card's status or notices** does, in that same critical section: assign the next `seq`, update the live record (`liveSeq = seq`), enqueue the event. Two cards' session tasks never interleave inside it.
+  3. **The emitter task** pops events in order and calls `EventSink::emit` outside the lock.
+  4. **Reads.** `app_snapshot`, `board_get` and every command that returns a card DTO (`card_get`, `cards_search`, `view_cards`, `card_move`, `card_create`, `card_update` and the others) take, in one critical section of the same lock, the current `seq` (the last one assigned; `AppSnapshot.seq`, `BoardView.seq`) and a copy of the live records they need; they read the database only after releasing it. Filters on `states` and `endedWithinMs` use the copy. A card created after the copy takes its own record under the lock again.
+  5. The lock is never held across I/O, a database transaction or an `.await`.
+
+  A read therefore returns either the state before an event together with the older `liveSeq`, or the state after it together with its `seq`. Reading `seq` before the database is safe because `sy:data-changed` gets its `seq` only after its commit: any event with `seq ≤ snapshot.seq` is already visible to the read. Persistence of a step follows in the same session task and may lag; it is used only at the next start-up.
 - **UI rule.** Per card, the UI keeps the status, notices and the highest `seq` it has (`liveSeq` from a read, or `seq` from a `sy:card-status`/`sy:card-notices` event). It applies an incoming event only if its `seq` is higher, and an incoming card DTO's status and notices only if its `liveSeq` is greater than or equal to the one it has. Other DTO fields are always taken from the latest read.
 - The core emits `sy:card-status` within 1 s of the signal that caused it (requirement: badge within one second). The machine step and the emit are synchronous in the session task.
 
@@ -72,7 +79,8 @@ interface SessionExitedEvent {
   seq: number; cardId: CardId; sessionId: SessionId; launchId: LaunchId;
   outcome: 'ended' | 'failed';
   exit: ExitSummary;
-  resumable: boolean;
+  resumable: boolean;    // CardSummary.resumable after this exit (commands.md §4.7)
+  restartable: boolean;  // CardSummary.restartable after this exit
 }
 ```
 

@@ -1,6 +1,6 @@
 # Contract: SQLite schema
 
-Status: draft for Gate 1, revision 2. Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
+Status: draft for Gate 1, revision 3. Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
 
 ## 1. Location, connection and migrations
 
@@ -138,7 +138,7 @@ CREATE TABLE sessions (
                                                 -- last permission_mode seen in a payload; 'manual' is stored as 'default'
   cli_version               TEXT,
   cli_session_confirmed_by  TEXT CHECK (cli_session_confirmed_by IS NULL OR cli_session_confirmed_by IN
-                              ('sessionStart','statusLine','transcript')),  -- first session evidence, commands.md §4.7
+                              ('sessionStart','hook','statusLine','transcript')),  -- first session evidence, commands.md §4.7
   created_at                INTEGER NOT NULL,
   ended_at                  INTEGER
 ) STRICT;
@@ -150,8 +150,8 @@ CREATE TABLE session_directories (              -- snapshot of the card's direct
   role           TEXT NOT NULL CHECK (role IN ('primary','additional')),
   position       INTEGER NOT NULL,
   requested_path TEXT NOT NULL,
-  effective_path TEXT NOT NULL,                 -- the cwd or --add-dir value actually passed
-  worktree_id    TEXT REFERENCES worktrees(id) ON DELETE SET NULL,
+  effective_path TEXT NOT NULL,                 -- the cwd or --add-dir value passed at first launch (history)
+  worktree_id    TEXT REFERENCES worktrees(id) ON DELETE SET NULL,  -- resume path source, see §4
   PRIMARY KEY (session_id, role, position)
 ) STRICT;
 
@@ -225,6 +225,7 @@ Missing `settings` rows mean the default from `commands.md` §3.
 - **Archive** sets `archived_at`. It hides the row from lists, views, counts and totals (`includeArchived` shows it). Archiving a board hides its columns and cards with it, without touching their own `archived_at`. Archiving is refused for any card with a live process, a board holding one (`sessionActive`), and a column holding non-archived cards (`columnNotEmpty`).
 - **Delete** exists for cards (`card_delete`), tags and custom views only. Boards and columns are archived, never deleted, in version 1.
 - **Card state** columns (`state`, `state_since`, `status_json`) are written only by the session task from `StepOutput.status`, in the same transaction as the `session_events` row of that step. They serve the next start-up (`SessionMachine::restore`); live reads come from memory (events.md §2). A step with only `signal_changed` updates `status_json` at most once per 15 s.
+- **Session directories on resume.** A resume passes, per `session_directories` row, the `path` of the `worktrees` row named by `worktree_id`, or `effective_path` when `worktree_id` is null (`commands.md` §4.7, `adapter.md` §6). `worktree_create` on a directory whose worktree was removed inserts the new `worktrees` row, sets `card_directories.worktree_id` to it, and in the same transaction runs `UPDATE session_directories SET worktree_id = :new WHERE worktree_id = :old AND session_id IN (SELECT id FROM sessions WHERE card_id = :card)`. `effective_path` is never rewritten.
 - **Board and column of a card** always agree: the composite foreign key `(column_id, board_id)` makes a card whose column is on another board impossible; `card_move` updates both columns in one statement.
 
 ## 5. What is not stored

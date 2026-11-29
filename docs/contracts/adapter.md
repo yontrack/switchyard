@@ -1,6 +1,6 @@
 # Contract: agent adapters, hook relay, worktrees and the session rules
 
-Status: draft for Gate 1, revision 2. Owner of the code: adapter-engineer (`core/crates/agent`, `core/crates/relay`, `core/crates/worktree`). The core engineer calls these interfaces from `switchyard-app` and implements the platform module (§9). Evidence: `docs/spike-report.md` (cited as "spike §n") and `fixtures/spike/**`. Tested CLI points: **2.1.273 and 2.1.326**, macOS arm64 only.
+Status: draft for Gate 1, revision 3. Owner of the code: adapter-engineer (`core/crates/agent`, `core/crates/relay`, `core/crates/worktree`). The core engineer calls these interfaces from `switchyard-app` and implements the platform module (§9). Evidence: `docs/spike-report.md` (cited as "spike §n") and `fixtures/spike/**`. Tested CLI points: **2.1.273 and 2.1.326**, macOS arm64 only.
 
 Marking: **O** observed in the spike, **D** docs only, **U** unverified (a design assumption to check in the Phase 3 manual run).
 
@@ -62,6 +62,13 @@ pub struct LaunchRequest {
     pub generic_command: Option<Vec<String>>,
     pub size: PtySize,
     pub base_env: Vec<(OsString, OsString)>,     // allowlisted env from platform::env (§9)
+    pub settings_lookup: SettingsLookup,         // where build_launch may read the user's Claude settings (§5.7)
+}
+
+pub struct SettingsLookup {
+    pub home_dir: PathBuf,                       // AppCoreConfig.home_dir (commands.md §5); tests: <tmp>/home
+    pub managed_settings_dir: Option<PathBuf>,   // AppCoreConfig.managed_settings_dir; None: no managed lookup (tests)
+    pub project_root: Option<PathBuf>,           // RepoInfo.main_root of the cwd (§8); None outside a git repository
 }
 
 pub struct RelayRegistration {
@@ -98,7 +105,7 @@ pub struct MetadataUpdate {            // every field optional: only what this s
     pub observed_permission_mode: Option<PermissionMode>,
 }
 
-pub enum SessionEvidence { SessionStart, StatusLine, Transcript }   // commands.md §4.7 "resumable"
+pub enum SessionEvidence { SessionStart, Hook, StatusLine, Transcript }   // commands.md §4.7 "Session evidence"
 
 pub enum AdapterOutput {
     Machine(MachineEvent),                 // state-machine.md §4
@@ -134,7 +141,9 @@ pub trait AgentAdapter: Send + Sync + 'static {
     /// `relay` is None for adapters without the `hooks` capability.
     fn build_launch(&self, req: &LaunchRequest, relay: Option<&RelayRegistration>, probe: &AgentProbe)
         -> Result<LaunchSpec, AdapterError>;
-    /// Create the parser/tailer for one launch, after a successful spawn.
+    /// Create the parser/tailer for one launch, after a successful spawn. Reads only
+    /// `req.cli_session_id`, `req.kind` and `req.cwd` (and nothing of `spec` but its `cwd`);
+    /// opens no file and starts nothing until `poll` (the replay tests rely on this, state-machine.md §8).
     fn open_session(&self, req: &LaunchRequest, spec: &LaunchSpec) -> Box<dyn AgentSession>;
     /// Remove files_written and runtime_dir. Idempotent. Called after exit and at app start for leftovers.
     fn cleanup(&self, spec: &LaunchSpec) -> Result<(), AdapterError>;
@@ -219,7 +228,7 @@ switchyard-relay statusline --url http://127.0.0.1:<port>/v1/statusline/<cardId>
 
 **Not registered:** `SubagentStart`, `SubagentStop`, `InstructionsLoaded`, `MessageDisplay`, `PreCompact`, `PostCompact`, `PostModelSwitch`, `CwdChanged` and every other event. Reasons: no state (O: `InstructionsLoaded` and `MessageDisplay` on 2.1.326; `SubagentStop` from a background `prompt_suggestion` after every turn), and a spawn per event.
 
-**Settings files Switchyard never writes**, and the known limit of the byte-identical check: Switchyard writes only inside `<runtime_dir>`. The CLI itself rewrites `~/.claude.json` on every run (O, spike §2), and may write `<cwd>/.claude/settings.local.json` when the user picks a "don't ask again" answer in a permission dialog (D, U). Both are the CLI acting on the user's input, not Switchyard. The Phase 3 byte-identical check of the Claude settings files is therefore run without choosing such an answer, and reports `~/.claude.json` separately.
+**Settings files Switchyard never writes**, and the known limit of the byte-identical check: Switchyard writes only inside `<runtime_dir>`. The CLI itself rewrites `~/.claude.json` on every run (O, spike §2), and may write `.claude/settings.local.json` at the repository's main root (D since 2.1.211; the cwd outside a repository) and add `**/.claude/settings.local.json` to the user's global git excludes file (D) when the user picks a "don't ask again" answer in a permission dialog. All of these are the CLI acting on the user's input, not Switchyard. The Phase 3 byte-identical check of the Claude settings files is therefore run without choosing such an answer, and reports `~/.claude.json` separately.
 
 ## 5. Claude Code adapter
 
@@ -285,6 +294,8 @@ Input: the JSON body. Unknown fields are ignored; missing optional fields are to
 
 Every event with a `permission_mode` field also yields `observed_permission_mode` (O; not a state signal, spike "Risks"). The first payload, hook or status line, with `transcript_path` starts the tailer (§5.6).
 
+**Hook evidence.** The first hook of the launch other than `SessionStart` and `SessionEnd` whose `session_id` equals the launch's CLI session ID also yields `Evidence(Hook)` (for example `UserPromptSubmit` when `SessionStart` was lost, row T04). `SessionEnd` never counts: a refused `--resume` fires `SessionEnd` with the refused ID and no `SessionStart` (O: `sequences/failed-bad-resume.jsonl`).
+
 ### 5.6 Transcript tailing
 
 - Path: `transcript_path` from the first hook payload, or from the first status line payload when no hook has given it (degraded mode, D-f; status line payloads carry it, O: `2.1.326/statusline/main.json`). Read-only. It may not exist yet (spike "Risks"): retry on each `poll`; after 30 s without the file, emit `Notice(TranscriptUnavailable)` and keep retrying. When it opens: `Evidence(Transcript)`, and `Notice(TranscriptAvailable)` if the unavailable notice was emitted.
@@ -299,6 +310,8 @@ Every event with a `permission_mode` field also yields `observed_permission_mode
 | `type == "user"`, `isSidechain != true`, `toolDenialKind == "user-rejected"` or `toolUseResult == "User rejected tool use"` | `toolDenialBeforeRun` | `transcriptRejected{beforeRun}` | O: `2.1.326/transcript/interrupt-and-deny-records.json` |
 | `type == "user"`, `isSidechain != true`, a text content block starting with `[Request interrupted by user` | `interruptedMessageId` presence | `transcriptInterrupted{hasInterruptedMessageId}` | O (same fixture). Esc while streaming text: U |
 | `type == "cost-state"` | `totalCostUSD`, `totalDuration`, `totalAPIDuration`, `hasUnknownModelCost`, `modelUsage.*.{inputTokens, outputTokens, thinkingTokens, cacheReadInputTokens, cacheCreationInputTokens}` | `Metadata{cost_final: true}`; tokens = sum over models. Written twice per exit: process each, later wins (identical except `totalDuration`) | O: `2.1.326/transcript/cost-state-records.json` |
+
+**Line parser, public.** `switchyard_agent::claude::parse_transcript_line(line: &[u8]) -> Option<MachineEvent>` is a pure function: for one complete transcript line it returns `transcriptRejected{beforeRun}` or `transcriptInterrupted{hasInterruptedMessageId}` for the two `user` records of the table above, and `None` for every other line (including `assistant` and `cost-state`, whose metadata the tailer handles separately, and unparsable lines). The tailer uses this same function. The fixture replay tests call it directly (state-machine.md §8).
 
 Denial against interrupt (for display only; both lead to `waitingForMe`): denial has `toolDenialBeforeRun: true` (2.1.326) or a marker without `interruptedMessageId`; interrupt has neither (O, spike "Gap 1", correction).
 
@@ -318,7 +331,14 @@ Each status line body whose `session_id` equals the launch's CLI session ID yiel
 
 Status line token fields describe the current context window only; they are not cumulative and are not used for `tokens` (spike §4). The status line runs on events, debounced at 300 ms, and goes quiet when the session is idle (D); Switchyard sets no `refreshInterval`.
 
-**Chaining.** In `build_launch`, find the user's effective `statusLine` by reading, never writing, in the CLI's precedence order and stopping at the first that defines `statusLine`: managed settings (if they define one, it overrides ours and live metadata comes only from the transcript), `<cwd>/.claude/settings.local.json`, `<cwd>/.claude/settings.json`, `~/.claude/settings.json` (D: settings docs; U: project settings looked up from the cwd and not from the repository root). If found and its `type` is `command`, write `{"command": "<its command>"}` to `<runtime_dir>/statusline-chain.json` (0600) and pass `--chain-file`. The relay runs it through `platform::shell::chain_command` (`/bin/sh -c` on Unix, O: the spike used a shell; `cmd /C` on Windows, U). Parse errors in a settings file: skip that file.
+**Chaining.** In `build_launch`, find the user's effective `statusLine` by reading, never writing, in the CLI's precedence order and stopping at the first that defines `statusLine` (D: settings docs, "Settings precedence", checked 2026-11-29):
+
+1. Managed settings, file-based source only: `<managed_settings_dir>/managed-settings.json`, then `<managed_settings_dir>/managed-settings.d/*.json` in alphabetical order (later files win), when `req.settings_lookup.managed_settings_dir` is `Some`. If they define one, it overrides ours and live metadata comes only from the transcript. MDM profiles, the Windows registry and server-managed settings are not read (U: a status line set there is missed, and the card still works on the transcript).
+2. Project local: `<project_root>/.claude/settings.local.json` (the main checkout's root, also for a worktree), then `<cwd>/.claude/settings.local.json` (the docs say the CLI still reads a file an earlier version left in the starting directory, below the root file). With `project_root: None`, only the cwd file. D (CLI 2.1.211 and later); the docs' exceptions (repository root equal to the home directory, Windows, a root not owned by the user) keep the file in the cwd, which the second lookup covers.
+3. Shared project: `<cwd>/.claude/settings.json` (the session's primary working directory, D).
+4. User: `<req.settings_lookup.home_dir>/.claude/settings.json`. `CLAUDE_CONFIG_DIR` is never passed to the child (§9), so the CLI uses this file too.
+
+No other path is read: in particular `platform::paths::home_dir()` is never called here, so a test with `home_dir = <tmp>/home` and `managed_settings_dir = None` never reads, or runs, the owner's status line. If found and its `type` is `command`, write `{"command": "<its command>"}` to `<runtime_dir>/statusline-chain.json` (0600) and pass `--chain-file`. The relay runs it through `platform::shell::chain_command` (`/bin/sh -c` on Unix, O: the spike used a shell; `cmd /C` on Windows, U). Parse errors in a settings file: skip that file.
 
 ### 5.8 Cost and model rules
 
@@ -334,12 +354,14 @@ The core builds the resume `LaunchRequest` from the session record, not from the
 | Item | Passed on resume | Evidence |
 | --- | --- | --- |
 | `--resume <cliSessionId>` | always | O |
-| `--add-dir` | always, the session's effective additional directories (the CLI does not restore them) | O: not restored; re-passing works (2.1.326 `resume-adddir`) |
-| cwd | the session's effective primary directory | O (resume from another directory: U) |
+| `--add-dir` | always, the session's additional directories resolved as below (the CLI does not restore them) | O: not restored; re-passing works (2.1.326 `resume-adddir`) |
+| cwd | the session's primary directory resolved as below | O for an unchanged folder; a recreated worktree folder: U |
 | `--model` | `card.model` if set; otherwise **omitted** | O: without `--model` a resume kept the session's saved model (2.1.326) |
 | `--permission-mode` | `card.permissionMode` if set; else `sessions.permission_mode_observed` if any; else omitted | Decision 2026-11-29; O: a resume without the flag kept the previous mode |
 | `--settings` | always, a new file with a new token | O |
 | prompt | only if the user typed one in the resume dialog | O |
+
+**Resolving the session's directories** (`commands.md` §4.7, schema.md `session_directories`). For each `session_directories` row in (role, position) order: if `worktree_id` is null (an in-place directory), the path is `effective_path`; otherwise it is the `path` of the `worktrees` row named by `worktree_id`. When a removed worktree is recreated (`worktree_create`), the core repoints `session_directories.worktree_id` of the card's sessions to the new row in the same transaction (schema.md §4), so the resume uses the recreated folder. If that row is removed (`removed_at` set) the session is not resumable (`commands.md` §4.7). **Unverified:** the CLI stores a session under a folder derived from its working directory (the recorded `transcript_path` values are `~/.claude/projects/<cwd slug>/<id>.jsonl`), and a recreated worktree is at a new path (§8, `-2` suffix), so `--resume` from it may answer "No conversation found". That case already ends `failed` without `sessionStarted`, which makes the card restartable (`commands.md` §4.7). Checked in the Phase 3 manual run.
 
 **Deliberate deviation (decision after the contract review):** `BUILD_PROMPT.md` §3 says "Pass the model … again on every resume". Switchyard passes `--model` on resume only when the card has a model. With none, the CLI keeps the model the session was saved with (O on 2.1.326), which is the model the user saw; passing a default instead could silently switch it.
 
@@ -356,13 +378,14 @@ Pure struct in `agent::activity`, used by both adapters, fed by `on_pty_output`,
 - `terminalBusy` when output arrives more than `ECHO_GRACE_MS = 300` after the last input and the detector is idle.
 - `terminalQuiet` when busy and no output for `QUIET_MS = 2000`.
 - Initial state: idle. It emits edges only; the machine keeps the current level (`terminal_busy`, state-machine.md rule B2). Constants, not settings (U: tuned on real use).
+- **Time.** The detector reads no clock. `ECHO_GRACE_MS` and `QUIET_MS` are measured only between the `at` values it is given, which are the AppCore clock (`ClockSource`, `commands.md` §5) at arrival. The quiet edge is emitted by the first `poll(at)` with `at - last_output_at ≥ QUIET_MS`. With the test clock, `TestClock::advance` runs one `poll` at the new time before it fires timers, so after an advance of 2 s or more over a terminal that wrote nothing, the level is quiet when the timer's row runs (`commands.md` §5).
 
 The Claude Code adapter always runs it; in hooks mode the machine only records the level. O: the CLI writes nothing when idle at the prompt and about 13 chunks/s while a tool runs (spike §1).
 
 ### 7.2 Generic terminal adapter
 
 - Capabilities: all `false`.
-- `probe`: resolve `genericCommand[0]` on `ctx.path_env` (or use it as a path if it contains a separator), subject to `ctx.allow_path_lookup` and `ctx.allowed_program` as in §5.2. No version.
+- `probe`: resolve `genericCommand[0]` on `ctx.path_env` (or use it as a path if it contains a separator), subject to `ctx.allow_path_lookup` and `ctx.allowed_program` as in §5.2. No version. Under `AgentPolicy::TestOnly` no PATH lookup happens, so `genericCommand[0]` must be the absolute path of the fake (`fake-cli.md` §2).
 - `build_launch` (with `relay: None`): `program` = resolved `genericCommand[0]`, `args` = the rest, `env` = `base_env` + `TERM`, `COLORTERM`, `SWITCHYARD_CARD_ID`, `cwd` = primary. No files, no token. The draft prompt is not passed.
 - `AgentSession`: `on_hook`/`on_status_line` return nothing; `poll` returns only detector events.
 - Relaunch: `session_start` from `ended`/`failed` creates a new session (commands.md §4.7).
@@ -377,7 +400,12 @@ pub trait WorktreeOps: Send + Sync {
     fn status(&self, worktree_path: &Path) -> Result<GitStatus, WorktreeError>;
     fn remove(&self, repo_root: &Path, worktree_path: &Path, force: bool) -> Result<(), WorktreeError>;
 }
-pub struct RepoInfo { pub git_root: Option<PathBuf>, pub current_branch: Option<String>, pub is_worktree: bool }
+pub struct RepoInfo {
+    pub git_root: Option<PathBuf>,     // top of this checkout (a linked worktree's own folder for a worktree)
+    pub main_root: Option<PathBuf>,    // the main checkout's root: parent of the absolute git common dir
+    pub current_branch: Option<String>,
+    pub is_worktree: bool,
+}
 pub struct CreateWorktree {
     pub repo_root: PathBuf,
     pub path: PathBuf,                 // from worktree_path(), below; chosen by the core
@@ -396,11 +424,11 @@ pub fn worktree_path(worktrees_dir: &Path, canonical_repo_root: &Path, branch: &
 
 `GitStatus` is the git-level result. The wire type `WorktreeStatus` (`commands.md` §3) is built from it by the core, which adds `worktreeId`. They are different types on purpose.
 
-Implemented with the `git` CLI resolved through the platform PATH, run with `-C <dir>` and `GIT_TERMINAL_PROMPT=0`, never through a shell, through `platform::process::run_capture`:
+Implemented with the `git` CLI resolved through the platform PATH, run with `-C <dir>` and `GIT_TERMINAL_PROMPT=0`, never through a shell, through `platform::process::run_capture`, with the child environment of §9 built from `AppCoreConfig.parent_env` (so in tests `HOME` is the test home and the owner's git configuration is not read):
 
 | Operation | Command |
 | --- | --- |
-| inspect | `git -C <path> rev-parse --show-toplevel`, `--abbrev-ref HEAD`, `--git-common-dir` vs `--git-dir` (worktree if they differ) |
+| inspect | `git -C <path> rev-parse --show-toplevel`, `--abbrev-ref HEAD`, `--path-format=absolute --git-common-dir` vs `--path-format=absolute --git-dir` (worktree if they differ; `main_root` = parent of the common dir) |
 | branch name check | `git check-ref-format --branch <name>`; then `git -C <root> rev-parse --verify --quiet refs/heads/<name>` must fail, else `BranchExists` (skipped when `existing_branch`) |
 | create | `git -C <root> worktree add -b <branch> <path> <base_ref or HEAD>`; with `existing_branch`: `git -C <root> worktree add <path> <branch>`; then `git -C <path> rev-parse HEAD` for `base_commit` |
 | list | `git -C <root> worktree list --porcelain -z` (git ≥ 2.36; checked locally with 2.50.1) |
@@ -427,8 +455,8 @@ Everything platform-specific goes through this crate. No other crate calls `port
 
 | Module | Provides |
 | --- | --- |
-| `paths` | `DataDir::resolve(override: Option<PathBuf>) -> DataDir`: the override (`AppCoreConfig.data_dir`, or `SWITCHYARD_DATA_DIR` in the app) if given, else the per-user app data dir for identifier `io.github.yontrack.switchyard`. Derived from it: `db_file()`, `log_dir()` (`<data>/logs`), `runtime_dir(launch_id)` (`<data>/run/<launch_id>`, 0700), `worktrees_dir()` (`<data>/worktrees`). Also `write_private_file()` (0600; ACL on Windows, U), `home_dir()`, `canonical_for_compare(path)` (resolves symlinks; case-folds on case-insensitive volumes) |
-| `env` | `login_path()`: on macOS and Linux, PATH captured once at start-up by running the user's login shell (`$SHELL -l -c` printing PATH between markers, 3 s timeout), falling back to the current PATH plus `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`; on Windows, the current process PATH unchanged (no login shell; U). `resolve_program(name, path)` (PATHEXT on Windows). `child_env(parent_env, path)`: the allowlist below applied to `parent_env` (`AppCoreConfig.parent_env`) |
+| `paths` | `DataDir::resolve(override: Option<PathBuf>) -> DataDir`: the override (`AppCoreConfig.data_dir`, or `SWITCHYARD_DATA_DIR` in the app) if given, else the per-user app data dir for identifier `io.github.yontrack.switchyard`. Derived from it: `db_file()`, `log_dir()` (`<data>/logs`), `runtime_dir(launch_id)` (`<data>/run/<launch_id>`, 0700), `worktrees_dir()` (`<data>/worktrees`). Also `write_private_file()` (0600; ACL on Windows, U), `canonical_for_compare(path)` (resolves symlinks; case-folds on case-insensitive volumes). `home_dir()` and `managed_settings_dir()` (D, managed settings docs: macOS `/Library/Application Support/ClaudeCode`, Linux `/etc/claude-code`, Windows `C:\Program Files\ClaudeCode`) are called **only** by the app binary to fill `AppCoreConfig.home_dir` and `managed_settings_dir`; every other home or managed-settings lookup takes the value from `AppCoreConfig` |
+| `env` | `login_path(home: &Path)`: on macOS and Linux, PATH captured once at start-up by running the user's login shell (`$SHELL -l -c` printing PATH between markers, 3 s timeout), falling back to the current PATH plus `/opt/homebrew/bin`, `/usr/local/bin`, `<home>/.local/bin`; not called when `AppCoreConfig.path_override` is set; on Windows, the current process PATH unchanged (no login shell; U). `resolve_program(name, path)` (PATHEXT on Windows). `child_env(parent_env, path)`: the allowlist below applied to `parent_env` (`AppCoreConfig.parent_env`) |
 | `pty` | `spawn(PtySpawnSpec) -> PtySession` with `reader`, `writer`, `resize`, `pid`, `process_group`, `wait`; wraps `portable-pty` 0.9 |
 | `process` | `terminate(session, grace)`; `ExitInfo { code: Option<i32>, signal: Option<i32> }`; `run_capture(program, args, env, cwd, timeout) -> Result<CapturedOutput>` (stdout, stderr, exit); `run_inherit(program, args, stdin: &[u8], timeout) -> Result<(ExitInfo, Vec<u8>)>` (inherited environment and stderr, the given stdin, captured stdout; used by the relay for chaining); `check_command_line(program, args) -> Result<(), CommandLineTooLong { limit, actual }>`: on Windows the encoded command line must stay at or under 30,000 UTF-16 units (the system limit is 32,767; U); no limit on macOS and Linux below `ARG_MAX` |
 | `shell` | `quote_for_shell(arg)` for the status line command string; `chain_command(cmd) -> (program, args)` (`/bin/sh -c` or `cmd /C`) |
@@ -454,4 +482,4 @@ Additional session rules: the reader runs on its own thread and never blocks on 
 
 ## 11. Unverified, to check in the Phase 3 manual run
 
-Exec-form hooks for the eleven events other than `SessionStart`, and the relay timing budget (§4); `PermissionDenied` and `StopFailure` payloads; `agent_id` on hooks fired inside a subagent, including `PermissionRequest`; `--add-dir` with two directories; `--` before a prompt starting with `-`; trust of a worktree under `<app data>/worktrees/`; the bundle location of `switchyard-relay`; Esc while text streams; `/clear` changing the session ID; project settings lookup from the cwd for chaining; the proxy and certificate env pass-through; status line evidence before `SessionStart`; everything on Linux and Windows.
+Exec-form hooks for the eleven events other than `SessionStart`, and the relay timing budget (§4); `PermissionDenied` and `StopFailure` payloads; `agent_id` on hooks fired inside a subagent, including `PermissionRequest`; `--add-dir` with two directories; `--` before a prompt starting with `-`; trust of a worktree under `<app data>/worktrees/`; the bundle location of `switchyard-relay`; Esc while text streams; `/clear` changing the session ID; the project settings lookup for chaining (§5.7) and status lines set by MDM, registry or server-managed settings; the proxy and certificate env pass-through; `--resume` from a recreated worktree folder (§6); everything on Linux and Windows. No longer open: a status line payload can arrive before `SessionStart` (O: `sequences/failed-sighup.jsonl` with `statusline/failed-sighup.json`, status line at 525 ms, `SessionStart` at 527 ms).

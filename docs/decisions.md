@@ -109,3 +109,12 @@ The reviewer found four blockers and about twenty smaller items in the first dra
 ## 2026-11-29: two CodeQL alerts dismissed as test code
 
 CodeQL raised `rust/cleartext-logging` (high) twice in `core/crates/fake-cli/tests/scenarios.rs`, on assertion messages that print the fake CLI's stderr when a test fails. Alerts 1 and 2 are dismissed as "used in tests". The only secrets in reach are per-test tokens that the harness generates for a loopback server and discards. The diagnostic is worth keeping, and no production code is involved. The rule stays active for all other code.
+
+## 2026-11-29: decisions after the second contract review
+
+The second review found no blocker and judged the contracts ready for Gate 1. Its text fixes are applied in revision 3.
+
+- **Who commits in Phase 2.** Each engineer works in a git worktree on a branch and commits there, never pushing. The orchestrator rebases the branch onto `main`, adds the changelog line, runs the checks and pushes. This keeps `main` buildable while three people build in parallel, and keeps one writer for the shared files.
+- **Resume after a worktree is recreated** resolves the session's directories to the card's current worktree. A removed worktree that is not recreated makes the card restart-only.
+- **End-to-end tests get a home override**, so they never read the owner's real Claude settings or run the owner's status line command.
+- **The orchestrator made one small test change itself**: two optional fields on the fake CLI's `Expectation` type and the two scenario files that use them, as the contract revision required.

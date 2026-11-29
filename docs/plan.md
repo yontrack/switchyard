@@ -4,29 +4,35 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## Current phase
 
-**Phase 1: foundations.** Gate 0 was approved on 2026-11-29 with all seven recommendations of `docs/spike-report.md`.
+**Phase 1: foundations. Waiting at Gate 1** for the owner to review the contracts in `docs/contracts/`, starting with README section 9.
 
 ## Done
 
-- Phase 0: CLI spike, delivery spike, independent review. See `docs/spike-report.md` and `docs/spike/delivery.md`.
-- Gate 0 decisions recorded in `docs/decisions.md` and applied to `BUILD_PROMPT.md` and `CLAUDE.md`.
-- Rust 1.100.1 installed with rustup. CLI upgraded to 2.1.326.
+- Phase 0: CLI spike, delivery spike, independent review, Gate 0 approved. Spike rechecked on CLI 2.1.326, `portable-pty` proven.
+- Scaffold: Tauri 2 app, Rust core in `core/`, React front end in `ui/`. Builds and opens an empty window.
+- CI (`ci.yml`) and security scans (`security.yml`), green on `main`. Dependabot configured.
+- Contracts, revision 3, after two independent reviews. The second review found no blocker.
+- Fake CLI in `core/crates/fake-cli/` with scenarios in `fixtures/scenarios/`, aligned with the contracts. `npm run e2e` runs its own suite. There is no app end-to-end test yet.
 
 ## In progress
 
-- Done in Phase 1: scaffold, CI and security workflows (green on `main`), spike recheck on CLI 2.1.326, `portable-pty` smoke test, first draft of the contracts in `docs/contracts/`.
-- architect: fixing the contracts after the independent review (4 blockers, see `docs/decisions.md`).
-- test-engineer: fake CLI in `core/crates/fake-cli/` and scenarios.
-- Owner action pending: enable secret scanning, push protection and Dependabot alerts in the repository settings.
+Nothing. Stopped at Gate 1.
 
-## Next
+## Next (Phase 2, after Gate 1 approval)
 
-1. Second review of the fixed contracts, then Gate 1: the owner reviews `docs/contracts/`, starting with README section 9.
-2. Phase 2: core-engineer, adapter-engineer and ui-engineer build in parallel against the contracts. The core-engineer's first commit creates every crate skeleton.
+1. core-engineer first: one commit that creates every crate skeleton of `docs/contracts/README.md` section 2. It is integrated before the others start.
+2. Then in parallel, each in a git worktree on a branch, committing there and never pushing: core-engineer (platform, store, app core, PTY, commands), adapter-engineer (state machine, adapters, relay, worktrees), ui-engineer (front end against the mocked core). The orchestrator rebases each branch onto `main`, adds the changelog line, runs the checks and pushes.
+3. test-engineer: state machine tests, replay tests and the end-to-end harness in `core/crates/e2e`.
+4. Gate 2: `main` green in CI, and the reviewer reports on each area.
 
 ## Open questions
 
-None open.
+For the owner, at Gate 1:
+
+- Confirm the separate `switchyard-relay` binary. It changes Gate 0 decision 4, "the app binary in relay mode". Until confirmed, `CLAUDE.md` and `BUILD_PROMPT.md` still say the app binary.
+- Recreating a removed worktree: reuse the old folder path, so resume is likely to work, or always use a new folder. Recommended: reuse. Costly to change once migration 0001 is on `main`.
+- Status line chaining reads only file-based managed settings. A status line set by device management would be missed. Recommended: accept for version 1.
+- Enable secret scanning, push protection and Dependabot alerts in the repository settings. Still disabled.
 
 Resolved:
 
