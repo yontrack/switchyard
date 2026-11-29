@@ -155,7 +155,7 @@ pub enum DetachReason {
 }
 
 /// `data` fields are base64 (RFC 4648, padded).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -185,4 +185,46 @@ pub enum TerminalFrame {
         seq: u64,
         reason: DetachReason,
     },
+}
+
+// Written by hand: `data` is terminal content (what the CLI printed, with prompts and replies)
+// and must not reach a log. Lengths only.
+impl std::fmt::Debug for TerminalFrame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TerminalFrame::Snapshot {
+                seq,
+                cols,
+                rows,
+                data,
+            } => f
+                .debug_struct("Snapshot")
+                .field("seq", seq)
+                .field("cols", cols)
+                .field("rows", rows)
+                .field("data_len", &data.len())
+                .finish(),
+            TerminalFrame::Output { seq, data } => f
+                .debug_struct("Output")
+                .field("seq", seq)
+                .field("data_len", &data.len())
+                .finish(),
+            TerminalFrame::Resized { seq, cols, rows } => f
+                .debug_struct("Resized")
+                .field("seq", seq)
+                .field("cols", cols)
+                .field("rows", rows)
+                .finish(),
+            TerminalFrame::Exited { seq, exit } => f
+                .debug_struct("Exited")
+                .field("seq", seq)
+                .field("exit", exit)
+                .finish(),
+            TerminalFrame::Detached { seq, reason } => f
+                .debug_struct("Detached")
+                .field("seq", seq)
+                .field("reason", reason)
+                .finish(),
+        }
+    }
 }

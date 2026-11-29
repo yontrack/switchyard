@@ -102,7 +102,7 @@ struct BatchCall<'a> {
 const TOOL_USE_ERROR_PREFIX: &str = "\"<tool_use_error>";
 
 /// The parts of a hook body the adapter uses. Small, owned.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct ParsedHook {
     pub session_id: Option<String>,
     pub transcript_path: Option<String>,
@@ -119,6 +119,29 @@ pub(crate) struct ParsedHook {
     pub reason: Option<String>,
     /// `(tool_use_id, tool_response is a string starting with <tool_use_error>)` per call.
     pub batch: Vec<(Option<String>, bool)>,
+}
+
+// Written by hand: `error`, `reason` and the transcript path come from the CLI and can hold
+// content. Presence and length only.
+impl std::fmt::Debug for ParsedHook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ParsedHook")
+            .field("session_id", &self.session_id)
+            .field("transcript_path", &self.transcript_path.is_some())
+            .field("event_name", &self.event_name)
+            .field("subagent", &self.subagent)
+            .field("permission_mode", &self.permission_mode)
+            .field("source", &self.source)
+            .field("model", &self.model)
+            .field("tool_name", &self.tool_name)
+            .field("tool_use_id", &self.tool_use_id)
+            .field("is_interrupt", &self.is_interrupt)
+            .field("notification_type", &self.notification_type)
+            .field("error_len", &self.error.as_ref().map(String::len))
+            .field("reason_len", &self.reason.as_ref().map(String::len))
+            .field("batch", &self.batch.len())
+            .finish()
+    }
 }
 
 /// serde reads a JSON array as the fields of a struct, so every parser checks for `{` first.
@@ -279,6 +302,19 @@ pub(crate) fn map_event(p: &ParsedHook, seen_tools: &mut HashSet<String>) -> Mac
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn parsed_hook_debug_never_shows_free_text() {
+        let marker = format!("MARK-{}", uuid::Uuid::new_v4().simple());
+        let hook = super::ParsedHook {
+            error: Some(marker.clone()),
+            reason: Some(marker.clone()),
+            transcript_path: Some(marker.clone()),
+            ..Default::default()
+        };
+        let text = format!("{hook:?}");
+        assert!(!text.contains(&marker), "{text}");
+    }
+
     use super::*;
 
     fn parse(json: &str) -> ParsedHook {

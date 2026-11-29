@@ -49,13 +49,26 @@ pub enum DeliveryKind {
 }
 
 /// `(cardId, launchId, kind, body, at)` of the contract.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Delivery {
     pub card_id: String,
     pub launch_id: String,
     pub kind: DeliveryKind,
     pub body: Vec<u8>,
     pub at: EpochMs,
+}
+
+// Written by hand: the body is a hook or status line payload (prompts, tool input, paths).
+impl std::fmt::Debug for Delivery {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Delivery")
+            .field("card_id", &self.card_id)
+            .field("launch_id", &self.launch_id)
+            .field("kind", &self.kind)
+            .field("body_len", &self.body.len())
+            .field("at", &self.at)
+            .finish()
+    }
 }
 
 /// Called on a server thread, before the 204 is written, so sequential posts of one card
@@ -467,6 +480,23 @@ fn parse_head(head: &[u8]) -> Result<Head, u16> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn delivery_debug_never_shows_the_body() {
+        let marker = format!("MARK-{}", uuid::Uuid::new_v4().simple());
+        let delivery = super::Delivery {
+            card_id: "c".into(),
+            launch_id: "l".into(),
+            kind: super::DeliveryKind::Hook,
+            body: marker.clone().into_bytes(),
+            at: 1,
+        };
+        let text = format!("{delivery:?}");
+        assert!(
+            !text.contains(&marker) && !text.contains("77, 65"),
+            "{text}"
+        );
+    }
+
     use super::*;
 
     #[test]

@@ -101,7 +101,7 @@ pub struct CardSummary {
 /// `CardDetail extends CardSummary`: the summary's fields sit at the top level on the wire.
 /// In Rust they are in `summary`, which `Deref` exposes, so `detail.title` reads as it
 /// would on a flat struct.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CardDetail {
     #[serde(flatten)]
@@ -113,6 +113,25 @@ pub struct CardDetail {
     pub generic_command: Option<Vec<String>>,
     pub directories: Vec<CardDirectory>,
     pub created_at: EpochMs,
+}
+
+// Written by hand: the draft prompt, the generic command and the title are user content and
+// must not reach a log through `{:?}`.
+impl std::fmt::Debug for CardDetail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CardDetail")
+            .field("id", &self.summary.id)
+            .field("board_id", &self.summary.board_id)
+            .field("column_id", &self.summary.column_id)
+            .field("title_len", &self.summary.title.len())
+            .field("draft_prompt_len", &self.draft_prompt.len())
+            .field(
+                "generic_command_args",
+                &self.generic_command.as_ref().map(Vec::len),
+            )
+            .field("directories", &self.directories.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Deref for CardDetail {

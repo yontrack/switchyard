@@ -19,7 +19,7 @@ pub(crate) fn enum_str<T: Serialize>(value: &T) -> String {
 /// Reads a stored wire string back into its enum.
 pub(crate) fn enum_from<T: DeserializeOwned>(text: &str) -> Result<T> {
     serde_json::from_value(serde_json::Value::String(text.to_string()))
-        .map_err(|_| StoreError::Corrupt(format!("unknown enum value {text:?}")))
+        .map_err(|_| StoreError::Corrupt("unknown enum value".to_string()))
 }
 
 pub(crate) fn opt_enum_str<T: Serialize>(value: &Option<T>) -> Option<String> {

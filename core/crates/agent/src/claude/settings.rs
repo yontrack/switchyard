@@ -119,11 +119,21 @@ pub enum StatusLineSource {
 }
 
 /// The user's effective status line.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct UserStatusLine {
     pub source: StatusLineSource,
     /// Set only when its `type` is `command` with a non-empty `command`.
     pub command: Option<String>,
+}
+
+// Written by hand: the command is the user's shell command line.
+impl std::fmt::Debug for UserStatusLine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UserStatusLine")
+            .field("source", &self.source)
+            .field("command_len", &self.command.as_ref().map(String::len))
+            .finish()
+    }
 }
 
 fn read_json(path: &Path) -> Option<Value> {

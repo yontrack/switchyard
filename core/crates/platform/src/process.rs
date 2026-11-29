@@ -53,11 +53,23 @@ impl ExitInfo {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct CapturedOutput {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
     pub exit: ExitInfo,
+}
+
+// Written by hand: the output of a child (git, the CLI probe) can hold paths, branch names
+// and anything a program prints. Lengths only.
+impl std::fmt::Debug for CapturedOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CapturedOutput")
+            .field("stdout_len", &self.stdout.len())
+            .field("stderr_len", &self.stderr.len())
+            .field("exit", &self.exit)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -412,6 +424,24 @@ fn terminate_unix(session: &PtySession, grace: Duration) -> Result<ExitInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn captured_output_debug_never_shows_the_output() {
+        let marker = format!("MARK-{}", std::process::id());
+        let out = CapturedOutput {
+            stdout: marker.clone().into_bytes(),
+            stderr: marker.clone().into_bytes(),
+            exit: ExitInfo {
+                code: Some(0),
+                signal: None,
+            },
+        };
+        let text = format!("{out:?}");
+        assert!(
+            !text.contains(&marker) && !text.contains("77, 65"),
+            "{text}"
+        );
+    }
 
     fn os(s: &str) -> OsString {
         OsString::from(s)

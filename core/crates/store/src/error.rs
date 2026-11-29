@@ -49,7 +49,15 @@ impl From<rusqlite::Error> for StoreError {
 
 impl From<serde_json::Error> for StoreError {
     fn from(e: serde_json::Error) -> Self {
-        StoreError::Corrupt(format!("json: {e}"))
+        // The error text of serde can quote the offending value (`invalid type: string "..."`),
+        // so only its category and position are kept.
+        let kind = match e.classify() {
+            serde_json::error::Category::Io => "io",
+            serde_json::error::Category::Syntax => "syntax",
+            serde_json::error::Category::Data => "data",
+            serde_json::error::Category::Eof => "eof",
+        };
+        StoreError::Corrupt(format!("json {kind} error at {}:{}", e.line(), e.column()))
     }
 }
 

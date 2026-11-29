@@ -9,7 +9,7 @@ use switchyard_model::{ModelInfo, PermissionMode, TokenCounts};
 use switchyard_state::MachineEvent;
 use uuid::Uuid;
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ProbeContext {
     pub path_env: OsString,
     /// The allowlisted base environment (`platform::env::child_env`, the same as
@@ -19,6 +19,19 @@ pub struct ProbeContext {
     pub override_program: Option<PathBuf>,
     pub allow_path_lookup: bool,
     pub allowed_program: Option<PathBuf>,
+}
+
+// Written by hand: `base_env` holds environment values.
+impl std::fmt::Debug for ProbeContext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProbeContext")
+            .field("path_env_len", &self.path_env.len())
+            .field("base_env", &self.base_env.len())
+            .field("override_program", &self.override_program)
+            .field("allow_path_lookup", &self.allow_path_lookup)
+            .field("allowed_program", &self.allowed_program)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,13 +45,26 @@ pub struct AgentProbe {
 /// Defined once, in `switchyard-platform` (contracts README section 10, erratum 3).
 pub use switchyard_platform::pty::PtySize;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum LaunchKind {
     Fresh { prompt: Option<String> },
     Resume { prompt: Option<String> },
 }
 
-#[derive(Debug, Clone)]
+// Written by hand: the prompt is user content. Its length only.
+impl std::fmt::Debug for LaunchKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (name, prompt) = match self {
+            LaunchKind::Fresh { prompt } => ("Fresh", prompt),
+            LaunchKind::Resume { prompt } => ("Resume", prompt),
+        };
+        f.debug_struct(name)
+            .field("prompt_len", &prompt.as_ref().map(String::len))
+            .finish()
+    }
+}
+
+#[derive(Clone)]
 pub struct LaunchRequest {
     pub card_id: String,
     pub card_title: String,
@@ -56,6 +82,29 @@ pub struct LaunchRequest {
     pub settings_lookup: SettingsLookup,
 }
 
+// Written by hand: the title, the generic command and the environment are user content.
+impl std::fmt::Debug for LaunchRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LaunchRequest")
+            .field("card_id", &self.card_id)
+            .field("session_id", &self.session_id)
+            .field("launch_id", &self.launch_id)
+            .field("kind", &self.kind)
+            .field("card_title_len", &self.card_title.len())
+            .field("cwd", &self.cwd)
+            .field("additional_dirs", &self.additional_dirs.len())
+            .field("model", &self.model)
+            .field("permission_mode", &self.permission_mode)
+            .field(
+                "generic_command_args",
+                &self.generic_command.as_ref().map(Vec::len),
+            )
+            .field("size", &self.size)
+            .field("base_env", &self.base_env.len())
+            .finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct SettingsLookup {
     pub home_dir: PathBuf,
@@ -63,12 +112,24 @@ pub struct SettingsLookup {
     pub project_root: Option<PathBuf>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct RelayRegistration {
     pub endpoint: SocketAddr,
     pub token: String,
     pub relay_program: PathBuf,
     pub runtime_dir: PathBuf,
+}
+
+// Written by hand: the token authorises the hook endpoint and must never be printed.
+impl std::fmt::Debug for RelayRegistration {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RelayRegistration")
+            .field("endpoint", &self.endpoint)
+            .field("token", &"<redacted>")
+            .field("relay_program", &self.relay_program)
+            .field("runtime_dir", &self.runtime_dir)
+            .finish()
+    }
 }
 
 /// `args` and `env` are never logged.
@@ -183,4 +244,65 @@ pub enum AdapterError {
     Io(#[from] std::io::Error),
     #[error("prompt too long: limit {limit}, actual {actual}")]
     PromptTooLong { limit: usize, actual: usize },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A marker that no real value has, built at run time.
+    fn marker() -> String {
+        format!("MARK-{}", Uuid::new_v4().simple())
+    }
+
+    #[test]
+    fn debug_output_never_shows_secrets_or_content() {
+        let secret = marker();
+        let registration = RelayRegistration {
+            endpoint: "127.0.0.1:1".parse().unwrap(),
+            token: secret.clone(),
+            relay_program: PathBuf::from("/relay"),
+            runtime_dir: PathBuf::from("/run"),
+        };
+        let ctx = ProbeContext {
+            path_env: OsString::from(&secret),
+            base_env: vec![(OsString::from("K"), OsString::from(&secret))],
+            override_program: None,
+            allow_path_lookup: true,
+            allowed_program: None,
+        };
+        let request = LaunchRequest {
+            card_id: "c".into(),
+            card_title: secret.clone(),
+            session_id: "s".into(),
+            launch_id: "l".into(),
+            cli_session_id: None,
+            kind: LaunchKind::Fresh {
+                prompt: Some(secret.clone()),
+            },
+            cwd: PathBuf::from("/w"),
+            additional_dirs: vec![],
+            model: None,
+            permission_mode: None,
+            generic_command: Some(vec![secret.clone()]),
+            size: PtySize { cols: 80, rows: 24 },
+            base_env: vec![(OsString::from("K"), OsString::from(&secret))],
+            settings_lookup: SettingsLookup {
+                home_dir: PathBuf::from("/h"),
+                managed_settings_dir: None,
+                project_root: None,
+            },
+        };
+        let resume = LaunchKind::Resume {
+            prompt: Some(secret.clone()),
+        };
+        for text in [
+            format!("{registration:?}"),
+            format!("{ctx:?}"),
+            format!("{request:?}"),
+            format!("{resume:?}"),
+        ] {
+            assert!(!text.contains(&secret), "{text}");
+        }
+    }
 }

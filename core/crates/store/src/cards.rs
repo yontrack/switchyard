@@ -17,7 +17,7 @@ use crate::util::{enum_from, enum_str, json_text, opt_enum_from, opt_enum_str, t
 
 /// A card as stored, with the few values derived from its current session. Live status,
 /// notices, resumability, cost and the rest of `CardSummary` are assembled by the core.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct CardRow {
     pub id: String,
     pub board_id: String,
@@ -44,8 +44,25 @@ pub struct CardRow {
     pub session_started_at: Option<EpochMs>,
 }
 
+// Written by hand: the title, the draft prompt and the generic command are user content.
+impl std::fmt::Debug for CardRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CardRow")
+            .field("id", &self.id)
+            .field("board_id", &self.board_id)
+            .field("column_id", &self.column_id)
+            .field("position", &self.position)
+            .field("title_len", &self.title.len())
+            .field("draft_prompt_len", &self.draft_prompt.len())
+            .field("agent", &self.agent)
+            .field("state", &self.status.state)
+            .field("current_session_id", &self.current_session_id)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Input of [`Store::card_create`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct NewCard {
     pub id: String,
     pub board_id: String,
@@ -63,6 +80,19 @@ pub struct NewCard {
     /// The initial `draft` status.
     pub status: SessionStatus,
     pub now: EpochMs,
+}
+
+impl std::fmt::Debug for NewCard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NewCard")
+            .field("id", &self.id)
+            .field("board_id", &self.board_id)
+            .field("column_id", &self.column_id)
+            .field("title_len", &self.title.len())
+            .field("draft_prompt_len", &self.draft_prompt.len())
+            .field("agent", &self.agent)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Which cards [`Store::cards_list`] returns.

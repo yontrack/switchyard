@@ -639,3 +639,34 @@ fn indices_and_sizes_must_be_non_negative_integers() {
         .is_err()
     );
 }
+
+#[test]
+fn debug_output_never_shows_prompts_or_terminal_content() {
+    let marker = format!("MARK-{}", std::process::id());
+    let mut literal = summary_json();
+    literal.as_object_mut().unwrap().extend(
+        json!({
+            "draftPrompt": marker, "permissionMode": null,
+            "genericCommand": [marker], "directories": [], "createdAt": 1
+        })
+        .as_object()
+        .unwrap()
+        .clone(),
+    );
+    let detail: CardDetail = serde_json::from_value(literal).unwrap();
+    let text = format!("{detail:?}");
+    assert!(!text.contains(&marker), "{text}");
+    assert!(text.contains("c1"), "ids stay: {text}");
+
+    let frames: Vec<TerminalFrame> = vec![
+        serde_json::from_value(
+            json!({"kind": "snapshot", "seq": 1, "cols": 80, "rows": 24, "data": marker}),
+        )
+        .unwrap(),
+        serde_json::from_value(json!({"kind": "output", "seq": 2, "data": marker})).unwrap(),
+    ];
+    for frame in frames {
+        let text = format!("{frame:?}");
+        assert!(!text.contains(&marker), "{text}");
+    }
+}

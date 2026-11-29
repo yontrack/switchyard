@@ -167,7 +167,7 @@ pub enum CardNotice {
 
 /// The input alphabet, E1 to E25 (`state-machine.md` section 4). Optional fields (`string?`)
 /// are absent on the wire when `None`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -258,6 +258,140 @@ pub enum MachineEvent {
     TranscriptActivity,
 }
 
+/// Free text from the CLI (a denial reason, an error, a session end reason) shown as its length.
+struct Len(usize);
+
+impl std::fmt::Debug for Len {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "<{} bytes>", self.0)
+    }
+}
+
+// Written by hand: the events are logged by name, never with the CLI's free text.
+impl std::fmt::Debug for MachineEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use MachineEvent as E;
+        match self {
+            E::Launched {
+                resume,
+                initial_prompt,
+                hooks_expected,
+            } => f
+                .debug_struct("Launched")
+                .field("resume", resume)
+                .field("initial_prompt", initial_prompt)
+                .field("hooks_expected", hooks_expected)
+                .finish(),
+            E::SessionStarted { source } => f
+                .debug_struct("SessionStarted")
+                .field("source", source)
+                .finish(),
+            E::PromptSubmitted { subagent } => f
+                .debug_struct("PromptSubmitted")
+                .field("subagent", subagent)
+                .finish(),
+            E::ToolStarted {
+                tool_use_id,
+                tool_name,
+                subagent,
+            } => f
+                .debug_struct("ToolStarted")
+                .field("tool_use_id", tool_use_id)
+                .field("tool_name", tool_name)
+                .field("subagent", subagent)
+                .finish(),
+            E::ToolSucceeded {
+                tool_use_id,
+                subagent,
+            } => f
+                .debug_struct("ToolSucceeded")
+                .field("tool_use_id", tool_use_id)
+                .field("subagent", subagent)
+                .finish(),
+            E::ToolFailed {
+                tool_use_id,
+                is_interrupt,
+                subagent,
+            } => f
+                .debug_struct("ToolFailed")
+                .field("tool_use_id", tool_use_id)
+                .field("is_interrupt", is_interrupt)
+                .field("subagent", subagent)
+                .finish(),
+            E::ToolBatchFinished {
+                rejected_calls,
+                subagent,
+            } => f
+                .debug_struct("ToolBatchFinished")
+                .field("rejected_calls", rejected_calls)
+                .field("subagent", subagent)
+                .finish(),
+            E::PermissionRequested {
+                tool_name,
+                subagent,
+            } => f
+                .debug_struct("PermissionRequested")
+                .field("tool_name", tool_name)
+                .field("subagent", subagent)
+                .finish(),
+            E::PermissionDenied {
+                tool_name,
+                tool_use_id,
+                reason,
+                subagent,
+            } => f
+                .debug_struct("PermissionDenied")
+                .field("tool_name", tool_name)
+                .field("tool_use_id", tool_use_id)
+                .field("reason", &reason.as_ref().map(|r| Len(r.len())))
+                .field("subagent", subagent)
+                .finish(),
+            E::TurnStopped => f.write_str("TurnStopped"),
+            E::TurnFailed { error } => f
+                .debug_struct("TurnFailed")
+                .field("error", &Len(error.len()))
+                .finish(),
+            E::IdlePrompt => f.write_str("IdlePrompt"),
+            E::QuotaAutoResumed => f.write_str("QuotaAutoResumed"),
+            E::SessionEnded { reason } => f
+                .debug_struct("SessionEnded")
+                .field("reason", &Len(reason.len()))
+                .finish(),
+            E::OtherHook { name, subagent } => f
+                .debug_struct("OtherHook")
+                .field("name", name)
+                .field("subagent", subagent)
+                .finish(),
+            E::StatusLine => f.write_str("StatusLine"),
+            E::TranscriptRejected { before_run } => f
+                .debug_struct("TranscriptRejected")
+                .field("before_run", before_run)
+                .finish(),
+            E::TranscriptInterrupted {
+                has_interrupted_message_id,
+            } => f
+                .debug_struct("TranscriptInterrupted")
+                .field("has_interrupted_message_id", has_interrupted_message_id)
+                .finish(),
+            E::TerminalBusy => f.write_str("TerminalBusy"),
+            E::TerminalQuiet => f.write_str("TerminalQuiet"),
+            E::StopRequested { by } => f.debug_struct("StopRequested").field("by", by).finish(),
+            E::ProcessExited { code, signal } => f
+                .debug_struct("ProcessExited")
+                .field("code", code)
+                .field("signal", signal)
+                .finish(),
+            E::ProcessLost => f.write_str("ProcessLost"),
+            E::TimerFired { timer, generation } => f
+                .debug_struct("TimerFired")
+                .field("timer", timer)
+                .field("generation", generation)
+                .finish(),
+            E::TranscriptActivity => f.write_str("TranscriptActivity"),
+        }
+    }
+}
+
 /// The names of the alphabet (`events.md` section 3), without the fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -292,6 +426,33 @@ pub enum MachineEventType {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn machine_event_debug_never_shows_free_text() {
+        let marker = format!("MARK-{}", std::process::id());
+        let events = [
+            MachineEvent::PermissionDenied {
+                tool_name: "Bash".into(),
+                tool_use_id: None,
+                reason: Some(marker.clone()),
+                subagent: false,
+            },
+            MachineEvent::TurnFailed {
+                error: marker.clone(),
+            },
+            MachineEvent::SessionEnded {
+                reason: marker.clone(),
+            },
+        ];
+        for event in events {
+            let text = format!("{event:?}");
+            assert!(!text.contains(&marker), "{text}");
+        }
+        assert!(
+            format!("{:?}", MachineEvent::TurnFailed { error: "x".into() })
+                .starts_with("TurnFailed")
+        );
+    }
 
     #[test]
     fn event_wire_form_is_tagged_camel_case() {

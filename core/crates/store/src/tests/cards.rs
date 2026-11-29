@@ -480,3 +480,20 @@ fn directories_are_numbered_and_primary_comes_first() {
     ));
     assert!(store.all_card_directories().unwrap().is_empty());
 }
+
+#[test]
+fn debug_output_and_json_errors_carry_no_card_content() {
+    let (_dir, mut store) = seeded();
+    let marker = format!("MARK-{}", std::process::id());
+    let mut new = new_card("k1", "b1", "c1");
+    new.title = marker.clone();
+    new.draft_prompt = marker.clone();
+    new.generic_command = Some(vec![marker.clone()]);
+    assert!(!format!("{new:?}").contains(&marker));
+    let row = store.card_create(&new).unwrap();
+    assert!(!format!("{row:?}").contains(&marker));
+    // A stored value that does not fit its type must not be quoted in the error.
+    let error = serde_json::from_str::<u32>(&format!("\"{marker}\"")).unwrap_err();
+    let converted = StoreError::from(error);
+    assert!(!converted.to_string().contains(&marker), "{converted}");
+}
