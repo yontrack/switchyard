@@ -120,6 +120,15 @@ pub fn request_quit<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
+/// A start that cannot go on (an unusable data directory, a database that will not open): one
+/// line on stderr, exit code 1, no panic and no backtrace. Called from the set-up hook, where an
+/// error return would be turned into a panic by Tauri.
+fn refuse_to_start(reason: &str) -> ! {
+    let one_line = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+    eprintln!("Switchyard could not start: {one_line}");
+    std::process::exit(1);
+}
+
 /// The window gained or lost focus (for `sy:focus-card`, `events.md` section 3).
 pub fn on_focus_changed<R: Runtime>(app: &AppHandle<R>, focused: bool) {
     if let Some(core) = app.try_state::<AppCore>() {
@@ -151,8 +160,11 @@ pub fn build_app<R: Runtime>(
                 Arc::new(move |code| handle.exit(code))
             });
             app.manage(AppExit(exit));
-            let config = build_config(app.handle(), startup, overrides)?;
-            let data = switchyard_platform::paths::DataDir::resolve(Some(config.data_dir.clone()))?;
+            let config = build_config(app.handle(), startup, overrides)
+                .unwrap_or_else(|e| refuse_to_start(&e.to_string()));
+            let data_dir = config.data_dir.clone();
+            let data = switchyard_platform::paths::DataDir::resolve(Some(data_dir.clone()))
+                .unwrap_or_else(|e| refuse_to_start(&e.to_string()));
             if data.create_all().is_ok() {
                 install_logging(&data.log_dir());
             }
@@ -165,7 +177,14 @@ pub fn build_app<R: Runtime>(
                     tracing::warn!("a second instance was refused");
                     std::process::exit(1);
                 }
-                Err(e) => return Err(format!("the core could not start ({:?})", e.code).into()),
+                // Returning the error would make Tauri panic with a backtrace: say what is wrong
+                // in one line instead. The message holds no prompt or terminal content.
+                Err(e) => refuse_to_start(&format!(
+                    "the data directory {} cannot be used ({:?}: {})",
+                    data_dir.display(),
+                    e.code,
+                    e.message
+                )),
             };
             app.manage(core);
             tracing::info!("switchyard started");
