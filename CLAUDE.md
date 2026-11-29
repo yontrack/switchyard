@@ -21,7 +21,7 @@ These rules bind every agent, the orchestrator included.
 - **Verify, don't assume.** CLI flags, hook event names and payload fields change between versions. Check each against `claude --help` and https://code.claude.com/docs before building on it. Record the CLI version tested. Do not rely on memory.
 - **Contracts first.** Engineers code against `docs/contracts/`. Only the orchestrator changes a contract. If a contract looks wrong, stop and report it instead of working around it.
 - **Protect the subscription.** Automated tests use the fake CLI only. The real `claude` binary runs in the Phase 0 spike and in one manual check per gate, nowhere else. At most three subagents run in parallel.
-- **Protect the machine.** Never modify files outside this repository, except app data in the standard per-user directory and worktrees the app creates. Never touch `~/.claude`. Never edit global or project Claude settings: per-session configuration is injected at launch through CLI flags or environment.
+- **Protect the machine.** Never modify files outside this repository, except app data in the standard per-user directory and worktrees the app creates. Switchyard itself never writes under `~/.claude` or to `~/.claude.json`, and every `settings*.json` file stays byte-identical. The CLI that Switchyard launches writes its own transcripts and state there, which is expected. Reading the settings and the session transcript is allowed, read-only. Never edit global or project Claude settings: per-session configuration is injected at launch through CLI flags or environment.
 - **Never handle credentials.** The app never reads, stores or transmits Claude credentials or tokens.
 - **Stay portable.** No macOS-only API without an abstraction. Paths, shells and pseudo-terminal handling go through one platform module.
 - **Report honestly.** No stubs presented as finished. Say what is untested or incomplete.
@@ -31,12 +31,20 @@ These rules bind every agent, the orchestrator included.
 - **Confirm destructive actions.** Deleting a card that has a session, or removing a worktree, always asks first. A worktree with uncommitted changes needs a second confirmation.
 - **Stay in your lane.** Edit only the files your brief says you own.
 
+## Toolchain
+
+- Rust comes from rustup, installed with Homebrew and keg-only. Prefix shell commands that need `cargo` or `rustc` with `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"`.
+- Node 23 and npm 10 are installed. Use npm, not pnpm or yarn.
+- The tested Claude Code CLI version is recorded in `docs/spike-report.md`.
+
 ## Architecture invariants
 
 - The session runs the real `claude` binary interactively in a pseudo-terminal. No print mode, no Agent SDK.
 - All CLI-specific behaviour sits behind the agent adapter interface.
 - One pure, deterministic state machine in the core is the only writer of card state. It is unit-tested from recorded event fixtures.
-- State derives from hook events first. Terminal activity and process exit are fallbacks.
+- State derives from hook events first. The session transcript, the status line payload and process exit are fallbacks. Terminal output is not a state signal.
+- Every hook is a command hook that runs the app binary in relay mode. `disableAllHooks` is never forced off.
+- The child environment is built from an allowlist. The model and the additional directories are passed again on every resume.
 - Every launched session is tagged with its card ID.
 - Model and cost come from the CLI's own data. Cost is always labelled "API-equivalent estimate", never presented as a bill.
 - Terminal scrollback is not persisted in version 1.

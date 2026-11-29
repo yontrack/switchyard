@@ -51,13 +51,13 @@ The drawer is resizable and can expand to the full window for long terminal work
 | State | Meaning | Signal |
 | --- | --- | --- |
 | Draft | Prompt being written, no process | App-side only |
-| Starting | Process launched, not ready yet | From spawn until the session start event |
+| Starting | Process launched, not ready yet | From spawn until the session start event. If none arrives within a timeout, for example because the CLI waits at its folder trust dialog, the card says to answer the prompt in the terminal |
 | Running | The agent is working | Prompt submitted, or tool activity |
-| Needs permission | The agent waits for me to approve an action | Permission or notification event |
-| Waiting for me | The turn finished and my input is expected | Stop event |
-| Stuck | Running, but silent or failing repeatedly | No event or output for a configurable time (default 5 minutes), repeated tool failures, or a rate limit |
+| Needs permission | The agent waits for me to approve an action | Permission request event. It ends on the first of: the next tool, stop or permission event, the transcript denial record, or a status line payload received after the request |
+| Waiting for me | The turn finished and my input is expected | Stop event, or the transcript record of an interrupt or a denied permission, which fire no hook |
+| Stuck | Running, but silent or failing repeatedly | No hook event for a configurable time (default 5 minutes), repeated tool failures, or a rate limit. Terminal output is not a signal, because it never goes quiet during a turn. While a tool is in flight the silence timer pauses, and a separate tool timeout (default 15 minutes) applies |
 | Failed | The process exited with an error | Exit code |
-| Ended | The session closed normally | Session end event or clean exit |
+| Ended | The session closed normally | Session end event, clean exit, or a stop requested by the app |
 
 The badge updates within one second of the signal. A change to Needs permission, Waiting for me, Stuck or Failed raises a desktop notification, which I can switch off per state.
 
@@ -102,13 +102,16 @@ These decisions are fixed unless Phase 0 proves one unworkable. In that case, st
 
 - Launch the real `claude` binary interactively in a pseudo-terminal. Do not use print mode or the Agent SDK for the session itself.
 - Never edit my global or project Claude settings. Inject per-session configuration at launch, through CLI flags or environment, such as a settings file passed on the command line.
-- Receive lifecycle signals through Claude Code hooks that send events to a local endpoint owned by the app. Bind it to loopback or a local socket, and require a per-launch token.
+- Receive lifecycle signals through Claude Code hooks that send events to a local endpoint owned by the app. Bind it to loopback or a local socket, and require a per-launch token. Every hook is a command hook that runs the app binary in a relay mode, which forwards the event to the endpoint.
+- Never force `disableAllHooks` off. If no session start event arrives, show a degraded-mode notice on the card and fall back to the transcript and process signals.
+- The adapter may tail the session transcript, read-only, as a signal source. Its format is undocumented, so the adapter names a tested CLI version range and checks `claude --version` at launch.
+- Build the child environment from an allowlist, and resolve `claude` on `PATH` even when the app is launched from Finder.
 - Tag every launched session with its card ID, so events map to cards.
 - Derive state from hook events first. Use terminal activity and process exit only as fallbacks.
 - Take model and cost from the CLI's own data, such as the status line payload or the session transcript. Prefer the CLI's own cost figure over a price table of ours.
 - If the status line becomes a data source, keep my existing status line output by chaining to it.
 - Pass additional repositories with the CLI's additional-directory option.
-- Resume with the CLI's resume-by-session-ID option.
+- Choose the session ID at first launch, and resume with the CLI's resume-by-session-ID option. Pass the model and the additional directories again on every resume.
 - The app never reads, stores or transmits my credentials or tokens.
 
 CLI flags, hook event names and payload fields change between versions. Verify each one against `claude --help` and the current documentation at https://code.claude.com/docs before coding. Record the CLI version tested. Do not rely on memory.
@@ -199,7 +202,7 @@ Work through the phases in order. At each gate, run the reviewer, fix what it fi
 - **Verify, don't assume.** Check CLI behaviour against the installed version before building on it.
 - **Contracts first.** Engineers code against `docs/contracts/`. Only you change a contract, and you tell every affected agent.
 - **Protect my subscription.** Automated tests use the fake CLI only. The real CLI runs in the Phase 0 spike and in one manual check per gate. Run at most three subagents in parallel.
-- **Protect my machine.** Never modify files outside this repository, except app data in the standard per-user directory and worktrees the app creates. Never touch `~/.claude`.
+- **Protect my machine.** Never modify files outside this repository, except app data in the standard per-user directory and worktrees the app creates. Switchyard itself never writes under `~/.claude` or to `~/.claude.json`, and every `settings*.json` file stays byte-identical. The CLI that Switchyard launches writes its own transcripts and state there, which is expected. Reading the settings and the session transcript is allowed, read-only.
 - **Stay portable.** No macOS-only API without an abstraction. Paths, shells and pseudo-terminal handling go through one platform module.
 - **Report honestly.** No stubs presented as finished. Say what is untested or incomplete.
 - **Decide and record.** Between gates, make reasonable decisions without asking, and log each in `docs/decisions.md` with its reason. Ask me only when a choice is costly to reverse.
@@ -266,7 +269,7 @@ Version 1 is done when I can do all of the following on macOS.
 - [ ] Run one card across two repositories, and two other cards in separate worktrees of one repository.
 - [ ] Find the right cards from both boards in the Needs me view.
 - [ ] Quit, relaunch and resume a session from its card.
-- [ ] Confirm my Claude settings files are byte-identical before and after.
+- [ ] Confirm my Claude `settings*.json` files are byte-identical before and after.
 - [ ] Run another CLI on a card through the Generic terminal adapter.
 - [ ] See all tests pass in CI without any call to the real CLI.
 - [ ] See `main` green in GitHub Actions, security scans included, with no open finding of high severity.

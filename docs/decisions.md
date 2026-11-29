@@ -47,3 +47,17 @@ The owner's decision. Bottles are built for Apple silicon only, and CI builds an
 ## 2026-11-29: reviewer findings at Gate 0
 
 The reviewer found no blocker. Its should-fix items were folded into `docs/spike-report.md` and `docs/spike/delivery.md`. The fixture sequences are kept as recorded. Phase 1 enriches the fake CLI scenario format instead of rewriting them.
+
+## 2026-11-29: Gate 0 approved, with seven decisions
+
+The owner approved Gate 0 and every recommendation in `docs/spike-report.md`:
+
+1. Rust is installed with rustup through Homebrew (1.100.1). It is keg-only, so commands add `/opt/homebrew/opt/rustup/bin` to `PATH`. The owner's shell profile is not edited.
+2. The CLI is upgraded from 2.1.273 to 2.1.326. The `main`, `interrupt` and `deny` spike scenarios are rerun on it.
+3. Switchyard never forces `disableAllHooks` off. Missing hooks give a degraded mode.
+4. Every hook goes through a relay: the app binary in relay mode. No HTTP hooks.
+5. The adapter may tail the session transcript, read-only, within a tested CLI version range.
+6. Needs permission ends on the first of: the next hook, the transcript denial record, or a status line payload after the request.
+7. The Stuck silence timer pauses while a tool is in flight. A separate tool timeout, 15 minutes by default, raises Stuck.
+
+`BUILD_PROMPT.md` (state table, CLI integration contract, working rules) and `CLAUDE.md` are updated to match. The `~/.claude` rule now covers what Switchyard writes, not what the CLI writes.
