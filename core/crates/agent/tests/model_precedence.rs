@@ -93,3 +93,43 @@ fn after_session_start_named_a_model_the_transcript_model_is_withheld() {
     assert!(m.iter().all(|u| u.model.is_none()));
     assert!(m.iter().any(|u| u.tokens.is_some()));
 }
+
+#[test]
+fn a_status_line_body_without_this_launchs_session_id_is_not_evidence() {
+    let (mut s, _path) = open_session(None);
+    let model = json!({"model": {"id": "m", "display_name": "M"}});
+    // No session_id: dropped.
+    assert!(
+        s.on_status_line(&serde_json::to_vec(&model).unwrap(), 5)
+            .is_empty()
+    );
+    // Another session's: dropped.
+    let other = json!({"session_id": "11111111-2222-4333-8444-555555555555",
+        "model": {"id": "m", "display_name": "M"}});
+    assert!(
+        s.on_status_line(&serde_json::to_vec(&other).unwrap(), 6)
+            .is_empty()
+    );
+    // This launch's: accepted.
+    let own = json!({"session_id": SESSION, "model": {"id": "m", "display_name": "M"}});
+    assert!(
+        !s.on_status_line(&serde_json::to_vec(&own).unwrap(), 7)
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_record_written_before_the_first_poll_is_new_not_history() {
+    let path = scratch("early-record").join("transcript.jsonl");
+    std::fs::write(&path, b"").unwrap();
+    let mut s = ClaudeSession::new(Some(SESSION.parse::<Uuid>().unwrap()));
+    let hook = json!({
+        "session_id": SESSION, "hook_event_name": "SessionStart", "source": "startup",
+        "transcript_path": path.to_str().unwrap()
+    });
+    s.on_hook(&serde_json::to_vec(&hook).unwrap(), 0);
+    // Written between the first payload and the first poll.
+    append(&path, &assistant());
+    let m = metadata(&s.poll(1));
+    assert!(m.iter().any(|u| u.tokens.is_some()), "{m:?}");
+}

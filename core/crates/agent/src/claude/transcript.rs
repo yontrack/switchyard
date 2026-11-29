@@ -442,6 +442,8 @@ enum Phase {
 }
 
 pub(crate) struct Tailer {
+    /// The transcript, opened when the tailer was made (if it existed) and its length then.
+    early: Option<(File, u64)>,
     path: PathBuf,
     phase: Phase,
     splitter: LineSplitter,
@@ -455,7 +457,15 @@ pub(crate) struct Tailer {
 
 impl Tailer {
     pub(crate) fn new(path: PathBuf, at: EpochMs) -> Self {
+        // The file exists, empty, long before the first prompt: open it now and take the end
+        // of history here, so a record written between this payload and the first `poll`
+        // (up to 200 ms) is a new record, not history.
+        let early = File::open(&path).ok().map(|file| {
+            let end = file.metadata().map(|m| m.len()).unwrap_or(0);
+            (file, end)
+        });
         Self {
+            early,
             path,
             phase: Phase::Closed { since: at },
             splitter: LineSplitter::default(),
@@ -469,9 +479,15 @@ impl Tailer {
 
     pub(crate) fn poll(&mut self, at: EpochMs, out: &mut Vec<AdapterOutput>) {
         if let Phase::Closed { since } = self.phase {
-            match File::open(&self.path) {
-                Ok(file) => {
+            let opened = match self.early.take() {
+                Some((file, end)) => Ok((file, end)),
+                None => File::open(&self.path).map(|file| {
                     let end = file.metadata().map(|m| m.len()).unwrap_or(0);
+                    (file, end)
+                }),
+            };
+            match opened {
+                Ok((file, end)) => {
                     out.push(AdapterOutput::Evidence(SessionEvidence::Transcript));
                     if self.unavailable_sent {
                         out.push(AdapterOutput::Notice(AdapterNotice::TranscriptAvailable));

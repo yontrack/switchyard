@@ -173,7 +173,14 @@ impl AgentSession for ClaudeSession {
             .session_id
             .as_deref()
             .and_then(|s| Uuid::parse_str(s).ok());
-        if !self.matches_launch(body_id) {
+        // `adapter.md` section 5.7: the body must carry this launch's `session_id`. A body
+        // without one is not evidence that the session exists.
+        let same = match (self.cli_session_id, body_id) {
+            (_, None) => false,
+            (Some(a), Some(b)) => a == b,
+            (None, Some(_)) => true,
+        };
+        if !same {
             self.dropped += 1;
             return Vec::new();
         }
