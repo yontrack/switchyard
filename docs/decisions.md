@@ -25,3 +25,11 @@ The owner's instruction. Work done in a worktree branch is pushed with `git push
 ## 2026-11-29: tap repository created
 
 `yontrack/homebrew-switchyard`, public, approved by the owner. Public because `yontrack/switchyard` is public and a public tap lets brew install without a token.
+
+## 2026-11-29: delivery spike uses a formula with bottles, and a C placeholder
+
+The Phase 0 delivery proof follows the default path: a formula in `yontrack/homebrew-switchyard` with bottles on ghcr.io. The placeholder is a minimal C `.app`, not Tauri, because the properties under test (bundle, ad hoc signature, bottle, quarantine, launch) do not depend on the framework. A real Tauri build is checked in Phase 1. Details: `docs/spike/delivery.md`.
+
+## 2026-11-29: owner approved running the delivery workflow
+
+The owner approved running `spike-delivery`, which creates the package `ghcr.io/yontrack/switchyard/switchyard` and pushes the formula to the tap. The workflow stays manual-trigger only. The tap push needs the secret `TAP_PUSH_TOKEN`, which only the owner can create.

@@ -1,0 +1,33 @@
+class Switchyard < Formula
+  desc "Kanban boards for AI coding sessions (delivery-spike placeholder)"
+  homepage "https://github.com/yontrack/switchyard"
+  url "@URL@"
+  version "@VERSION@"
+  sha256 "@SHA256@"
+  license "MIT"
+
+  depends_on :macos
+
+  # Bottles carry an ad hoc or Developer ID signature. Cleaning would strip
+  # the executable and invalidate that signature.
+  skip_clean "Switchyard.app"
+
+  def install
+    system "packaging/placeholder/build.sh", version.to_s, buildpath/"out"
+    prefix.install "out/Switchyard.app"
+    bin.write_exec_script prefix/"Switchyard.app/Contents/MacOS/switchyard"
+  end
+
+  def caveats
+    <<~EOS
+      Switchyard.app is installed in the Cellar. To launch it:
+        open "#{opt_prefix}/Switchyard.app"
+      To see it in /Applications:
+        ln -sf "#{opt_prefix}/Switchyard.app" /Applications/Switchyard.app
+    EOS
+  end
+
+  test do
+    assert_match "switchyard-placeholder #{version}", shell_output("#{bin}/switchyard --version")
+  end
+end

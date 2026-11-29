@@ -1,0 +1,333 @@
+# Phase 0 delivery-path spike. See docs/spike/delivery.md.
+#
+# Manual trigger only: committing this file publishes nothing. Running it
+# creates a package on ghcr.io and pushes to the tap repository, both of which
+# need the owner's approval first (checklist in docs/spike/delivery.md).
+name: spike-delivery
+
+on:
+  workflow_dispatch:
+
+# No permissions by default; each job asks for exactly what it needs.
+permissions: {}
+
+concurrency:
+  group: spike-delivery
+  cancel-in-progress: false
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_ANALYTICS: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  HOMEBREW_NO_ENV_HINTS: "1"
+  TAP: yontrack/switchyard
+  FORMULA: switchyard
+
+jobs:
+  # Render the formula once so both architectures build the same source
+  # archive and the same checksum.
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.render.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Render formula
+        id: render
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Spike versions are 0.0.0.<run number> so every run is a new version.
+          version="$(cat packaging/placeholder/VERSION).${GITHUB_RUN_NUMBER}"
+          url="https://github.com/${GITHUB_REPOSITORY}/archive/${GITHUB_SHA}.tar.gz"
+          curl -fsSL --retry 3 -o source.tar.gz "$url"
+          sha256="$(sha256sum source.tar.gz | cut -d' ' -f1)"
+          mkdir -p out
+          sed -e "s|@URL@|${url}|" -e "s|@VERSION@|${version}|" -e "s|@SHA256@|${sha256}|" \
+            packaging/placeholder/homebrew/switchyard.rb.in > out/switchyard.rb
+          cat out/switchyard.rb
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: formula
+          path: out/switchyard.rb
+          if-no-files-found: error
+          retention-days: 7
+
+  # Build the bottle on the oldest image we ship for, one job per architecture.
+  build:
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: macos-15 # arm64
+            arch: arm64
+          - os: macos-15-intel # x86_64; last Intel image, retired fall 2027
+            arch: x86_64
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: formula
+          path: formula
+
+      - name: Create the tap locally and trust it
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew tap-new --no-git "$TAP"
+          tap_dir="$(brew --repository)/Library/Taps/yontrack/homebrew-switchyard"
+          mkdir -p "$tap_dir/Formula"
+          cp formula/switchyard.rb "$tap_dir/Formula/switchyard.rb"
+          brew trust "$TAP"
+
+      - name: Audit formula (informational)
+        continue-on-error: true
+        shell: bash
+        run: brew audit --strict --formula "$TAP/$FORMULA"
+
+      - name: Install with --build-bottle (builds and ad hoc signs the app)
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install --build-bottle --formula "$TAP/$FORMULA"
+          uname -m
+          codesign -dv --verbose=2 "$(brew --prefix "$FORMULA")/Switchyard.app" 2>&1 | grep -E "Identifier|Signature|TeamIdentifier|flags"
+
+      # Developer ID signing and notarization switch on when these secrets
+      # exist. Without them the ad hoc signature from the formula is kept.
+      - name: Detect Developer ID secrets
+        id: creds
+        shell: bash
+        env:
+          CERT_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$CERT_P12_BASE64" ] && [ -n "$CERT_PASSWORD" ] && [ -n "$SIGN_IDENTITY" ]; then
+            echo "developer_id=true" >> "$GITHUB_OUTPUT"
+            echo "Developer ID secrets present: signing with Developer ID."
+          else
+            echo "developer_id=false" >> "$GITHUB_OUTPUT"
+            echo "No Developer ID secrets: keeping the ad hoc signature."
+          fi
+          if [ -n "$NOTARY_APPLE_ID" ] && [ -n "$NOTARY_TEAM_ID" ] && [ -n "$NOTARY_PASSWORD" ]; then
+            echo "notarize=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "notarize=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Re-sign the installed app with Developer ID
+        if: steps.creds.outputs.developer_id == 'true'
+        shell: bash
+        env:
+          CERT_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          kc_password="$(openssl rand -hex 24)"
+          echo "::add-mask::$kc_password"
+          security create-keychain -p "$kc_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$kc_password" "$keychain"
+          printf '%s' "$CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple: -k "$kc_password" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          packaging/placeholder/sign.sh "$(brew --prefix "$FORMULA")/Switchyard.app"
+
+      - name: Notarize and staple
+        if: steps.creds.outputs.developer_id == 'true' && steps.creds.outputs.notarize == 'true'
+        shell: bash
+        env:
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+        run: packaging/placeholder/notarize.sh "$(brew --prefix "$FORMULA")/Switchyard.app"
+
+      - name: Remove signing keychain
+        if: always() && steps.creds.outputs.developer_id == 'true'
+        shell: bash
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+
+      - name: Test the installed formula and app
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew test "$TAP/$FORMULA"
+          packaging/placeholder/verify.sh "$(brew --prefix "$FORMULA")/Switchyard.app" "$VERSION"
+
+      - name: Create the bottle
+        shell: bash
+        run: |
+          set -euo pipefail
+          root_url="https://ghcr.io/v2/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          mkdir bottles
+          cd bottles
+          HOMEBREW_DEVELOPER=1 brew bottle --json --root-url="$root_url" "$TAP/$FORMULA"
+          ls -l
+          cat ./*.bottle.json
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bottle-${{ matrix.arch }}
+          path: |
+            bottles/*.bottle.tar.gz
+            bottles/*.bottle.json
+          if-no-files-found: error
+          retention-days: 7
+
+  # First step that touches the outside world. Needs the owner's approval.
+  publish:
+    needs: [prepare, build]
+    runs-on: macos-15
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Refuse to run without the tap push token
+        shell: bash
+        env:
+          TAP_PUSH_TOKEN: ${{ secrets.TAP_PUSH_TOKEN }}
+        run: |
+          if [ -z "$TAP_PUSH_TOKEN" ]; then
+            echo "::error::Secret TAP_PUSH_TOKEN is not set. Nothing was published."
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: formula
+          path: formula
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bottle-*
+          path: bottles
+          merge-multiple: true
+
+      - name: Tap the real tap repository and place the formula
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew tap "$TAP"
+          brew trust "$TAP"
+          tap_dir="$(brew --repository "$TAP")"
+          mkdir -p "$tap_dir/Formula"
+          cp formula/switchyard.rb "$tap_dir/Formula/switchyard.rb"
+          brew install skopeo
+
+      # Merges the bottle block into the formula, uploads to ghcr.io and pins
+      # manifest_sha256. --no-commit: this workflow commits and pushes below.
+      - name: Upload bottles to GitHub Packages
+        shell: bash
+        working-directory: bottles
+        env:
+          HOMEBREW_DEVELOPER: "1"
+          HOMEBREW_GITHUB_PACKAGES_USER: ${{ github.actor }}
+          HOMEBREW_GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ls -l
+          root_url="https://ghcr.io/v2/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          brew pr-upload --no-commit --root-url="$root_url"
+          cat "$(brew --repository "$TAP")/Formula/switchyard.rb"
+
+      - name: Push the updated formula to the tap
+        shell: bash
+        env:
+          TAP_PUSH_TOKEN: ${{ secrets.TAP_PUSH_TOKEN }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$(brew --repository "$TAP")"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/switchyard.rb
+          git commit -m "switchyard ${VERSION}: update formula and bottles"
+          auth="$(printf 'x-access-token:%s' "$TAP_PUSH_TOKEN" | base64)"
+          echo "::add-mask::$auth"
+          git -c "http.extraheader=Authorization: Basic ${auth}" push origin HEAD:main
+
+  # Clean runners: the formula was never installed here. Proves
+  # `brew tap` + `brew install` + launch from the published bottle.
+  verify:
+    needs: [prepare, publish]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - macos-15 # arm64, same OS as the bottle
+          - macos-15-intel # x86_64, same OS as the bottle
+          - macos-26 # arm64, newer OS than the bottle: tests bottle fallback
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Assert a clean runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if brew list --formula "$FORMULA" >/dev/null 2>&1; then
+            echo "::error::$FORMULA is already installed on this runner"
+            exit 1
+          fi
+          if brew tap | grep -qx "$TAP"; then
+            echo "::error::$TAP is already tapped on this runner"
+            exit 1
+          fi
+
+      - name: Tap and install from the published bottle
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew tap "$TAP"
+          # Fully qualified name: trusts only this formula, not the whole tap.
+          brew install --force-bottle "$TAP/$FORMULA"
+
+      - name: Assert the bottle was poured
+        shell: bash
+        run: |
+          set -euo pipefail
+          receipt="$(brew --prefix "$FORMULA")/INSTALL_RECEIPT.json"
+          cat "$receipt"
+          [ "$(jq -r '.poured_from_bottle' "$receipt")" = "true" ]
+          brew info --json=v2 "$TAP/$FORMULA" | jq '.formulae[0].bottle'
+
+      - name: Launch and assert
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$(brew --prefix "$FORMULA")/Switchyard.app"
+          packaging/placeholder/verify.sh "$app" "$VERSION"
+          out="$(switchyard --version)"
+          echo "$out"
+          [ "$out" = "switchyard-placeholder $VERSION" ]
