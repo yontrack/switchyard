@@ -218,10 +218,19 @@ export function BoardView() {
   );
 
   const byColumn = new Map<string, string[]>();
+  const fullByColumn = new Map<string, string[]>();
   for (const column of columns) {
     byColumn.set(
       column.id,
       columnCards(state, column.id).map((c) => c.id),
+    );
+    // Every non-archived card of the column: the core's toIndex counts the hidden ones too.
+    fullByColumn.set(
+      column.id,
+      all
+        .filter((c) => c.columnId === column.id)
+        .sort((a, b) => a.position - b.position)
+        .map((c) => c.id),
     );
   }
 
@@ -249,7 +258,13 @@ export function BoardView() {
     const belowOver =
       translated !== null &&
       translated.top + translated.height / 2 > over.rect.top + over.rect.height / 2;
-    const target = computeDrop(byColumn, String(active.id), String(over.id), belowOver);
+    const target = computeDrop(
+      byColumn,
+      String(active.id),
+      String(over.id),
+      belowOver,
+      fullByColumn,
+    );
     if (!target) return;
     void actions.moveCard(String(active.id), board.id, target.toColumnId, target.toIndex);
   }
