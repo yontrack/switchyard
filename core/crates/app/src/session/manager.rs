@@ -112,6 +112,7 @@ impl Inner {
         };
         ProbeContext {
             path_env: self.path_env.clone(),
+            base_env: switchyard_platform::env::child_env(&self.parent_env, &self.path_env),
             override_program: match kind {
                 AgentKind::ClaudeCode => settings.claude_path.map(PathBuf::from),
                 AgentKind::Generic => generic_program,

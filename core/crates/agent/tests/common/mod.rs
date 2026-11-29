@@ -36,6 +36,8 @@ pub fn scratch(label: &str) -> PathBuf {
 pub struct TestPlatform {
     pub version_output: Option<String>,
     pub command_line_limit: Option<usize>,
+    /// The environment of the last `run_version`.
+    pub version_env: std::sync::Mutex<Vec<(OsString, OsString)>>,
 }
 
 impl Default for TestPlatform {
@@ -43,6 +45,7 @@ impl Default for TestPlatform {
         Self {
             version_output: Some("2.1.326 (Claude Code)\n".into()),
             command_line_limit: None,
+            version_env: std::sync::Mutex::default(),
         }
     }
 }
@@ -82,7 +85,8 @@ impl PlatformOps for TestPlatform {
         }
     }
 
-    fn run_version(&self, _program: &Path, _env: &[(OsString, OsString)]) -> Option<String> {
+    fn run_version(&self, _program: &Path, env: &[(OsString, OsString)]) -> Option<String> {
+        *self.version_env.lock().unwrap() = env.to_vec();
         self.version_output.clone()
     }
 

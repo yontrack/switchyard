@@ -12,6 +12,10 @@ use uuid::Uuid;
 #[derive(Debug, Clone)]
 pub struct ProbeContext {
     pub path_env: OsString,
+    /// The allowlisted base environment (`platform::env::child_env`, the same as
+    /// `LaunchRequest::base_env`). The `--version` probe runs with it (errata 27); `PATH`
+    /// alone may not start a child on every platform. `path_env` is added if it lacks `PATH`.
+    pub base_env: Vec<(OsString, OsString)>,
     pub override_program: Option<PathBuf>,
     pub allow_path_lookup: bool,
     pub allowed_program: Option<PathBuf>,

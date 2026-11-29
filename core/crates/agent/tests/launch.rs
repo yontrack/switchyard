@@ -674,6 +674,7 @@ fn cleanup_leaves_a_runtime_dir_that_holds_other_files() {
 fn ctx(e: &Env) -> ProbeContext {
     ProbeContext {
         path_env: std::env::join_paths([&e.root]).unwrap(),
+        base_env: Vec::new(),
         override_program: None,
         allow_path_lookup: true,
         allowed_program: None,
@@ -718,6 +719,20 @@ fn probe_finds_the_program_on_the_path_and_reports_the_version_range() {
         assert_eq!(p.version, None);
         assert!(!p.version_tested);
     }
+}
+
+#[test]
+fn probe_runs_the_version_with_the_base_environment_and_the_path() {
+    let e = env();
+    std::fs::write(e.root.join("claude"), b"").unwrap();
+    let platform = Arc::new(TestPlatform::default());
+    let mut c = ctx(&e);
+    c.base_env = vec![(OsString::from("HOME"), OsString::from("/home/probe"))];
+    let probe = ClaudeCodeAdapter::with_platform(platform.clone()).probe(&c);
+    assert!(probe.program.is_some());
+    let seen = platform.version_env.lock().unwrap().clone();
+    assert!(seen.contains(&(OsString::from("HOME"), OsString::from("/home/probe"))));
+    assert!(seen.contains(&(OsString::from("PATH"), c.path_env.clone())));
 }
 
 #[test]
@@ -798,6 +813,7 @@ fn generic_launch_uses_the_command_and_no_files_or_token() {
     let g = GenericAdapter::with_platform(Arc::new(TestPlatform::default()));
     let probe = g.probe(&ProbeContext {
         path_env: OsString::new(),
+        base_env: Vec::new(),
         override_program: Some(program.clone()),
         allow_path_lookup: false,
         allowed_program: Some(program.clone()),
@@ -835,6 +851,7 @@ fn generic_launch_uses_the_command_and_no_files_or_token() {
     // A bare name is looked up on the PATH only when allowed.
     let by_name = ProbeContext {
         path_env: std::env::join_paths([&e.root]).unwrap(),
+        base_env: Vec::new(),
         override_program: Some("tool".into()),
         allow_path_lookup: true,
         allowed_program: None,

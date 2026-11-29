@@ -237,16 +237,6 @@ impl Rig {
     }
 
     /// The fake's per-session state file (`fake-cli.md` section 1), in this rig's `TMPDIR`.
-    /// Create the fake's transcript file empty, as the real CLI has it by the time of the
-    /// first prompt. The fake creates it only at its first `transcript` step, so a scenario
-    /// whose first transcript line is an interrupt record would otherwise have that line
-    /// read as history (finding F1 in the report).
-    pub fn touch_transcript(&self, cli_session_id: Uuid) {
-        let dir = self.tmp.join("switchyard-fake-cli");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(format!("{cli_session_id}.jsonl")), b"").unwrap();
-    }
-
     pub fn fake_state(&self, cli_session_id: Uuid) -> Value {
         let p = self
             .tmp
@@ -258,6 +248,7 @@ impl Rig {
     pub fn probe_ctx(&self, program: &Path) -> ProbeContext {
         ProbeContext {
             path_env: self.path_env.clone(),
+            base_env: penv::child_env(&self.parent_env(), &self.path_env),
             override_program: Some(program.to_path_buf()),
             allow_path_lookup: false,
             allowed_program: Some(self.fake.clone()),

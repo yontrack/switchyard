@@ -140,7 +140,10 @@ impl AgentAdapter for ClaudeCodeAdapter {
                 tested_range: Some(TESTED_RANGE.to_owned()),
             };
         };
-        let env = [(OsString::from("PATH"), ctx.path_env.clone())];
+        let mut env = ctx.base_env.clone();
+        if !env.iter().any(|(k, _)| k == "PATH") {
+            env.push((OsString::from("PATH"), ctx.path_env.clone()));
+        }
         let parsed = self
             .ops
             .run_version(&program, &env)
