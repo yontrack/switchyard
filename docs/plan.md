@@ -16,15 +16,19 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## In progress
 
-- core-engineer: the commit that creates every crate skeleton.
-- architect: contract edit so a recreated worktree reuses its old folder path.
+Phase 2, round 2. Each agent works in its own git worktree and commits on its own branch. The orchestrator cherry-picks onto `main`, adds the changelog line, runs the checks (including clippy for the Linux and Windows targets, cargo-deny and gitleaks) and pushes.
 
-## Next (Phase 2)
+- core-engineer: `switchyard-app` (`AppCore`: every command, session manager, timers, terminal channel) and the Tauri wrapper in `core/src`.
+- adapter-engineer: adapters wired to the real platform crate, integration tests through the fake CLI and the real relay, `switchyard-worktree`.
+- test-engineer: Rust round-trip of `fixtures/contract/`, independent state-machine table tests, replay of the recorded sequences.
 
-1. core-engineer first: one commit that creates every crate skeleton of `docs/contracts/README.md` section 2. It is integrated before the others start.
-2. Then in parallel, each in a git worktree on a branch, committing there and never pushing: core-engineer (platform, store, app core, PTY, commands), adapter-engineer (state machine, adapters, relay, worktrees), ui-engineer (front end against the mocked core). The orchestrator rebases each branch onto `main`, adds the changelog line, runs the checks and pushes.
-3. test-engineer: state machine tests, replay tests and the end-to-end harness in `core/crates/e2e`.
-4. Gate 2: `main` green in CI, and the reviewer reports on each area.
+Done in Phase 2 so far, all on `main`: crate skeletons; front end against the mocked core (871 tests); shared contract fixtures; platform, model and store crates; state machine (79 rows), adapters, relay server and relay binary.
+
+## Next
+
+1. test-engineer: the end-to-end scenario harness in `core/crates/e2e` against `AppCore`, running every scenario of `fixtures/scenarios/`. `npm run e2e` then runs it.
+2. Reviewer reports on each area. Gate 2: `main` green in CI.
+3. Phase 3: wire the UI to the core behind `VITE_SWITCHYARD_CORE`, bundle `switchyard-relay` as an external binary, run the scenario with the fake CLI and once by hand with the real CLI.
 
 ## Open questions
 
