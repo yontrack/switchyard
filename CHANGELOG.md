@@ -6,6 +6,7 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Added
 
+- The app bundle embeds `switchyard-relay` (in `Contents/MacOS`), built by `scripts/build-relay.mjs` and signed ad hoc with a verified seal. CI checks the relay and the bundle signature.
 - One app instance per data directory, and a cached CLI version probe.
 - End-to-end suite (`core/crates/e2e`): every file in `fixtures/scenarios/` runs against a real `AppCore` with the fake CLI as the agent, plus cross-cutting tests. `npm run e2e` runs it.
 - UI: an Archived dialog to restore boards and cards, one clear sentence per error code, long-text wrapping, badge colours that meet WCAG AA, and the agent name on every card. The mocked core is asynchronous like the real one.
