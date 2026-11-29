@@ -408,6 +408,16 @@ export function BoardView() {
         </div>
       </header>
 
+      {all.length === 0 && (
+        <section className="board__welcome" aria-label="First steps">
+          <h2>This board has no cards yet</h2>
+          <p className="muted">
+            Press New card, name it, choose the folder the agent works in, write the prompt, then
+            press Start on the card.
+          </p>
+        </section>
+      )}
+
       <DndContext
         sensors={sensors}
         collisionDetection={closestCorners}

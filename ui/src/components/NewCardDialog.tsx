@@ -1,9 +1,19 @@
 import { useId, useState, type FormEvent } from 'react';
+import { toCoreError } from '../core/api';
 import { userMessage } from '../domain/errors';
 import type { AgentKind, BoardId, Column, ColumnId, PermissionMode } from '../core/types';
 import { AGENT_LABEL } from '../domain/format';
 import { useApp, useCore } from '../state/AppProvider';
+import { lastDirectory, rememberDirectory } from '../domain/lastDirectory';
 import { Dialog } from './Dialog';
+import {
+  DirectoryRows,
+  emptyPrimary,
+  rowsBlocked,
+  rowsToInputs,
+  useInspections,
+  type DirRow,
+} from './DirectoriesEditor';
 
 export const PERMISSION_MODES: readonly PermissionMode[] = [
   'default',
@@ -40,6 +50,8 @@ export function NewCardDialog({ boardId, columns, initialColumnId, onClose }: Pr
   );
   const [command, setCommand] = useState('');
   const [prompt, setPrompt] = useState('');
+  const [rows, setRows] = useState<DirRow[]>(() => [emptyPrimary(lastDirectory(boardId))]);
+  const infos = useInspections(rows);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const ids = {
@@ -54,13 +66,20 @@ export function NewCardDialog({ boardId, columns, initialColumnId, onClose }: Pr
   };
 
   const commandArgv = command.trim().split(/\s+/).filter(Boolean);
-  const valid = title.trim() !== '' && (agent !== 'generic' || commandArgv.length > 0);
+  const valid =
+    title.trim() !== '' &&
+    (agent !== 'generic' || commandArgv.length > 0) &&
+    !rowsBlocked(rows, infos);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!valid || busy) return;
     setBusy(true);
+    setError(null);
+    const directories = rowsToInputs(rows);
     try {
+      // The contract's `CardCreateRequest.directories` is validated before anything is created, so
+      // a directory error leaves no card behind and the dialog stays open to fix it.
       const card = await core.cardCreate({
         boardId,
         columnId,
@@ -70,12 +89,22 @@ export function NewCardDialog({ boardId, columns, initialColumnId, onClose }: Pr
         agent,
         ...(agent === 'generic' ? { genericCommand: commandArgv } : {}),
         ...(prompt !== '' ? { draftPrompt: prompt } : {}),
+        ...(directories.length > 0 ? { directories } : {}),
       });
+      const primary = directories.find((d) => d.role === 'primary');
+      if (primary) rememberDirectory(boardId, primary.path);
       await actions.refresh();
       actions.openCard(card.id);
       onClose();
     } catch (e) {
-      setError(userMessage(e));
+      const err = toCoreError(e);
+      setError(
+        err.code === 'directoryNotFound'
+          ? 'A directory does not exist. Fix the path, or clear it and set it later from the card.'
+          : err.code === 'notAGitRepository'
+            ? 'A new worktree needs a folder inside a git repository. Choose "Work in place" or another folder.'
+            : userMessage(err),
+      );
       setBusy(false);
     }
   }
@@ -84,6 +113,12 @@ export function NewCardDialog({ boardId, columns, initialColumnId, onClose }: Pr
     <Dialog title="New card" onClose={onClose}>
       <form onSubmit={submit}>
         <div className="dialog__body form">
+          <ol className="first-steps muted" aria-label="First steps">
+            <li>Name the card.</li>
+            <li>Choose the folder the agent works in.</li>
+            <li>Write the prompt.</li>
+            <li>Press Start on the card.</li>
+          </ol>
           <label htmlFor={ids.title} className="field__label">
             Title
           </label>
@@ -173,6 +208,14 @@ export function NewCardDialog({ boardId, columns, initialColumnId, onClose }: Pr
               </select>
             </>
           )}
+          <fieldset className="dirs">
+            <legend>Working directory</legend>
+            <DirectoryRows rows={rows} infos={infos} onChange={setRows} />
+            <p className="muted">
+              The agent starts in the primary directory. Clear it to choose later; a card cannot
+              start without one. Directories are locked once the card has started.
+            </p>
+          </fieldset>
           <label htmlFor={ids.prompt} className="field__label">
             Draft prompt
           </label>

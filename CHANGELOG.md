@@ -6,6 +6,7 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Added
 
+- UI: the New card dialog takes the working directory (prefilled per board, checked for missing folders and non-git paths). The drawer shows "Set working directory" and explains a disabled Start, directories show as locked after launch, and Settings and empty boards say where repositories are set.
 - UI: the card says plainly when its session waits for an answer in the terminal (usually a folder trust question, once per additional directory), warns that the default choice exits, offers Go to terminal, and explains a session that failed before it started.
 - UI: saved views (create from the filter row, edit, reorder, delete, shown as a list or as a board by state) with live counts and totals; a settings screen for every setting, with range validation; session cost and token details with their sources.
 - Tests of the Tauri wrapper through its real IPC path on Tauri's mock runtime (commands, fixtures, error envelope, events, terminal channel, a full session, the quit flow), and of the real binary's start-up.

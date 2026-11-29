@@ -4,7 +4,6 @@ import { userMessage } from '../domain/errors';
 import type {
   CardDetail,
   CardDirectory,
-  CardDirectoryInput,
   CardNotice,
   CoreError,
   PermissionMode,
@@ -12,6 +11,14 @@ import type {
 import { NOTICE_TEXT } from '../domain/format';
 import { useApp, useCore } from '../state/AppProvider';
 import { ConfirmDialog } from './Dialog';
+import {
+  DirectoryRows,
+  rowsBlocked,
+  rowsFromCard,
+  rowsToInputs,
+  useInspections,
+  type DirRow,
+} from './DirectoriesEditor';
 import { MODEL_SUGGESTIONS, PERMISSION_MODES } from './NewCardDialog';
 
 // ---------------------------------------------------------------- notices
@@ -300,12 +307,24 @@ function WorktreeRow({
 export function RepositoriesSection({
   card,
   onChanged,
+  onChooseDirectory,
 }: {
   card: CardDetail;
   onChanged: () => void;
+  /** Takes the user to the directories editor (a draft with nothing to show yet). */
+  onChooseDirectory: () => void;
 }) {
   if (card.directories.length === 0) {
-    return <p className="muted">No working directory yet.</p>;
+    return (
+      <div className="repos repos--empty">
+        <p className="muted">No working directory yet. The agent needs a folder to work in.</p>
+        {!card.hasSession && (
+          <button type="button" className="btn btn--primary" onClick={onChooseDirectory}>
+            Set working directory
+          </button>
+        )}
+      </div>
+    );
   }
   return (
     <ul className="repos" aria-label="Repositories">
@@ -323,62 +342,28 @@ export function RepositoriesSection({
           <WorktreeRow dir={dir} cardId={card.id} onChanged={onChanged} />
         </li>
       ))}
+      {card.hasSession && (
+        <li className="muted repos__locked">
+          Directories are locked once the session has started.
+        </li>
+      )}
     </ul>
   );
 }
 
 // ---------------------------------------------------------------- setup: prompt, model, mode, directories
 
-interface DirRow {
-  key: number;
-  role: 'primary' | 'additional';
-  path: string;
-  mode: 'inPlace' | 'newWorktree';
-  branchName: string;
-}
-
-function rowsFrom(card: CardDetail): DirRow[] {
-  const rows: DirRow[] = card.directories.map((d, i) => ({
-    key: i,
-    role: d.role,
-    path: d.path,
-    mode: d.mode,
-    branchName: d.branchName ?? '',
-  }));
-  return rows.length > 0
-    ? rows
-    : [{ key: 0, role: 'primary', path: '', mode: 'inPlace', branchName: '' }];
-}
-
 function DirectoriesEditor({ card, onSaved }: { card: CardDetail; onSaved: () => void }) {
   const core = useCore();
-  const [rows, setRows] = useState<DirRow[]>(() => rowsFrom(card));
+  const [rows, setRows] = useState<DirRow[]>(() => rowsFromCard(card));
+  const infos = useInspections(rows);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const nextKey = useRef(100);
-
-  function update(key: number, patch: Partial<DirRow>) {
-    setSaved(false);
-    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
-  }
-
-  async function browse(key: number) {
-    const picked = await core.dialogPickDirectory({ title: 'Choose a directory' });
-    if (picked) update(key, { path: picked });
-  }
 
   async function save() {
     setError(null);
-    const inputs: CardDirectoryInput[] = rows
-      .filter((r) => r.path.trim() !== '')
-      .map((r) => ({
-        role: r.role,
-        path: r.path.trim(),
-        mode: r.mode,
-        ...(r.mode === 'newWorktree' ? { branchName: r.branchName.trim() } : {}),
-      }));
     try {
-      await core.cardSetDirectories({ cardId: card.id, directories: inputs });
+      await core.cardSetDirectories({ cardId: card.id, directories: rowsToInputs(rows) });
       setSaved(true);
       onSaved();
     } catch (e) {
@@ -396,71 +381,21 @@ function DirectoriesEditor({ card, onSaved }: { card: CardDetail; onSaved: () =>
   return (
     <fieldset className="dirs">
       <legend>Directories</legend>
-      {rows.map((row, index) => (
-        <div key={row.key} className="dirs__row">
-          <span className="dirs__role">
-            {row.role === 'primary' ? 'Primary' : `Additional ${index}`}
-          </span>
-          <input
-            className="input"
-            aria-label={`${row.role === 'primary' ? 'Primary' : `Additional ${index}`} directory path`}
-            value={row.path}
-            onChange={(e) => update(row.key, { path: e.target.value })}
-            placeholder="/path/to/repository"
-          />
-          <button type="button" className="btn" onClick={() => void browse(row.key)}>
-            Browse
-          </button>
-          <select
-            className="input"
-            aria-label={`${row.role === 'primary' ? 'Primary' : `Additional ${index}`} mode`}
-            value={row.mode}
-            onChange={(e) =>
-              update(row.key, {
-                mode: e.target.value === 'newWorktree' ? 'newWorktree' : 'inPlace',
-              })
-            }
-          >
-            <option value="inPlace">Work in place</option>
-            <option value="newWorktree">New worktree</option>
-          </select>
-          {row.mode === 'newWorktree' && (
-            <input
-              className="input"
-              aria-label={`${row.role === 'primary' ? 'Primary' : `Additional ${index}`} branch name`}
-              value={row.branchName}
-              onChange={(e) => update(row.key, { branchName: e.target.value })}
-              placeholder="new branch name"
-            />
-          )}
-          {row.role === 'additional' && (
-            <button
-              type="button"
-              className="btn btn--ghost"
-              onClick={() => setRows((rs) => rs.filter((r) => r.key !== row.key))}
-              aria-label={`Remove additional directory ${index}`}
-            >
-              Remove
-            </button>
-          )}
-        </div>
-      ))}
+      <DirectoryRows
+        rows={rows}
+        infos={infos}
+        onChange={(next) => {
+          setSaved(false);
+          setRows(next);
+        }}
+      />
       <div className="dirs__actions">
         <button
           type="button"
-          className="btn"
-          onClick={() => {
-            nextKey.current += 1;
-            const key = nextKey.current;
-            setRows((rs) => [
-              ...rs,
-              { key, role: 'additional', path: '', mode: 'inPlace', branchName: '' },
-            ]);
-          }}
+          className="btn btn--primary"
+          disabled={rowsBlocked(rows, infos)}
+          onClick={() => void save()}
         >
-          Add directory
-        </button>
-        <button type="button" className="btn btn--primary" onClick={() => void save()}>
           Save directories
         </button>
         {saved && <span className="muted">Saved</span>}

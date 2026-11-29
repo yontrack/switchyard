@@ -140,6 +140,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
     <Dialog title="Settings" onClose={onClose} wide>
       <form onSubmit={submit}>
         <div className="dialog__body form settings">
+          <p className="muted">
+            Repositories are chosen per card, when you create it or in its Repositories section.
+          </p>
           <section aria-label="Agents">
             <h3 className="archived__heading">Detected agents</h3>
             {agentsError && (
