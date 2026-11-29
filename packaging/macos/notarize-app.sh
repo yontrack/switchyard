@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Notarize and staple an .app that was signed with a Developer ID identity.
-# Usage: notarize.sh APP
-# Environment (all required): NOTARY_APPLE_ID, NOTARY_TEAM_ID, NOTARY_PASSWORD
-# (an app-specific password). Callers run this only when the secrets exist.
+# Notarize and staple a Developer ID signed Switchyard.app.
+# Usage: notarize-app.sh APP
+# Environment (all required): NOTARY_APPLE_ID, NOTARY_TEAM_ID, NOTARY_PASSWORD (an app-specific
+# password). The workflow calls this only when all of them exist.
 set -euo pipefail
 
-app="${1:?usage: notarize.sh APP}"
+app="${1:?usage: notarize-app.sh APP}"
 : "${NOTARY_APPLE_ID:?}" "${NOTARY_TEAM_ID:?}" "${NOTARY_PASSWORD:?}"
 
 zip="$(mktemp -d)/notarize.zip"
