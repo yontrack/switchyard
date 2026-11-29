@@ -386,6 +386,15 @@ impl Store {
         Ok(changed > 0)
     }
 
+    /// The CLI changed the session's ID inside the process (`/clear`, an in-session resume;
+    /// `adapter.md` section 2, `CliSessionIdChanged`): later resumes use the new one.
+    pub fn session_set_cli_session_id(&mut self, id: &str, cli_session_id: &str) -> Result<()> {
+        self.session_update(
+            "UPDATE sessions SET cli_session_id = ?2 WHERE id = ?1",
+            params![id, cli_session_id],
+        )
+    }
+
     pub fn session_set_ended(&mut self, id: &str, at: EpochMs) -> Result<()> {
         self.session_update(
             "UPDATE sessions SET ended_at = ?2 WHERE id = ?1",

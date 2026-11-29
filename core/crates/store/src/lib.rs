@@ -100,6 +100,30 @@ impl Store {
         Ok(Store { conn })
     }
 
+    /// Runs `f` in one transaction (`BEGIN IMMEDIATE` ... `COMMIT`; `ROLLBACK` when `f` fails).
+    /// The session task persists a machine step this way: the event-log row, the card status
+    /// and the launch and session updates commit together (`schema.md` section 4).
+    ///
+    /// `f` may call the single-statement methods of the store. It must not call a method that
+    /// opens its own transaction (`session_create`, `card_create`, ...): SQLite has no nested
+    /// transactions here, and the second `BEGIN` would fail.
+    pub fn in_transaction<T>(&mut self, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        match f(self) {
+            Ok(value) => {
+                if let Err(e) = self.conn.execute_batch("COMMIT") {
+                    let _ = self.conn.execute_batch("ROLLBACK");
+                    return Err(e.into());
+                }
+                Ok(value)
+            }
+            Err(e) => {
+                let _ = self.conn.execute_batch("ROLLBACK");
+                Err(e)
+            }
+        }
+    }
+
     /// `PRAGMA user_version`.
     pub fn schema_version(&self) -> Result<i64> {
         migrate::user_version(&self.conn)

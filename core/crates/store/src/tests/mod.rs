@@ -15,6 +15,7 @@ mod ordering;
 mod schema;
 mod sessions;
 mod settings;
+mod transaction;
 mod worktrees;
 
 /// A database file in a temporary directory. Keep the `TempDir` alive as long as the store.
