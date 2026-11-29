@@ -21,3 +21,7 @@ Throwaway code from Phase 0 goes under `spike/`, apart from `core/` and `ui/`, s
 ## 2026-11-29: push to `main` after each phase without asking
 
 The owner's instruction. Work done in a worktree branch is pushed with `git push origin HEAD:main`. Tags, new repositories and packages still need approval.
+
+## 2026-11-29: tap repository created
+
+`yontrack/homebrew-switchyard`, public, approved by the owner. Public because `yontrack/switchyard` is public and a public tap lets brew install without a token.
