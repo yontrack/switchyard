@@ -222,3 +222,8 @@ Rulings by the orchestrator on points the skeleton work found. They override the
 6. The end-to-end harness finds `switchyard-fake-cli` and `switchyard-relay` as `fake-cli.md` section 7 says: `SWITCHYARD_E2E_BIN_DIR`, else the target directory. `cargo test --workspace` builds both.
 7. The skeleton's `[lints.cargo]` allow-table in each crate is temporary. The crate's owner deletes it once the crate has real code.
 8. `bundle.externalBin` for `switchyard-relay` is not set yet. Phase 3 adds it, with the step that copies the built relay to `core/binaries/switchyard-relay-<target triple>`.
+9. The UI contract test is `ui/src/core/contract.test.ts`, not `ui/tests/contract/`. A fixture file is an array of `{name, value}` cases. `fixtures/contract/invalid/` holds cases that must be rejected.
+10. `NotificationSwitchesPatch` has no `null` on the wire: a switch is absent or a boolean.
+11. Counts, positions, sequence numbers and epoch times are integers. Money and percentages are `f64`.
+12. `exit` is always present for a card in `ended` or `failed`, also after `processLost`.
+13. Unknown fields are rejected in requests and in the patch objects nested in them.
