@@ -119,9 +119,6 @@ fn permission_approve_needs_permission_then_running_then_waiting() {
 fn interrupt_tool_leaves_running_through_the_transcript() {
     let rig = Rig::new("interrupt");
     let cli = Uuid::new_v4();
-    // Finding F1: the fake creates the transcript only at its first `transcript` step, which
-    // in this scenario is the interrupt record itself. The real CLI has the file long before.
-    rig.touch_transcript(cli);
     let run = rig.launch(LaunchParams::claude("card-1", cli, fresh("interrupt-tool")));
     let done = rig.run(run, |obs| match obs.event {
         E::PermissionRequested { .. } => vec![APPROVE],
@@ -192,9 +189,7 @@ fn resume_chains_after_happy_path_with_the_argv_the_contract_gives() {
     print_rows("resume", &second.log);
     assert_eq!(second.log.final_state, Some(S::Ended));
     assert_eq!(second.log.notifications, [N::WaitingForMe]);
-    // Finding F2: `resume.json` claims T02, which needs `initial_prompt`; the chain table of
-    // fake-cli.md 7.1 resumes with no prompt, so the machine applies T03 and T45 instead.
-    assert_claimed_rows_except("resume", &second.log, &["T02"]);
+    assert_claimed_rows("resume", &second.log);
     assert!(observed_rows(&second.log).contains(&"T52"));
 
     // The fake recorded both launches. The resume's argv is the contract's (adapter.md 5.3).
