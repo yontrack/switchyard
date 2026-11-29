@@ -150,7 +150,8 @@ async fn boards_crud_reorder_archive() {
     assert_eq!(
         code(
             core.board_get(BoardGetRequest {
-                board_id: a.id.clone()
+                board_id: a.id.clone(),
+                include_archived: None,
             })
             .await
         ),
@@ -269,6 +270,7 @@ async fn columns_crud_reorder_archive() {
     let view = core
         .board_get(BoardGetRequest {
             board_id: board.id.clone(),
+            include_archived: None,
         })
         .await
         .unwrap();
@@ -696,6 +698,7 @@ async fn reorder_and_move_invariants_through_the_api() {
     let view = core
         .board_get(BoardGetRequest {
             board_id: board.id.clone(),
+            include_archived: None,
         })
         .await
         .unwrap();
@@ -720,6 +723,7 @@ async fn reorder_and_move_invariants_through_the_api() {
     let view = core
         .board_get(BoardGetRequest {
             board_id: board.id.clone(),
+            include_archived: None,
         })
         .await
         .unwrap();
@@ -841,6 +845,7 @@ async fn reorder_and_move_invariants_through_the_api() {
     let view = core
         .board_get(BoardGetRequest {
             board_id: board.id.clone(),
+            include_archived: None,
         })
         .await
         .unwrap();

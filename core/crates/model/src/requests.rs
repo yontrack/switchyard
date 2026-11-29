@@ -58,7 +58,14 @@ request!(
         include_archived: Option<bool>,
     }
 );
-request!(BoardGetRequest { board_id: BoardId });
+request!(
+    /// `board_get`. `include_archived` adds the board's archived columns (`commands.md` 4.2).
+    BoardGetRequest {
+        board_id: BoardId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        include_archived: Option<bool>,
+    }
+);
 request!(BoardCreateRequest { name: String });
 request!(BoardRenameRequest {
     board_id: BoardId,

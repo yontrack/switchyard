@@ -22,13 +22,17 @@ impl AppCore {
         self.inner.db(|s| s.boards_list(include))
     }
 
-    /// `board_get`: the board, its non-archived columns and cards. Takes the `seq` and the live
+    /// `board_get`: the board, its non-archived columns and cards; with `includeArchived`, the
+    /// archived columns follow the active ones (newest archive first). An archived column holds
+    /// no non-archived card (`column_archive` refuses otherwise, and unarchiving a column does
+    /// not restore its archived cards), so its `cardCount` is 0 and no card of it is returned.
+    /// Takes the `seq` and the live
     /// copy first, then reads the database (`events.md` section 2, rule 4).
     pub async fn board_get(&self, req: BoardGetRequest) -> Result<BoardView, CoreError> {
         let ctx = self.inner.read_ctx_warm().await;
         let (board, columns, rows) = self.inner.db(|s| {
             let board = s.board_get(&req.board_id)?;
-            let columns = s.columns_list(&req.board_id, false)?;
+            let columns = s.columns_list(&req.board_id, req.include_archived.unwrap_or(false))?;
             let rows = s.cards_list(CardQuery {
                 board_id: Some(&req.board_id),
                 include_archived: false,

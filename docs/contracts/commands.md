@@ -370,7 +370,7 @@ Quit flow: closing the main window or the platform quit action (Cmd-Q) is interc
 | Command | Request | Result | Errors |
 | --- | --- | --- | --- |
 | `boards_list` | `{ includeArchived?: boolean }` | `Board[]` | |
-| `board_get` | `{ boardId }` | `BoardView` | `notFound` |
+| `board_get` | `{ boardId, includeArchived?: boolean }` | `BoardView` | `notFound` (also when the board is archived) |
 | `board_create` | `{ name: string }` | `Board` (appended last, with no columns) | `invalidArgument` |
 | `board_rename` | `{ boardId, name }` | `Board` | `notFound`, `invalidArgument` |
 | `board_reorder` | `{ boardId, toIndex: number }` | `Board[]` | `notFound`, `invalidArgument` |
@@ -378,7 +378,8 @@ Quit flow: closing the main window or the platform quit action (Cmd-Q) is interc
 | `board_unarchive` | `{ boardId }` | `Board` (appended last) | `notFound` |
 
 ```ts
-interface BoardView { seq: number; board: Board; columns: Column[]; cards: CardSummary[] } // non-archived; cards by column then position
+interface BoardView { seq: number; board: Board; columns: Column[]; cards: CardSummary[] } // cards: non-archived, by column then position
+// columns: the active ones by position; with `includeArchived: true` (default false) the board's archived columns follow, newest archive first, each with `archivedAt` set. An archived column returns no cards and its `cardCount` is 0: `column_archive` refuses a column that holds non-archived cards, and `column_unarchive` restores the column only (its archived cards stay archived).
 ```
 
 Names: trimmed, 1 to 200 characters, any Unicode. Duplicates allowed.
@@ -403,7 +404,7 @@ Names: trimmed, 1 to 200 characters, any Unicode. Duplicates allowed.
 | `card_set_directories` | `{ cardId, directories: CardDirectoryInput[] }` | `CardDetail` | `invalidState` (card has a session), `invalidArgument`, `directoryNotFound`, `notAGitRepository` |
 | `card_move` | `{ cardId, toBoardId, toColumnId, toIndex }` | `CardSummary` | `notFound`, `invalidArgument` |
 | `card_archive` | `{ cardId }` | `CardSummary` | `notFound`, `sessionActive` |
-| `card_unarchive` | `{ cardId, toColumnId?: ColumnId }` (default: its column if active, else the board's first) | `CardSummary` | `notFound` |
+| `card_unarchive` | `{ cardId, toColumnId?: ColumnId }` (default: its column if active, else the board's first) | `CardSummary` | `notFound`, `invalidState` (the card's board is archived: restore the board first) |
 | `card_delete` | `{ cardId, confirmed: boolean }` | `void` | `notFound`, `sessionActive`, `confirmationRequired` (`deleteCardWithSession`) when the card has any session and `confirmed` is false |
 | `card_set_tags` | `{ cardId, tagIds: TagId[] }` | `CardSummary` | `notFound` |
 | `card_set_color` | `{ cardId, color: Color \| null }` | `CardSummary` | `notFound`, `invalidArgument` |

@@ -1333,10 +1333,17 @@ export class MockCore implements CoreApi {
     const board = this.requireActiveBoard(req.boardId);
     const columns = this.columnsOf(board.id);
     const cards = columns.flatMap((c) => this.activeCardsIn(c.id));
+    // Archived columns follow the active ones, newest archive first, and carry no cards.
+    const archived =
+      req.includeArchived === true
+        ? this.columnsOf(board.id, true)
+            .filter((c) => c.archivedAt !== null)
+            .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0))
+        : [];
     return {
       seq: this.seqCounter,
       board: this.boardOut(board),
-      columns: columns.map((c) => this.columnOut(c)),
+      columns: [...columns, ...archived].map((c) => this.columnOut(c)),
       cards: cards.map((c) => this.summary(c)),
     };
   }
@@ -1594,6 +1601,8 @@ export class MockCore implements CoreApi {
 
   async cardUnarchive(req: CardUnarchiveRequest): Promise<CardSummary> {
     const card = this.requireCard(req.cardId);
+    if (this.requireBoard(card.boardId).archivedAt !== null)
+      fail('invalidState', "The card's board is archived; restore the board first");
     let column: Column | undefined;
     if (req.toColumnId !== undefined) column = this.requireColumn(req.toColumnId);
     else {

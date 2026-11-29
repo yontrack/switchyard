@@ -84,12 +84,14 @@ impl Store {
     }
 
     /// The board's columns by position; archived ones follow when `include_archived`.
+    /// The board's active columns by position, then, with `include_archived`, its archived
+    /// ones, newest archive first.
     pub fn columns_list(&self, board_id: &str, include_archived: bool) -> Result<Vec<Column>> {
         let mut columns = active_columns(&self.conn, board_id)?;
         if include_archived {
             let sql = format!(
                 "{COLUMN_SELECT} WHERE c.board_id = ?1 AND c.archived_at IS NOT NULL \
-                 ORDER BY c.position, c.id"
+                 ORDER BY c.archived_at DESC, c.id"
             );
             let mut stmt = self.conn.prepare(&sql)?;
             let rows = stmt.query_map(params![board_id], column_from_row)?;

@@ -141,5 +141,47 @@
         }
       ]
     }
+  },
+  {
+    "name": "with archived columns (includeArchived): active first, archived newest first, no cards",
+    "value": {
+      "seq": 10,
+      "board": {
+        "id": "0190a0b0-0000-7000-8000-000000000001",
+        "name": "Backlog 📋",
+        "position": 0,
+        "archivedAt": null,
+        "createdAt": 1764374400000,
+        "updatedAt": 1764374401500,
+        "cardCount": 0
+      },
+      "columns": [
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000002",
+          "boardId": "0190a0b0-0000-7000-8000-000000000001",
+          "name": "To do",
+          "position": 0,
+          "archivedAt": null,
+          "cardCount": 0
+        },
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000004",
+          "boardId": "0190a0b0-0000-7000-8000-000000000001",
+          "name": "Review",
+          "position": 1,
+          "archivedAt": 1764374401500,
+          "cardCount": 0
+        },
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000003",
+          "boardId": "0190a0b0-0000-7000-8000-000000000001",
+          "name": "Done",
+          "position": 1,
+          "archivedAt": 1764374401000,
+          "cardCount": 0
+        }
+      ],
+      "cards": []
+    }
   }
 ]

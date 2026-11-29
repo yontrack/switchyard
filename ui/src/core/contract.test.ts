@@ -769,7 +769,7 @@ const requests = {
   AppQuitRequest: obj<T.AppQuitRequest>({ confirmed: bool }),
   DialogPickDirectoryRequest: obj<T.DialogPickDirectoryRequest>({ title: opt(str) }),
   BoardsListRequest: obj<T.BoardsListRequest>({ includeArchived: opt(bool) }),
-  BoardGetRequest: obj<T.BoardGetRequest>({ boardId: id }),
+  BoardGetRequest: obj<T.BoardGetRequest>({ boardId: id, includeArchived: opt(bool) }),
   BoardCreateRequest: obj<T.BoardCreateRequest>({ name: str }),
   BoardRenameRequest: obj<T.BoardRenameRequest>({ boardId: id, name: str }),
   BoardReorderRequest: obj<T.BoardReorderRequest>({ boardId: id, toIndex: int }),

@@ -319,6 +319,7 @@ async fn seq_is_strictly_increasing_and_reads_are_never_older_than_applied_event
         let view = core
             .board_get(BoardGetRequest {
                 board_id: board.id.clone(),
+                include_archived: None,
             })
             .await
             .unwrap();
@@ -332,6 +333,7 @@ async fn seq_is_strictly_increasing_and_reads_are_never_older_than_applied_event
         let view = core
             .board_get(BoardGetRequest {
                 board_id: board.id.clone(),
+                include_archived: None,
             })
             .await
             .unwrap();

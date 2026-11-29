@@ -449,6 +449,7 @@ fn every_request_round_trips_and_rejects_unknown_fields() {
     request::<BoardsListRequest>(json!({}));
     request::<BoardsListRequest>(json!({"includeArchived": true}));
     request::<BoardGetRequest>(json!({"boardId": "b"}));
+    request::<BoardGetRequest>(json!({"boardId": "b", "includeArchived": true}));
     request::<BoardCreateRequest>(json!({"name": "n"}));
     request::<BoardRenameRequest>(json!({"boardId": "b", "name": "n"}));
     request::<BoardReorderRequest>(json!({"boardId": "b", "toIndex": 2}));

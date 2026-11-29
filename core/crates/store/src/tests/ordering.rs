@@ -173,6 +173,14 @@ fn a_column_with_cards_cannot_be_archived_and_an_empty_one_can() {
     store.card_archive("k1", 12).unwrap();
     store.column_archive("c1", 13).unwrap();
     assert_eq!(column_ids(&store, "b1"), ["c3"]);
+    // Active first, then the archived ones, newest archive first.
+    let listed: Vec<String> = store
+        .columns_list("b1", true)
+        .unwrap()
+        .into_iter()
+        .map(|c| c.id)
+        .collect();
+    assert_eq!(listed, ["c3", "c1", "c2"]);
 
     let back = store.column_unarchive("c2", 14).unwrap();
     assert_eq!(back.position, 1);

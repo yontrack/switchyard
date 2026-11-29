@@ -100,6 +100,19 @@ describe('boards, columns and ordering', () => {
     expect(archived.archivedAt).not.toBeNull();
     const view = await core.boardGet({ boardId: board.id });
     expect(view.columns.map((c) => c.name)).toEqual(['Todo']);
+    const withArchived = await core.boardGet({ boardId: board.id, includeArchived: true });
+    expect(withArchived.columns.map((c) => c.name)).toEqual(['Todo', 'Doing']);
+    expect(withArchived.columns[1]?.archivedAt).not.toBeNull();
+    const restored = await core.columnUnarchive({ columnId: doing.id });
+    expect(restored.archivedAt).toBeNull();
+    expect(restored.position).toBe(1);
+  });
+
+  it('refuses to unarchive a card while its board is archived', async () => {
+    const { core, board, card } = await setup();
+    await core.cardArchive({ cardId: card.id });
+    await core.boardArchive({ boardId: board.id });
+    expect((await rejection(core.cardUnarchive({ cardId: card.id }))).code).toBe('invalidState');
   });
 
   it('archives a board unless a card on it is live, and counts only active cards', async () => {

@@ -309,13 +309,23 @@ impl AppCore {
             .ok_or_else(|| crate::error::internal("card summary missing"))
     }
 
-    /// `card_unarchive`.
+    /// `card_unarchive`: `invalidState` while the card's board is archived.
     pub async fn card_unarchive(
         &self,
         req: CardUnarchiveRequest,
     ) -> Result<CardSummary, CoreError> {
         let inner = &self.inner;
         let ctx = inner.read_ctx_warm().await;
+        let card = inner
+            .db(|s| s.card_get(&req.card_id))?
+            .ok_or_else(|| not_found("card"))?;
+        let board = inner.db(|s| s.board_get(&card.board_id))?;
+        if card.archived_at.is_some() && board.is_some_and(|b| b.archived_at.is_some()) {
+            return Err(err(
+                ErrorCode::InvalidState,
+                "the card's board is archived; restore the board first",
+            ));
+        }
         let row = inner
             .db(|s| s.card_unarchive(&req.card_id, req.to_column_id.as_deref(), inner.now()))?;
         inner.data_changed(vec![change(

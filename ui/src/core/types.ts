@@ -449,6 +449,7 @@ export interface BoardsListRequest {
 }
 export interface BoardGetRequest {
   boardId: BoardId;
+  includeArchived?: boolean;
 }
 export interface BoardCreateRequest {
   name: string;
