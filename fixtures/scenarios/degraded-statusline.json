@@ -1,16 +1,16 @@
 {
   "name": "degraded-statusline",
-  "description": "No hook ever arrives, but status line payloads do (with transcript_path). The harness advances startupNotice then degraded while the terminal is quiet (Waiting for me); a spinner makes it Running; a transcript interrupt pair written right after the spinner (the terminal is still busy) makes it Waiting for me again (T34); exit 0. The status line payload is session evidence, so the card is resumable.",
+  "description": "No hook ever arrives, but status line payloads do (with transcript_path). The harness advances startupNotice then degraded while the terminal is quiet (Waiting for me); a spinner (800 ms: the first 300 ms after the keystroke count as echo) makes it Running; a transcript interrupt pair written right after the spinner (the terminal is still busy) makes it Waiting for me again (T34); exit 0. The status line payload is session evidence, so the card is resumable.",
   "rows": ["T06", "T31", "T34"],
   "steps": [
     {"id": "banner", "do": "output", "text": "Fake Claude Code (hooks disabled, status line on)\r\n"},
     {"id": "status", "do": "statusLine", "afterMs": 20},
     {"id": "g1", "do": "waitInput", "note": "GATE: the harness advances `startupNotice`, then types Enter", "match": "\r", "timeoutMs": 10000},
     {"id": "g2", "do": "waitInput", "note": "GATE: the harness advances `degraded` while the terminal is quiet, then types Enter", "match": "\r", "timeoutMs": 10000},
-    {"id": "busy", "do": "spinner", "durationMs": 300},
-    {"id": "rejected", "do": "transcript", "afterMs": 20, "fixture": "spike/2.1.326/transcript/interrupt-and-deny-records.json", "index": 0},
+    {"id": "busy", "do": "spinner", "durationMs": 800},
+    {"id": "rejected", "do": "transcript", "afterMs": 350, "fixture": "spike/2.1.326/transcript/interrupt-and-deny-records.json", "index": 0},
     {"id": "interrupted", "do": "transcript", "afterMs": 10, "fixture": "spike/2.1.326/transcript/interrupt-and-deny-records.json", "index": 1},
-    {"do": "exit", "afterMs": 300, "code": 0}
+    {"do": "exit", "afterMs": 500, "code": 0}
   ],
   "expect": [
     {"afterStep": "status", "state": "starting", "advanceTimer": "startupNotice", "notices": ["answerPromptInTerminal"], "notification": "answerPrompt", "appAction": "typeAnswer"},

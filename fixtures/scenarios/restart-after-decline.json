@@ -5,7 +5,7 @@
   "steps": [
     {"id": "started", "do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
-    {"id": "stopped", "do": "hook", "afterMs": 30, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"id": "stopped", "do": "hook", "afterMs": 350, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
     {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
     {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
     {"do": "costState", "afterMs": 20},

@@ -4,7 +4,7 @@
   "rows": ["T01b", "T52b"],
   "steps": [
     {"id": "hello", "do": "output", "text": "hello\r\n"},
-    {"do": "exit", "afterMs": 100, "code": 0}
+    {"do": "exit", "afterMs": 700, "code": 0}
   ],
   "expect": [
     {"state": "ended", "resumable": false, "restartable": true, "appAction": "restart"},

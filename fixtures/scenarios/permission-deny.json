@@ -9,7 +9,7 @@
     {"id": "ask", "do": "hook", "afterMs": 30, "event": "PermissionRequest", "fields": {"tool_name": "Bash"}},
     {"id": "esc", "do": "waitInput", "match": "\u001b", "timeoutMs": 10000},
     {"id": "denial", "do": "transcript", "afterMs": 60, "fixture": "spike/2.1.326/transcript/interrupt-and-deny-records.json", "index": 2},
-    {"do": "transcript", "afterMs": 10, "fixture": "spike/2.1.326/transcript/interrupt-and-deny-records.json", "index": 3},
+    {"do": "transcript", "afterMs": 350, "fixture": "spike/2.1.326/transcript/interrupt-and-deny-records.json", "index": 3},
     {"id": "late-status", "do": "statusLine", "afterMs": 160},
     {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
     {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},

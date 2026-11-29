@@ -1,7 +1,7 @@
 {
   "name": "app-quit-crash",
   "description": "As app-quit, but the harness crashes the app instead of quitting (children get SIGHUP when the PTYs drop), then relaunches: both cards end as ended with sessionEndReason appExited (T29, processLost), resumable.",
-  "rows": ["T27", "T28", "T29"],
+  "rows": ["T29"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},

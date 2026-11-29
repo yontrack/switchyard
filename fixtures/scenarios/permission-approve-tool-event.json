@@ -10,7 +10,7 @@
     {"id": "answer", "do": "waitInput", "match": "1", "timeoutMs": 10000},
     {"do": "spinner", "durationMs": 300},
     {"id": "tool-done", "do": "hook", "afterMs": 20, "event": "PostToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_input": {"command": "ping"}, "tool_response": "ok"}},
-    {"id": "stopped", "do": "hook", "afterMs": 60, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"id": "stopped", "do": "hook", "afterMs": 350, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
     {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
     {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
     {"do": "costState", "afterMs": 20},
