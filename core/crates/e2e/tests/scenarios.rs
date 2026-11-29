@@ -50,6 +50,15 @@ async fn scenario_test(name: &str) {
         "E2E-RESULT {name} wall={:?} claimed={:?} applied={:?} missing={:?}",
         outcome.wall, outcome.claimed, outcome.applied, outcome.missing
     );
+    assert_eq!(
+        outcome.settings_hash_before, outcome.settings_hash_after,
+        "scenario `{name}`: the settings files under the temp home changed"
+    );
+    assert_eq!(
+        outcome.home_top_level,
+        [".claude"],
+        "scenario `{name}`: something other than the planted .claude is under the temp home"
+    );
     assert!(
         outcome.replay_mismatches.is_empty(),
         "scenario `{name}`: replaying the logged inputs through the machine disagrees with the \

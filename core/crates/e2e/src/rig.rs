@@ -293,6 +293,160 @@ fn collect_files(dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
     }
 }
 
+/// Helpers for the cross-cutting tests, which drive the core by hand.
+impl Rig {
+    /// A card running scenario `name` through the Claude agent (the fake), in `dir`.
+    pub async fn scenario_card(&self, title: &str, scenario: &str, dir: &Path) -> CardDetail {
+        self.create_card(CardSpec {
+            title: title.to_owned(),
+            draft: Some(format!("@scenario {scenario}")),
+            generic_command: None,
+            directories: vec![in_place(dir)],
+        })
+        .await
+    }
+
+    /// A Generic card running scenario `name` of the fake.
+    pub async fn generic_card(&self, title: &str, scenario: &str, dir: &Path) -> CardDetail {
+        self.create_card(CardSpec {
+            title: title.to_owned(),
+            draft: None,
+            generic_command: Some(vec![
+                self.fake.to_string_lossy().into_owned(),
+                "--generic".to_owned(),
+                "--scenario".to_owned(),
+                scenario.to_owned(),
+            ]),
+            directories: vec![in_place(dir)],
+        })
+        .await
+    }
+
+    pub async fn start(&self, card_id: &str) -> SessionStartResult {
+        self.core()
+            .session_start(SessionStartRequest {
+                card_id: card_id.to_owned(),
+                cols: 100,
+                rows: 30,
+            })
+            .await
+            .unwrap_or_else(|e| panic!("session_start failed: {e:?}"))
+    }
+
+    pub async fn card(&self, card_id: &str) -> CardDetail {
+        self.core()
+            .card_get(CardGetRequest {
+                card_id: card_id.to_owned(),
+            })
+            .await
+            .unwrap_or_else(|e| panic!("card_get failed: {e:?}"))
+    }
+
+    /// Types `text` into the card's terminal, as a user would.
+    pub async fn type_text(&self, card_id: &str, text: &str) {
+        use base64::Engine as _;
+        self.core()
+            .session_write(SessionWriteRequest {
+                card_id: card_id.to_owned(),
+                data: base64::engine::general_purpose::STANDARD.encode(text),
+            })
+            .await
+            .unwrap_or_else(|e| panic!("session_write failed: {e:?}"));
+    }
+
+    /// Waits (up to [`crate::run::WAIT`]) until `ready` holds, woken by every event. On timeout
+    /// panics with `what`, the last event labels and `seen()` (never prompts or terminal content).
+    pub async fn wait_until<F, Fut>(&self, what: &str, mut ready: F)
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = bool>,
+    {
+        let deadline = tokio::time::Instant::now() + crate::run::WAIT;
+        loop {
+            if ready().await {
+                return;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "timed out waiting for {what}; last events {:?}",
+                self.events.tail(10)
+            );
+            self.events
+                .changed_or(std::time::Duration::from_millis(20))
+                .await;
+        }
+    }
+
+    /// Waits until the card's state is `state` (its camelCase name).
+    pub async fn wait_state(&self, card_id: &str, state: &str) {
+        self.wait_until(&format!("card {card_id} in state {state}"), || async {
+            serde_json::to_value(self.card(card_id).await.status.state)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .as_deref()
+                == Some(state)
+        })
+        .await;
+    }
+
+    /// Waits until `count` notifications of `kind` were emitted for the card.
+    pub async fn wait_notifications(&self, card_id: &str, kind: NotificationKind, count: usize) {
+        self.wait_until(
+            &format!("{count} {kind:?} notifications for {card_id}"),
+            || async {
+                self.events
+                    .notifications(card_id, 0)
+                    .iter()
+                    .filter(|(_, k)| *k == kind)
+                    .count()
+                    >= count
+            },
+        )
+        .await;
+    }
+
+    /// Waits until the card has had `count` `sy:session-exited` events.
+    pub async fn wait_exits(&self, card_id: &str, count: usize) {
+        self.wait_until(&format!("{count} exits of {card_id}"), || async {
+            self.events.exits(card_id) >= count
+        })
+        .await;
+    }
+
+    /// `git <args>` in `dir`, with global and system configuration disabled.
+    pub fn git(&self, dir: &Path, args: &[&str]) {
+        let status = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env_clear()
+            .env("PATH", TEST_PATH)
+            .env("HOME", &self.home)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "e2e")
+            .env("GIT_AUTHOR_EMAIL", "e2e@example.invalid")
+            .env("GIT_COMMITTER_NAME", "e2e")
+            .env("GIT_COMMITTER_EMAIL", "e2e@example.invalid")
+            .output()
+            .unwrap_or_else(|e| panic!("run git: {e}"));
+        assert!(
+            status.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&status.stderr)
+        );
+    }
+
+    /// A git repository with one commit, under the temp tree.
+    pub fn repo(&self, name: &str) -> PathBuf {
+        let dir = self.empty_work_dir(name);
+        self.git(&dir, &["init", "-q", "-b", "main"]);
+        std::fs::write(dir.join("README"), b"e2e\n").expect("write README");
+        self.git(&dir, &["add", "README"]);
+        self.git(&dir, &["commit", "-q", "-m", "init"]);
+        dir
+    }
+}
+
 /// What a card is created with.
 pub struct CardSpec {
     pub title: String,

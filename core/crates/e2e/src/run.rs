@@ -141,7 +141,31 @@ pub struct Outcome {
     pub missing: Vec<String>,
     /// Where replaying the logged inputs through the machine disagrees with the log.
     pub replay_mismatches: Vec<String>,
+    /// FNV-1a over the planted settings files under the temp home's `.claude`, before the run
+    /// and after it.
+    pub settings_hash_before: u64,
+    pub settings_hash_after: u64,
+    /// The names directly under the temp home after the run.
+    pub home_top_level: Vec<String>,
     pub wall: Duration,
+}
+
+/// FNV-1a 64 over the paths and bytes of `files`, in order.
+pub fn hash_files(files: &[(std::path::PathBuf, Vec<u8>)]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut feed = |bytes: &[u8]| {
+        for b in bytes {
+            hash ^= u64::from(*b);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    let mut sorted: Vec<_> = files.iter().collect();
+    sorted.sort();
+    for (path, bytes) in sorted {
+        feed(path.to_string_lossy().as_bytes());
+        feed(bytes);
+    }
+    hash
 }
 
 pub struct Run {
@@ -849,6 +873,16 @@ impl Run {
             ));
         }
 
+        // The temp home holds nothing but `.claude` (Switchyard writes no dotfile of its own).
+        let mut top_level: Vec<String> = std::fs::read_dir(&self.rig.home)
+            .map(|d| {
+                d.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        top_level.sort();
+
         let missing: Vec<String> = target
             .rows
             .iter()
@@ -861,6 +895,9 @@ impl Run {
             applied,
             missing,
             replay_mismatches,
+            settings_hash_before: hash_files(planted),
+            settings_hash_after: hash_files(&now),
+            home_top_level: top_level,
             wall: Duration::ZERO,
         })
     }
