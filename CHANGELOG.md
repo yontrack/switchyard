@@ -6,6 +6,8 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Added
 
+- Release pipeline: a tag `vX.Y.Z` builds the release app, signs it (ad hoc, or Developer ID and notarization when the secrets exist), bottles it for Apple silicon, uploads the bottle to GitHub Packages, updates the Homebrew tap, then installs it with brew on clean macOS 15 and 26 runners and launches it. A manual dry run does everything except publish.
+- `README.md`: install, first launch, upgrade, uninstall, data location, privacy and known limits.
 - UI: the New card dialog takes the working directory (prefilled per board, checked for missing folders and non-git paths). The drawer shows "Set working directory" and explains a disabled Start, directories show as locked after launch, and Settings and empty boards say where repositories are set.
 - UI: the card says plainly when its session waits for an answer in the terminal (usually a folder trust question, once per additional directory), warns that the default choice exits, offers Go to terminal, and explains a session that failed before it started.
 - UI: saved views (create from the filter row, edit, reorder, delete, shown as a list or as a board by state) with live counts and totals; a settings screen for every setting, with range validation; session cost and token details with their sources.
@@ -46,6 +48,6 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 ### Changed
 
 - New app icon, in the Indigo palette, for the bundle, the sidebar and the page icon. Its source is `docs/design/icon.svg`.
-- CodeQL no longer runs on every push, only weekly and on manual dispatch, until the release is prepared.
+- CodeQL runs on every push. The Rust analysis, the slowest part, runs only when Rust sources, manifests or its configuration changed since the last analysed commit, and always in the weekly run.
 - macOS is the only target for now. CI no longer builds on Linux or Windows, and the Rust checks run on macOS.
 - macOS on Intel is not supported. Bottles are built for Apple silicon only.

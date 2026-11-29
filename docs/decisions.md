@@ -174,3 +174,15 @@ From now on no agent launches the app, captures the screen or drives the desktop
 The owner enabled GitHub secret scanning on the repository and decided that push protection is not required for now. When checked, the repository reported both as enabled, and direct pushes to `main` went through. Secrets are still caught before they reach `main` in two places: the orchestrator's pre-push gate runs gitleaks over the history to be pushed, and `security.yml` runs it on every push. `CLAUDE.md` and `BUILD_PROMPT.md` are updated.
 
 Push protection only rejects a push that contains a detected secret. It does not require pull requests and does not stop direct pushes to `main`, so it can be turned on later without changing how the work is pushed.
+
+## 2026-11-29: release pipeline choices
+
+- **Formula with a bottle**, not a cask. Homebrew quarantines cask downloads, so an app that is not notarized would hit Gatekeeper at first launch. A bottle is poured without a quarantine attribute, as the Phase 0 spike showed. The cask stays the fallback for when notarization exists.
+- **The formula installs a prebuilt, signed app.** The bottle is built in the workflow from the signed app archive. The published formula's `url` is the tag's source archive on github.com, used only as metadata: a source build stops with a clear message. Hosting the archive elsewhere would need GitHub Pages.
+- **One bottle, `arm64_sequoia`**, built on `macos-15` and verified on `macos-15` and `macos-26`. The formula requires macOS 15 or later on Apple silicon.
+- **A `switchyard` launcher** on the PATH opens the app, prints the version, and can run the app in the foreground, which is how CI launches it.
+- **No GitHub Release page.** Nothing is attached anywhere but GitHub Packages and the tap.
+- **Secrets are split by job.** Signing secrets are seen only by the signing job, the packages token only by the upload job, and the tap token only by a job that runs no Homebrew code. `skopeo` is not pinned, because homebrew-core serves one version; the job isolation limits what it could reach.
+- **Developer ID and notarization** switch on when `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGN_IDENTITY`, `NOTARY_APPLE_ID`, `NOTARY_TEAM_ID` and `NOTARY_PASSWORD` exist. Release 0.1.0 ships ad hoc signed.
+- **CodeQL is back on every push.** The Rust analysis runs only when Rust sources, manifests or its configuration changed since the last analysed commit, and always weekly. This replaces the suspension of the same day and keeps the pipeline under ten minutes on most pushes.
+- **The spike workflow and placeholder app are removed.** `docs/spike/delivery.md` stays as the record.

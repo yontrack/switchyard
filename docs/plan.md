@@ -37,7 +37,6 @@ Nothing. Stopped at Gate 3.
 
 ## Open questions
 
-- **To restore before release 0.1.0:** CodeQL on every push to `main`. It is suspended by the owner to save time and runs weekly and on manual dispatch only. Remove the two `if: github.event_name != 'push'` lines in `.github/workflows/security.yml`, run it, and clear any high or critical alert.
 
 Resolved:
 
