@@ -1,7 +1,7 @@
 {
   "name": "rate-limit",
   "description": "DOCS ONLY (payload shape unverified). StopFailure rate_limit makes the card Stuck; Notification quota_auto_resume_fired resumes it.",
-  "rows": ["T01", "T02", "T18", "T50"],
+  "rows": ["T18", "T50"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -16,7 +16,7 @@
   "expect": [
     {"afterStep": "limited", "state": "stuck", "stuckReason": "rateLimit", "notification": "stuck"},
     {"afterStep": "resumed", "state": "running"},
-    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"afterStep": "stopped", "state": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

@@ -1,13 +1,14 @@
 {
   "name": "bad-resume",
-  "description": "Resume launch with an unknown session id: SessionEnd other, exit 1, no SessionStart (replays fixtures/spike/hooks/failed-bad-resume). Select it with the prompt `@scenario bad-resume` on a --resume launch.",
-  "rows": ["T08", "T09", "T28c", "T52"],
+  "description": "Follows happy-path: run that first, then resume the card with the resume prompt `@scenario bad-resume`. The resume launch prints the CLI's refusal, SessionEnd other (replays fixtures/spike/hooks/failed-bad-resume), exit 1, no SessionStart. The card keeps its session evidence: failed, resumable, restartable.",
+  "rows": ["T52", "T08", "T28c"],
   "steps": [
     {"do": "output", "text": "No conversation found with session ID\r\n"},
     {"id": "ended", "do": "hook", "afterMs": 100, "event": "SessionEnd", "fixture": "spike/hooks/failed-bad-resume/00-SessionEnd-other.json"},
     {"do": "exit", "afterMs": 30, "code": 1}
   ],
   "expect": [
-    {"state": "failed", "notification": "failed"}
+    {"afterStep": "ended", "state": "starting"},
+    {"state": "failed", "notification": "failed", "resumable": true, "restartable": true}
   ]
 }

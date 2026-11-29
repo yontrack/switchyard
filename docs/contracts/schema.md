@@ -1,10 +1,10 @@
 # Contract: SQLite schema
 
-Status: draft for Gate 1. Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
+Status: draft for Gate 1, revision 2. Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
 
 ## 1. Location, connection and migrations
 
-- File: `<app data dir>/switchyard.sqlite3`, where the app data dir comes from the platform module (Tauri `app_data_dir()` for identifier `io.github.yontrack.switchyard`; on macOS `~/Library/Application Support/io.github.yontrack.switchyard/`). Created with mode 0600 on Unix.
+- File: `<data dir>/switchyard.sqlite3`. The data dir is `AppCoreConfig.data_dir` (`commands.md` §5): in the app, `SWITCHYARD_DATA_DIR` if set, else the per-user app data dir from the platform module for identifier `io.github.yontrack.switchyard` (on macOS `~/Library/Application Support/io.github.yontrack.switchyard/`); in tests, a temporary directory, never the per-user one. Created with mode 0600 on Unix.
 - Every connection runs: `PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;`.
 - **Migrations** are plain SQL files `core/crates/store/migrations/NNNN_<name>.sql`, numbered from `0001`, forward-only, never edited once on `main`. At start-up the store applies every file whose number is above `PRAGMA user_version`, each in one transaction that ends by setting `user_version` to its number. If `user_version` is above the highest known migration (a newer app wrote it), the app refuses to open the database and shows an error, so an older app never corrupts newer data.
 - **Crate choice** is the core engineer's, within these options: `rusqlite` (bundled SQLite) with `rusqlite_migration` or a 30-line runner of the rule above; or `sqlx` with SQLite, if its migration table is kept in sync with `user_version`. The contract fixes the SQL files and the `user_version` rule, not the crate. Use bundled SQLite so the version is the same on every platform.
@@ -36,7 +36,8 @@ CREATE TABLE columns (
   position    INTEGER NOT NULL,
   archived_at INTEGER,
   created_at  INTEGER NOT NULL,
-  updated_at  INTEGER NOT NULL
+  updated_at  INTEGER NOT NULL,
+  UNIQUE (id, board_id)                         -- target of the cards (column_id, board_id) foreign key
 ) STRICT;
 CREATE INDEX columns_board ON columns(board_id, archived_at, position);
 
@@ -70,7 +71,8 @@ CREATE TABLE cards (
   archived_at        INTEGER,
   created_at         INTEGER NOT NULL,
   updated_at         INTEGER NOT NULL,
-  CHECK (agent <> 'generic' OR generic_command IS NOT NULL)
+  CHECK (agent <> 'generic' OR generic_command IS NOT NULL),
+  FOREIGN KEY (column_id, board_id) REFERENCES columns(id, board_id) ON UPDATE RESTRICT ON DELETE RESTRICT
 ) STRICT;
 CREATE INDEX cards_column ON cards(column_id, archived_at, position);
 CREATE INDEX cards_board  ON cards(board_id, archived_at);
@@ -86,7 +88,7 @@ CREATE INDEX card_tags_tag ON card_tags(tag_id);
 CREATE TABLE worktrees (
   id                 TEXT PRIMARY KEY,
   repo_path          TEXT NOT NULL,             -- repository root (git rev-parse --show-toplevel)
-  path               TEXT NOT NULL UNIQUE,      -- worktree folder
+  path               TEXT NOT NULL UNIQUE,      -- worktree folder, under <data dir>/worktrees/ (adapter.md §8)
   branch             TEXT NOT NULL,
   base_ref           TEXT NOT NULL,             -- resolved commit SHA at creation
   created_by_card_id TEXT REFERENCES cards(id) ON DELETE SET NULL,
@@ -129,10 +131,14 @@ CREATE TABLE sessions (
   model_requested           TEXT,
   model_id                  TEXT,               -- last model.id seen from the CLI
   model_display_name        TEXT,
-  permission_mode_requested TEXT,
-  permission_mode_observed  TEXT,               -- last permission_mode seen in a hook payload
+  permission_mode_requested TEXT CHECK (permission_mode_requested IS NULL OR permission_mode_requested IN
+                              ('default','acceptEdits','auto','bypassPermissions','dontAsk','plan')),
+  permission_mode_observed  TEXT CHECK (permission_mode_observed IS NULL OR permission_mode_observed IN
+                              ('default','acceptEdits','auto','bypassPermissions','dontAsk','plan')),
+                                                -- last permission_mode seen in a payload; 'manual' is stored as 'default'
   cli_version               TEXT,
-  session_started_seen      INTEGER NOT NULL DEFAULT 0 CHECK (session_started_seen IN (0,1)),
+  cli_session_confirmed_by  TEXT CHECK (cli_session_confirmed_by IS NULL OR cli_session_confirmed_by IN
+                              ('sessionStart','statusLine','transcript')),  -- first session evidence, commands.md §4.7
   created_at                INTEGER NOT NULL,
   ended_at                  INTEGER
 ) STRICT;
@@ -193,11 +199,12 @@ CREATE TABLE session_events (
   launch_id    TEXT NOT NULL REFERENCES session_launches(id) ON DELETE CASCADE,
   at           INTEGER NOT NULL,
   source       TEXT NOT NULL CHECK (source IN ('hook','statusLine','transcript','terminal','process','timer','app')),
-  event_type   TEXT NOT NULL,                   -- MachineEventType (events.md)
+  event_type   TEXT NOT NULL,                   -- MachineEventType (events.md), the `type` tag of MachineEvent
   disposition  TEXT NOT NULL CHECK (disposition IN ('applied','ignored','stale')),
   state_before TEXT NOT NULL,
   state_after  TEXT NOT NULL,
-  detail_json  TEXT                             -- allowlisted fields only, see §5
+  row_id       TEXT,                            -- StepOutput.row, e.g. 'T17'; NULL under D0
+  detail_json  TEXT NOT NULL                    -- the event's fields, see §5
 ) STRICT;
 CREATE INDEX session_events_session ON session_events(session_id, id);
 
@@ -217,7 +224,8 @@ Missing `settings` rows mean the default from `commands.md` §3.
 - **Ordering.** `position` is a dense integer from 0 among the non-archived siblings: boards globally, columns per board, cards per column, views globally. A reorder or move renumbers the affected siblings in one transaction (source and destination column for a card move). Archived rows keep their last position and are excluded from numbering. On unarchive, the row is appended last. Ties never exist after a committed transaction; a unit test checks it. Dense renumbering is chosen over fractional keys because columns hold tens of cards, not thousands, and it keeps the state easy to assert.
 - **Archive** sets `archived_at`. It hides the row from lists, views, counts and totals (`includeArchived` shows it). Archiving a board hides its columns and cards with it, without touching their own `archived_at`. Archiving is refused for any card with a live process, a board holding one (`sessionActive`), and a column holding non-archived cards (`columnNotEmpty`).
 - **Delete** exists for cards (`card_delete`), tags and custom views only. Boards and columns are archived, never deleted, in version 1.
-- **Card state** columns (`state`, `state_since`, `status_json`) are written only by the session task from `StepOutput.status`, in the same transaction as the `session_events` row of that step.
+- **Card state** columns (`state`, `state_since`, `status_json`) are written only by the session task from `StepOutput.status`, in the same transaction as the `session_events` row of that step. They serve the next start-up (`SessionMachine::restore`); live reads come from memory (events.md §2). A step with only `signal_changed` updates `status_json` at most once per 15 s.
+- **Board and column of a card** always agree: the composite foreign key `(column_id, board_id)` makes a card whose column is on another board impossible; `card_move` updates both columns in one statement.
 
 ## 5. What is not stored
 
@@ -229,10 +237,10 @@ Missing `settings` rows mean the default from `commands.md` §3.
 | Launch argv and environment | The argv holds the draft prompt (spike report §1). |
 | The CLI's `prompt` field from `UserPromptSubmit` | The draft prompt is stored once, as the user wrote it, in `cards.draft_prompt`. |
 
-`session_events.detail_json` may contain only these keys: `toolName`, `toolUseId`, `isInterrupt`, `rejectedCalls`, `error` (StopFailure type only, e.g. `rate_limit`), `reason` (SessionEnd reason, or PermissionDenied reason), `source` (SessionStart source), `notificationType`, `timer`, `generation`, `code`, `signal`, `by`, `beforeRun`, `hasInterruptedMessageId`. A unit test rejects any other key.
+`session_events` is replayable: `(at, event_type, detail_json)` deserialises back to the exact `MachineInput` (`state-machine.md` §3), because `detail_json` is the serialised `MachineEvent` without its `type` tag. Its keys are therefore exactly the event fields of `state-machine.md` §4: `resume`, `initialPrompt`, `hooksExpected`, `source`, `subagent`, `toolUseId`, `toolName`, `isInterrupt`, `rejectedCalls`, `reason`, `error`, `name`, `beforeRun`, `hasInterruptedMessageId`, `by`, `code`, `signal`, `timer`, `generation` (`{}` for events without fields). None holds prompt, tool input or terminal content: `reason` is the `SessionEnd` reason or the auto-mode classifier's denial reason, `error` the `StopFailure` error type, `name` the hook name (`Notification:<type>`). A unit test round-trips every `MachineEvent` variant through a row and rejects any other key.
 
 ## 6. Write rates
 
-- `session_events`: one row per machine input that is not a `terminalBusy`/`terminalQuiet` with `ignored` disposition. Terminal activity events that change state are stored.
+- `session_events`: one row per machine input fed while the card has a current session, whatever its disposition (needed for replay, including the `terminal_busy` level and the timer generations). Bounded by the sources: terminal events are edges (at most one per 2 s while busy), status line payloads are debounced by the CLI at 300 ms, `transcriptActivity` is at most one per second.
 - `cost_snapshots`: every `costState` value; `statusLine` values at most one per session per 10 s, plus the last one before exit.
 - Retention: none in version 1. Deleting a card deletes its rows.

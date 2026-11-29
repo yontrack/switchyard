@@ -1,7 +1,7 @@
 {
   "name": "clear",
   "description": "DOCS ONLY (/clear untested). SessionEnd clear, then SessionStart clear with a new session_id: stays Waiting for me (T32).",
-  "rows": ["T01", "T02", "T17", "T32"],
+  "rows": ["T32"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -19,7 +19,7 @@
     {"afterStep": "stopped", "state": "waitingForMe"},
     {"afterStep": "cleared", "state": "waitingForMe"},
     {"afterStep": "prompted2", "state": "running"},
-    {"afterStep": "stopped2", "state": "waitingForMe"},
+    {"afterStep": "stopped2", "state": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

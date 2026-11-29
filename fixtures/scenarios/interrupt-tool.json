@@ -1,7 +1,7 @@
 {
   "name": "interrupt-tool",
   "description": "Approved tool, spinner, Esc, the transcript gets the interrupt pair (with interruptedMessageId), no hook follows (T21).",
-  "rows": ["T01", "T02", "T11", "T15", "T21", "T35", "T47"],
+  "rows": ["T21", "T11"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -24,6 +24,7 @@
     {"afterStep": "approved", "state": "running"},
     {"afterStep": "working", "state": "running", "appAction": "typeAnswer"},
     {"afterStep": "interrupted", "state": "waitingForMe", "notification": "waitingForMe"},
+    {"afterStep": "silence", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

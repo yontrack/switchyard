@@ -1,7 +1,7 @@
 {
   "name": "happy-path",
   "description": "Replays the recorded 2.1.326 main session: prompt, Bash fails once, Stop, idle_prompt, second prompt, Read succeeds, Stop, /exit. Unregistered events (InstructionsLoaded, MessageDisplay, SubagentStop) are scripted too and must NOT reach the hook relay.",
-  "rows": ["T01", "T02", "T10", "T11", "T12", "T13", "T14", "T17", "T22", "T28b", "T45", "T47"],
+  "rows": ["T01", "T02", "T10", "T11", "T12", "T13", "T14", "T17", "T45", "T47", "T22", "T26", "T28b"],
   "resume": "resume",
   "steps": [
     {"do": "output", "note": "device attributes query, as the real CLI sends", "text": "\u001b[c"},
@@ -36,6 +36,7 @@
     {"afterStep": "idle", "state": "waitingForMe", "notification": null},
     {"afterStep": "prompted2", "state": "running"},
     {"afterStep": "stopped2", "state": "waitingForMe", "notification": "waitingForMe", "appAction": "typeAnswer"},
-    {"state": "ended"}
+    {"afterStep": "ended", "state": "waitingForMe", "notification": null},
+    {"state": "ended", "resumable": true, "restartable": false}
   ]
 }

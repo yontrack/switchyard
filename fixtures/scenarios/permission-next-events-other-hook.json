@@ -1,7 +1,7 @@
 {
   "name": "permission-next-events-other-hook",
   "description": "A Notification permission_prompt (recorded) arrives while the dialog is open: no transition.",
-  "rows": ["T01", "T02", "T11", "T15", "T44"],
+  "rows": ["T44"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -17,7 +17,7 @@
   "expect": [
     {"afterStep": "ask", "state": "needsPermission", "notification": "needsPermission"},
     {"afterStep": "noise", "state": "needsPermission", "notification": null},
-    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"afterStep": "stopped", "state": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

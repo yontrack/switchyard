@@ -1,7 +1,7 @@
 {
   "name": "permission-next-events-second-request",
   "description": "A second PermissionRequest while one is pending: stay, notify again.",
-  "rows": ["T01", "T02", "T11", "T15", "T40"],
+  "rows": ["T40"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -17,7 +17,7 @@
   "expect": [
     {"afterStep": "ask", "state": "needsPermission", "notification": "needsPermission"},
     {"afterStep": "ask2", "state": "needsPermission", "notification": "needsPermission"},
-    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"afterStep": "stopped", "state": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

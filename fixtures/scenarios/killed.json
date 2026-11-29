@@ -1,7 +1,7 @@
 {
   "name": "killed",
   "description": "SessionStart, then the process kills itself with SIGKILL: Failed with signal 9 (Unix only; on Windows the fake exits 137).",
-  "rows": ["T01", "T02", "T28a"],
+  "rows": ["T28a"],
   "steps": [
     {"id": "started", "do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "killSelf", "afterMs": 100, "signal": "SIGKILL"}

@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use std::io::Read;
 use std::io::Write;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use switchyard_fake_cli::scenario::Scenario;
 
@@ -386,6 +387,269 @@ fn after_ms_is_measured_from_the_end_of_the_previous_step() {
     let t = Instant::now();
     run_custom(&env, "timing");
     assert!(t.elapsed() >= Duration::from_millis(600));
+}
+
+// ---- versions: `--version` is the sidecar's, the payload's is the scenario's -------------------
+
+#[test]
+fn scenario_version_only_sets_the_status_line_payload_and_the_sidecar_only_sets_version_output() {
+    let env = TestEnv::with(EnvOpts {
+        custom_scenarios: true,
+        version: Some("2.1.400"),
+    });
+    mini(&env, "plain", json!([{ "do": "statusLine" }]));
+    env.write_scenario(
+        "versioned",
+        &json!({ "name": "versioned", "description": "t", "rows": [], "version": "3.0.0",
+                 "steps": [{ "do": "statusLine" }], "expect": [] }),
+    );
+    let plain = run_custom(&env, "plain");
+    assert_eq!(
+        plain.status_lines[0]["body"]["version"], "2.1.326",
+        "the sidecar version must not leak into payloads"
+    );
+    let versioned = run_custom(&env, "versioned");
+    assert_eq!(versioned.status_lines[0]["body"]["version"], "3.0.0");
+    let o = env.command().arg("--version").output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout).trim(),
+        "2.1.400 (Claude Code)",
+        "`--version` is the sidecar's and nothing else"
+    );
+}
+
+#[test]
+fn every_status_line_payload_carries_the_transcript_path_with_and_without_a_fixture() {
+    let env = custom_env();
+    mini(
+        &env,
+        "sl",
+        json!([
+            { "do": "statusLine" },
+            { "do": "statusLine", "fixture": "spike/2.1.326/statusline/main.json" }
+        ]),
+    );
+    let o = LaunchOpts::fresh("sl");
+    let r = run(&env, None, &o);
+    assert_eq!(r.status_lines.len(), 2, "{}", r.stderr);
+    let want = env
+        .tmp
+        .join("switchyard-fake-cli")
+        .join(format!("{}.jsonl", o.session_id));
+    for s in &r.status_lines {
+        assert_eq!(
+            s["body"]["transcript_path"],
+            want.to_string_lossy().as_ref()
+        );
+        assert_eq!(s["body"]["session_id"], o.session_id.as_str());
+    }
+}
+
+// ---- tokens and the previousLaunch hook step ----------------------------------------------------
+
+fn relay_args_start_with_the_subcommand(args: &[String], env: &TestEnv) {
+    let i = args.iter().position(|a| a == "--settings").unwrap();
+    let text = std::fs::read_to_string(&args[i + 1]).unwrap();
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let hook = &v["hooks"]["Stop"][0]["hooks"][0];
+    assert_eq!(hook["command"], STUB);
+    assert_eq!(hook["args"][0], "hook", "args never start with `relay`");
+    assert_eq!(hook["args"][1], "--url");
+    assert_eq!(hook["args"][3], "--token-file");
+    assert!(
+        v["statusLine"]["command"]
+            .as_str()
+            .unwrap()
+            .contains("statusline --url")
+    );
+    let _ = env;
+}
+
+#[test]
+fn the_launch_token_is_read_from_the_settings_args_and_appended_to_the_state_file() {
+    let env = custom_env();
+    mini(&env, "t1", json!([{ "do": "output", "text": "one\r\n" }]));
+    env.write_scenario(
+        "t1",
+        &json!({ "name": "t1", "description": "t", "rows": [], "resume": "t2",
+                 "steps": [{ "do": "output", "text": "one\r\n" }], "expect": [] }),
+    );
+    mini(&env, "t2", json!([{ "do": "output", "text": "two\r\n" }]));
+    let o = LaunchOpts::fresh("t1");
+    let r1 = run(&env, None, &o);
+    relay_args_start_with_the_subcommand(&r1.args, &env);
+    let r2 = run(&env, None, &LaunchOpts::resume(&o.session_id, None));
+    let st = env.state_file(&o.session_id);
+    let tokens: Vec<&str> = st["tokens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_str().unwrap())
+        .collect();
+    assert_eq!(tokens, [launch_token(&r1.args), launch_token(&r2.args)]);
+    assert_ne!(tokens[0], tokens[1], "a new token per launch");
+    // A Generic launch has no settings file and so no token.
+    // (A Generic launch has no `--session-id`: its state file has a random name.)
+    mini(&env, "gen", json!([{ "do": "output", "text": "g\r\n" }]));
+    run(&env, None, &LaunchOpts::generic("gen"));
+    let dir = env.tmp.join("switchyard-fake-cli");
+    let generic: Vec<Value> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| {
+            let n = p.file_name().unwrap().to_string_lossy().into_owned();
+            n.ends_with(".state.json") && !n.starts_with(&o.session_id)
+        })
+        .map(|p| serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap())
+        .collect();
+    assert_eq!(generic.len(), 1);
+    assert_eq!(generic[0]["tokens"], json!([]));
+}
+
+#[test]
+fn an_unreadable_token_file_is_a_bad_launch_not_a_silent_skip() {
+    let env = custom_env();
+    mini(&env, "t", json!([{ "do": "output", "text": "x" }]));
+    let o = LaunchOpts::fresh("t");
+    let args = build_args(&env, &o);
+    let i = args.iter().position(|a| a == "--settings").unwrap();
+    let dir = std::path::Path::new(&args[i + 1]).parent().unwrap();
+    std::fs::remove_file(dir.join("token")).unwrap();
+    let out = env
+        .command()
+        .args(&args)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--token-file"));
+}
+
+fn write_first_and_stale(env: &TestEnv, expect_status: Option<u16>) {
+    env.write_scenario(
+        "first",
+        &json!({ "name": "first", "description": "t", "rows": [], "resume": "stale",
+                 "steps": [{ "do": "output", "text": "first\r\n" }], "expect": [] }),
+    );
+    let mut step = json!({ "do": "hook", "event": "Stop", "token": "previousLaunch",
+                           "fields": { "stop_hook_active": false } });
+    if let Some(n) = expect_status {
+        step["expectStatus"] = json!(n);
+    }
+    mini(
+        env,
+        "stale",
+        json!([step, { "do": "output", "text": "after-stale\r\n" }]),
+    );
+}
+
+#[test]
+fn previous_launch_posts_directly_with_the_second_to_last_token_and_expects_401_by_default() {
+    let env = custom_env();
+    write_first_and_stale(&env, None);
+    let server = Arc::new(TokenServer::start());
+    let o = LaunchOpts::fresh("first");
+    let r1 = run(&env, None, &o);
+    let mut resume = LaunchOpts::resume(&o.session_id, None);
+    resume.server = Some(server.clone());
+    let r2 = run(&env, None, &resume);
+    assert_eq!(r2.code, Some(0), "{}", r2.stderr);
+    assert!(r2.output.contains("after-stale"));
+    assert!(
+        r2.hooks.is_empty(),
+        "no relay runs for a previousLaunch step"
+    );
+    let seen = server.seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(
+        seen[0].token,
+        launch_token(&r1.args),
+        "the previous launch's token"
+    );
+    assert_ne!(seen[0].token, launch_token(&r2.args));
+    assert_eq!(seen[0].path, "/v1/hook/card-test");
+    assert_eq!(seen[0].body["hook_event_name"], "Stop");
+    assert_eq!(seen[0].body["session_id"], o.session_id.as_str());
+}
+
+#[test]
+fn previous_launch_exits_3_with_the_contract_message_on_a_status_mismatch() {
+    let env = custom_env();
+    write_first_and_stale(&env, Some(200));
+    let server = Arc::new(TokenServer::start());
+    let o = LaunchOpts::fresh("first");
+    run(&env, None, &o);
+    let mut resume = LaunchOpts::resume(&o.session_id, None);
+    resume.server = Some(server);
+    let r = run(&env, None, &resume);
+    assert_eq!(r.code, Some(3));
+    assert!(
+        r.stderr.contains("fake-cli: expected HTTP 200, got 401"),
+        "{}",
+        r.stderr
+    );
+    assert!(
+        !r.output.contains("after-stale"),
+        "the scenario stops at the mismatch"
+    );
+}
+
+#[test]
+fn previous_launch_exits_3_when_there_is_no_previous_launch() {
+    let env = custom_env();
+    mini(
+        &env,
+        "lonely",
+        json!([{ "do": "hook", "event": "Stop", "token": "previousLaunch" }]),
+    );
+    let mut o = LaunchOpts::fresh("lonely");
+    o.server = Some(Arc::new(TokenServer::start()));
+    let r = run(&env, None, &o);
+    assert_eq!(r.code, Some(3));
+    assert!(
+        r.stderr.contains("fake-cli: expected HTTP 401, got none"),
+        "{}",
+        r.stderr
+    );
+}
+
+#[test]
+fn token_current_is_the_default_and_goes_through_the_relay() {
+    let env = custom_env();
+    mini(
+        &env,
+        "cur",
+        json!([{ "do": "hook", "event": "SessionStart", "token": "current" },
+               { "do": "hook", "event": "Stop" }]),
+    );
+    let r = run_custom(&env, "cur");
+    assert_eq!(r.hook_names(), ["SessionStart", "Stop"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_launch_killed_by_signal_still_leaves_its_state_file_for_the_resume() {
+    let env = custom_env();
+    env.write_scenario(
+        "doomed",
+        &json!({ "name": "doomed", "description": "t", "rows": [], "resume": "after",
+                 "steps": [{ "do": "hook", "event": "SessionStart" }, { "do": "killSelf", "signal": "SIGKILL" }],
+                 "expect": [] }),
+    );
+    mini(
+        &env,
+        "after",
+        json!([{ "do": "output", "text": "resumed\r\n" }]),
+    );
+    let o = LaunchOpts::fresh("doomed");
+    let r = run(&env, None, &o);
+    assert_eq!(r.signal, Some(9));
+    let st = env.state_file(&o.session_id);
+    assert_eq!(st["resume"], "after");
+    assert_eq!(st["tokens"].as_array().unwrap().len(), 1);
+    let r2 = run(&env, None, &LaunchOpts::resume(&o.session_id, None));
+    assert!(r2.output.contains("resumed"), "{}", r2.stderr);
 }
 
 // ---- transcript, cost, status line ------------------------------------------------------
@@ -960,6 +1224,42 @@ fn format_validation_rules() {
             "advanceTimer",
         ),
         (
+            with(base(), "expect", json!([{ "resumable": "yes" }])),
+            "invalid type",
+        ),
+        (
+            with(
+                base(),
+                "steps",
+                json!([{ "do": "hook", "event": "Stop", "expectStatus": 401 }]),
+            ),
+            "only valid with token `previousLaunch`",
+        ),
+        (
+            with(
+                base(),
+                "steps",
+                json!([{ "do": "hook", "event": "Stop", "token": "current", "expectStatus": 401 }]),
+            ),
+            "only valid with token `previousLaunch`",
+        ),
+        (
+            with(
+                base(),
+                "steps",
+                json!([{ "do": "hook", "event": "Stop", "token": "previousLaunch", "expectStatus": 99 }]),
+            ),
+            "not an HTTP status",
+        ),
+        (
+            with(
+                base(),
+                "steps",
+                json!([{ "do": "statusLine", "token": "previousLaunch" }]),
+            ),
+            "unknown field `token`",
+        ),
+        (
             with(
                 base(),
                 "signals",
@@ -972,6 +1272,31 @@ fn format_validation_rules() {
         let e = parse(v.clone()).unwrap_err();
         assert!(e.contains(needle), "{v}: expected {needle:?} in {e:?}");
     }
+}
+
+#[test]
+fn format_accepts_the_revised_expectation_fields_and_hook_token_fields() {
+    let sc = parse(with(
+        with(
+            base(),
+            "steps",
+            json!([
+                { "do": "hook", "event": "Stop", "token": "previousLaunch", "expectStatus": 401 },
+                { "do": "hook", "event": "Stop", "token": "current" },
+                { "do": "exit", "code": 0 }
+            ]),
+        ),
+        "expect",
+        json!([
+            { "state": "ended", "resumable": true, "restartable": false, "appAction": "restart" },
+            { "appAction": "crash" },
+            { "appAction": "relaunch" }
+        ]),
+    ))
+    .unwrap();
+    assert_eq!(sc.expect[0].resumable, Some(true));
+    assert_eq!(sc.expect[0].restartable, Some(false));
+    assert_eq!(sc.expect[1].resumable, None);
 }
 
 #[test]

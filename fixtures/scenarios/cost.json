@@ -13,7 +13,7 @@
     {"id": "a1b", "do": "transcript", "afterMs": 20, "fixture": "spike/2.1.326/transcript/assistant-record.json", "record": {"message": {"id": "msg_fake_1", "usage": {"input_tokens": 3, "output_tokens": 40, "cache_read_input_tokens": 5, "cache_creation_input_tokens": 7}}}},
     {"id": "a2", "do": "transcript", "afterMs": 20, "fixture": "spike/2.1.326/transcript/assistant-record.json", "record": {"message": {"id": "msg_fake_2", "usage": {"input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}}},
     {"id": "stopped", "do": "hook", "afterMs": 30, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
-    {"do": "cost", "afterMs": 20, "usd": 0.025, "tokens": {"input": 11, "output": 22, "cacheRead": 33, "cacheCreation": 44}},
+    {"id": "last-hook", "do": "cost", "afterMs": 20, "usd": 0.025, "tokens": {"input": 11, "output": 22, "cacheRead": 33, "cacheCreation": 44}},
     {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
     {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
     {"id": "final", "do": "costState", "afterMs": 20},
@@ -22,6 +22,7 @@
   "expect": [
     {"afterStep": "live1", "state": "running"},
     {"afterStep": "stopped", "state": "waitingForMe"},
+    {"afterStep": "last-hook", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

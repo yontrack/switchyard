@@ -1,7 +1,7 @@
 {
   "name": "auto-denied",
-  "description": "DOCS ONLY. PermissionDenied while running (auto mode refused a tool call), with a reason.",
-  "rows": ["T01", "T02", "T16", "T17"],
+  "description": "DOCS ONLY. PreToolUse, then PermissionDenied with the same tool_use_id and a reason while running (auto mode refused the call). The card then shows no tool in flight; the Expectation type has no field for that, so the harness cannot check it yet.",
+  "rows": ["T16"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -15,7 +15,7 @@
   ],
   "expect": [
     {"afterStep": "denied", "state": "running", "notices": ["permissionDenied"]},
-    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"afterStep": "stopped", "state": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

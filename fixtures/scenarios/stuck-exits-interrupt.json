@@ -1,7 +1,7 @@
 {
   "name": "stuck-exits-interrupt",
   "description": "Stuck, then the transcript shows an interrupt: Waiting for me.",
-  "rows": ["T01", "T02", "T24", "T51c"],
+  "rows": ["T24", "T51c"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -15,7 +15,7 @@
   ],
   "expect": [
     {"afterStep": "prompted", "state": "stuck", "advanceTimer": "silence", "stuckReason": "silence", "notification": "stuck", "appAction": "typeAnswer"},
-    {"afterStep": "interrupted", "state": "waitingForMe", "notification": "waitingForMe"},
+    {"afterStep": "interrupted", "state": "waitingForMe", "notification": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

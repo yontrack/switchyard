@@ -1,6 +1,6 @@
 {
   "name": "untested-version",
-  "description": "A CLI outside the tested range: the scenario reports version 2.1.400 in the status line. (`--version` output comes from the sidecar config `version`, set by the harness.)",
+  "description": "Run with a copy of the fake whose sidecar config says version 2.1.400 (that is what `--version` prints); this file only sets the status line payload's version to match.",
   "rows": [],
   "version": "2.1.400",
   "steps": [
@@ -14,7 +14,7 @@
     {"do": "exit", "afterMs": 50, "code": 0}
   ],
   "expect": [
-    {"afterStep": "stopped", "state": "waitingForMe", "notices": ["cliVersionUntested"]},
+    {"afterStep": "stopped", "state": "waitingForMe", "notices": ["cliVersionUntested"], "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

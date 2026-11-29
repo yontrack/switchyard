@@ -1,13 +1,14 @@
 {
   "name": "generic-relaunch",
-  "description": "Generic adapter: prints and exits 0; the harness then starts the card again (a new session, T52).",
-  "rows": ["T01b", "T28b", "T52"],
+  "description": "Generic adapter: prints and exits 0; the harness then restarts the card (session_start on an ended Generic card: a new session, T52b).",
+  "rows": ["T01b", "T52b"],
   "steps": [
-    {"do": "output", "text": "hello\r\n"},
+    {"id": "hello", "do": "output", "text": "hello\r\n"},
     {"do": "exit", "afterMs": 100, "code": 0}
   ],
   "expect": [
-    {"state": "ended"},
-    {"state": "running", "appAction": "resume"}
+    {"state": "ended", "resumable": false, "restartable": true, "appAction": "restart"},
+    {"afterStep": "hello", "state": "running"},
+    {"state": "ended"}
   ]
 }

@@ -1,7 +1,7 @@
 {
   "name": "permission-next-events-denied",
   "description": "After PermissionRequest comes PermissionDenied (auto mode refused). DOCS ONLY payload shape.",
-  "rows": ["T01", "T02", "T11", "T15", "T41"],
+  "rows": ["T41"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -17,7 +17,7 @@
   "expect": [
     {"afterStep": "ask", "state": "needsPermission", "notification": "needsPermission"},
     {"afterStep": "denied", "state": "running", "notices": ["permissionDenied"]},
-    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"afterStep": "stopped", "state": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

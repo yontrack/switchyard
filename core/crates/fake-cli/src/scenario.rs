@@ -42,7 +42,15 @@ pub const NOTIFICATION_KINDS: &[&str] = &[
     "failed",
     "answerPrompt",
 ];
-pub const APP_ACTIONS: &[&str] = &["stop", "quit", "resume", "typeAnswer"];
+pub const APP_ACTIONS: &[&str] = &[
+    "stop",
+    "quit",
+    "resume",
+    "restart",
+    "typeAnswer",
+    "crash",
+    "relaunch",
+];
 pub const TIMERS: &[&str] = &["startupNotice", "degraded", "silence", "toolTimeout"];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -84,6 +92,8 @@ pub struct Expectation {
     /// Absent: no assertion. Present as JSON `null`: assert that no notification fires.
     #[serde(default, deserialize_with = "double_option")]
     pub notification: Option<Option<String>>,
+    pub resumable: Option<bool>,
+    pub restartable: Option<bool>,
     pub within_ms: Option<u64>,
     pub advance_timer: Option<String>,
 }
@@ -138,6 +148,8 @@ pub enum Action {
         event: String,
         fields: Option<Map<String, Value>>,
         fixture: Option<String>,
+        token: Option<TokenKind>,
+        expect_status: Option<u16>,
     },
     StatusLine {
         fields: Option<Map<String, Value>>,
@@ -176,6 +188,14 @@ pub enum Action {
     Hang,
 }
 
+/// Which launch's token a `hook` step presents (fake-cli.md section 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TokenKind {
+    Current,
+    PreviousLaunch,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum OnTimeout {
@@ -205,7 +225,7 @@ const COMMON: &[&str] = &["do", "id", "afterMs", "note"];
 
 fn allowed_keys(action: &str) -> Option<&'static [&'static str]> {
     Some(match action {
-        "hook" => &["event", "fields", "fixture"],
+        "hook" => &["event", "fields", "fixture", "token", "expectStatus"],
         "statusLine" => &["fields", "fixture"],
         "transcript" => &["record", "fixture", "index"],
         "output" => &["text", "base64"],
@@ -258,7 +278,7 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 fn valid_row(r: &str) -> bool {
-    // T01 .. T54 with an optional lowercase letter suffix (T01b, T35b, T51d).
+    // T01 .. T99 with an optional lowercase letter suffix (T01b, T35b, T51e).
     let b = r.as_bytes();
     b.len() >= 3
         && b[0] == b'T'
@@ -393,11 +413,27 @@ impl Scenario {
                 p.push(format!("{at}: step id `{id}` is empty or duplicated"));
             }
             match &s.action {
-                Action::Hook { event, fixture, .. } => {
+                Action::Hook {
+                    event,
+                    fixture,
+                    token,
+                    expect_status,
+                    ..
+                } => {
                     if event.is_empty() {
                         p.push(format!("{at}: hook event is empty"));
                     }
                     check_fixture(&at, fixture.as_deref(), p);
+                    if let Some(st) = expect_status {
+                        if *token != Some(TokenKind::PreviousLaunch) {
+                            p.push(format!(
+                                "{at}: `expectStatus` is only valid with token `previousLaunch`"
+                            ));
+                        }
+                        if !(100..=599).contains(st) {
+                            p.push(format!("{at}: expectStatus {st} is not an HTTP status"));
+                        }
+                    }
                 }
                 Action::StatusLine { fixture, .. } => check_fixture(&at, fixture.as_deref(), p),
                 Action::Transcript {

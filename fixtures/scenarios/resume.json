@@ -1,7 +1,7 @@
 {
   "name": "resume",
-  "description": "Resume launch of an earlier session: SessionStart with source resume and no model, a status line carrying the model, a prompt, Stop. Check --resume, --add-dir, --model, --permission-mode in the recorded argv.",
-  "rows": ["T02", "T17", "T28b", "T52"],
+  "description": "Follows happy-path (its `resume` field names this file). Resume launch of that session: SessionStart with source resume and no model, a status line carrying the model, a prompt, Stop. Check --resume, --add-dir, --model and --permission-mode in the recorded argv.",
+  "rows": ["T52", "T02"],
   "steps": [
     {"id": "started", "do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"id": "status", "do": "statusLine", "afterMs": 60},
@@ -16,7 +16,7 @@
   ],
   "expect": [
     {"afterStep": "prompted", "state": "running"},
-    {"afterStep": "stopped", "state": "waitingForMe", "notification": "waitingForMe"},
-    {"state": "ended"}
+    {"afterStep": "stopped", "state": "waitingForMe", "notification": "waitingForMe", "appAction": "typeAnswer"},
+    {"state": "ended", "resumable": true}
   ]
 }

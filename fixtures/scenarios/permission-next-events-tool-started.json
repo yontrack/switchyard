@@ -1,7 +1,7 @@
 {
   "name": "permission-next-events-tool-started",
   "description": "After PermissionRequest comes a PreToolUse (the next tool): leave Needs permission.",
-  "rows": ["T01", "T02", "T11", "T15", "T38"],
+  "rows": ["T38"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -18,7 +18,7 @@
   "expect": [
     {"afterStep": "ask", "state": "needsPermission", "notification": "needsPermission"},
     {"afterStep": "next", "state": "running"},
-    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"afterStep": "stopped", "state": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

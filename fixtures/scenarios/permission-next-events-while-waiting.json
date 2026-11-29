@@ -1,7 +1,7 @@
 {
   "name": "permission-next-events-while-waiting",
   "description": "PermissionRequest arrives while Waiting for me (a new dialog after Stop).",
-  "rows": ["T01", "T02", "T11", "T15", "T17", "T46"],
+  "rows": ["T46"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -19,7 +19,7 @@
     {"afterStep": "ask", "state": "needsPermission", "notification": "needsPermission"},
     {"afterStep": "stopped", "state": "waitingForMe"},
     {"afterStep": "ask-again", "state": "needsPermission", "notification": "needsPermission"},
-    {"afterStep": "stopped2", "state": "waitingForMe"},
+    {"afterStep": "stopped2", "state": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

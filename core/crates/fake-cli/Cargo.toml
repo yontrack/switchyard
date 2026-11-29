@@ -16,7 +16,7 @@ path = "src/lib.rs"
 name = "switchyard-fake-cli"
 path = "src/main.rs"
 
-# Stand-in for the app's `relay` mode in tests: records what the CLI sends.
+# Stand-in for `switchyard-relay` in tests: same argv contract, records what the CLI sends.
 [[bin]]
 name = "switchyard-fake-relay-stub"
 path = "src/bin/relay_stub.rs"

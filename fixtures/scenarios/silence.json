@@ -1,7 +1,7 @@
 {
   "name": "silence",
   "description": "Prompt, then nothing. The harness advances the silence timer (Stuck), then a main hook arrives (back to Running).",
-  "rows": ["T01", "T02", "T11", "T17", "T24", "T48"],
+  "rows": ["T24", "T48"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -18,7 +18,7 @@
     {"afterStep": "prompted", "state": "running"},
     {"afterStep": "prompted", "state": "stuck", "advanceTimer": "silence", "stuckReason": "silence", "notification": "stuck", "appAction": "typeAnswer"},
     {"afterStep": "back", "state": "running"},
-    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"afterStep": "stopped", "state": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

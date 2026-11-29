@@ -1,7 +1,7 @@
 {
   "name": "idle-backstop",
   "description": "UserPromptSubmit, no Stop (lost), then Notification idle_prompt: the backstop moves to Waiting for me.",
-  "rows": ["T01", "T02", "T20"],
+  "rows": ["T20"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -12,7 +12,7 @@
     {"do": "exit", "afterMs": 50, "code": 0}
   ],
   "expect": [
-    {"afterStep": "idle", "state": "waitingForMe", "notification": "waitingForMe"},
+    {"afterStep": "idle", "state": "waitingForMe", "notification": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

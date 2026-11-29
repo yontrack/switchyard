@@ -1,7 +1,7 @@
 {
   "name": "rate-limit-prompt",
   "description": "DOCS ONLY. As rate-limit, but the user's next prompt (not the auto-resume notice) ends the rate-limit stuck state.",
-  "rows": ["T01", "T02", "T18", "T50"],
+  "rows": ["T18", "T50"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -16,7 +16,7 @@
   "expect": [
     {"afterStep": "limited", "state": "stuck", "stuckReason": "rateLimit", "notification": "stuck"},
     {"afterStep": "prompted2", "state": "running"},
-    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"afterStep": "stopped", "state": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

@@ -1,7 +1,7 @@
 {
   "name": "permission-deny",
   "description": "PermissionRequest, the user presses Esc, the transcript gets the denial pair (toolDenialBeforeRun: true), a status line 160 ms later, and no hook at all.",
-  "rows": ["T01", "T02", "T11", "T15", "T36", "T47"],
+  "rows": ["T36", "T47"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -19,7 +19,7 @@
   "expect": [
     {"afterStep": "ask", "state": "needsPermission", "notification": "needsPermission", "appAction": "typeAnswer"},
     {"afterStep": "denial", "state": "waitingForMe", "notification": "waitingForMe"},
-    {"afterStep": "late-status", "state": "waitingForMe", "notification": null},
+    {"afterStep": "late-status", "state": "waitingForMe", "notification": null, "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

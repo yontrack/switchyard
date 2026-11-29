@@ -1,7 +1,7 @@
 {
   "name": "no-prompt",
   "description": "Launch with an empty draft prompt: SessionStart with no prompt, the session waits for the user, /exit.",
-  "rows": ["T01", "T03", "T28b"],
+  "rows": ["T03"],
   "steps": [
     {"id": "started", "do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},

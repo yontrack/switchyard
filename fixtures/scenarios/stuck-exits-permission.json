@@ -1,7 +1,7 @@
 {
   "name": "stuck-exits-permission",
   "description": "Stuck, then PermissionRequest: Needs permission.",
-  "rows": ["T01", "T02", "T24", "T51b", "T15"],
+  "rows": ["T24", "T51b"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -9,7 +9,7 @@
     {"id": "ask", "do": "hook", "afterMs": 30, "event": "PermissionRequest", "fields": {"tool_name": "Bash"}},
     {"id": "answer", "do": "waitInput", "match": "1", "timeoutMs": 10000},
     {"do": "hook", "afterMs": 20, "event": "PostToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_input": {"command": "ping"}, "tool_response": "ok"}},
-    {"do": "hook", "afterMs": 30, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"id": "stopped", "do": "hook", "afterMs": 30, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
     {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
     {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
     {"do": "costState", "afterMs": 20},
@@ -18,6 +18,7 @@
   "expect": [
     {"afterStep": "prompted", "state": "stuck", "advanceTimer": "silence", "stuckReason": "silence", "notification": "stuck", "appAction": "typeAnswer"},
     {"afterStep": "ask", "state": "needsPermission", "notification": "needsPermission", "appAction": "typeAnswer"},
+    {"afterStep": "stopped", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

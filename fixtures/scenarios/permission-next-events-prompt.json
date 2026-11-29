@@ -1,7 +1,7 @@
 {
   "name": "permission-next-events-prompt",
   "description": "After PermissionRequest the user's next prompt arrives.",
-  "rows": ["T01", "T02", "T11", "T15", "T42", "T10"],
+  "rows": ["T42"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -17,7 +17,7 @@
   "expect": [
     {"afterStep": "ask", "state": "needsPermission", "notification": "needsPermission"},
     {"afterStep": "prompted2", "state": "running"},
-    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"afterStep": "stopped", "state": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

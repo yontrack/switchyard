@@ -1,7 +1,7 @@
 {
   "name": "permission-next-events-stop",
   "description": "After PermissionRequest comes Stop: Waiting for me.",
-  "rows": ["T01", "T02", "T11", "T15", "T39"],
+  "rows": ["T39"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -15,7 +15,7 @@
   ],
   "expect": [
     {"afterStep": "ask", "state": "needsPermission", "notification": "needsPermission"},
-    {"afterStep": "stopped", "state": "waitingForMe", "notification": "waitingForMe"},
+    {"afterStep": "stopped", "state": "waitingForMe", "notification": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

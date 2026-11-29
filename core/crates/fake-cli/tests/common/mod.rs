@@ -1,18 +1,20 @@
 //! Standalone harness for the fake CLI: builds a per-session settings file as the adapter
-//! would (adapter.md section 4) whose hook commands point at the relay stub, launches the
+//! would (adapter.md section 4: hook args are `["hook", "--url", ..., "--token-file", ...]`)
+//! whose hook commands point at the relay stub, launches the
 //! fake with the adapter's argv, answers `waitInput` steps like a user, and returns
 //! everything the fake did. The real `claude` binary is never involved.
 #![allow(dead_code)]
 
 use serde_json::{Value, json};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
-use switchyard_fake_cli::scenario::{Action, Scenario};
+use switchyard_fake_cli::scenario::{Action, Scenario, TokenKind};
 
 pub const FAKE: &str = env!("CARGO_BIN_EXE_switchyard-fake-cli");
 pub const STUB: &str = env!("CARGO_BIN_EXE_switchyard-fake-relay-stub");
@@ -118,11 +120,12 @@ impl TestEnv {
         .unwrap();
     }
 
-    /// Per-launch directory like `<app data>/run/<launch_id>/`, with the token and settings files.
+    /// Per-launch directory like `<app data>/run/<launch_id>/`, with the token file. Every
+    /// launch gets its own token, as in the adapter (a new token per launch).
     pub fn runtime_dir(&self, launch: &str) -> PathBuf {
         let d = self.root.join("run").join(launch);
         std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join("token"), "0123456789abcdef").unwrap();
+        std::fs::write(d.join("token"), format!("tok-{launch}")).unwrap();
         d
     }
 
@@ -132,15 +135,16 @@ impl TestEnv {
         run_dir: &Path,
         hook_timeout: f64,
         extra_hook_args: &[&str],
+        url: Option<&str>,
     ) -> PathBuf {
         let token = run_dir.join("token").to_string_lossy().into_owned();
+        let hook_url = url.unwrap_or("http://127.0.0.1:1/v1/hook/card-test");
         let mut hooks = serde_json::Map::new();
         for ev in REGISTERED {
             let mut args = vec![
-                "relay".to_string(),
-                "hook".into(),
+                "hook".to_string(),
                 "--url".into(),
-                "http://127.0.0.1:1/v1/hook/card-test".into(),
+                hook_url.to_string(),
                 "--token-file".into(),
                 token.clone(),
             ];
@@ -151,7 +155,7 @@ impl TestEnv {
             );
         }
         let status = format!(
-            "\"{STUB}\" relay statusline --url http://127.0.0.1:1/v1/statusline/card-test --token-file \"{token}\" --print FAKESTATUS"
+            "\"{STUB}\" statusline --url http://127.0.0.1:1/v1/statusline/card-test --token-file \"{token}\" --print FAKESTATUS"
         );
         let path = run_dir.join("settings.json");
         std::fs::write(
@@ -231,6 +235,12 @@ pub struct LaunchOpts {
     pub generic_scenario: Option<String>,
     pub hook_timeout: Option<f64>,
     pub extra_hook_args: Vec<String>,
+    /// Hook URL written into the settings file (default: a dead loopback port).
+    pub hook_url: Option<String>,
+    /// Stop a scenario that ends in `hang` with SIGHUP (a crashed app drops the PTY) instead of SIGTERM.
+    pub stop_with_hup: bool,
+    /// A loopback endpoint to use as the hook URL; `run` tells it this launch's token is the current one.
+    pub server: Option<Arc<TokenServer>>,
 }
 
 impl LaunchOpts {
@@ -285,6 +295,9 @@ pub fn build_args(env: &TestEnv, o: &LaunchOpts) -> Vec<String> {
             .iter()
             .map(String::as_str)
             .collect::<Vec<_>>(),
+        o.hook_url
+            .as_deref()
+            .or(o.server.as_ref().map(|s| s.url.as_str())),
     );
     a.extend(["--settings".into(), settings.to_string_lossy().into_owned()]);
     a.extend([
@@ -306,6 +319,109 @@ pub fn build_args(env: &TestEnv, o: &LaunchOpts) -> Vec<String> {
         a.push(p.clone());
     }
     a
+}
+
+/// The token written for the launch whose argv is `args` (read back from its settings file).
+pub fn launch_token(args: &[String]) -> String {
+    let i = args.iter().position(|a| a == "--settings").unwrap();
+    let dir = Path::new(&args[i + 1]).parent().unwrap().to_path_buf();
+    std::fs::read_to_string(dir.join("token")).unwrap()
+}
+
+/// Loopback stand-in for the hook endpoint: answers 200 to the token it was told is current
+/// and 401 to anything else, and records every request.
+pub struct TokenServer {
+    pub url: String,
+    current: Arc<Mutex<String>>,
+    pub seen: Arc<Mutex<Vec<Seen>>>,
+    stop: Arc<AtomicBool>,
+    addr: std::net::SocketAddr,
+}
+
+#[derive(Clone, Debug)]
+pub struct Seen {
+    pub path: String,
+    pub token: String,
+    pub body: Value,
+}
+
+impl TokenServer {
+    pub fn start() -> TokenServer {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let current = Arc::new(Mutex::new(String::new()));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (c, sn, st) = (current.clone(), seen.clone(), stop.clone());
+        thread::spawn(move || {
+            for conn in listener.incoming() {
+                if st.load(Ordering::SeqCst) {
+                    break;
+                }
+                let Ok(conn) = conn else { continue };
+                serve(conn, &c, &sn);
+            }
+        });
+        TokenServer {
+            url: format!("http://{addr}/v1/hook/card-test"),
+            current,
+            seen,
+            stop,
+            addr,
+        }
+    }
+
+    pub fn set_current(&self, token: &str) {
+        *self.current.lock().unwrap() = token.to_string();
+    }
+}
+
+impl Drop for TokenServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let _ = TcpStream::connect(self.addr); // wake the accept loop
+    }
+}
+
+fn serve(conn: TcpStream, current: &Mutex<String>, seen: &Mutex<Vec<Seen>>) {
+    let _ = conn.set_read_timeout(Some(Duration::from_secs(5)));
+    let mut reader = BufReader::new(conn.try_clone().unwrap());
+    let mut request_line = String::new();
+    if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
+        return;
+    }
+    let path = request_line
+        .split_whitespace()
+        .nth(1)
+        .unwrap_or("")
+        .to_string();
+    let (mut token, mut len) = (String::new(), 0usize);
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
+            break;
+        }
+        if let Some((k, v)) = line.split_once(':') {
+            match k.to_ascii_lowercase().as_str() {
+                "x-switchyard-token" => token = v.trim().to_string(),
+                "content-length" => len = v.trim().parse().unwrap_or(0),
+                _ => {}
+            }
+        }
+    }
+    let mut body = vec![0u8; len];
+    let _ = reader.read_exact(&mut body);
+    seen.lock().unwrap().push(Seen {
+        path,
+        token: token.clone(),
+        body: serde_json::from_slice(&body).unwrap_or(Value::Null),
+    });
+    let ok = token == *current.lock().unwrap();
+    let status = if ok { "200 OK" } else { "401 Unauthorized" };
+    let mut conn = conn;
+    let _ = conn.write_all(
+        format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes(),
+    );
 }
 
 /// Everything observed about one launch.
@@ -375,7 +491,9 @@ pub fn logged_before(sc: &Scenario, idx: usize, settings: bool) -> usize {
     sc.steps[..idx]
         .iter()
         .filter(|s| match &s.action {
-            Action::Hook { event, .. } => REGISTERED.contains(&event.as_str()),
+            Action::Hook { event, token, .. } => {
+                REGISTERED.contains(&event.as_str()) && *token != Some(TokenKind::PreviousLaunch)
+            }
             Action::StatusLine { .. } => true,
             _ => false,
         })
@@ -435,6 +553,9 @@ pub fn exit_parts(st: std::process::ExitStatus) -> (Option<i32>, Option<i32>) {
 /// Launch with piped stdio, drive the plan, wait up to `BOUND`.
 pub fn run(env: &TestEnv, scenario: Option<&Scenario>, o: &LaunchOpts) -> Outcome {
     let args = build_args(env, o);
+    if let Some(server) = &o.server {
+        server.set_current(&launch_token(&args));
+    }
     let mut child = env
         .command()
         .args(&args)
@@ -484,6 +605,7 @@ pub fn run(env: &TestEnv, scenario: Option<&Scenario>, o: &LaunchOpts) -> Outcom
     let base = all_events(env, &session_id).len();
     let started = Instant::now();
     let mut stopped = false;
+    let hup = o.stop_with_hup;
     'plan: for d in steps {
         let need = match &d {
             Drive::Type { events, .. } | Drive::Stop { events } => *events,
@@ -509,7 +631,7 @@ pub fn run(env: &TestEnv, scenario: Option<&Scenario>, o: &LaunchOpts) -> Outcom
                 let _ = stdin.flush();
             }
             Drive::Stop { .. } => {
-                stop(&mut child);
+                stop(&mut child, hup);
                 stopped = true;
             }
         }
@@ -554,11 +676,23 @@ pub fn run(env: &TestEnv, scenario: Option<&Scenario>, o: &LaunchOpts) -> Outcom
     }
 }
 
-fn stop(child: &mut Child) {
+fn stop(child: &mut Child, hup: bool) {
     #[cfg(unix)]
-    send_term(child);
+    {
+        if hup {
+            // SAFETY: plain kill(2) on a child we own.
+            unsafe {
+                libc::kill(child.id() as i32, libc::SIGHUP);
+            }
+        } else {
+            send_term(child);
+        }
+    }
     #[cfg(not(unix))]
-    let _ = child.kill();
+    {
+        let _ = hup;
+        let _ = child.kill();
+    }
 }
 
 pub fn load(name: &str) -> Scenario {

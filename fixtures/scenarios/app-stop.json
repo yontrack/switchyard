@@ -1,8 +1,7 @@
 {
   "name": "app-stop",
-  "description": "SessionStart, prompt, hang. The harness calls session_stop; the default SIGTERM handler sends SessionEnd other and exits 143. Needs a POSIX signal.",
-  "rows": ["T01", "T02", "T26", "T27", "T28"],
-  "resume": "resume",
+  "description": "SessionStart, prompt, hang. The harness calls session_stop; the default SIGTERM handler sends SessionEnd other (the card stays Running) and exits 143. Needs a POSIX signal.",
+  "rows": ["T27", "T26", "T28"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -10,6 +9,6 @@
   ],
   "expect": [
     {"afterStep": "prompted", "state": "running", "appAction": "stop"},
-    {"state": "ended"}
+    {"state": "ended", "resumable": true, "restartable": false}
   ]
 }

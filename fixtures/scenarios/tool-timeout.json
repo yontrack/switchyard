@@ -1,15 +1,15 @@
 {
   "name": "tool-timeout",
-  "description": "A tool starts and runs long. The silence timer is stale while a tool is in flight (stays Running); the tool timer makes it Stuck; PostToolUse recovers.",
-  "rows": ["T01", "T02", "T11", "T12", "T17", "T25", "T48", "T54"],
+  "description": "A tool starts and runs long. The harness advances `silence` first: no Silence timer is armed while a tool is in flight, so nothing fires and the card stays Running. Then it advances `toolTimeout`: Stuck. PostToolUse recovers.",
+  "rows": ["T11", "T25", "T48"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
     {"id": "tool", "do": "hook", "afterMs": 30, "event": "PreToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_input": {"command": "ping -c 2 localhost"}}},
     {"id": "working", "do": "spinner", "durationMs": 300},
-    {"id": "g1", "do": "waitInput", "note": "GATE: after `working` the harness advances `silence`; the session must stay running", "match": "\r", "timeoutMs": 10000},
-    {"id": "g2", "do": "waitInput", "note": "GATE: after `g1` the harness advances `toolTimeout`; expects Stuck", "match": "\r", "timeoutMs": 10000},
-    {"id": "done", "do": "hook", "afterMs": 30, "event": "PostToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_input": {"command": "ping"}, "tool_response": "ok"}},
+    {"id": "g1", "do": "waitInput", "note": "GATE: after `tool` the harness advances `silence` (nothing fires), checks Running, then types Enter", "match": "\r", "timeoutMs": 10000},
+    {"id": "g2", "do": "waitInput", "note": "GATE: the harness advances `toolTimeout`, checks Stuck, then types Enter", "match": "\r", "timeoutMs": 10000},
+    {"id": "done", "do": "hook", "afterMs": 20, "event": "PostToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_input": {"command": "ping"}, "tool_response": "ok"}},
     {"id": "stopped", "do": "hook", "afterMs": 30, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
     {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
     {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
@@ -17,10 +17,10 @@
     {"do": "exit", "afterMs": 50, "code": 0}
   ],
   "expect": [
-    {"afterStep": "working", "state": "running", "advanceTimer": "silence", "appAction": "typeAnswer"},
+    {"afterStep": "tool", "state": "running", "advanceTimer": "silence", "notification": null, "appAction": "typeAnswer"},
     {"afterStep": "g1", "state": "stuck", "advanceTimer": "toolTimeout", "stuckReason": "toolTimeout", "notification": "stuck", "appAction": "typeAnswer"},
     {"afterStep": "done", "state": "running"},
-    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"afterStep": "stopped", "state": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

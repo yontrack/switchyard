@@ -1,13 +1,13 @@
 {
   "name": "rejected-calls",
-  "description": "A PostToolBatch holds two validation-rejected calls with no PreToolUse (counted as failures), then one ordinary failure trips the threshold of 3.",
-  "rows": ["T01", "T02", "T13", "T14", "T17"],
+  "description": "Assumes the default failure threshold of 5. One tool fails (PreToolUse, PostToolUseFailure), then a PostToolBatch holds that call plus four validation-rejected calls that never had a PreToolUse (adapter.md: rejectedCalls counts those): 1 + 4 = 5 trips the threshold.",
+  "rows": ["T13", "T14c"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
-    {"id": "rejected", "do": "hook", "afterMs": 30, "event": "PostToolBatch", "fields": {"tool_calls": [{"tool_name": "Bash", "tool_use_id": "toolu_fake_r1", "tool_input": {"command": "sleep 30"}, "tool_response": "<tool_use_error>Blocked: standalone sleep 30.</tool_use_error>"}, {"tool_name": "Bash", "tool_use_id": "toolu_fake_r2", "tool_input": {"command": "sleep 31"}, "tool_response": "<tool_use_error>Blocked: standalone sleep 31.</tool_use_error>"}]}},
-    {"do": "hook", "afterMs": 30, "event": "PreToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_3", "tool_input": {"command": "ping -c 2 localhost"}}},
-    {"id": "third", "do": "hook", "afterMs": 20, "event": "PostToolUseFailure", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_3", "tool_input": {"command": "false"}, "error": "Exit code 1", "is_interrupt": false}},
+    {"do": "hook", "afterMs": 30, "event": "PreToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_input": {"command": "ping -c 2 localhost"}}},
+    {"id": "failed", "do": "hook", "afterMs": 20, "event": "PostToolUseFailure", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_input": {"command": "false"}, "error": "Exit code 1", "is_interrupt": false}},
+    {"id": "batch", "do": "hook", "afterMs": 20, "event": "PostToolBatch", "fields": {"tool_calls": [{"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_input": {"command": "false"}, "tool_response": "Exit code 1"}, {"tool_name": "Bash", "tool_use_id": "toolu_fake_r1", "tool_input": {"command": "sleep 31"}, "tool_response": "<tool_use_error>Blocked: standalone sleep 31.</tool_use_error>"}, {"tool_name": "Bash", "tool_use_id": "toolu_fake_r2", "tool_input": {"command": "sleep 32"}, "tool_response": "<tool_use_error>Blocked: standalone sleep 32.</tool_use_error>"}, {"tool_name": "Bash", "tool_use_id": "toolu_fake_r3", "tool_input": {"command": "sleep 33"}, "tool_response": "<tool_use_error>Blocked: standalone sleep 33.</tool_use_error>"}, {"tool_name": "Bash", "tool_use_id": "toolu_fake_r4", "tool_input": {"command": "sleep 34"}, "tool_response": "<tool_use_error>Blocked: standalone sleep 34.</tool_use_error>"}]}},
     {"id": "stopped", "do": "hook", "afterMs": 30, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
     {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
     {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
@@ -15,9 +15,9 @@
     {"do": "exit", "afterMs": 50, "code": 0}
   ],
   "expect": [
-    {"afterStep": "rejected", "state": "running", "notification": null},
-    {"afterStep": "third", "state": "stuck", "stuckReason": "repeatedToolFailures", "notification": "stuck"},
-    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"afterStep": "failed", "state": "running", "notification": null},
+    {"afterStep": "batch", "state": "stuck", "stuckReason": "repeatedToolFailures", "notification": "stuck"},
+    {"afterStep": "stopped", "state": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

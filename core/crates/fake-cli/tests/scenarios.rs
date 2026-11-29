@@ -6,11 +6,12 @@ mod common;
 
 use common::*;
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::Arc;
 #[cfg_attr(not(unix), allow(unused_imports))]
 use switchyard_fake_cli::scenario::KillSignal;
-use switchyard_fake_cli::scenario::{Action, Scenario};
+use switchyard_fake_cli::scenario::{Action, Scenario, TokenKind};
 
 enum Kind {
     /// Fresh launch selected by `@scenario <name>`.
@@ -20,14 +21,22 @@ enum Kind {
     /// First launch with the named scenario, then a resume launch that picks `<name>` from
     /// the remembered `resume` field of the first.
     ResumeOf(&'static str),
-    /// A resume launch of an unknown session id, forced onto `<name>` by prompt.
-    ResumeUnknown,
+    /// First launch with the named scenario, then a resume launch of the same session forced
+    /// onto `<name>` by the resume prompt `@scenario <name>` (fake-cli.md section 2, item 2).
+    ChainAfter(&'static str),
+    /// First launch with the named scenario, then a second, fresh launch of `<name>` with a
+    /// new `--session-id` (what a restart does).
+    RestartAfter(&'static str),
+    /// Fresh launch whose process is stopped with SIGHUP (a crashed app drops its PTYs).
+    Hup,
+    /// Fresh launch of a copy of the fake whose sidecar says this version.
+    SidecarVersion(&'static str),
 }
 
-fn expected_exit(sc: &Scenario) -> (Option<i32>, Option<i32>) {
+fn expected_exit(sc: &Scenario, hup: bool) -> (Option<i32>, Option<i32>) {
     match sc.steps.last().map(|s| &s.action) {
         Some(Action::Exit { code }) => (Some(*code), None),
-        Some(Action::Hang) => (Some(143), None),
+        Some(Action::Hang) => (Some(if hup { 129 } else { 143 }), None),
         Some(Action::KillSelf { signal }) => {
             #[cfg(unix)]
             {
@@ -50,36 +59,56 @@ fn expected_exit(sc: &Scenario) -> (Option<i32>, Option<i32>) {
 
 fn run_kind(name: &str, kind: &Kind) {
     let sc = load(name);
-    let env = TestEnv::new();
-    let (out, prior_lines, session_id) = match kind {
-        Kind::Fresh => {
-            let o = LaunchOpts::fresh(name);
-            let r = run(&env, Some(&sc), &o);
-            (r, 0, o.session_id)
+    let env = match kind {
+        Kind::SidecarVersion(v) => TestEnv::with(EnvOpts {
+            version: Some(v),
+            ..Default::default()
+        }),
+        _ => TestEnv::new(),
+    };
+    let server = Arc::new(TokenServer::start());
+    let hup = matches!(kind, Kind::Hup);
+    let mut prior_lines = 0;
+    let (out, session_id) = match kind {
+        Kind::Fresh | Kind::Hup | Kind::SidecarVersion(_) => {
+            let mut o = LaunchOpts::fresh(name);
+            o.stop_with_hup = hup;
+            (run(&env, Some(&sc), &o), o.session_id)
         }
         Kind::Generic => {
             let o = LaunchOpts::generic(name);
-            let r = run(&env, Some(&sc), &o);
-            (r, 0, o.session_id)
+            (run(&env, Some(&sc), &o), o.session_id)
         }
-        Kind::ResumeOf(first_name) => {
+        Kind::ResumeOf(first_name) | Kind::ChainAfter(first_name) => {
             let first = load(first_name);
             let o = LaunchOpts::fresh(first_name);
             let r1 = run(&env, Some(&first), &o);
             assert_eq!(
                 r1.code,
-                expected_exit(&first).0,
+                expected_exit(&first, false).0,
                 "first launch: {}",
                 r1.stderr
             );
-            let prior = env.transcript(&o.session_id).len();
-            let r = run(&env, Some(&sc), &LaunchOpts::resume(&o.session_id, None));
-            (r, prior, o.session_id)
+            prior_lines = env.transcript(&o.session_id).len();
+            let mut resume = LaunchOpts::resume(
+                &o.session_id,
+                matches!(kind, Kind::ChainAfter(_)).then_some(name),
+            );
+            resume.server = Some(server.clone());
+            (run(&env, Some(&sc), &resume), o.session_id)
         }
-        Kind::ResumeUnknown => {
-            let o = LaunchOpts::resume(&new_session_id(), Some(name));
-            let r = run(&env, Some(&sc), &o);
-            (r, 0, o.session_id)
+        Kind::RestartAfter(first_name) => {
+            let first = load(first_name);
+            let o = LaunchOpts::fresh(first_name);
+            let r1 = run(&env, Some(&first), &o);
+            assert_eq!(r1.code, expected_exit(&first, false).0, "{}", r1.stderr);
+            assert!(r1.hooks.is_empty(), "the first launch must show no session");
+            let o2 = LaunchOpts::fresh(name);
+            assert_ne!(
+                o2.session_id, o.session_id,
+                "a restart has a new session id"
+            );
+            (run(&env, Some(&sc), &o2), o2.session_id)
         }
     };
     check(
@@ -89,8 +118,47 @@ fn run_kind(name: &str, kind: &Kind) {
         &session_id,
         prior_lines,
         matches!(kind, Kind::Generic),
+        hup,
     );
+    if let Kind::SidecarVersion(v) = kind {
+        let o = env.command().arg("--version").output().unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&o.stdout).trim(),
+            format!("{v} (Claude Code)")
+        );
+    }
+    if name == "stale-hook" {
+        check_stale_hook(&env, &server, &session_id, &out);
+    }
     env.assert_home_untouched();
+}
+
+/// The `previousLaunch` hook step went to the endpoint with the first launch's token, once,
+/// and was not relayed.
+fn check_stale_hook(env: &TestEnv, server: &TokenServer, session_id: &str, out: &Outcome) {
+    let tokens: Vec<String> = env.state_file(session_id)["tokens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(tokens.len(), 2, "one token per launch");
+    assert_ne!(tokens[0], tokens[1]);
+    assert_eq!(
+        tokens[1],
+        launch_token(&out.args),
+        "the last token is this launch's"
+    );
+    let seen = server.seen.lock().unwrap();
+    assert_eq!(
+        seen.len(),
+        1,
+        "exactly the stale POST reaches the endpoint: {seen:?}"
+    );
+    assert_eq!(seen[0].token, tokens[0], "the previous launch's token");
+    assert_eq!(seen[0].path, "/v1/hook/card-test");
+    assert_eq!(seen[0].body["hook_event_name"], "Stop");
+    assert_eq!(seen[0].body["session_id"], session_id);
 }
 
 /// Checks that hold for every scenario, derived from its steps.
@@ -101,8 +169,9 @@ fn check(
     session_id: &str,
     prior_lines: usize,
     generic: bool,
+    hup: bool,
 ) {
-    let (code, signal) = expected_exit(sc);
+    let (code, signal) = expected_exit(sc, hup);
     #[cfg(unix)]
     {
         assert_eq!(out.signal, signal, "{}: signal ({})", sc.name, out.stderr);
@@ -125,7 +194,12 @@ fn check(
     let mut transcript_steps = 0;
     for s in &sc.steps {
         match &s.action {
-            Action::Hook { event, fields, .. } => {
+            Action::Hook {
+                event,
+                fields,
+                token,
+                ..
+            } => {
                 if event == "SessionStart" {
                     started = true;
                     if let Some(id) = fields
@@ -136,7 +210,11 @@ fn check(
                         cur = id.to_string();
                     }
                 }
-                if !generic && REGISTERED.contains(&event.as_str()) {
+                // A `previousLaunch` step is POSTed by the fake itself: no relay runs for it.
+                if !generic
+                    && REGISTERED.contains(&event.as_str())
+                    && *token != Some(TokenKind::PreviousLaunch)
+                {
                     expected.push(event.clone());
                     ids.push(cur.clone());
                 }
@@ -215,6 +293,17 @@ fn check(
         assert_eq!(b["model"]["id"], want_model.as_str());
         assert!(b["cost"]["total_cost_usd"].is_number());
         assert_eq!(b["session_id"], session_id);
+        // fake-cli.md section 3: transcript_path is in every status line payload.
+        assert_eq!(
+            b["transcript_path"],
+            env.tmp
+                .join("switchyard-fake-cli")
+                .join(format!("{session_id}.jsonl"))
+                .to_string_lossy()
+                .as_ref(),
+            "{}: status line transcript_path",
+            sc.name
+        );
     }
     if statuses > 0 {
         assert!(
@@ -263,7 +352,6 @@ scenario_test!(
     "permission-approve-tool-event",
     Kind::Fresh
 );
-scenario_test!(permission_guard, "permission-guard", Kind::Fresh);
 scenario_test!(permission_deny, "permission-deny", Kind::Fresh);
 scenario_test!(
     pne_tool_started,
@@ -315,24 +403,30 @@ scenario_test!(auto_denied, "auto-denied", Kind::Fresh);
 scenario_test!(idle_backstop, "idle-backstop", Kind::Fresh);
 scenario_test!(trust_dialog, "trust-dialog", Kind::Fresh);
 scenario_test!(trust_declined, "trust-declined", Kind::Fresh);
+scenario_test!(
+    restart_after_decline,
+    "restart-after-decline",
+    Kind::RestartAfter("trust-declined")
+);
 scenario_test!(no_hooks, "no-hooks", Kind::Fresh);
+scenario_test!(degraded_statusline, "degraded-statusline", Kind::Fresh);
 scenario_test!(late_session_start, "late-session-start", Kind::Fresh);
 scenario_test!(lost_session_start, "lost-session-start", Kind::Fresh);
-scenario_test!(bad_resume, "bad-resume", Kind::ResumeUnknown);
+scenario_test!(bad_resume, "bad-resume", Kind::ChainAfter("happy-path"));
 scenario_test!(killed, "killed", Kind::Fresh);
 scenario_test!(app_stop, "app-stop", Kind::Fresh);
 scenario_test!(app_quit, "app-quit", Kind::Fresh);
+scenario_test!(app_quit_crash, "app-quit-crash", Kind::Hup);
 scenario_test!(shared_dir, "shared-dir", Kind::Fresh);
 scenario_test!(resume, "resume", Kind::ResumeOf("happy-path"));
 scenario_test!(clear, "clear", Kind::Fresh);
 scenario_test!(cost, "cost", Kind::Fresh);
-scenario_test!(untested_version, "untested-version", Kind::Fresh);
-scenario_test!(stale_hook, "stale-hook", Kind::Fresh);
 scenario_test!(
-    stale_hook_resume,
-    "stale-hook-resume",
-    Kind::ResumeOf("stale-hook")
+    untested_version,
+    "untested-version",
+    Kind::SidecarVersion("2.1.400")
 );
+scenario_test!(stale_hook, "stale-hook", Kind::ChainAfter("happy-path"));
 scenario_test!(generic_shell, "generic-shell", Kind::Generic);
 scenario_test!(generic_relaunch, "generic-relaunch", Kind::Generic);
 
@@ -397,30 +491,140 @@ fn every_scenario_file_is_valid_and_fixtures_exist() {
     }
 }
 
-/// state-machine.md section 5 rows, read from the contract itself.
+/// `typeAnswer` types the bytes of the next unanswered `waitInput` (fake-cli.md section 4),
+/// so a scenario needs exactly one `typeAnswer` expectation per `waitInput` step, or the
+/// harness would leave the fake waiting.
+#[test]
+fn every_wait_input_has_a_type_answer_expectation() {
+    let mut bad = Vec::new();
+    for name in scenario_files() {
+        let sc = load(&name);
+        let waits = sc
+            .steps
+            .iter()
+            .filter(|s| matches!(s.action, Action::WaitInput { .. }))
+            .count();
+        let types = sc
+            .expect
+            .iter()
+            .filter(|e| e.app_action.as_deref() == Some("typeAnswer"))
+            .count();
+        if waits != types {
+            bad.push(format!("{name}: {waits} waitInput, {types} typeAnswer"));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+// ---------------------------------------------------------------------------------------
+// Coverage of the state machine, read from the contracts themselves
+// ---------------------------------------------------------------------------------------
+
+fn contract(file: &str) -> String {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../docs/contracts")
+        .join(file);
+    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+/// Row ids (`T01`, `T35b`) found in a piece of text.
+fn row_ids(text: &str) -> BTreeSet<String> {
+    let b = text.as_bytes();
+    let mut ids = BTreeSet::new();
+    let mut i = 0;
+    while i + 2 < b.len() {
+        let boundary = i == 0 || !b[i - 1].is_ascii_alphanumeric();
+        if boundary && b[i] == b'T' && b[i + 1].is_ascii_digit() && b[i + 2].is_ascii_digit() {
+            let mut end = i + 3;
+            if end < b.len() && b[end].is_ascii_lowercase() {
+                end += 1;
+            }
+            if end == b.len() || !b[end].is_ascii_alphanumeric() {
+                ids.insert(text[i..end].to_string());
+            }
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+    ids
+}
+
+/// state-machine.md section 5 rows (79 at revision 2).
 fn contract_rows() -> BTreeSet<String> {
-    let doc =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/contracts/state-machine.md");
-    let text = std::fs::read_to_string(doc).unwrap();
-    text.lines()
+    contract("state-machine.md")
+        .lines()
         .filter_map(|l| l.strip_prefix("| T"))
         .filter_map(|l| l.split('|').next())
         .map(|id| format!("T{}", id.trim()))
         .collect()
 }
 
-/// Rows that no scenario can exercise end to end, with the reason.
-const UNIT_TEST_ONLY: &[(&str, &str)] = &[
-    (
-        "T53",
-        "events in draft, ended or failed are ignored: no live process can send them",
-    ),
-    (
-        "T34",
-        "needs a transcript_path, which only a hook payload provides, so it cannot occur without hooks",
-    ),
+/// The required-scenarios table of fake-cli.md section 5: scenario name -> rows column.
+fn contract_table() -> BTreeMap<String, BTreeSet<String>> {
+    let doc = contract("fake-cli.md");
+    let section = doc
+        .split("## 5. Required scenarios")
+        .nth(1)
+        .expect("fake-cli.md section 5")
+        .split("**Unit-test only**")
+        .next()
+        .unwrap();
+    let mut table = BTreeMap::new();
+    for line in section.lines().filter(|l| l.starts_with("| `")) {
+        let cells: Vec<&str> = line.split('|').collect();
+        let name = cells[1].trim().trim_start_matches('`');
+        let name = name.split('`').next().unwrap().to_string();
+        let rows = row_ids(cells[cells.len() - 2]);
+        assert!(
+            table.insert(name.clone(), rows).is_none(),
+            "scenario {name} appears twice in the contract table"
+        );
+    }
+    table
+}
+
+/// Rows that the contract lists as unit-test only (fake-cli.md section 5: no reliable
+/// end-to-end trigger, or a timing race; T35b because the 50 ms guard cannot be hit reliably
+/// through real processes, T54 because it needs a stale timer generation).
+const UNIT_TEST_ONLY: &[&str] = &[
+    "T04b", "T06b", "T28d", "T29b", "T32b", "T33b", "T35b", "T44b", "T44c", "T47b", "T48c", "T51e",
+    "T53", "T54", "T55",
 ];
 
+/// T49 is covered by `repeated-failures` for `toolStarted` and `toolFailed`; the contract's
+/// unit-only list names only its `toolBatchFinished` form.
+const PARTLY_UNIT_ONLY: &[&str] = &["T49"];
+
+/// The contract's unit-only list and ours must be the same list.
+#[test]
+fn unit_only_list_matches_the_contract_exactly() {
+    let doc = contract("fake-cli.md");
+    let para = doc
+        .split("**Unit-test only**")
+        .nth(1)
+        .expect("a **Unit-test only** paragraph in fake-cli.md")
+        .lines()
+        .next()
+        .unwrap();
+    let from_contract = row_ids(para);
+    assert!(from_contract.len() >= 15, "could not read {para:?}");
+    let ours: BTreeSet<String> = UNIT_TEST_ONLY
+        .iter()
+        .chain(PARTLY_UNIT_ONLY)
+        .map(|r| r.to_string())
+        .collect();
+    assert_eq!(
+        ours, from_contract,
+        "unit-only list differs from fake-cli.md"
+    );
+}
+
+/// Every row of state-machine.md is claimed by a scenario or listed unit-only.
+///
+/// What this proves and what it does not: it proves that the `rows` claims cover the table.
+/// Nothing verifies a claim until the state machine and the end-to-end harness exist
+/// (Phase 2); until then a claim is the test engineer's statement of intent.
 #[test]
 fn scenarios_cover_every_state_machine_row() {
     let mut covered = BTreeSet::new();
@@ -429,10 +633,10 @@ fn scenarios_cover_every_state_machine_row() {
     }
     let rows = contract_rows();
     assert!(
-        rows.len() >= 55,
+        rows.len() >= 79,
         "could not read the table from state-machine.md: {rows:?}"
     );
-    let unit_only: BTreeSet<String> = UNIT_TEST_ONLY.iter().map(|(r, _)| r.to_string()).collect();
+    let unit_only: BTreeSet<String> = UNIT_TEST_ONLY.iter().map(|r| r.to_string()).collect();
     let missing: Vec<_> = rows
         .difference(&covered)
         .filter(|r| !unit_only.contains(*r))
@@ -448,55 +652,91 @@ fn scenarios_cover_every_state_machine_row() {
         wrongly_listed.is_empty(),
         "rows listed unit-test-only but covered: {wrongly_listed:?}"
     );
+    let ghosts: Vec<_> = unit_only.difference(&rows).collect();
+    assert!(
+        ghosts.is_empty(),
+        "unit-only rows that do not exist: {ghosts:?}"
+    );
 }
 
-/// The contract's required scenario names, each present as a file or as a family of
-/// `<name>-<variant>` files (permission-next-events, stuck-exits).
+/// Each scenario of the contract table exists, as `<name>.json` or as `<name>-<variant>.json`
+/// files, and the rows its files claim are exactly the rows of its table line; no file is
+/// outside the table.
 #[test]
-fn every_required_scenario_exists() {
-    const REQUIRED: &[&str] = &[
-        "happy-path",
-        "no-prompt",
-        "permission-approve",
-        "permission-guard",
-        "permission-deny",
-        "permission-next-events",
-        "interrupt-tool",
-        "subagent-noise",
-        "repeated-failures",
-        "rejected-calls",
-        "silence",
-        "tool-timeout",
-        "stuck-subagent",
-        "stuck-exits",
-        "rate-limit",
-        "turn-error",
-        "auto-denied",
-        "idle-backstop",
-        "trust-dialog",
-        "trust-declined",
-        "no-hooks",
-        "late-session-start",
-        "lost-session-start",
-        "bad-resume",
-        "killed",
-        "app-stop",
-        "app-quit",
-        "resume",
-        "clear",
-        "cost",
-        "untested-version",
-        "shared-dir",
-        "stale-hook",
-        "generic-shell",
-        "generic-relaunch",
-    ];
+fn scenario_files_match_the_contract_table_exactly() {
+    let table = contract_table();
+    assert!(table.len() >= 35, "could not read the table: {table:?}");
     let files = scenario_files();
-    for r in REQUIRED {
-        let family = format!("{r}-");
-        assert!(
-            files.contains(*r) || files.iter().any(|f| f.starts_with(&family)),
-            "required scenario {r} is missing"
+    let owner = |file: &str| -> Option<&String> {
+        table
+            .keys()
+            .filter(|n| file == n.as_str() || file.starts_with(&format!("{n}-")))
+            .max_by_key(|n| n.len())
+    };
+    let mut claimed: BTreeMap<&String, BTreeSet<String>> = BTreeMap::new();
+    let mut orphans = Vec::new();
+    for f in &files {
+        match owner(f) {
+            Some(n) => claimed.entry(n).or_default().extend(load(f).rows),
+            None => orphans.push(f.clone()),
+        }
+    }
+    assert!(
+        orphans.is_empty(),
+        "files outside the contract table: {orphans:?}"
+    );
+    for (name, rows) in &table {
+        let got = claimed
+            .get(name)
+            .unwrap_or_else(|| panic!("required scenario {name} has no file"));
+        assert_eq!(
+            got, rows,
+            "rows claimed for {name} differ from the contract"
         );
     }
+}
+
+/// Variants of one scenario are separate files named `<name>-<variant>`: the families the
+/// contract names must have more than one file, and a base name and a family never collide.
+#[test]
+fn scenario_families_have_their_variants() {
+    let files = scenario_files();
+    for (family, want) in [
+        ("permission-next-events", 8),
+        ("stuck-exits", 4),
+        ("rate-limit", 2),
+        ("app-quit", 2),
+    ] {
+        let n = files
+            .iter()
+            .filter(|f| f.as_str() == family || f.starts_with(&format!("{family}-")))
+            .count();
+        assert!(n >= want, "{family}: {n} files, expected at least {want}");
+    }
+}
+
+/// `bad-resume` and `stale-hook` follow `happy-path`; their chain is only sound if the first
+/// launch ends cleanly and offers session evidence.
+#[test]
+fn chain_starting_points_end_cleanly_with_session_evidence() {
+    let first = load("happy-path");
+    assert!(
+        first
+            .steps
+            .iter()
+            .any(|s| matches!(&s.action, Action::Hook { event, .. } if event == "SessionStart"))
+    );
+    assert!(matches!(
+        first.steps.last().map(|s| &s.action),
+        Some(Action::Exit { code: 0 })
+    ));
+    assert_eq!(first.resume.as_deref(), Some("resume"));
+    let decl = load("trust-declined");
+    assert!(
+        !decl
+            .steps
+            .iter()
+            .any(|s| matches!(s.action, Action::Hook { .. } | Action::StatusLine { .. })),
+        "the declined trust dialog must leave no session evidence"
+    );
 }

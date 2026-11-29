@@ -1,15 +1,15 @@
 # Contract: session state machine
 
-Status: draft for Gate 1. Owner of the code: adapter-engineer (`core/crates/state`). Tested CLI points: 2.1.273 and 2.1.326 (see `README.md`).
+Status: draft for Gate 1, revision 2 (after the first contract review). Owner of the code: adapter-engineer (`core/crates/state`, crate `switchyard-state`). Tested CLI points: 2.1.273 and 2.1.326 (see `README.md`).
 
-One pure, deterministic machine per card session is the only writer of card state. The core feeds it inputs, persists its output and applies its effects. It never reads a clock, a file or a socket.
+One pure, deterministic machine per card session is the only writer of card state. The core feeds it inputs, keeps its output in memory, emits it, persists it and applies its effects. It never reads a clock, a file or a socket.
 
 ## 1. Determinism rules
 
-- The machine is a plain Rust value. `step(input) -> StepOutput` is a total function: every (state, event) pair has a defined result. A pair not listed in section 5 is a no-op with `changed: false`, and the core logs it in the session event log as `ignored`.
-- Time enters only as data: every input carries `at` (epoch milliseconds, chosen by the caller). The machine compares `at` values but never reads a clock. Timer expiry enters only as a `timerFired` event.
-- Timers are requested through effects. Each `startTimer` carries a generation number. A `timerFired` whose generation is not the current one for that timer is stale and ignored (row T54). Cancelling a timer bumps its generation.
-- Same input sequence and same config give the same outputs, byte for byte. Unit tests replay fixtures (`fixtures/spike/**/sequences/*.jsonl` through the adapter, and scenario files from `fake-cli.md`).
+- The machine is a plain Rust value. `step(input) -> StepOutput` is a total function: every (state, mode, event) combination has exactly one result, given by the evaluation order of section 5.1. Rows are looked up in a fixed order; the first matching row wins; if none matches, the default rule D0 applies.
+- Time enters only as data: every input carries `at` (epoch milliseconds, chosen by the caller). The machine compares `at` values but never reads a clock. Timer expiry enters only as a `timerFired` input.
+- Timers are requested through effects. Each timer kind has a slot `{ armed: bool, generation: u64 }`, generation starting at 0. `StartTimer` increments the generation, sets `armed` and carries the new generation. `CancelTimer` increments the generation and clears `armed`. A `timerFired` is **current** only if its slot is armed and its generation equals the slot's; otherwise it is stale (row T54). A current fire clears `armed` before its row applies.
+- Same input sequence and same config give the same outputs, byte for byte (serialised with `serde_json`). Unit tests replay fixtures (section 8).
 
 ## 2. States
 
@@ -26,65 +26,83 @@ Exactly the states of `BUILD_PROMPT.md` section 2. Wire names (camelCase) are us
 | Failed | `failed` | no | Process exited with an error Switchyard did not cause. |
 | Ended | `ended` | no | Session closed normally, or Switchyard stopped it. |
 
-"Live" states: `starting`, `running`, `needsPermission`, `waitingForMe`, `stuck`. "Needs me" states: `needsPermission`, `waitingForMe`, `stuck`, `failed`.
+State groups used in the tables: **live** = `starting`, `running`, `needsPermission`, `waitingForMe`, `stuck`. **inactive** = `draft`, `ended`, `failed`. **Needs me** (views, `commands.md` §3) = `needsPermission`, `waitingForMe`, `stuck`, `failed`.
 
-## 3. Machine context
+Signal modes: **hooks** (state from hook events) and **activity** (state from the terminal activity detector). `needsPermission` and `stuck` occur only in hooks mode. `starting` occurs in activity mode only for adapters without hooks (Generic).
+
+## 3. Machine context and API
 
 ```rust
+pub type EpochMs = i64;
+
 pub struct SessionMachine {
     state: SessionState,
-    mode: SignalMode,                 // Hooks | Activity
-    hooks_expected: bool,             // adapter capability `hooks`
-    initial_prompt: bool,             // launch carried a prompt
-    session_started: bool,            // a sessionStarted was seen in this launch
-    in_flight: BTreeSet<String>,      // main-agent tool_use_ids (or "permission-approved")
-    in_flight_since: Option<EpochMs>,
-    in_flight_tool: Option<String>,   // name of the most recent toolStarted
-    permission_at: Option<EpochMs>,   // `at` of the permissionRequested that entered needsPermission
-    failures: u32,                    // consecutive tool failures in this turn
+    since: EpochMs,                    // `at` of the last state change
+    mode: SignalMode,                  // Hooks | Activity
+    restored: bool,                    // built by restore() in a live state, see T29b
+    hooks_expected: bool,              // from `launched`
+    initial_prompt: bool,              // from `launched`
+    session_started: bool,             // a sessionStarted was applied in this launch
+    in_flight: Vec<InFlight>,          // main-agent tools, in start order
+    in_flight_since: Option<EpochMs>,  // when in_flight last became non-empty, or the approval time (T35)
+    tool_progress_at: Option<EpochMs>, // last tool progress, base of the ToolTimeout timer
+    permission_at: Option<EpochMs>,    // `at` of the request that entered or renewed needsPermission
+    permission_subagent: bool,         // `subagent` flag of that request
+    failures: u32,                     // consecutive tool failures in this turn
     stuck: Option<StuckReason>,
     stop_requested: Option<StopRequester>,
     session_end_reason: Option<String>,
-    last_hook_at: Option<EpochMs>,
-    running_since: Option<EpochMs>,   // for the activity-mode notification rule
-    timers: [u64; 4],                 // current generation per TimerKind
-    notices: Vec<CardNotice>,         // machine-owned kinds only, see §7
+    last_signal_at: Option<EpochMs>,   // last CLI signal (rule B1)
+    running_since: Option<EpochMs>,    // activity mode: when running was entered
+    terminal_busy: bool,               // last level reported by the activity detector (rule B2)
+    timers: [TimerSlot; 4],            // indexed by TimerKind
+    notices: Vec<CardNotice>,          // machine-owned kinds only, see §7
     exit: Option<ExitSummary>,
     config: MachineConfig,
 }
+pub struct InFlight { pub tool_use_id: Option<String>, pub tool_name: String }
+pub struct TimerSlot { pub armed: bool, pub generation: u64 }
 
 pub struct MachineConfig {
-    pub silence_ms: u64,              // settings.stuckSilenceMinutes, default 300_000
-    pub tool_timeout_ms: u64,         // settings.toolTimeoutMinutes, default 900_000
-    pub failure_threshold: u32,       // settings.toolFailureThreshold, default 3
-    pub startup_notice_ms: u64,       // settings.startupNoticeSeconds, default 10_000
-    pub degraded_after_ms: u64,       // settings.degradedAfterSeconds, default 60_000
+    pub silence_ms: u64,               // settings.stuckSilenceMinutes, default 300_000
+    pub tool_timeout_ms: u64,          // settings.toolTimeoutMinutes, default 900_000
+    pub failure_threshold: u32,        // settings.toolFailureThreshold, default 5
+    pub startup_notice_ms: u64,        // settings.startupNoticeSeconds, default 10_000
+    pub degraded_after_ms: u64,        // settings.degradedAfterSeconds, default 60_000
 }
 ```
 
-Constants (not settings): `STATUS_LINE_GUARD_MS = 50`, `ACTIVITY_NOTIFY_MIN_RUN_MS = 30_000`.
-
-API:
+Constants (not settings): `STATUS_LINE_GUARD_MS = 50`, `ACTIVITY_NOTIFY_MIN_RUN_MS = 30_000`. The placeholder in-flight entry inserted by T35 has `tool_use_id: Some("permission-approved")`.
 
 ```rust
 impl SessionMachine {
-    pub fn new(initial: SessionState, config: MachineConfig) -> Self; // initial ∈ {Draft, Ended, Failed}
-    pub fn set_config(&mut self, config: MachineConfig);              // affects timers started afterwards
+    /// A new card: state draft, mode Hooks, every other field empty.
+    pub fn new_draft(since: EpochMs, config: MachineConfig) -> Self;
+    /// Rebuild from the persisted status after an app start. Accepts every state.
+    /// inactive: behaves exactly like a machine that reached this status.
+    /// live: sets `restored = true`; the core must feed `processLost` (T29) next.
+    /// Context not in SessionStatus (in_flight, timers, failures, notices) starts empty.
+    pub fn restore(status: &SessionStatus, config: MachineConfig) -> Self;
+    pub fn set_config(&mut self, config: MachineConfig);  // affects timers started afterwards
     pub fn step(&mut self, input: MachineInput) -> StepOutput;
-    pub fn status(&self) -> SessionStatus;                            // wire type, see commands.md
+    pub fn status(&self) -> SessionStatus;                // wire type, commands.md §3
+    pub fn notices(&self) -> Vec<CardNotice>;             // machine-owned notices, §7
 }
 pub struct MachineInput { pub at: EpochMs, pub event: MachineEvent }
 pub struct StepOutput {
-    pub changed: bool,                // status() differs from before the step
+    pub changed: bool,              // status() differs from before the step, ignoring `lastSignalAt`
+    pub signal_changed: bool,       // `lastSignalAt` changed
     pub previous: SessionState,
     pub status: SessionStatus,
     pub notices_changed: bool,
-    pub effects: Vec<Effect>,
-    pub disposition: Disposition,     // Applied | Ignored | Stale
+    pub effects: Vec<Effect>,       // timer effects in TimerKind order, then at most one Notify
+    pub disposition: Disposition,
+    pub row: Option<&'static str>,  // id of the row that decided the state, e.g. "T17"; None under D0
 }
+pub enum Disposition { Applied, Ignored, Stale }
 pub enum Effect {
     StartTimer { timer: TimerKind, generation: u64, after_ms: u64 },
-    CancelTimer { timer: TimerKind },
+    CancelTimer { timer: TimerKind, generation: u64 },
     Notify { kind: NotificationKind },
 }
 pub enum TimerKind { StartupNotice, Degraded, Silence, ToolTimeout }
@@ -92,11 +110,13 @@ pub enum StopRequester { User, AppQuit }
 pub enum SignalMode { Hooks, Activity }
 ```
 
-`SessionState`, `StuckReason`, `SessionStatus`, `ExitSummary`, `NotificationKind`, `StopRequester`, `SignalMode` and `CardNotice` are defined in `commands.md` section 3 (the wire types). Their Rust shapes live in this crate (`switchyard-state`) and are re-exported by `switchyard-model`.
+Serde wire forms (used in fixtures, `session_events.detail_json` and `commands.md` types): every enum of plain values is `#[serde(rename_all = "camelCase")]`, so `TimerKind` is `"startupNotice" | "degraded" | "silence" | "toolTimeout"`, `StopRequester` is `"user" | "appQuit"`, `SignalMode` is `"hooks" | "activity"`, `Disposition` is `"applied" | "ignored" | "stale"`. `MachineInput` serialises as `{ "at": …, "event": { "type": …, …fields } }`.
+
+**Type ownership.** This crate (`switchyard-state`) defines the Rust types `EpochMs`, `SessionState`, `SignalMode`, `StopRequester`, `StuckReason`, `ExitSummary`, `SessionStatus`, `CardNotice`, `NotificationKind`, `TimerKind`, `MachineEvent`, `MachineEventType` and everything in this section. Their TypeScript shapes are in `commands.md` §3 and `events.md` §3. `switchyard-model` re-exports them and never redefines them (`README.md` §2).
 
 ## 4. Input alphabet
 
-`MachineEvent` is `#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]`, so it can be recorded in fixtures and the event log. "Source" says who produces it. Every hook-derived event carries `subagent: bool` (true when the hook payload has a non-empty `agent_id`).
+`MachineEvent` is `#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]`. "Source" says who produces it. Every hook-derived event that names a field `subagent` carries `subagent: bool`, true when the hook payload has a non-empty `agent_id`. **Main** means `subagent == false`; an event without a `subagent` field counts as main.
 
 | # | Event | Fields | Source |
 | --- | --- | --- | --- |
@@ -108,8 +128,8 @@ pub enum SignalMode { Hooks, Activity }
 | E6 | `toolFailed` | `toolUseId: string?`, `isInterrupt: bool`, `subagent` | adapter: `PostToolUseFailure` |
 | E7 | `toolBatchFinished` | `rejectedCalls: u32`, `subagent` | adapter: `PostToolBatch` |
 | E8 | `permissionRequested` | `toolName: string`, `subagent` | adapter: `PermissionRequest` |
-| E9 | `permissionDenied` | `toolName: string`, `reason: string?`, `subagent` | adapter: `PermissionDenied` (auto mode) |
-| E10 | `turnStopped` | `subagent` (always false for `Stop`) | adapter: `Stop` |
+| E9 | `permissionDenied` | `toolName: string`, `toolUseId: string?`, `reason: string?`, `subagent` | adapter: `PermissionDenied` (auto mode) |
+| E10 | `turnStopped` | | adapter: `Stop` (main agent only) |
 | E11 | `turnFailed` | `error: string` (`rate_limit`, `server_error`, …) | adapter: `StopFailure` |
 | E12 | `idlePrompt` | | adapter: `Notification` `idle_prompt` |
 | E13 | `quotaAutoResumed` | | adapter: `Notification` `quota_auto_resume_fired` |
@@ -120,146 +140,222 @@ pub enum SignalMode { Hooks, Activity }
 | E18 | `transcriptInterrupted` | `hasInterruptedMessageId: bool` | adapter: transcript marker `[Request interrupted by user…` |
 | E19 | `terminalBusy` | | adapter activity detector (`adapter.md` §7) |
 | E20 | `terminalQuiet` | | adapter activity detector |
-| E21 | `stopRequested` | `by: "user" \| "appQuit"` | core, before it signals the process |
+| E21 | `stopRequested` | `by: StopRequester` | core, before it signals the process |
 | E22 | `processExited` | `code: i32?`, `signal: i32?` | core (platform exit classification) |
-| E23 | `processLost` | | core at startup: DB says live, no process exists |
+| E23 | `processLost` | | core at start-up, after `restore` of a live state |
 | E24 | `timerFired` | `timer: TimerKind`, `generation: u64` | core timer service |
+| E25 | `transcriptActivity` | | adapter: at least one new complete transcript line was read (any record type); at most one per `poll`, and at most one per 1000 ms |
 
-"Hook event" below means E2 to E15. "Main" means `subagent == false`.
+Event groups used in the tables:
 
-Ignored at the source (never registered, `adapter.md` §4): `SubagentStart`, `SubagentStop`, `InstructionsLoaded`, `MessageDisplay`, `PreCompact`, `PostCompact`, `PostModelSwitch`, `CwdChanged`. If one still arrives it maps to E15.
+- **HOOK** = E2 to E15.
+- **TOOL** = `toolStarted`, `toolSucceeded`, `toolFailed`, `toolBatchFinished`.
+- **TRANSCRIPT** = `transcriptRejected`, `transcriptInterrupted`.
+- **SIGNAL** (a signal from the CLI for this session) = HOOK, `statusLine`, TRANSCRIPT, `transcriptActivity`. Terminal output is not a signal.
+- `*` = every event; `*−{x}` = every event except x.
 
-## 5. Transition table
+Not registered (`adapter.md` §4), so never received in production: `SubagentStart`, `SubagentStop`, `InstructionsLoaded`, `MessageDisplay`, `PreCompact`, `PostCompact`, `PostModelSwitch`, `CwdChanged`. If one still arrives it maps to E15.
 
-Abbreviations: **S+** = start or restart the Silence timer (`silence_ms`); **S−** = cancel Silence; **T+** / **T−** = same for ToolTimeout (`tool_timeout_ms`); **A−** = cancel StartupNotice and Degraded; **N(k)** = `Notify { kind: k }`; **clear** = empty `in_flight`, `failures = 0`, `stuck = None`. "Running→" means "set state to running, then apply the running row for the same event".
+## 5. Transitions
 
-Evidence column: **O** = observed, with the fixture; **D** = docs only; **X** = design choice with no external signal to observe (timers, app actions). Fixture paths are relative to `fixtures/spike/`.
+### 5.1 Evaluation order
 
-### Draft, Ended, Failed
+`step` does exactly this, in order:
 
-| # | State | Event | Guard | New state | Effects and context | Evidence |
-| --- | --- | --- | --- | --- | --- | --- |
-| T01 | draft | `launched` | `hooksExpected` | starting | mode=Hooks; StartupNotice+ (`startup_notice_ms`); Degraded+ (`degraded_after_ms`) | O: every `sequences/*.jsonl` (spawn) |
-| T01b | draft | `launched` | `!hooksExpected` | starting | mode=Activity; no timers | X (Generic adapter) |
-| T52 | ended, failed | `launched` | `resume` or agent without resume (Generic relaunch) | starting | as T01/T01b; reset context except `config` | O: `sequences/resume.jsonl`, `2.1.326/sequences/resume-adddir.jsonl` |
-| T53 | draft, ended, failed | anything else | | unchanged | ignored (late hooks after exit land here) | X |
+1. **Bookkeeping**, only when the state is live and the machine is not `restored`:
+   - **B1.** If the event is in SIGNAL: `last_signal_at = at`.
+   - **B2.** `terminalBusy` sets `terminal_busy = true`; `terminalQuiet` sets it false.
+   - **B3.** A current `timerFired` clears its slot's `armed` flag.
+2. **Rows.** Scan the tables of section 5.3 in document order: the global table (5.3.1), then the state tables 5.3.2 to 5.3.7, each top to bottom, keeping only rows whose States and Mode columns contain the current state and mode (a row may sit in one state's table and name other states, like T32). The first row whose Event and Guard match is applied. A row marked **running→** sets the state to `running` (same mode) and then scans the state tables again (not the global table) for the same input with state `running`; the state is decided by that second row. Bookkeeping is not repeated.
+3. **D0, the default:** if no row matched, nothing changes beyond bookkeeping; disposition `Ignored`.
+4. **Timer rule TM** (after the row), for each kind in TimerKind order:
+   - **StartupNotice, Degraded:** started only by rows T01 and T52. If armed and the state is no longer `starting` or the mode is no longer hooks: `CancelTimer`.
+   - **Silence** must be armed iff state = `running`, mode = hooks and `in_flight` is empty. If it must be armed and (it was not armed, or the input is in SIGNAL): `StartTimer` with `silence_ms`. If it must not be armed and it is: `CancelTimer`.
+   - **ToolTimeout** must be armed iff state = `running`, mode = hooks and `in_flight` is non-empty. If it must be armed and (it was not armed, or `tool_progress_at` changed in this step): `StartTimer` with `tool_timeout_ms`. If it must not be armed and it is: `CancelTimer`.
+5. **Notification rule N** (section 6): at most one `Notify`, appended after the timer effects.
+6. **Disposition:** `Stale` for T54; `Ignored` for D0, T29b, T33b, T53 and T55; `Applied` otherwise.
 
-### Starting
+So the "every signal restarts Silence" rule is B1 plus TM, never a row; the rows never mention Silence or ToolTimeout. Pure timestamp updates do not set `changed` (they set `signal_changed`), so they do not flood the UI: the core emits them at most once per 15 s per card (`events.md` §3).
 
-| # | Event | Guard | New state | Effects and context | Evidence |
-| --- | --- | --- | --- | --- | --- |
-| T02 | `sessionStarted` | `initialPrompt` | running | A−; S+; session_started; mode=Hooks; remove notices `answerPromptInTerminal`, `degradedMode` | O: `2.1.326/sequences/main.jsonl` (SessionStart 611 ms, UserPromptSubmit 818 ms) |
-| T03 | `sessionStarted` | `!initialPrompt` | waitingForMe | as T02 but S−; **no** notification | O: `sequences/resize.jsonl`, `sequences/failed-sigterm.jsonl` (SessionStart, no prompt) |
-| T04 | E3, E4, E8 (main) | no `sessionStarted` yet | running→ | as T02, then the running row for the event | X (lost `SessionStart` relay) |
-| T05 | `timerFired StartupNotice` | current gen | starting | add notice `answerPromptInTerminal`; N(answerPrompt) | O: `sequences/trust.jsonl` (no hook until exit; trust dialog) |
-| T06 | `timerFired Degraded` | current gen | starting | mode=Activity; add notice `degradedMode` | O: `sequences/failed-endpoint-down.jsonl` (no hook received) |
-| T07 | `terminalBusy` | mode=Activity | running | running_since=at | X (Generic, degraded) |
-| T08 | `sessionEnded` | | starting | session_end_reason=reason | O: `sequences/failed-bad-resume.jsonl` |
-| T09 | `processExited` | | see T28 | | O: `sequences/trust.jsonl` (0 → ended), `sequences/failed-bad-resume.jsonl` (1 → failed) |
+### 5.2 Notation
 
-### Running (Hooks mode)
+**clear** = `in_flight` emptied, `in_flight_since = None`, `tool_progress_at = None`, `failures = 0`, `stuck = None`. **N(k)** = the row requests `Notify { kind: k }` (subject to rule N). **+notice**/**−notice** = add or remove a machine notice (§7). **rmStart** = remove notices `answerPromptInTerminal` and `degradedMode`. **remove id** = remove the `in_flight` entry with that `toolUseId`; if the id is absent from the event or not found, remove the placeholder entry if present, else the oldest entry; nothing if empty. When a removal leaves `in_flight` non-empty, set `tool_progress_at = at`; when it empties it, set `in_flight_since = None` and `tool_progress_at = None`.
 
-| # | Event | Guard | New state | Effects and context | Evidence |
-| --- | --- | --- | --- | --- | --- |
-| T10 | `promptSubmitted` | main | running | failures=0; S+ unless in flight | O: `2.1.326/hooks/main/02-UserPromptSubmit.json` |
-| T11 | `toolStarted` | main | running | add id to in_flight; in_flight_tool=name; if it was empty: in_flight_since=at, S−, T+ | O: `2.1.326/hooks/main/03-PreToolUse-Bash.json` |
-| T12 | `toolSucceeded` | main | running | remove id; failures=0; if empty: T−, S+, in_flight_since=None; else T+ | O: `2.1.326/hooks/main/12-PostToolUse-Read.json` |
-| T13 | `toolFailed` | main, `!isInterrupt` | running, or stuck if failures ≥ threshold | remove id; failures+=1; timers as T12. If failures ≥ `failure_threshold`: stuck=`repeatedToolFailures{count}`, S−, T−, N(stuck) | O (one failure): `2.1.326/hooks/main/04-PostToolUseFailure-Bash.json`. Threshold: X |
-| T13b | `toolFailed` | main, `isInterrupt` | running | remove id; failures unchanged; timers as T12 | D (`is_interrupt` field, hooks docs) |
-| T14 | `toolBatchFinished` | main | running, or stuck as T13 | clear in_flight (keep failures); failures+=rejectedCalls; threshold check as T13; T−; S+ | O: `2.1.326/hooks/main/05-PostToolBatch.json`; rejected call: `hooks/resume/02-PostToolBatch.json` |
-| T15 | `permissionRequested` | main | needsPermission | permission_at=at; S−; T−; N(needsPermission) | O: `2.1.326/hooks/interrupt/04-PermissionRequest-Bash.json`, `hooks/main/03-PermissionRequest-Bash.json` |
-| T16 | `permissionDenied` | main | running | add notice `permissionDenied{toolName, reason, at}`; S+ | D (hooks docs: "When auto mode denies a tool call") |
-| T17 | `turnStopped` | main | waitingForMe | clear; S−; T−; N(waitingForMe) | O: `2.1.326/hooks/main/07-Stop.json` |
-| T18 | `turnFailed` | `error == "rate_limit"` | stuck | stuck=`rateLimit`; clear in_flight; S−; T−; N(stuck) | D (hooks docs, `StopFailure`) |
-| T19 | `turnFailed` | other error | waitingForMe | clear; add notice `turnError{error}`; S−; T−; N(waitingForMe) | D |
-| T20 | `idlePrompt` | | waitingForMe | as T17 (backstop for a lost `Stop`) | O event: `2.1.326/hooks/main/09-Notification-idle_prompt.json` (60 s after Stop). Transition: X |
-| T21 | `transcriptInterrupted`, `transcriptRejected` | | waitingForMe | clear; S−; T−; N(waitingForMe) | O: `2.1.326/transcript/interrupt-and-deny-records.json` (interrupt pair), `2.1.326/sequences/interrupt.jsonl` (no hook after Esc) |
-| T22 | `statusLine` | | running | none | O: `2.1.326/statusline/main.json` |
-| T23 | any hook event | subagent, or E15 | running | last_hook_at=at; S+ unless in flight | O: `2.1.326/hooks/main/08-SubagentStop.json` (subagent), `hooks/main/04-Notification-permission_prompt.json` |
-| T24 | `timerFired Silence` | current gen | stuck | stuck=`silence{since: last_hook_at}`; N(stuck) | X (timer; D5) |
-| T25 | `timerFired ToolTimeout` | current gen | stuck | stuck=`toolTimeout{toolName, since: in_flight_since}`; N(stuck) | X (timer; D5) |
-| T26 | `sessionEnded` | | running | session_end_reason=reason | O: `sequences/failed-sighup.jsonl` |
-| T32 | `sessionStarted` | `source ∈ {clear, compact, resume, fork}` | waitingForMe if `clear`, else unchanged | S− if waitingForMe | D (`/clear` and in-session `/resume` untested) |
+Evidence column: **O** = observed, with the fixture (paths relative to `fixtures/spike/`); **D** = docs only; **U** = assumption to check in the Phase 3 manual run; **X** = design choice with no external signal to observe (timers, app actions).
 
-Every hook event (E2 to E15) also sets `last_hook_at = at` and, in Running without a tool in flight, restarts the Silence timer (S+), in addition to its row. That is the "hook silence" rule of D5.
+### 5.3 Tables
 
-### Running and Waiting for me (Activity mode)
+#### 5.3.1 Global rows (looked up first)
 
-Activity mode applies to the Generic adapter always, and to Claude Code after T06 until a `sessionStarted` arrives (which returns to Hooks mode, row T33). In Activity mode there is no Silence or ToolTimeout timer and no Stuck.
+| # | States | Mode | Event | Guard | New state | Effects and context | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T29 | live | any | `processLost` | — | ended | clear; rmStart; `session_end_reason = "appExited"` unless set; exit = `{code: null, signal: null, stopRequestedBy: stop_requested, sessionEndReason, at}`; `restored = false` | X |
+| T29b | live | any | `*−{processLost}` | `restored` | unchanged | none (the core feeds `processLost` first) | X |
+| T54 | any | any | `timerFired` | not current (§1) | unchanged | none | X |
+| T53 | inactive | any | `*−{launched}` | — | unchanged | none (late hooks after exit land here) | X |
+| T55 | live | any | `launched` | — | unchanged | none (the core never launches a live card; logged as a bug) | X |
+| T27 | live | any | `stopRequested` | — | unchanged | `stop_requested = by` | X (app action) |
+| T28 | live | any | `processExited` | `stop_requested` set | ended | clear; rmStart; exit from the fields | O: `sequences/failed-sigterm.jsonl` (143) and `sequences/failed-sighup.jsonl` (129) as app-initiated stops |
+| T28a | live | any | `processExited` | no stop; `signal` set | failed | clear; rmStart; exit; N(failed) | O: `sequences/failed-sigkill.jsonl` (signal 9) |
+| T28b | live | any | `processExited` | no stop; no signal; `code == 0` | ended | clear; rmStart; exit | O: `2.1.326/sequences/main.jsonl` |
+| T28c | live | any | `processExited` | no stop; no signal; `code != 0` | failed | clear; rmStart; exit; N(failed) | O: `sequences/failed-bad-resume.jsonl` (1), `sequences/failed-sigterm.jsonl` (143, no app request) |
+| T28d | live | any | `processExited` | no stop; no signal; no code | failed | clear; rmStart; exit; N(failed) | X (platform could not classify) |
+| T08 | starting | any | `sessionEnded` | — | unchanged | `session_end_reason = reason` | O: `sequences/failed-bad-resume.jsonl` |
+| T26 | running, needsPermission, waitingForMe, stuck | any | `sessionEnded` | — | unchanged | `session_end_reason = reason` | O: `sequences/failed-sighup.jsonl` (running), `2.1.326/sequences/main.jsonl` (waitingForMe, `prompt_input_exit`) |
+| T33 | starting, running, waitingForMe | activity | `HOOK−{sessionEnded}` | `hooks_expected` | see effects | mode = hooks; −`degradedMode`. Then for `sessionStarted`: state = running if `initial_prompt` else waitingForMe; `session_started = true`; rmStart; no N. For any other event: scan the state tables again (not the global table) for the same input, with the current state and mode hooks | X (late `SessionStart` after a trust dialog) |
+| T33b | starting, running, waitingForMe | activity | `HOOK−{sessionEnded}` | `!hooks_expected` | unchanged | none (no token is registered for such a launch) | X |
 
-| # | State | Event | New state | Effects | Evidence |
-| --- | --- | --- | --- | --- | --- |
-| T30 | running | `terminalQuiet` | waitingForMe | N(waitingForMe) only if `at - running_since ≥ ACTIVITY_NOTIFY_MIN_RUN_MS` | X |
-| T31 | waitingForMe | `terminalBusy` | running | running_since=at | X |
-| T33 | any live | `sessionStarted` | Starting: as T02/T03. Others: unchanged | mode=Hooks; A−; remove `degradedMode` | X (late `SessionStart` after a trust dialog) |
-| T34 | any live | E17, E18 | waitingForMe | as T21 | O (transcript fixtures) |
+`exit` is `ExitSummary { code, signal, stopRequestedBy: stop_requested, sessionEndReason: session_end_reason, at }`. `SessionEnd` alone never ends the card (T08, T26): a failed resume fires `SessionEnd` and then exits 1.
 
-In Activity mode, hook events other than `sessionStarted` follow the Hooks-mode rows (they can only arrive if hooks partly work).
+#### 5.3.2 Draft, Ended, Failed
 
-### Needs permission
+| # | States | Mode | Event | Guard | New state | Effects and context | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T01 | draft | any | `launched` | `hooksExpected` | starting | mode = hooks; `hooks_expected`, `initial_prompt` from the event; StartTimer StartupNotice (`startup_notice_ms`) and Degraded (`degraded_after_ms`) | O: every `sequences/*.jsonl` is a launch with hooks |
+| T01b | draft | any | `launched` | `!hooksExpected` | starting | mode = activity; no timer | X (Generic adapter) |
+| T52 | ended, failed | any | `launched` | `hooksExpected` | starting | reset every field except `config` and the timer generations; remove every machine notice; then as T01 | O: `sequences/resume.jsonl`, `2.1.326/sequences/resume-adddir.jsonl` |
+| T52b | ended, failed | any | `launched` | `!hooksExpected` | starting | reset as T52; then as T01b | X (Generic relaunch) |
 
-D4: the state ends on the first of the next tool, stop or permission event, the transcript denial record, or a status line payload received after the request.
+The machine does not decide whether a launch is allowed (resume, restart, relaunch). The core checks that before it spawns (`commands.md` §4.7) and feeds `launched` only after a successful spawn.
 
-| # | Event | Guard | New state | Effects and context | Evidence |
-| --- | --- | --- | --- | --- | --- |
-| T35 | `statusLine` | `at - permission_at ≥ STATUS_LINE_GUARD_MS` | running (tool in flight) | if in_flight empty: insert `"permission-approved"`, in_flight_since=at; T+ | O: `2.1.326/statusline/interrupt.json` (payload 102 ms after approve) with `2.1.326/sequences/interrupt.jsonl` |
-| T35b | `statusLine` | guard fails | needsPermission | none | X |
-| T36 | E17, E18 | | waitingForMe | clear; N(waitingForMe) | O: `2.1.326/transcript/interrupt-and-deny-records.json` (denial pair, `toolDenialBeforeRun: true`), `2.1.326/sequences/deny.jsonl` |
-| T37 | `toolSucceeded`, `toolFailed`, `toolBatchFinished` | main | running→ | then T12/T13/T14 | O: `sequences/main.jsonl` (PermissionRequest 2646 ms → PostToolUseFailure 8901 ms) |
-| T38 | `toolStarted` | main | running→ | then T11 | X (D4 "next tool") |
-| T39 | `turnStopped` | main | waitingForMe | as T17 | X (D4) |
-| T40 | `permissionRequested` | main | needsPermission | permission_at=at; N(needsPermission) (a new request) | X (D4) |
-| T41 | `permissionDenied` | main | running | as T16 | D |
-| T42 | `promptSubmitted` | main | running→ | then T10 | X |
-| T43 | `turnFailed` | | as T18/T19 | | D |
-| T44 | `otherHook`, subagent events, `idlePrompt` | | needsPermission | last_hook_at only | O: `2.1.326/hooks/interrupt/05-Notification-permission_prompt.json` |
+#### 5.3.3 Starting
 
-### Waiting for me
+| # | States | Mode | Event | Guard | New state | Effects and context | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T02 | starting | hooks | `sessionStarted` | `initial_prompt` | running | `session_started = true`; rmStart | O: `2.1.326/sequences/main.jsonl` (SessionStart 611 ms, UserPromptSubmit 818 ms) |
+| T03 | starting | hooks | `sessionStarted` | `!initial_prompt` | waitingForMe | as T02; no N | O: `sequences/resize.jsonl`, `sequences/failed-sigterm.jsonl` (SessionStart, no prompt) |
+| T04 | starting | hooks | `promptSubmitted`, TOOL, `permissionDenied`, `turnStopped`, `turnFailed`, `idlePrompt` | main | running→ | rmStart; then the Running row | X (lost `SessionStart` relay) |
+| T04b | starting | hooks | `permissionRequested` | — | running→ | rmStart; then T15 | X |
+| T05 | starting | hooks | `timerFired` | `timer == startupNotice` | starting | +`answerPromptInTerminal`; N(answerPrompt) | O: `sequences/trust.jsonl` (no hook until exit; trust dialog) |
+| T06 | starting | hooks | `timerFired` | `timer == degraded`, `!terminal_busy` | waitingForMe | mode = activity; +`degradedMode`; no N | O: `sequences/failed-endpoint-down.jsonl` (no hook received) |
+| T06b | starting | hooks | `timerFired` | `timer == degraded`, `terminal_busy` | running | mode = activity; +`degradedMode`; `running_since = at` | X |
+| T07 | starting | activity | `terminalBusy` | — | running | `running_since = at` | X (Generic) |
 
-| # | Event | Guard | New state | Effects | Evidence |
-| --- | --- | --- | --- | --- | --- |
-| T45 | `promptSubmitted` | main | running | failures=0; S+ | O: `2.1.326/hooks/main/10-UserPromptSubmit.json` |
-| T46 | `permissionRequested` | main | needsPermission | as T15 | X |
-| T47 | `turnStopped`, `idlePrompt`, `statusLine`, tool events, `otherHook`, E17, E18 | | waitingForMe | none (a turn starts only with `promptSubmitted`) | O: `2.1.326/hooks/main/09-Notification-idle_prompt.json`, `hooks/main/16-SubagentStop.json` |
+T06 and T06b take the activity detector's current level (`terminal_busy`, rule B2), which the machine tracks in every mode, so a CLI that is already busy or already idle when degraded mode starts is not left in Starting.
 
-### Stuck
+#### 5.3.4 Running
 
-| # | Stuck reason | Event | New state | Effects | Evidence |
-| --- | --- | --- | --- | --- | --- |
-| T48 | `silence`, `toolTimeout` | any main hook event except E14 | running→ | stuck=None, then the running row | X |
-| T48b | `silence`, `toolTimeout` | subagent hook event | running | stuck=None; S+ unless in flight | X |
-| T49 | `repeatedToolFailures` | `toolStarted`, `toolFailed`, `toolBatchFinished` | stuck | update in_flight and count; no notification | X |
-| T49b | `repeatedToolFailures` | `toolSucceeded`, `promptSubmitted` | running→ | stuck=None, failures=0, then the running row | X |
-| T50 | `rateLimit` | `promptSubmitted`, `quotaAutoResumed` | running | stuck=None; S+ | D (`quota_auto_resume_fired`, hooks docs) |
-| T51 | any | `turnStopped`, `idlePrompt` | waitingForMe | as T17 | X |
-| T51b | any | `permissionRequested` | needsPermission | as T15 | X |
-| T51c | any | E17, E18 | waitingForMe | as T21 | O (transcript fixtures) |
-| T51d | any | `timerFired` | stuck | ignored | X |
+| # | States | Mode | Event | Guard | New state | Effects and context | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T10 | running | hooks | `promptSubmitted` | main | running | `failures = 0`; −`permissionDenied`, −`turnError` | O: `2.1.326/hooks/main/02-UserPromptSubmit.json` |
+| T11 | running | hooks | `toolStarted` | main | running | push `{toolUseId, toolName}`; if `in_flight` was empty: `in_flight_since = at`; `tool_progress_at = at` | O: `2.1.326/hooks/main/03-PreToolUse-Bash.json` |
+| T12 | running | hooks | `toolSucceeded` | main | running | remove id; `failures = 0` | O: `2.1.326/hooks/main/12-PostToolUse-Read.json` |
+| T13 | running | hooks | `toolFailed` | main, `!isInterrupt`, `failures + 1 < failure_threshold` | running | remove id; `failures += 1` | O: `2.1.326/hooks/main/04-PostToolUseFailure-Bash.json` |
+| T13c | running | hooks | `toolFailed` | main, `!isInterrupt`, `failures + 1 ≥ failure_threshold` | stuck | remove id; `failures += 1`; `stuck = repeatedToolFailures{count: failures}`; N(stuck) | X (threshold) |
+| T13b | running | hooks | `toolFailed` | main, `isInterrupt` | running | remove id; `failures` unchanged | D (`is_interrupt` field, hooks docs) |
+| T14 | running | hooks | `toolBatchFinished` | main, `failures + rejectedCalls < failure_threshold` | running | empty `in_flight` (`in_flight_since`, `tool_progress_at` = None); `failures += rejectedCalls` | O: `2.1.326/hooks/main/05-PostToolBatch.json`; rejected call: `hooks/resume/02-PostToolBatch.json` |
+| T14c | running | hooks | `toolBatchFinished` | main, `failures + rejectedCalls ≥ failure_threshold` | stuck | as T14; `stuck = repeatedToolFailures{count: failures}`; N(stuck) | X (threshold) |
+| T15 | running | hooks | `permissionRequested` | — | needsPermission | `permission_at = at`; `permission_subagent = subagent`; N(needsPermission) | O: `2.1.326/hooks/interrupt/04-PermissionRequest-Bash.json`, `hooks/main/03-PermissionRequest-Bash.json`. Subagent requests: U (decision: they count) |
+| T16 | running | hooks | `permissionDenied` | main | running | remove id (the denied call never runs); +`permissionDenied{toolName, reason, at}` | D (hooks docs: "When auto mode denies a tool call"; input has `tool_use_id`, `reason`) |
+| T17 | running | hooks | `turnStopped` | — | waitingForMe | clear; N(waitingForMe) | O: `2.1.326/hooks/main/07-Stop.json` |
+| T18 | running | hooks | `turnFailed` | `error == "rate_limit"` | stuck | clear; `stuck = rateLimit`; N(stuck) | D (hooks docs, `StopFailure`) |
+| T19 | running | hooks | `turnFailed` | `error != "rate_limit"` | waitingForMe | clear; +`turnError{error, at}`; N(waitingForMe) | D |
+| T20 | running | hooks | `idlePrompt` | — | waitingForMe | clear; N(waitingForMe) (backstop for a lost `Stop`) | O event: `2.1.326/hooks/main/09-Notification-idle_prompt.json` (60 s after Stop). Transition: X |
+| T21 | running | hooks | TRANSCRIPT | — | waitingForMe | clear; N(waitingForMe) | O: `2.1.326/transcript/interrupt-and-deny-records.json` (interrupt pair), `2.1.326/sequences/interrupt.jsonl` (no hook after Esc) |
+| T22 | running | hooks | `statusLine`, `transcriptActivity`, `quotaAutoResumed` | — | running | none (B1 and TM restart Silence) | O: `2.1.326/statusline/main.json` |
+| T23 | running | hooks | `promptSubmitted`, TOOL, `permissionDenied` | subagent | running | if `in_flight` non-empty: `tool_progress_at = at` (subagent work inside an in-flight tool is progress) | O: `2.1.326/hooks/main/08-SubagentStop.json` carries `agent_id` (that event itself is not registered) |
+| T23b | running | hooks | `otherHook` | — | running | none | O: `hooks/main/04-Notification-permission_prompt.json` |
+| T32 | running, waitingForMe, stuck | hooks | `sessionStarted` | `source == "clear"` | waitingForMe | clear; −`permissionDenied`, −`turnError`; no N | D (`/clear` untested) |
+| T32b | running, waitingForMe | hooks | `sessionStarted` | `source != "clear"` | unchanged | none (`compact`, in-session `resume`, `fork`) | D |
+| T24 | running | hooks | `timerFired` | `timer == silence` | stuck | `stuck = silence{since: last_signal_at}`; N(stuck) | X (timer; D5 amended) |
+| T25 | running | hooks | `timerFired` | `timer == toolTimeout` | stuck | `stuck = toolTimeout{toolName: newest in_flight entry, since: in_flight_since}`; N(stuck) | X (timer; D5) |
+| T30 | running | activity | `terminalQuiet` | — | waitingForMe | N(waitingForMe) only if `at - running_since ≥ ACTIVITY_NOTIFY_MIN_RUN_MS` | X |
+| T34 | running | activity | TRANSCRIPT | — | waitingForMe | N(waitingForMe) | O records (`2.1.326/transcript/interrupt-and-deny-records.json`); path from the status line in degraded mode: U |
 
-### Any live state
+T32 and T32b are listed here and apply to every state named in their States column; for a stuck card T32 is found before the Stuck table.
 
-| # | Event | Guard | New state | Effects | Evidence |
-| --- | --- | --- | --- | --- | --- |
-| T27 | `stopRequested` | | unchanged | stop_requested=by | X (app action) |
-| T28 | `processExited` | `stop_requested` set | ended | cancel all timers; clear | O: `sequences/failed-sigterm.jsonl` (143) and `sequences/failed-sighup.jsonl` (129) as app-initiated stops |
-| T28a | `processExited` | no stop, `signal` set | failed | cancel all; N(failed) | O: `sequences/failed-sigkill.jsonl` (signal 9) |
-| T28b | `processExited` | no stop, `code == 0` | ended | cancel all | O: `2.1.326/sequences/main.jsonl` |
-| T28c | `processExited` | no stop, `code != 0` | failed | cancel all; N(failed) | O: `sequences/failed-bad-resume.jsonl` (1), `sequences/failed-sigterm.jsonl` (143, no app request) |
-| T29 | `processLost` | | ended | cancel all; session_end_reason=`appExited` | X |
-| T54 | `timerFired` | stale generation | unchanged | `Disposition::Stale` | X |
+#### 5.3.5 Needs permission (hooks mode only)
 
-`SessionEnd` alone never ends the card (row T08, T26): a failed resume fires `SessionEnd` and then exits 1.
+D4 as amended: the state ends on the first of the next tool, stop or permission event, the transcript denial record, or a status line payload received at least `STATUS_LINE_GUARD_MS` after the request.
+
+| # | States | Mode | Event | Guard | New state | Effects and context | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T35 | needsPermission | hooks | `statusLine` | `at - permission_at ≥ STATUS_LINE_GUARD_MS` | running | if `in_flight` empty: push the placeholder with `toolName` of the request; `in_flight_since = at`; `tool_progress_at = at` | O: `2.1.326/statusline/interrupt.json` (payload 102 ms after approve) with `2.1.326/sequences/interrupt.jsonl` |
+| T35b | needsPermission | hooks | `statusLine` | `at - permission_at < STATUS_LINE_GUARD_MS` | needsPermission | none | X |
+| T36 | needsPermission | hooks | TRANSCRIPT | — | waitingForMe | clear; N(waitingForMe) | O: `2.1.326/transcript/interrupt-and-deny-records.json` (denial pair, `toolDenialBeforeRun: true`), `2.1.326/sequences/deny.jsonl` |
+| T37 | needsPermission | hooks | `toolSucceeded`, `toolFailed`, `toolBatchFinished` | `subagent == permission_subagent` | running→ | then T12, T13, T13b, T13c, T14, T14c or T23 | O: `sequences/main.jsonl` (PermissionRequest 2646 ms, PostToolUseFailure 8901 ms) |
+| T38 | needsPermission | hooks | `toolStarted` | `subagent == permission_subagent` | running→ | then T11 or T23 | X (D4 "next tool") |
+| T39 | needsPermission | hooks | `turnStopped` | — | waitingForMe | clear; N(waitingForMe) | X (D4) |
+| T40 | needsPermission | hooks | `permissionRequested` | — | needsPermission | `permission_at = at`; `permission_subagent = subagent`; N(needsPermission) (a new request) | X (D4) |
+| T41 | needsPermission | hooks | `permissionDenied` | main | running→ | then T16 | D |
+| T42 | needsPermission | hooks | `promptSubmitted` | main | running→ | then T10 | X |
+| T43 | needsPermission | hooks | `turnFailed` | — | running→ | then T18 or T19 | D |
+| T44 | needsPermission | hooks | `otherHook`, `idlePrompt`, `quotaAutoResumed`, `sessionStarted`, `transcriptActivity` | — | needsPermission | none | O: `2.1.326/hooks/interrupt/05-Notification-permission_prompt.json` |
+| T44b | needsPermission | hooks | TOOL | `subagent != permission_subagent` | needsPermission | none (a background agent's tools do not answer this dialog) | X |
+| T44c | needsPermission | hooks | `promptSubmitted`, `permissionDenied` | subagent | needsPermission | none | X |
+
+#### 5.3.6 Waiting for me
+
+| # | States | Mode | Event | Guard | New state | Effects and context | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T45 | waitingForMe | hooks | `promptSubmitted` | main | running | `failures = 0`; −`permissionDenied`, −`turnError` | O: `2.1.326/hooks/main/10-UserPromptSubmit.json` |
+| T46 | waitingForMe | hooks | `permissionRequested` | — | needsPermission | as T15 | X |
+| T47 | waitingForMe | hooks | `turnStopped`, `idlePrompt`, `statusLine`, TOOL, `permissionDenied`, `turnFailed`, `quotaAutoResumed`, `otherHook`, TRANSCRIPT, `transcriptActivity` | — | waitingForMe | none: a turn starts only with a main `promptSubmitted` | O: `2.1.326/hooks/main/09-Notification-idle_prompt.json`, `2.1.326/hooks/main/16-SubagentStop.json` (background work after `Stop`) |
+| T47b | waitingForMe | hooks | `promptSubmitted` | subagent | waitingForMe | none | X |
+| T31 | waitingForMe | activity | `terminalBusy` | — | running | `running_since = at` | X |
+
+#### 5.3.7 Stuck (hooks mode only)
+
+| # | States | Mode | Event | Guard | New state | Effects and context | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T51 | stuck | hooks | `turnStopped`, `idlePrompt` | — | waitingForMe | clear; N(waitingForMe) | X |
+| T51b | stuck | hooks | `permissionRequested` | — | needsPermission | `stuck = None`; as T15 | X |
+| T51c | stuck | hooks | TRANSCRIPT | — | waitingForMe | clear; N(waitingForMe) | O (transcript fixtures) |
+| T51e | stuck | hooks | `turnFailed` | — | running→ | `stuck = None`; then T18 or T19 | D |
+| T49 | stuck | hooks | `toolStarted`, `toolFailed`, `toolBatchFinished` | main, reason `repeatedToolFailures` | stuck | the `in_flight` and `failures` updates of T11, T13/T13b or T14; `stuck.count = failures`; no N | X |
+| T49b | stuck | hooks | `toolSucceeded`, `promptSubmitted` | main, reason `repeatedToolFailures` | running→ | `stuck = None`; `failures = 0`; then T12 or T10 | X |
+| T50 | stuck | hooks | `promptSubmitted`, `quotaAutoResumed`, TOOL | main, reason `rateLimit` | running→ | `stuck = None`; then the Running row | D (`quota_auto_resume_fired`, hooks docs) |
+| T48 | stuck | hooks | `promptSubmitted`, TOOL, `permissionDenied`, `sessionStarted`, `quotaAutoResumed` | main, reason `silence` or `toolTimeout` | running→ | `stuck = None`; then the Running row | X |
+| T48b | stuck | hooks | `promptSubmitted`, TOOL, `permissionDenied`, `otherHook` | subagent (for `otherHook`: —), reason `silence` or `toolTimeout` | running | `stuck = None`; then as T23 | X |
+| T48c | stuck | hooks | `statusLine`, `transcriptActivity` | reason `silence` | running | `stuck = None` | X (D-g: any CLI signal ends silence) |
+
+Anything else in Stuck falls to D0 and stays Stuck: for example a status line while stuck on `toolTimeout`, or a subagent hook while stuck on `rateLimit`. No timer is armed in Stuck (rule TM), so a second Silence or ToolTimeout cannot fire there.
 
 ## 6. Notification rule
 
-`Notify` is emitted only on these rows: T05 (`answerPrompt`), T13 and T18/T24/T25 (`stuck`), T15/T40/T46/T51b (`needsPermission`), T17/T19/T20/T21/T36/T39/T51/T51c and T30 with its guard (`waitingForMe`), T28a/T28c (`failed`). Never on T03 (the user just started the card). The core then applies the per-kind switch from settings (`commands.md` §3, `Settings.notifications`). A transition into a state the card is already in does not notify, except T40 (a new permission request).
+`Notify` is requested only by these rows: T05 (`answerPrompt`); T13c, T14c, T18, T24, T25 (`stuck`); T15, T40, T46, T51b, and T04b through T15 (`needsPermission`); T17, T19, T20, T21, T30 with its guard, T34, T36, T39, T51, T51c (`waitingForMe`); T28a, T28c, T28d (`failed`). A **running→** row notifies according to the second row. The request is dropped when the new state equals the state before the step (for example T51e with `rate_limit` while already stuck), except on T40, a new permission request. Never on T03, T06, T06b or T33 (the user just started the card, or nothing new needs them). The core then applies the per-kind switch from `Settings.notifications` (`commands.md` §3).
 
-## 7. Derived status
+## 7. Derived status and notices
 
-`status()` returns `SessionStatus` (`commands.md` §3): `state`, `since` (`at` of the last state change), `toolInFlight` (`{toolName, since}` when in_flight is non-empty), `stuckReason`, `mode` (`hooks`/`activity`), `lastHookAt`, `stopRequestedBy`, `exit` (set on T28/T29 from the `processExited` fields, `stop_requested`, `session_end_reason` and `at`). `since` changes only when `state` changes.
+`status()` returns `SessionStatus` (`commands.md` §3): `state`; `since`; `toolInFlight` (`{toolName, since: in_flight_since}` of the newest entry when `in_flight` is non-empty); `stuckReason`; `mode`; `lastSignalAt` (= `last_signal_at`); `stopRequestedBy`; `exit` (set by T28 to T29). `since` changes only when `state` changes.
 
-`notices() -> Vec<CardNotice>` returns the machine-owned notices: `answerPromptInTerminal`, `degradedMode`, `permissionDenied` (the latest only; removed on the next `promptSubmitted`), `turnError` (removed on the next `promptSubmitted`). `answerPromptInTerminal` and `degradedMode` are removed on `sessionStarted` and on process exit. `StepOutput` carries `notices_changed: bool`. The core merges these with its own notices (`commands.md` §3, `CardNotice`) into `CardSummary.notices`.
+`notices()` returns the machine-owned notices in this order of kinds: `answerPromptInTerminal` (added by T05), `degradedMode` (T06, T06b), `permissionDenied` (T16; only the latest is kept), `turnError` (T19). Removal: `answerPromptInTerminal` and `degradedMode` by rmStart (T02, T03, T04, T04b, T28 to T29, T33) and `degradedMode` also by T33; `permissionDenied` and `turnError` by T10, T45, T32 and the `launched` reset (T52, T52b). `StepOutput.notices_changed` is true when the list changed. The core merges these with its own notices (`commands.md` §3, `CardNotice`) into `CardSummary.notices`. Machine notices are not persisted: after `restore` they are empty.
 
 ## 8. Required unit tests
 
-The test engineer builds one test per row (T01 to T54) from synthetic inputs, plus a replay test per fixture sequence that asserts the final state and the notifications raised. Replay inputs: the `body` of each `hook` record through the Claude Code adapter's parser (`adapter.md` §5), then `processExited` from the `process_exit` record. Sequences have no stop record, so `failed-sigterm` and `failed-sighup` are replayed twice: without `stopRequested` (expect failed) and with it inserted before exit (expect ended).
+Owner: test-engineer (in `core/crates/state/tests/`), plus the adapter-engineer's own `#[cfg(test)]` tests.
+
+1. **One test per row**, T01 to T55 with every suffix, from synthetic inputs, asserting the new state, the context fields the row names, the effects in order and the disposition.
+2. **Totality:** for every state, both modes, `restored` true and false, and one representative value of every event, `step` returns without panicking and the result matches the evaluation order of §5.1.
+3. **Determinism:** a property test feeds the same random input sequence to two machines and compares the serialised outputs.
+4. **Fixture replay**, one test per sequence file, built as follows.
+
+**Replay recipe.** The recordings are incomplete (`docs/spike-report.md` §3, "Fixture limits"), so the test synthesises what is missing and asserts only what the recording can prove: the final state and the ordered list of `Notify` kinds.
+
+1. Build the launch: a `LaunchRequest` (`adapter.md` §2) whose `cli_session_id` is the `body.session_id` of the first hook record (any UUID if there is none), and the adapter's `AgentSession` for it.
+2. Feed `launched{resume, initialPrompt, hooksExpected: true}` at `at = 0`, with the values of the table below.
+3. Build one timeline from the sequence's `hook` records (at `t_ms_since_spawn`) and, when the file `statusline/<name>.json` of the same version folder exists, its payloads (at their `t_ms_since_spawn`). On equal times, hook records first.
+4. Drop hook records whose `hook_event_name` is not registered in production (`InstructionsLoaded`, `MessageDisplay`, `SubagentStop`), as the relay would never deliver them.
+5. Transcript records carry no spawn-relative time. Insert the pair named in the table at the stated synthetic time, one line per `transcript` input, through a temporary transcript file the adapter tails (or by calling its line parser directly).
+6. Pass each hook body to `on_hook(body, at)` and each status line body to `on_status_line(body, at)`, and feed every `Machine` output to `step` in order. Feed no `timerFired` unless the table says so (timer generations come from the `StartTimer` effects).
+7. Feed `processExited{code: exit_code, signal}` from the `process_exit` record at `at` = last timeline time + 1. Where the table says "with stop", feed `stopRequested{by: user}` at that time − 1 first.
+
+| Sequence | `resume` | `initialPrompt` | Transcript pair | Final state | Notifications in order |
+| --- | --- | --- | --- | --- | --- |
+| `sequences/main` | false | true | none | ended | needsPermission, waitingForMe, waitingForMe |
+| `sequences/resume` | true | true | none | ended | waitingForMe |
+| `sequences/interrupt` | true | true | `transcript/interrupt-and-deny-records.json` items 2 and 3, at last status line time + 1 | ended | needsPermission, waitingForMe |
+| `sequences/deny` | true | true | same file, items 4 and 5, at the time of the first status line payload after `PermissionRequest`, − 1 | ended | needsPermission, waitingForMe |
+| `sequences/resize` | false | false | none | ended | none |
+| `sequences/failed-sigterm`, `failed-sighup` | false | false | none | failed; with stop: ended | failed; with stop: none |
+| `sequences/failed-sigkill` | false | false | none | failed | failed |
+| `sequences/failed-bad-resume` | true | true | none | failed | failed |
+| `sequences/trust`, `failed-endpoint-down` | false | true | none | ended | none. Variant: feed the StartupNotice fire at 10 000 and exit at 10 001: ended, answerPrompt |
+| `2.1.326/sequences/main` | false | true | none | ended | waitingForMe, waitingForMe |
+| `2.1.326/sequences/interrupt` | true | true | `2.1.326/transcript/interrupt-and-deny-records.json` items 0 and 1, at last status line time + 1 | ended | needsPermission, waitingForMe |
+| `2.1.326/sequences/deny` | true | true | same file, items 2 and 3, at the time of the first status line payload after `PermissionRequest`, − 1 | ended | needsPermission, waitingForMe |
+| `2.1.326/sequences/resume-adddir` | true | true | none | ended | waitingForMe |
+
+Items are zero-based. A pair is the `tool_result` record then the marker record. If the replay produces a different final state or notification list, the contract or the adapter is wrong: report it, do not edit the expectation.
+
+5. **Event-log replay:** a test replays a launch's `session_events` rows (schema.md §5) into a fresh machine and checks the result equals the persisted `status_json`, when the settings did not change during the launch.

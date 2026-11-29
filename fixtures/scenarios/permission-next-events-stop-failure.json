@@ -1,7 +1,7 @@
 {
   "name": "permission-next-events-stop-failure",
   "description": "After PermissionRequest comes StopFailure server_error. DOCS ONLY payload shape.",
-  "rows": ["T01", "T02", "T11", "T15", "T43", "T19"],
+  "rows": ["T43"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -15,7 +15,7 @@
   ],
   "expect": [
     {"afterStep": "ask", "state": "needsPermission", "notification": "needsPermission"},
-    {"afterStep": "failed-turn", "state": "waitingForMe", "notification": "waitingForMe", "notices": ["turnError"]},
+    {"afterStep": "failed-turn", "state": "waitingForMe", "notification": "waitingForMe", "notices": ["turnError"], "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

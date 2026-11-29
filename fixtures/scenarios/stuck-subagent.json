@@ -1,7 +1,7 @@
 {
   "name": "stuck-subagent",
   "description": "Stuck on silence, then a hook with agent_id arrives: back to Running.",
-  "rows": ["T01", "T02", "T17", "T24", "T48b"],
+  "rows": ["T48b"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -17,7 +17,7 @@
   "expect": [
     {"afterStep": "prompted", "state": "stuck", "advanceTimer": "silence", "stuckReason": "silence", "notification": "stuck", "appAction": "typeAnswer"},
     {"afterStep": "sub", "state": "running"},
-    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"afterStep": "stopped", "state": "waitingForMe", "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }

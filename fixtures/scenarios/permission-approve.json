@@ -1,7 +1,7 @@
 {
   "name": "permission-approve",
   "description": "Prompt, a Bash call needs permission, the user approves, the tool runs, the turn stops. A status line after the approval leaves Needs permission (T35).",
-  "rows": ["T01", "T02", "T11", "T12", "T14", "T15", "T17", "T28b", "T35"],
+  "rows": ["T15", "T35"],
   "steps": [
     {"do": "output", "text": "\u001b[c"},
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
@@ -24,7 +24,7 @@
   "expect": [
     {"afterStep": "ask", "state": "needsPermission", "notification": "needsPermission", "appAction": "typeAnswer"},
     {"afterStep": "approved", "state": "running"},
-    {"afterStep": "stopped", "state": "waitingForMe", "notification": "waitingForMe"},
-    {"state": "ended"}
+    {"afterStep": "stopped", "state": "waitingForMe", "notification": "waitingForMe", "appAction": "typeAnswer"},
+    {"state": "ended", "resumable": true, "restartable": false}
   ]
 }

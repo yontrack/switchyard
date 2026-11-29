@@ -1,12 +1,12 @@
 # Contract: core-to-UI event protocol
 
-Status: draft for Gate 1. Owner of the code: core-engineer (`core/src/events/`). Consumer: ui-engineer. Types and wire conventions: `commands.md` §1 and §3.
+Status: draft for Gate 1, revision 2. Owner of the code: core-engineer (`core/crates/app` produces `CoreEvent` values through `EventSink`, `commands.md` §5; `core/src/events/` is the Tauri `EventSink`). Consumer: ui-engineer. Types and wire conventions: `commands.md` §1 and §3.
 
 ## 1. Two transports
 
 | Transport | Used for | Why |
 | --- | --- | --- |
-| Tauri events (`AppHandle::emit`, JS `listen` from `@tauri-apps/api/event`) | Everything except terminal bytes: small, occasional, JSON | The Tauri docs say the event system "is not designed for low latency or high throughput"; it suits these. |
+| Tauri events (`AppHandle::emit` in the Tauri `EventSink`, JS `listen` from `@tauri-apps/api/event`) | Everything except terminal bytes: small, occasional, JSON | The Tauri docs say the event system "is not designed for low latency or high throughput"; it suits these. |
 | Tauri `Channel<TerminalFrame>` passed to `terminal_attach` | Terminal output for one attached view | The Tauri docs say channels "are designed to be fast and deliver ordered data". |
 
 Event names are prefixed `sy:`. Every event is emitted to all webviews (`emit`). There is one window in version 1.
@@ -17,14 +17,15 @@ Event names are prefixed `sy:`. Every event is emitted to all webviews (`emit`).
 - `app_snapshot` and `board_get` return the `seq` of the last event emitted before their read. Start-up protocol for the UI: (1) register all listeners, (2) call `app_snapshot`, (3) drop any event with `seq ≤ snapshot.seq`, (4) apply the rest in order. The same applies to `board_get` for its board.
 - Per card, the core guarantees this order: `sy:card-status` for a transition, then the `sy:card-notices` it changed, then the `sy:notification` it raised. `sy:session-exited` follows the final `sy:card-status` (`ended` or `failed`) of that launch.
 - `sy:data-changed` is emitted after the database commit it describes.
-- For a card, the UI keeps the highest `seq` it applied and ignores older `sy:card-status` and `sy:card-notices` payloads.
-- The core emits `sy:card-status` within 1 s of the signal that caused it (requirement: badge within one second). The machine step and the emit are synchronous in the session task; only persistence may lag, and it never reorders events.
+- **Live status and its sequence.** The session task holds the card's live record: the last `SessionStatus`, the merged notices and `liveSeq`. For each step that changes them it takes one lock, assigns the next `seq`, updates the record (`liveSeq = seq`), hands the event to the emitter, and releases the lock. Every read of a card DTO (`card_get`, `board_get`, `cards_search`, `view_cards`, `card_move` and the other commands returning a card) copies `status`, `notices` and `liveSeq` from that record under the same lock. Filters on `states` and `endedWithinMs` use it too. A read therefore returns either the state before an event together with the older `liveSeq`, or the state after it together with its `seq`. Persistence follows in the same task and may lag; it is used only at the next start-up.
+- **UI rule.** Per card, the UI keeps the status, notices and the highest `seq` it has (`liveSeq` from a read, or `seq` from a `sy:card-status`/`sy:card-notices` event). It applies an incoming event only if its `seq` is higher, and an incoming card DTO's status and notices only if its `liveSeq` is greater than or equal to the one it has. Other DTO fields are always taken from the latest read.
+- The core emits `sy:card-status` within 1 s of the signal that caused it (requirement: badge within one second). The machine step and the emit are synchronous in the session task.
 
 ## 3. Events
 
 ### `sy:card-status`
 
-A state machine step changed `SessionStatus` (`changed: true`). Not emitted for ignored or stale inputs.
+Emitted when a machine step returns `changed: true` (`state-machine.md` §3: any status field other than `lastSignalAt` changed). Not emitted for ignored or stale inputs. **Signal refresh:** a step that only changed `lastSignalAt` (`signal_changed` without `changed`) emits nothing at once; the core emits one `sy:card-status` carrying the current status, with `previousState` equal to `status.state` and the `cause` of the latest such step, at most once per 15 s per card, and only while a step has changed `lastSignalAt` since the last emitted status. The UI shows "silent for N min" only after 60 s, so its error stays below 15 s.
 
 ```ts
 interface CardStatusEvent {
@@ -38,8 +39,11 @@ interface CardStatusEvent {
 type MachineEventType = 'launched' | 'sessionStarted' | 'promptSubmitted' | 'toolStarted' | 'toolSucceeded' | 'toolFailed'
   | 'toolBatchFinished' | 'permissionRequested' | 'permissionDenied' | 'turnStopped' | 'turnFailed' | 'idlePrompt'
   | 'quotaAutoResumed' | 'sessionEnded' | 'otherHook' | 'statusLine' | 'transcriptRejected' | 'transcriptInterrupted'
-  | 'terminalBusy' | 'terminalQuiet' | 'stopRequested' | 'processExited' | 'processLost' | 'timerFired';
+  | 'terminalBusy' | 'terminalQuiet' | 'stopRequested' | 'processExited' | 'processLost' | 'timerFired'
+  | 'transcriptActivity';
 ```
+
+`cause.source` by event: hook events (E2 to E15) `hook`; `statusLine` `statusLine`; `transcriptRejected`, `transcriptInterrupted`, `transcriptActivity` `transcript`; `terminalBusy`, `terminalQuiet` `terminal`; `processExited`, `processLost` `process`; `timerFired` `timer`; `launched`, `stopRequested` `app`.
 
 ### `sy:card-notices`
 
@@ -74,7 +78,7 @@ interface SessionExitedEvent {
 
 ### `sy:notification`
 
-The machine emitted `Notify` and the setting for that kind is on. The core shows the desktop notification itself (through the Tauri notification plugin), so it works while the window is hidden, then emits this event so the UI can show it in-app and focus the card on click.
+The machine emitted `Notify` and the setting for that kind is on. The core shows the desktop notification itself (`SystemNotifier`; in the app, the Tauri notification plugin), so it works while the window is hidden, then emits this event so the UI can show it in-app. Clicking the in-app notification opens the card (UI only).
 
 ```ts
 interface NotificationEvent {
@@ -87,6 +91,16 @@ interface NotificationEvent {
 ```
 
 Fixed bodies: `needsPermission` "Needs permission", `waitingForMe` "Waiting for you", `stuck` "Stuck: <reason>" (reason text from `StuckReason.kind`: "silent", "tool running too long", "repeated tool failures", "rate limited"), `failed` "Failed (exit <code or signal>)", `answerPrompt` "Answer the prompt in the terminal".
+
+### `sy:focus-card`
+
+The user probably clicked a system notification: open this card's drawer.
+
+```ts
+interface FocusCardEvent { seq: number; cardId: CardId; reason: 'notificationActivated'; at: EpochMs }
+```
+
+The Tauri notification plugin reports actions on mobile only (D: plugin docs, "The Actions API is only available on mobile platforms"), so on the desktop the core cannot see which notification was clicked. Clicking one brings the app to the front (macOS: O by convention, U for Switchyard). Rule: when the main window gains focus (`AppCore::window_focus_changed(true)`) and a system notification was shown while the window was unfocused, less than 60 s ago, the core emits `sy:focus-card` for the card of the most recent such notification, once. U: checked in the Phase 3 manual run; a later Tauri version that reports desktop clicks replaces the heuristic behind the same event.
 
 ### `sy:data-changed`
 

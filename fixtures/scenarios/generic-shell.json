@@ -1,7 +1,7 @@
 {
   "name": "generic-shell",
   "description": "Generic adapter (`--generic --scenario generic-shell`): output bursts with 2.6 s pauses, exit 3. No hooks, no settings. Real-time pauses.",
-  "rows": ["T01b", "T07", "T28c", "T30", "T31"],
+  "rows": ["T01b", "T07", "T30", "T31", "T28c"],
   "steps": [
     {"id": "start", "do": "output", "text": "$ make\r\n"},
     {"do": "output", "afterMs": 120, "text": "compiling a\r\n"},

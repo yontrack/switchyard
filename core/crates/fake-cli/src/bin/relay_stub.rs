@@ -1,4 +1,5 @@
-//! Test stand-in for `<app> relay hook|statusline ...` (adapter.md section 4).
+//! Test stand-in for `switchyard-relay hook|statusline ...` (adapter.md section 4): the same argv
+//! contract, `argv[1]` is the subcommand, never `relay`.
 //!
 //! Appends one JSON line per invocation to `events.jsonl` next to the `--token-file`, then
 //! exits 0 with no output (hooks) or prints `--print <text>` (status line).
@@ -8,10 +9,7 @@ use std::io::{Read, Write};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 fn main() {
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("relay") {
-        args.remove(0);
-    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
     let kind = args.first().cloned().unwrap_or_default();
     let flag = |name: &str| {
         args.iter()

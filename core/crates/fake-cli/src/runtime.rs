@@ -1,13 +1,16 @@
 //! The scenario interpreter. See `docs/contracts/fake-cli.md`.
 //!
 //! Exit codes owned by the fake itself (the real CLI's are scripted by scenarios):
-//! 1 unknown scenario or no conversation to resume, 2 bad argv, 96 fixture or scenario
-//! error while running, 97 `waitInput` timed out with `onTimeout: fail`, 98 stdin closed
-//! while a `waitInput` was pending.
+//! 1 unknown scenario or no conversation to resume, 2 bad argv, settings or token file,
+//! 3 a `hook` step with `token: previousLaunch` got another HTTP status than it expected
+//! (fake-cli.md section 3), 96 fixture or scenario error while running, 97 `waitInput` timed
+//! out with `onTimeout: fail`, 98 stdin closed while a `waitInput` was pending.
 
 use crate::args::{self, Launch};
 use crate::b64;
-use crate::scenario::{Action, KillSignal, LoadError, OnTimeout, Scenario, Step, Tokens};
+use crate::scenario::{
+    Action, KillSignal, LoadError, OnTimeout, Scenario, Step, TokenKind, Tokens,
+};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -22,6 +25,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub const DEFAULT_VERSION: &str = "2.1.326";
 const EXIT_UNKNOWN_SCENARIO: i32 = 1;
 const EXIT_BAD_ARGV: i32 = 2;
+const EXIT_TOKEN_MISMATCH: i32 = 3;
 const EXIT_SCENARIO_ERROR: i32 = 96;
 const EXIT_WAIT_TIMEOUT: i32 = 97;
 const EXIT_STDIN_CLOSED: i32 = 98;
@@ -191,6 +195,17 @@ struct HookCmd {
 struct Settings {
     hooks: HashMap<String, Vec<HookCmd>>,
     status_line: Option<String>,
+    /// `--token-file` of the first hook command that has one in its `args` (adapter.md section 4).
+    token_file: Option<String>,
+    /// `--url` of that same command: where a `previousLaunch` hook step POSTs.
+    hook_url: Option<String>,
+}
+
+fn arg_after(args: &[String], flag: &str) -> Option<String> {
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
 }
 
 impl Settings {
@@ -214,11 +229,20 @@ impl Settings {
                         let Some(command) = h.get("command").and_then(Value::as_str) else {
                             continue;
                         };
-                        let args = h.get("args").and_then(Value::as_array).map(|a| {
-                            a.iter()
-                                .filter_map(|x| x.as_str().map(str::to_string))
-                                .collect()
-                        });
+                        let args: Option<Vec<String>> =
+                            h.get("args").and_then(Value::as_array).map(|a| {
+                                a.iter()
+                                    .filter_map(|x| x.as_str().map(str::to_string))
+                                    .collect()
+                            });
+                        if let Some(a) = &args {
+                            if s.token_file.is_none() {
+                                s.token_file = arg_after(a, "--token-file");
+                            }
+                            if s.hook_url.is_none() {
+                                s.hook_url = arg_after(a, "--url");
+                            }
+                        }
                         let timeout = h
                             .get("timeout")
                             .and_then(Value::as_f64)
@@ -352,6 +376,47 @@ fn run_child(mut cmd: Command, body: Vec<u8>, timeout: Duration, capture: bool) 
     reader.map(|h| h.join().unwrap_or_default())
 }
 
+/// Minimal HTTP/1.1 POST to a loopback URL (`http://host:port/path`); returns the status code.
+/// No dependency: the only HTTP the fake ever speaks is this one request (fake-cli.md section 6).
+fn http_post(url: &str, token: &str, body: &[u8]) -> Result<u16, String> {
+    use std::io::{BufRead, BufReader};
+    use std::net::{TcpStream, ToSocketAddrs};
+    let rest = url
+        .strip_prefix("http://")
+        .ok_or_else(|| format!("not an http:// URL: {url}"))?;
+    let (authority, path) = match rest.find('/') {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, "/"),
+    };
+    let addr = authority
+        .to_socket_addrs()
+        .map_err(|e| format!("{authority}: {e}"))?
+        .next()
+        .ok_or_else(|| format!("{authority}: no address"))?;
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5))
+        .map_err(|e| format!("connect {authority}: {e}"))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nHost: {authority}\r\nContent-Type: application/json\r\n\
+         X-Switchyard-Token: {token}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    // The endpoint may answer 401 and close without reading the body: a failed write is not
+    // an error as long as a status line can still be read.
+    let _ = stream.write_all(head.as_bytes());
+    let _ = stream.write_all(body);
+    let _ = stream.flush();
+    let mut line = String::new();
+    BufReader::new(stream)
+        .read_line(&mut line)
+        .map_err(|e| format!("read response: {e}"))?;
+    line.split_whitespace()
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .ok_or_else(|| format!("no HTTP status line in {line:?}"))
+}
+
 #[derive(Debug, Clone, Default)]
 struct Totals {
     usd: f64,
@@ -379,6 +444,8 @@ struct Runner {
     start_time_ms: u64,
     started: Instant,
     session_started: bool,
+    /// Tokens of every launch of this CLI session, oldest first; the last is this launch's.
+    tokens: Vec<String>,
     interruptible: bool,
     input: Receiver<Vec<u8>>,
     inbuf: Vec<u8>,
@@ -501,8 +568,14 @@ impl Runner {
         event: &str,
         fields: &Option<Map<String, Value>>,
         fixture: &Option<String>,
+        token: Option<TokenKind>,
+        expect_status: Option<u16>,
     ) -> Result<(), Stop> {
         let body = self.hook_body(event, fields, fixture)?;
+        if token == Some(TokenKind::PreviousLaunch) {
+            let bytes = serde_json::to_vec(&Value::Object(body)).unwrap_or_default();
+            return self.post_with_previous_token(&bytes, expect_status.unwrap_or(401));
+        }
         if event == "SessionStart" {
             self.session_started = true;
             if let Some(id) = body.get("session_id").and_then(Value::as_str)
@@ -526,6 +599,29 @@ impl Runner {
             run_child(cmd, bytes.clone(), c.timeout, false);
         }
         Ok(())
+    }
+
+    /// `token: previousLaunch`: no relay; POST the body straight to the hook URL with the
+    /// second-to-last saved token and compare the HTTP status (fake-cli.md section 3).
+    fn post_with_previous_token(&self, body: &[u8], expected: u16) -> Result<(), Stop> {
+        let Some(url) = self.settings.hook_url.clone() else {
+            eprintln!("fake-cli: token previousLaunch needs a hook --url in the settings file");
+            return Err(Stop::Exit(EXIT_SCENARIO_ERROR));
+        };
+        let previous = self
+            .tokens
+            .len()
+            .checked_sub(2)
+            .map(|i| self.tokens[i].as_str());
+        let got = previous.and_then(|t| http_post(&url, t, body).ok());
+        match got {
+            Some(status) if status == expected => Ok(()),
+            other => {
+                let got = other.map_or_else(|| "none".to_string(), |s| s.to_string());
+                eprintln!("fake-cli: expected HTTP {expected}, got {got}");
+                Err(Stop::Exit(EXIT_TOKEN_MISMATCH))
+            }
+        }
     }
 
     // --- status line -----------------------------------------------------------------
@@ -597,10 +693,11 @@ impl Runner {
     }
 
     fn status_version(&self) -> String {
+        // The payload's `version` is the scenario's, never the sidecar's (fake-cli.md section 2).
         self.scenario
             .version
             .clone()
-            .unwrap_or_else(|| self.cfg.version())
+            .unwrap_or_else(|| DEFAULT_VERSION.into())
     }
 
     // --- transcript ------------------------------------------------------------------
@@ -775,7 +872,9 @@ impl Runner {
                 event,
                 fields,
                 fixture,
-            } => self.do_hook(event, fields, fixture),
+                token,
+                expect_status,
+            } => self.do_hook(event, fields, fixture, *token, *expect_status),
             Action::StatusLine { fields, fixture } => self.do_status_line(fields, fixture),
             Action::Transcript {
                 record,
@@ -854,7 +953,7 @@ impl Runner {
                     .cloned()
                     .unwrap_or_default(),
             );
-            let _ = self.do_hook("SessionEnd", &fields, &None);
+            let _ = self.do_hook("SessionEnd", &fields, &None, None, None);
         }
         128 + sig
     }
@@ -992,6 +1091,28 @@ pub fn run(argv: Vec<String>) -> i32 {
         None => Settings::default(),
     };
 
+    // The token this launch's relay would use (adapter.md section 4), saved so that a later
+    // launch of the same session can present this one as stale.
+    let mut tokens: Vec<String> = state
+        .get("tokens")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(file) = &settings.token_file {
+        match std::fs::read_to_string(file) {
+            Ok(t) => tokens.push(t.trim().to_string()),
+            Err(e) => {
+                eprintln!("fake-cli: --token-file {file}: {e}");
+                return EXIT_BAD_ARGV;
+            }
+        }
+    }
+    state.insert("tokens".into(), json!(tokens));
+
     // Remember the launch for resume and for harness assertions on argv.
     let mut launches = state
         .get("launches")
@@ -1056,10 +1177,14 @@ pub fn run(argv: Vec<String>) -> i32 {
         start_time_ms: now_ms(),
         started: Instant::now(),
         session_started: false,
+        tokens,
         interruptible: true,
         input: rx,
         inbuf: Vec::new(),
         stdin_closed: false,
     };
+    // Saved before the first step so that a launch that dies abruptly (killSelf, SIGKILL)
+    // still leaves its argv, token and remembered `resume` scenario behind.
+    runner.save_state();
     runner.run()
 }

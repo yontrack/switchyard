@@ -1,7 +1,7 @@
 {
   "name": "turn-error",
   "description": "DOCS ONLY. StopFailure server_error: Waiting for me with a turnError notice.",
-  "rows": ["T01", "T02", "T19"],
+  "rows": ["T19"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -12,7 +12,7 @@
     {"do": "exit", "afterMs": 50, "code": 0}
   ],
   "expect": [
-    {"afterStep": "failed-turn", "state": "waitingForMe", "notification": "waitingForMe", "notices": ["turnError"]},
+    {"afterStep": "failed-turn", "state": "waitingForMe", "notification": "waitingForMe", "notices": ["turnError"], "appAction": "typeAnswer"},
     {"state": "ended"}
   ]
 }
