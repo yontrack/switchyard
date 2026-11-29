@@ -215,3 +215,9 @@ Accepted as they are:
 
 - `SWITCHYARD_TEST_MODE` stays in release builds. It only lets the environment choose the agent binary, which needs local control of the environment anyway, and the CI start-up tests rely on it.
 - The tap serves the Phase 0 placeholder formula until the first release replaces it.
+
+## 2026-11-29: the first release run stopped at its check, nothing was published
+
+The tag `v0.1.0` was pushed on `f1b3708` and the release run failed in its first job, before anything was built. The check added the same day, which asks the code scanning API whether a completed CodeQL Rust analysis covers the release commit, got HTTP 403: the `check` job had no `security-events: read` permission. The dry run had not shown it, because that check was added after the dry run. The job now has the permission, read-only.
+
+A workflow runs from the workflow file at the tagged commit, so the fix cannot reach the existing tag. Nothing was uploaded and the tap was not touched, so the tag is moved to the fixed commit rather than skipping version 0.1.0.

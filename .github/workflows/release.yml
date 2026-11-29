@@ -57,6 +57,9 @@ jobs:
     permissions:
       contents: read
       actions: read
+      # Read-only: the check asks the code scanning API whether a completed CodeQL Rust
+      # analysis covers the release commit.
+      security-events: read
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
