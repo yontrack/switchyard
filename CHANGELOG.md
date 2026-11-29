@@ -23,6 +23,7 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Fixed
 
+- The fake CLI creates its transcript file, empty, at start-up, as the real CLI does. The `resume` scenario claims rows T52, T03 and T45.
 - A state-machine step that ends in the state it started from keeps the card's "since" time, so a stuck card that passes through a running row no longer shows a fresh time.
 
 ### Changed
