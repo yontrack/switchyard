@@ -1,0 +1,34 @@
+[
+  {
+    "name": "name only",
+    "value": {
+      "viewId": "0190a0b0-0000-7000-8000-000000000060",
+      "name": "Renamed"
+    }
+  },
+  {
+    "name": "filter only",
+    "value": {
+      "viewId": "0190a0b0-0000-7000-8000-000000000060",
+      "filter": {}
+    }
+  },
+  {
+    "name": "display only",
+    "value": {
+      "viewId": "0190a0b0-0000-7000-8000-000000000060",
+      "display": "list"
+    }
+  },
+  {
+    "name": "all fields",
+    "value": {
+      "viewId": "0190a0b0-0000-7000-8000-000000000060",
+      "name": "N",
+      "filter": {
+        "text": "x"
+      },
+      "display": "boardByState"
+    }
+  }
+]

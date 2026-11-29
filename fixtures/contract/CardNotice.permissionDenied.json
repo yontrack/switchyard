@@ -1,0 +1,20 @@
+[
+  {
+    "name": "with reason",
+    "value": {
+      "kind": "permissionDenied",
+      "toolName": "Bash",
+      "reason": "denied by user",
+      "at": 1764374400000
+    }
+  },
+  {
+    "name": "reason null",
+    "value": {
+      "kind": "permissionDenied",
+      "toolName": "Edit",
+      "reason": null,
+      "at": 1764374400000
+    }
+  }
+]

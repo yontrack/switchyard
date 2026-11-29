@@ -1,0 +1,46 @@
+[
+  {
+    "name": "empty patch: every field absent",
+    "value": {}
+  },
+  {
+    "name": "title only",
+    "value": {
+      "title": "Renamed"
+    }
+  },
+  {
+    "name": "values for every field",
+    "value": {
+      "title": "T",
+      "draftPrompt": "do it",
+      "agent": "generic",
+      "genericCommand": [
+        "bash"
+      ],
+      "model": "opus",
+      "permissionMode": "plan"
+    }
+  },
+  {
+    "name": "clear every nullable with null",
+    "value": {
+      "genericCommand": null,
+      "model": null,
+      "permissionMode": null
+    }
+  },
+  {
+    "name": "empty draftPrompt is a value, not a clear",
+    "value": {
+      "draftPrompt": ""
+    }
+  },
+  {
+    "name": "tri-state: model set, permission mode cleared, command absent",
+    "value": {
+      "model": "sonnet",
+      "permissionMode": null
+    }
+  }
+]

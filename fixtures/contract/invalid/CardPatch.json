@@ -1,0 +1,10 @@
+[
+  {
+    "name": "unknown field",
+    "value": {
+      "title": "x",
+      "color": "#ffffff"
+    },
+    "reason": "colour is set by card_set_color, not the patch"
+  }
+]

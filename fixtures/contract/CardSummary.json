@@ -1,0 +1,195 @@
+[
+  {
+    "name": "new draft: nulls and empty arrays",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000010",
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "position": 0,
+      "title": "Fix the login bug",
+      "color": null,
+      "tagIds": [],
+      "agent": "claudeCode",
+      "model": null,
+      "resolvedModel": null,
+      "status": {
+        "state": "draft",
+        "since": 1764374400000,
+        "toolInFlight": null,
+        "stuckReason": null,
+        "mode": "hooks",
+        "lastSignalAt": null,
+        "stopRequestedBy": null,
+        "exit": null
+      },
+      "notices": [],
+      "sessionStartedAt": null,
+      "primaryPath": null,
+      "repositoryPaths": [],
+      "costUsd": null,
+      "hasSession": false,
+      "resumable": false,
+      "restartable": false,
+      "liveSeq": 0,
+      "archivedAt": null,
+      "updatedAt": 1764374401500
+    }
+  },
+  {
+    "name": "live card with notices, tags, cost",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000011",
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "position": 1,
+      "title": "Refactor 日本語 tests",
+      "color": "#3366cc",
+      "tagIds": [
+        "0190a0b0-0000-7000-8000-000000000020",
+        "0190a0b0-0000-7000-8000-000000000021"
+      ],
+      "agent": "claudeCode",
+      "model": "sonnet",
+      "resolvedModel": {
+        "id": "claude-sonnet-5-5",
+        "displayName": "Claude Sonnet 5.5"
+      },
+      "status": {
+        "state": "needsPermission",
+        "since": 1764374400000,
+        "toolInFlight": {
+          "toolName": "Bash",
+          "since": 1764374401500
+        },
+        "stuckReason": null,
+        "mode": "hooks",
+        "lastSignalAt": 1764374401500,
+        "stopRequestedBy": null,
+        "exit": null
+      },
+      "notices": [
+        {
+          "kind": "sharedWorkingDirectory",
+          "path": "/Users/dev/repo",
+          "otherCardIds": [
+            "0190a0b0-0000-7000-8000-000000000010"
+          ]
+        },
+        {
+          "kind": "cliVersionUntested",
+          "found": "2.2.0",
+          "testedRange": "2.1.273 – 2.1.326"
+        }
+      ],
+      "sessionStartedAt": 1764374400000,
+      "primaryPath": "/Users/dev/repo",
+      "repositoryPaths": [
+        "/Users/dev/repo",
+        "/Users/dev/other"
+      ],
+      "costUsd": 1.25,
+      "hasSession": true,
+      "resumable": false,
+      "restartable": false,
+      "liveSeq": 42,
+      "archivedAt": null,
+      "updatedAt": 1764374401500
+    }
+  },
+  {
+    "name": "ended and resumable",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000012",
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "position": 2,
+      "title": "Refactor 日本語 tests",
+      "color": "#3366cc",
+      "tagIds": [],
+      "agent": "claudeCode",
+      "model": "sonnet",
+      "resolvedModel": {
+        "id": "claude-sonnet-5-5",
+        "displayName": "Claude Sonnet 5.5"
+      },
+      "status": {
+        "state": "ended",
+        "since": 1764374400000,
+        "toolInFlight": null,
+        "stuckReason": null,
+        "mode": "hooks",
+        "lastSignalAt": 1764374401500,
+        "stopRequestedBy": null,
+        "exit": {
+          "code": 0,
+          "signal": null,
+          "stopRequestedBy": null,
+          "sessionEndReason": "prompt_input_exit",
+          "at": 1764374401500
+        }
+      },
+      "notices": [],
+      "sessionStartedAt": 1764374400000,
+      "primaryPath": "/Users/dev/repo",
+      "repositoryPaths": [
+        "/Users/dev/repo",
+        "/Users/dev/other"
+      ],
+      "costUsd": 0.5,
+      "hasSession": true,
+      "resumable": true,
+      "restartable": false,
+      "liveSeq": 42,
+      "archivedAt": null,
+      "updatedAt": 1764374401500
+    }
+  },
+  {
+    "name": "failed, restartable only, archived",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000013",
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "position": 3,
+      "title": "Refactor 日本語 tests",
+      "color": "#3366cc",
+      "tagIds": [],
+      "agent": "claudeCode",
+      "model": "sonnet",
+      "resolvedModel": {
+        "id": "claude-sonnet-5-5",
+        "displayName": "Claude Sonnet 5.5"
+      },
+      "status": {
+        "state": "failed",
+        "since": 1764374400000,
+        "toolInFlight": null,
+        "stuckReason": null,
+        "mode": "hooks",
+        "lastSignalAt": 1764374401500,
+        "stopRequestedBy": null,
+        "exit": {
+          "code": 1,
+          "signal": null,
+          "stopRequestedBy": null,
+          "sessionEndReason": null,
+          "at": 1764374401500
+        }
+      },
+      "notices": [],
+      "sessionStartedAt": 1764374400000,
+      "primaryPath": "/Users/dev/repo",
+      "repositoryPaths": [
+        "/Users/dev/repo",
+        "/Users/dev/other"
+      ],
+      "costUsd": 0.5,
+      "hasSession": true,
+      "resumable": false,
+      "restartable": true,
+      "liveSeq": 42,
+      "archivedAt": 1764374401500,
+      "updatedAt": 1764374401500
+    }
+  }
+]

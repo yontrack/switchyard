@@ -1,0 +1,54 @@
+[
+  {
+    "name": "primary in place",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000050",
+      "role": "primary",
+      "position": 0,
+      "path": "/Users/dev/repo",
+      "mode": "inPlace",
+      "branchName": null,
+      "baseRef": null,
+      "worktree": null,
+      "effectivePath": "/Users/dev/repo"
+    }
+  },
+  {
+    "name": "additional new worktree, created",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000051",
+      "role": "additional",
+      "position": 0,
+      "path": "/Users/dev/other",
+      "mode": "newWorktree",
+      "branchName": "feature-x",
+      "baseRef": "main",
+      "worktree": {
+        "id": "0190a0b0-0000-7000-8000-000000000040",
+        "repoPath": "/Users/dev/repo",
+        "path": "/data/worktrees/repo-ab12cd/feature-x",
+        "branch": "feature-x",
+        "baseRef": "a1b2c3d",
+        "createdByCardId": "0190a0b0-0000-7000-8000-000000000011",
+        "createdAt": 1764374400000,
+        "removedAt": null,
+        "exists": true
+      },
+      "effectivePath": "/data/worktrees/repo-ab12cd/feature-x"
+    }
+  },
+  {
+    "name": "new worktree not yet created (base ref null)",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000052",
+      "role": "additional",
+      "position": 1,
+      "path": "/Users/dev/other",
+      "mode": "newWorktree",
+      "branchName": "feature-y",
+      "baseRef": null,
+      "worktree": null,
+      "effectivePath": "/Users/dev/other"
+    }
+  }
+]

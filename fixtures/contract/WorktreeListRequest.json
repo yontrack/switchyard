@@ -1,0 +1,20 @@
+[
+  {
+    "name": "everything absent",
+    "value": {}
+  },
+  {
+    "name": "all fields",
+    "value": {
+      "repoPath": "/Users/dev/repo",
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "includeRemoved": true
+    }
+  },
+  {
+    "name": "by repo",
+    "value": {
+      "repoPath": "/Users/dev/repo"
+    }
+  }
+]

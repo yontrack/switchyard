@@ -1,0 +1,31 @@
+[
+  {
+    "name": "batched changes",
+    "value": {
+      "seq": 60,
+      "changes": [
+        {
+          "entity": "board",
+          "ids": [
+            "0190a0b0-0000-7000-8000-000000000001"
+          ],
+          "op": "upsert"
+        },
+        {
+          "entity": "worktree",
+          "ids": [
+            "0190a0b0-0000-7000-8000-000000000040"
+          ],
+          "op": "delete"
+        }
+      ]
+    }
+  },
+  {
+    "name": "no changes (empty array)",
+    "value": {
+      "seq": 61,
+      "changes": []
+    }
+  }
+]

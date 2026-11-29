@@ -1,0 +1,24 @@
+[
+  {
+    "name": "active column",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000002",
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "name": "To do",
+      "position": 0,
+      "archivedAt": null,
+      "cardCount": 2
+    }
+  },
+  {
+    "name": "archived column",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000003",
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "name": "Done",
+      "position": 1,
+      "archivedAt": 1764374401500,
+      "cardCount": 0
+    }
+  }
+]

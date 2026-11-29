@@ -1,0 +1,26 @@
+[
+  {
+    "name": "plain ASCII with padding",
+    "value": {
+      "kind": "output",
+      "seq": 2,
+      "data": "aGVsbG8="
+    }
+  },
+  {
+    "name": "bytes ending mid UTF-8 sequence (0xe2 0x82)",
+    "value": {
+      "kind": "output",
+      "seq": 3,
+      "data": "4oI="
+    }
+  },
+  {
+    "name": "double padding",
+    "value": {
+      "kind": "output",
+      "seq": 4,
+      "data": "AA=="
+    }
+  }
+]

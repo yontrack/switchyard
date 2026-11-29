@@ -1,0 +1,287 @@
+[
+  {
+    "name": "draft",
+    "value": {
+      "state": "draft",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": null,
+      "mode": "hooks",
+      "lastSignalAt": null,
+      "stopRequestedBy": null,
+      "exit": null
+    }
+  },
+  {
+    "name": "starting",
+    "value": {
+      "state": "starting",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": null,
+      "mode": "hooks",
+      "lastSignalAt": null,
+      "stopRequestedBy": null,
+      "exit": null
+    }
+  },
+  {
+    "name": "running, no tool",
+    "value": {
+      "state": "running",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": null,
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": null,
+      "exit": null
+    }
+  },
+  {
+    "name": "running, tool in flight",
+    "value": {
+      "state": "running",
+      "since": 1764374400000,
+      "toolInFlight": {
+        "toolName": "Edit",
+        "since": 1764374401500
+      },
+      "stuckReason": null,
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": null,
+      "exit": null
+    }
+  },
+  {
+    "name": "running, tool in flight with no name",
+    "value": {
+      "state": "running",
+      "since": 1764374400000,
+      "toolInFlight": {
+        "toolName": null,
+        "since": 1764374401500
+      },
+      "stuckReason": null,
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": null,
+      "exit": null
+    }
+  },
+  {
+    "name": "running in activity mode",
+    "value": {
+      "state": "running",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": null,
+      "mode": "activity",
+      "lastSignalAt": null,
+      "stopRequestedBy": null,
+      "exit": null
+    }
+  },
+  {
+    "name": "needsPermission with the tool in flight",
+    "value": {
+      "state": "needsPermission",
+      "since": 1764374400000,
+      "toolInFlight": {
+        "toolName": "Bash",
+        "since": 1764374401500
+      },
+      "stuckReason": null,
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": null,
+      "exit": null
+    }
+  },
+  {
+    "name": "waitingForMe",
+    "value": {
+      "state": "waitingForMe",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": null,
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": null,
+      "exit": null
+    }
+  },
+  {
+    "name": "stuck by silence",
+    "value": {
+      "state": "stuck",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": {
+        "kind": "silence",
+        "since": 1764374400000
+      },
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": null,
+      "exit": null
+    }
+  },
+  {
+    "name": "stuck by silence, since unknown",
+    "value": {
+      "state": "stuck",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": {
+        "kind": "silence",
+        "since": null
+      },
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": null,
+      "exit": null
+    }
+  },
+  {
+    "name": "stuck by tool timeout, tool in flight",
+    "value": {
+      "state": "stuck",
+      "since": 1764374400000,
+      "toolInFlight": {
+        "toolName": "Bash",
+        "since": 1764374400000
+      },
+      "stuckReason": {
+        "kind": "toolTimeout",
+        "toolName": "Bash",
+        "since": 1764374400000
+      },
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": null,
+      "exit": null
+    }
+  },
+  {
+    "name": "stuck by repeated failures",
+    "value": {
+      "state": "stuck",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": {
+        "kind": "repeatedToolFailures",
+        "count": 5
+      },
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": null,
+      "exit": null
+    }
+  },
+  {
+    "name": "stuck by rate limit",
+    "value": {
+      "state": "stuck",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": {
+        "kind": "rateLimit"
+      },
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": null,
+      "exit": null
+    }
+  },
+  {
+    "name": "failed with an exit summary",
+    "value": {
+      "state": "failed",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": null,
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": null,
+      "exit": {
+        "code": 1,
+        "signal": null,
+        "stopRequestedBy": null,
+        "sessionEndReason": null,
+        "at": 1764374401500
+      }
+    }
+  },
+  {
+    "name": "failed by signal",
+    "value": {
+      "state": "failed",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": null,
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": null,
+      "exit": {
+        "code": null,
+        "signal": 1,
+        "stopRequestedBy": null,
+        "sessionEndReason": null,
+        "at": 1764374401500
+      }
+    }
+  },
+  {
+    "name": "ended with an exit summary",
+    "value": {
+      "state": "ended",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": null,
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": null,
+      "exit": {
+        "code": 0,
+        "signal": null,
+        "stopRequestedBy": null,
+        "sessionEndReason": "prompt_input_exit",
+        "at": 1764374401500
+      }
+    }
+  },
+  {
+    "name": "ended after an app quit stop",
+    "value": {
+      "state": "ended",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": null,
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": "appQuit",
+      "exit": {
+        "code": null,
+        "signal": 1,
+        "stopRequestedBy": "appQuit",
+        "sessionEndReason": "appExited",
+        "at": 1764374401500
+      }
+    }
+  },
+  {
+    "name": "stop requested while running",
+    "value": {
+      "state": "running",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": null,
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": "user",
+      "exit": null
+    }
+  }
+]

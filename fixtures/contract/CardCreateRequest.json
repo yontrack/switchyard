@@ -1,0 +1,71 @@
+[
+  {
+    "name": "required fields only: nullable model and mode are present as null",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "title": "New card",
+      "model": null,
+      "permissionMode": null
+    }
+  },
+  {
+    "name": "every optional field",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "title": "Full",
+      "model": "opus",
+      "permissionMode": "acceptEdits",
+      "toIndex": 0,
+      "draftPrompt": "Do the thing",
+      "agent": "claudeCode",
+      "color": "#a1b2c3",
+      "tagIds": [
+        "0190a0b0-0000-7000-8000-000000000020"
+      ],
+      "directories": [
+        {
+          "role": "primary",
+          "path": "/Users/dev/repo",
+          "mode": "inPlace"
+        },
+        {
+          "role": "additional",
+          "path": "/Users/dev/other",
+          "mode": "newWorktree",
+          "branchName": "x",
+          "baseRef": "main"
+        }
+      ]
+    }
+  },
+  {
+    "name": "generic with a command",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "title": "Shell",
+      "model": null,
+      "permissionMode": null,
+      "agent": "generic",
+      "genericCommand": [
+        "bash",
+        "-l"
+      ]
+    }
+  },
+  {
+    "name": "empty arrays",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "title": "",
+      "model": "sonnet",
+      "permissionMode": "bypassPermissions",
+      "tagIds": [],
+      "directories": [],
+      "genericCommand": []
+    }
+  }
+]

@@ -1,0 +1,27 @@
+[
+  {
+    "name": "notices replaced",
+    "value": {
+      "seq": 20,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "notices": [
+        {
+          "kind": "degradedMode"
+        },
+        {
+          "kind": "answerPromptInTerminal"
+        }
+      ],
+      "at": 1764374401500
+    }
+  },
+  {
+    "name": "all notices cleared (empty array)",
+    "value": {
+      "seq": 21,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "notices": [],
+      "at": 1764374401500
+    }
+  }
+]

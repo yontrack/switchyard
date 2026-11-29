@@ -1,0 +1,12 @@
+[
+  {
+    "name": "no title (absent)",
+    "value": {}
+  },
+  {
+    "name": "with title",
+    "value": {
+      "title": "Choose a repository"
+    }
+  }
+]

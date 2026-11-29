@@ -1,0 +1,26 @@
+[
+  {
+    "name": "default",
+    "value": "default"
+  },
+  {
+    "name": "acceptEdits",
+    "value": "acceptEdits"
+  },
+  {
+    "name": "auto",
+    "value": "auto"
+  },
+  {
+    "name": "bypassPermissions",
+    "value": "bypassPermissions"
+  },
+  {
+    "name": "dontAsk",
+    "value": "dontAsk"
+  },
+  {
+    "name": "plan",
+    "value": "plan"
+  }
+]

@@ -1,0 +1,30 @@
+[
+  {
+    "name": "present",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000040",
+      "repoPath": "/Users/dev/repo",
+      "path": "/data/worktrees/repo-ab12cd/feature-x",
+      "branch": "feature-x",
+      "baseRef": "a1b2c3d",
+      "createdByCardId": "0190a0b0-0000-7000-8000-000000000011",
+      "createdAt": 1764374400000,
+      "removedAt": null,
+      "exists": true
+    }
+  },
+  {
+    "name": "removed, creating card deleted",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000040",
+      "repoPath": "/Users/dev/repo",
+      "path": "/data/worktrees/repo-ab12cd/feature-x",
+      "branch": "feature-x",
+      "baseRef": "a1b2c3d",
+      "createdByCardId": null,
+      "createdAt": 1764374400000,
+      "removedAt": 1764374401500,
+      "exists": false
+    }
+  }
+]

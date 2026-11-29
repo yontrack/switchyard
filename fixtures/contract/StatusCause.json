@@ -1,0 +1,51 @@
+[
+  {
+    "name": "hook",
+    "value": {
+      "event": "permissionRequested",
+      "source": "hook"
+    }
+  },
+  {
+    "name": "statusLine",
+    "value": {
+      "event": "statusLine",
+      "source": "statusLine"
+    }
+  },
+  {
+    "name": "transcript",
+    "value": {
+      "event": "transcriptInterrupted",
+      "source": "transcript"
+    }
+  },
+  {
+    "name": "terminal",
+    "value": {
+      "event": "terminalBusy",
+      "source": "terminal"
+    }
+  },
+  {
+    "name": "process",
+    "value": {
+      "event": "processExited",
+      "source": "process"
+    }
+  },
+  {
+    "name": "timer",
+    "value": {
+      "event": "timerFired",
+      "source": "timer"
+    }
+  },
+  {
+    "name": "app",
+    "value": {
+      "event": "launched",
+      "source": "app"
+    }
+  }
+]

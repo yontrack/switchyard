@@ -1,0 +1,30 @@
+[
+  {
+    "name": "board",
+    "value": "board"
+  },
+  {
+    "name": "column",
+    "value": "column"
+  },
+  {
+    "name": "card",
+    "value": "card"
+  },
+  {
+    "name": "tag",
+    "value": "tag"
+  },
+  {
+    "name": "view",
+    "value": "view"
+  },
+  {
+    "name": "settings",
+    "value": "settings"
+  },
+  {
+    "name": "worktree",
+    "value": "worktree"
+  }
+]

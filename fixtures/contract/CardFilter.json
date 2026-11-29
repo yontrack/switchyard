@@ -1,0 +1,63 @@
+[
+  {
+    "name": "empty filter: every field absent",
+    "value": {}
+  },
+  {
+    "name": "every field present",
+    "value": {
+      "text": "login",
+      "tagIds": [
+        "0190a0b0-0000-7000-8000-000000000020",
+        "0190a0b0-0000-7000-8000-000000000021"
+      ],
+      "tagMode": "all",
+      "states": [
+        "running",
+        "stuck"
+      ],
+      "models": [
+        "sonnet"
+      ],
+      "repositories": [
+        "/Users/dev/repo"
+      ],
+      "boardIds": [
+        "0190a0b0-0000-7000-8000-000000000001"
+      ],
+      "endedWithinMs": 86400000,
+      "includeArchived": true
+    }
+  },
+  {
+    "name": "empty arrays are values, not absence",
+    "value": {
+      "tagIds": [],
+      "states": [],
+      "models": [],
+      "repositories": [],
+      "boardIds": []
+    }
+  },
+  {
+    "name": "built-in needsMe filter",
+    "value": {
+      "states": [
+        "needsPermission",
+        "waitingForMe",
+        "stuck",
+        "failed"
+      ]
+    }
+  },
+  {
+    "name": "built-in recentlyEnded filter",
+    "value": {
+      "states": [
+        "ended",
+        "failed"
+      ],
+      "endedWithinMs": 86400000
+    }
+  }
+]

@@ -1,0 +1,29 @@
+[
+  {
+    "name": "one field",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "patch": {
+        "title": "X"
+      }
+    }
+  },
+  {
+    "name": "clearing patch",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "patch": {
+        "model": null,
+        "permissionMode": null,
+        "genericCommand": null
+      }
+    }
+  },
+  {
+    "name": "empty patch",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "patch": {}
+    }
+  }
+]

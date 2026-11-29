@@ -1,0 +1,22 @@
+[
+  {
+    "name": "empty: nothing changes",
+    "value": {}
+  },
+  {
+    "name": "one switch",
+    "value": {
+      "stuck": false
+    }
+  },
+  {
+    "name": "every switch",
+    "value": {
+      "needsPermission": false,
+      "waitingForMe": false,
+      "stuck": false,
+      "failed": false,
+      "answerPrompt": true
+    }
+  }
+]

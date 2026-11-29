@@ -1,0 +1,10 @@
+[
+  {
+    "name": "field and reason",
+    "value": {
+      "kind": "validation",
+      "field": "directories",
+      "reason": "noPrimaryDirectory"
+    }
+  }
+]

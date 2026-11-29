@@ -1,0 +1,43 @@
+[
+  {
+    "name": "metadata",
+    "value": {
+      "seq": 22,
+      "metadata": {
+        "cardId": "0190a0b0-0000-7000-8000-000000000011",
+        "sessionId": "0190a0b0-0000-7000-8000-000000000030",
+        "model": {
+          "id": "claude-sonnet-5-5",
+          "displayName": "Claude Sonnet 5.5"
+        },
+        "startedAt": 1764374400000,
+        "activeDurationMs": 90500,
+        "cost": {
+          "usd": 1.25,
+          "source": "statusLine",
+          "final": false,
+          "incomplete": false
+        },
+        "tokens": {
+          "input": 1200,
+          "output": 340,
+          "cacheRead": 90000,
+          "cacheCreation": 1500,
+          "thinking": null,
+          "source": "costState"
+        },
+        "context": {
+          "windowSize": 200000,
+          "usedPercentage": 42.5
+        },
+        "rateLimits": {
+          "fiveHourUsedPercentage": 12.5,
+          "sevenDayUsedPercentage": 3.25
+        },
+        "cliVersion": "2.1.326",
+        "observedPermissionMode": "default",
+        "updatedAt": 1764374401500
+      }
+    }
+  }
+]

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "both known",
+    "value": {
+      "windowSize": 200000,
+      "usedPercentage": 42.5
+    }
+  },
+  {
+    "name": "both unknown",
+    "value": {
+      "windowSize": null,
+      "usedPercentage": null
+    }
+  }
+]

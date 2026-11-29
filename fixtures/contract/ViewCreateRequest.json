@@ -1,0 +1,22 @@
+[
+  {
+    "name": "view",
+    "value": {
+      "name": "Bugs",
+      "filter": {
+        "tagIds": [
+          "0190a0b0-0000-7000-8000-000000000020"
+        ]
+      },
+      "display": "boardByState"
+    }
+  },
+  {
+    "name": "empty filter",
+    "value": {
+      "name": "All",
+      "filter": {},
+      "display": "list"
+    }
+  }
+]

@@ -1,0 +1,8 @@
+[
+  {
+    "name": "no payload",
+    "value": {
+      "kind": "rateLimit"
+    }
+  }
+]

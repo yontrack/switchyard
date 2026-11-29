@@ -1,0 +1,28 @@
+[
+  {
+    "name": "claude code",
+    "value": {
+      "hooks": true,
+      "resume": true,
+      "modelSelection": true,
+      "permissionModes": true,
+      "additionalDirs": true,
+      "initialPrompt": true,
+      "cost": true,
+      "transcript": true
+    }
+  },
+  {
+    "name": "generic terminal adapter",
+    "value": {
+      "hooks": false,
+      "resume": false,
+      "modelSelection": false,
+      "permissionModes": false,
+      "additionalDirs": false,
+      "initialPrompt": false,
+      "cost": false,
+      "transcript": false
+    }
+  }
+]

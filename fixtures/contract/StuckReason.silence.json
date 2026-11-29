@@ -1,0 +1,16 @@
+[
+  {
+    "name": "since a time",
+    "value": {
+      "kind": "silence",
+      "since": 1764374400000
+    }
+  },
+  {
+    "name": "since unknown (null, always serialised)",
+    "value": {
+      "kind": "silence",
+      "since": null
+    }
+  }
+]

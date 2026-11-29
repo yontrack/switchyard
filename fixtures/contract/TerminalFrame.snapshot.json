@@ -1,0 +1,22 @@
+[
+  {
+    "name": "screen bytes",
+    "value": {
+      "kind": "snapshot",
+      "seq": 1,
+      "cols": 120,
+      "rows": 32,
+      "data": "G1sySkcbW0hoZWxsbw=="
+    }
+  },
+  {
+    "name": "empty screen (empty base64)",
+    "value": {
+      "kind": "snapshot",
+      "seq": 1,
+      "cols": 80,
+      "rows": 24,
+      "data": ""
+    }
+  }
+]

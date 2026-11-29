@@ -1,0 +1,11 @@
+[
+  {
+    "name": "notification activated",
+    "value": {
+      "seq": 50,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "reason": "notificationActivated",
+      "at": 1764374401500
+    }
+  }
+]

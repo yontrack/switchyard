@@ -1,0 +1,20 @@
+[
+  {
+    "name": "empty filter",
+    "value": {
+      "filter": {}
+    }
+  },
+  {
+    "name": "filter",
+    "value": {
+      "filter": {
+        "text": "bug",
+        "states": [
+          "running"
+        ],
+        "tagMode": "all"
+      }
+    }
+  }
+]

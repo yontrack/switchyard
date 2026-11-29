@@ -1,0 +1,9 @@
+[
+  {
+    "name": "count at the default threshold",
+    "value": {
+      "kind": "repeatedToolFailures",
+      "count": 5
+    }
+  }
+]

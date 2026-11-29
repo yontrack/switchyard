@@ -1,0 +1,42 @@
+[
+  {
+    "name": "clean exit",
+    "value": {
+      "code": 0,
+      "signal": null,
+      "stopRequestedBy": null,
+      "sessionEndReason": "prompt_input_exit",
+      "at": 1764374401500
+    }
+  },
+  {
+    "name": "killed by SIGKILL, stopped by the user",
+    "value": {
+      "code": null,
+      "signal": 9,
+      "stopRequestedBy": "user",
+      "sessionEndReason": null,
+      "at": 1764374401500
+    }
+  },
+  {
+    "name": "non-zero code, no end reason",
+    "value": {
+      "code": 1,
+      "signal": null,
+      "stopRequestedBy": null,
+      "sessionEndReason": null,
+      "at": 1764374401500
+    }
+  },
+  {
+    "name": "reason other",
+    "value": {
+      "code": 0,
+      "signal": null,
+      "stopRequestedBy": null,
+      "sessionEndReason": "other",
+      "at": 1764374401500
+    }
+  }
+]

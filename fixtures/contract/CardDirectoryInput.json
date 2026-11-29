@@ -1,0 +1,29 @@
+[
+  {
+    "name": "in place, optionals absent",
+    "value": {
+      "role": "primary",
+      "path": "/Users/dev/repo",
+      "mode": "inPlace"
+    }
+  },
+  {
+    "name": "new worktree, branch only",
+    "value": {
+      "role": "additional",
+      "path": "/Users/dev/other",
+      "mode": "newWorktree",
+      "branchName": "feature-x"
+    }
+  },
+  {
+    "name": "new worktree, branch and base ref",
+    "value": {
+      "role": "additional",
+      "path": "/Users/dev/other",
+      "mode": "newWorktree",
+      "branchName": "feature-x",
+      "baseRef": "origin/main"
+    }
+  }
+]

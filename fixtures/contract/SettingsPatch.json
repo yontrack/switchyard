@@ -1,0 +1,54 @@
+[
+  {
+    "name": "empty patch",
+    "value": {}
+  },
+  {
+    "name": "values only",
+    "value": {
+      "stuckSilenceMinutes": 10,
+      "toolTimeoutMinutes": 30,
+      "toolFailureThreshold": 3,
+      "startupNoticeSeconds": 5,
+      "degradedAfterSeconds": 90,
+      "defaultAgent": "generic"
+    }
+  },
+  {
+    "name": "partial notifications: only the kinds present change",
+    "value": {
+      "notifications": {
+        "stuck": false
+      }
+    }
+  },
+  {
+    "name": "empty notifications object",
+    "value": {
+      "notifications": {}
+    }
+  },
+  {
+    "name": "nullable fields set to a value",
+    "value": {
+      "defaultModel": "opus",
+      "defaultPermissionMode": "acceptEdits",
+      "claudePath": "/opt/claude"
+    }
+  },
+  {
+    "name": "nullable fields cleared with null",
+    "value": {
+      "defaultModel": null,
+      "defaultPermissionMode": null,
+      "claudePath": null
+    }
+  },
+  {
+    "name": "tri-state: one set, one cleared, the rest absent",
+    "value": {
+      "defaultModel": "sonnet",
+      "claudePath": null
+    }
+  }
+]

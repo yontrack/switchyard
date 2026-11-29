@@ -1,0 +1,10 @@
+[
+  {
+    "name": "upsert",
+    "value": "upsert"
+  },
+  {
+    "name": "delete",
+    "value": "delete"
+  }
+]

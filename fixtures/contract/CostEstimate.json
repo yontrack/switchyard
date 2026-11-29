@@ -1,0 +1,20 @@
+[
+  {
+    "name": "live from the status line",
+    "value": {
+      "usd": 1.25,
+      "source": "statusLine",
+      "final": false,
+      "incomplete": false
+    }
+  },
+  {
+    "name": "final from cost state, incomplete",
+    "value": {
+      "usd": 12.375,
+      "source": "costState",
+      "final": true,
+      "incomplete": true
+    }
+  }
+]

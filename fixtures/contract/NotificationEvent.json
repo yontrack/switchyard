@@ -1,0 +1,62 @@
+[
+  {
+    "name": "needsPermission",
+    "value": {
+      "seq": 40,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "kind": "needsPermission",
+      "title": "Refactor tests",
+      "body": "Needs permission",
+      "shownBySystem": true,
+      "at": 1764374401500
+    }
+  },
+  {
+    "name": "waitingForMe, OS refused",
+    "value": {
+      "seq": 41,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "kind": "waitingForMe",
+      "title": "Refactor tests",
+      "body": "Waiting for you",
+      "shownBySystem": false,
+      "at": 1764374401500
+    }
+  },
+  {
+    "name": "stuck",
+    "value": {
+      "seq": 42,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "kind": "stuck",
+      "title": "T",
+      "body": "Stuck: silent",
+      "shownBySystem": true,
+      "at": 1764374401500
+    }
+  },
+  {
+    "name": "failed",
+    "value": {
+      "seq": 43,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "kind": "failed",
+      "title": "T",
+      "body": "Failed (exit 1)",
+      "shownBySystem": true,
+      "at": 1764374401500
+    }
+  },
+  {
+    "name": "answerPrompt",
+    "value": {
+      "seq": 44,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "kind": "answerPrompt",
+      "title": "T",
+      "body": "Answer the prompt in the terminal",
+      "shownBySystem": true,
+      "at": 1764374401500
+    }
+  }
+]

@@ -1,0 +1,22 @@
+[
+  {
+    "name": "needsPermission",
+    "value": "needsPermission"
+  },
+  {
+    "name": "waitingForMe",
+    "value": "waitingForMe"
+  },
+  {
+    "name": "stuck",
+    "value": "stuck"
+  },
+  {
+    "name": "failed",
+    "value": "failed"
+  },
+  {
+    "name": "answerPrompt",
+    "value": "answerPrompt"
+  }
+]

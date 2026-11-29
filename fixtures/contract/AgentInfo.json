@@ -1,0 +1,68 @@
+[
+  {
+    "name": "claude available and tested",
+    "value": {
+      "kind": "claudeCode",
+      "displayName": "Claude Code",
+      "available": true,
+      "programPath": "/usr/local/bin/claude",
+      "version": "2.1.326",
+      "versionTested": true,
+      "testedRange": "2.1.273 – 2.1.326",
+      "capabilities": {
+        "hooks": true,
+        "resume": true,
+        "modelSelection": true,
+        "permissionModes": true,
+        "additionalDirs": true,
+        "initialPrompt": true,
+        "cost": true,
+        "transcript": true
+      }
+    }
+  },
+  {
+    "name": "claude not found",
+    "value": {
+      "kind": "claudeCode",
+      "displayName": "Claude Code",
+      "available": false,
+      "programPath": null,
+      "version": null,
+      "versionTested": false,
+      "testedRange": "2.1.273 – 2.1.326",
+      "capabilities": {
+        "hooks": true,
+        "resume": true,
+        "modelSelection": true,
+        "permissionModes": true,
+        "additionalDirs": true,
+        "initialPrompt": true,
+        "cost": true,
+        "transcript": true
+      }
+    }
+  },
+  {
+    "name": "generic without a version range",
+    "value": {
+      "kind": "generic",
+      "displayName": "Generic terminal",
+      "available": true,
+      "programPath": null,
+      "version": null,
+      "versionTested": false,
+      "testedRange": null,
+      "capabilities": {
+        "hooks": false,
+        "resume": true,
+        "modelSelection": true,
+        "permissionModes": true,
+        "additionalDirs": true,
+        "initialPrompt": true,
+        "cost": true,
+        "transcript": true
+      }
+    }
+  }
+]

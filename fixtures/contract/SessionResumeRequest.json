@@ -1,0 +1,28 @@
+[
+  {
+    "name": "no prompt (absent)",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "cols": 80,
+      "rows": 24
+    }
+  },
+  {
+    "name": "with prompt",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "cols": 80,
+      "rows": 24,
+      "prompt": "continue"
+    }
+  },
+  {
+    "name": "empty prompt",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "cols": 80,
+      "rows": 24,
+      "prompt": ""
+    }
+  }
+]

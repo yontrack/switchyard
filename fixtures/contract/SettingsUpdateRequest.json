@@ -1,0 +1,17 @@
+[
+  {
+    "name": "patch",
+    "value": {
+      "patch": {
+        "stuckSilenceMinutes": 7,
+        "defaultModel": null
+      }
+    }
+  },
+  {
+    "name": "empty patch",
+    "value": {
+      "patch": {}
+    }
+  }
+]

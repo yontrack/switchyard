@@ -1,0 +1,16 @@
+[
+  {
+    "name": "set (required, never absent)",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "color": "#00ff00"
+    }
+  },
+  {
+    "name": "clear with null",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "color": null
+    }
+  }
+]

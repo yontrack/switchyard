@@ -1,0 +1,21 @@
+[
+  {
+    "name": "live sessions",
+    "value": {
+      "seq": 70,
+      "liveSessionCount": 2,
+      "cardIds": [
+        "0190a0b0-0000-7000-8000-000000000010",
+        "0190a0b0-0000-7000-8000-000000000011"
+      ]
+    }
+  },
+  {
+    "name": "none (empty array)",
+    "value": {
+      "seq": 71,
+      "liveSessionCount": 0,
+      "cardIds": []
+    }
+  }
+]

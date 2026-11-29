@@ -1,0 +1,26 @@
+[
+  {
+    "name": "replaced",
+    "value": {
+      "kind": "detached",
+      "seq": 7,
+      "reason": "replaced"
+    }
+  },
+  {
+    "name": "requested",
+    "value": {
+      "kind": "detached",
+      "seq": 7,
+      "reason": "requested"
+    }
+  },
+  {
+    "name": "sessionGone",
+    "value": {
+      "kind": "detached",
+      "seq": 7,
+      "reason": "sessionGone"
+    }
+  }
+]

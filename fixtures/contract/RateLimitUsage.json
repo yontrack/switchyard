@@ -1,0 +1,16 @@
+[
+  {
+    "name": "both known",
+    "value": {
+      "fiveHourUsedPercentage": 12.5,
+      "sevenDayUsedPercentage": 3.25
+    }
+  },
+  {
+    "name": "one unknown",
+    "value": {
+      "fiveHourUsedPercentage": null,
+      "sevenDayUsedPercentage": 3.25
+    }
+  }
+]

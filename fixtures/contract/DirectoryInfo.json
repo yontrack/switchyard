@@ -1,0 +1,46 @@
+[
+  {
+    "name": "git repository",
+    "value": {
+      "path": "/Users/dev/repo",
+      "exists": true,
+      "isDirectory": true,
+      "gitRoot": "/Users/dev/repo",
+      "currentBranch": "main",
+      "isWorktree": false
+    }
+  },
+  {
+    "name": "detached HEAD in a linked worktree",
+    "value": {
+      "path": "/data/worktrees/r/x",
+      "exists": true,
+      "isDirectory": true,
+      "gitRoot": "/data/worktrees/r/x",
+      "currentBranch": null,
+      "isWorktree": true
+    }
+  },
+  {
+    "name": "plain folder",
+    "value": {
+      "path": "/tmp/x",
+      "exists": true,
+      "isDirectory": true,
+      "gitRoot": null,
+      "currentBranch": null,
+      "isWorktree": false
+    }
+  },
+  {
+    "name": "missing path",
+    "value": {
+      "path": "/nope",
+      "exists": false,
+      "isDirectory": false,
+      "gitRoot": null,
+      "currentBranch": null,
+      "isWorktree": false
+    }
+  }
+]

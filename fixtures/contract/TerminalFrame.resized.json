@@ -1,0 +1,11 @@
+[
+  {
+    "name": "new size",
+    "value": {
+      "kind": "resized",
+      "seq": 5,
+      "cols": 100,
+      "rows": 40
+    }
+  }
+]

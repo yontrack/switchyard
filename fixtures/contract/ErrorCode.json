@@ -1,0 +1,82 @@
+[
+  {
+    "name": "notFound",
+    "value": "notFound"
+  },
+  {
+    "name": "invalidArgument",
+    "value": "invalidArgument"
+  },
+  {
+    "name": "invalidState",
+    "value": "invalidState"
+  },
+  {
+    "name": "confirmationRequired",
+    "value": "confirmationRequired"
+  },
+  {
+    "name": "sessionActive",
+    "value": "sessionActive"
+  },
+  {
+    "name": "sessionNotLive",
+    "value": "sessionNotLive"
+  },
+  {
+    "name": "notResumable",
+    "value": "notResumable"
+  },
+  {
+    "name": "agentUnavailable",
+    "value": "agentUnavailable"
+  },
+  {
+    "name": "spawnFailed",
+    "value": "spawnFailed"
+  },
+  {
+    "name": "directoryNotFound",
+    "value": "directoryNotFound"
+  },
+  {
+    "name": "notAGitRepository",
+    "value": "notAGitRepository"
+  },
+  {
+    "name": "gitFailed",
+    "value": "gitFailed"
+  },
+  {
+    "name": "branchExists",
+    "value": "branchExists"
+  },
+  {
+    "name": "branchNotFound",
+    "value": "branchNotFound"
+  },
+  {
+    "name": "worktreePathOccupied",
+    "value": "worktreePathOccupied"
+  },
+  {
+    "name": "worktreeInUse",
+    "value": "worktreeInUse"
+  },
+  {
+    "name": "columnNotEmpty",
+    "value": "columnNotEmpty"
+  },
+  {
+    "name": "promptTooLong",
+    "value": "promptTooLong"
+  },
+  {
+    "name": "storage",
+    "value": "storage"
+  },
+  {
+    "name": "internal",
+    "value": "internal"
+  }
+]

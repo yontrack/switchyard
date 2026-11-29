@@ -1,0 +1,10 @@
+[
+  {
+    "name": "found and range",
+    "value": {
+      "kind": "cliVersionUntested",
+      "found": "2.2.0",
+      "testedRange": "2.1.273 – 2.1.326"
+    }
+  }
+]

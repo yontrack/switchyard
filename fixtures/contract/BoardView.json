@@ -1,0 +1,145 @@
+[
+  {
+    "name": "empty board",
+    "value": {
+      "seq": 3,
+      "board": {
+        "id": "0190a0b0-0000-7000-8000-000000000001",
+        "name": "Backlog 📋",
+        "position": 0,
+        "archivedAt": null,
+        "createdAt": 1764374400000,
+        "updatedAt": 1764374401500,
+        "cardCount": 0
+      },
+      "columns": [],
+      "cards": []
+    }
+  },
+  {
+    "name": "columns and cards",
+    "value": {
+      "seq": 9,
+      "board": {
+        "id": "0190a0b0-0000-7000-8000-000000000001",
+        "name": "Backlog 📋",
+        "position": 0,
+        "archivedAt": null,
+        "createdAt": 1764374400000,
+        "updatedAt": 1764374401500,
+        "cardCount": 3
+      },
+      "columns": [
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000002",
+          "boardId": "0190a0b0-0000-7000-8000-000000000001",
+          "name": "To do",
+          "position": 0,
+          "archivedAt": null,
+          "cardCount": 2
+        },
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000003",
+          "boardId": "0190a0b0-0000-7000-8000-000000000001",
+          "name": "Doing",
+          "position": 1,
+          "archivedAt": null,
+          "cardCount": 1
+        }
+      ],
+      "cards": [
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000010",
+          "boardId": "0190a0b0-0000-7000-8000-000000000001",
+          "columnId": "0190a0b0-0000-7000-8000-000000000002",
+          "position": 0,
+          "title": "Fix the login bug",
+          "color": null,
+          "tagIds": [],
+          "agent": "claudeCode",
+          "model": null,
+          "resolvedModel": null,
+          "status": {
+            "state": "draft",
+            "since": 1764374400000,
+            "toolInFlight": null,
+            "stuckReason": null,
+            "mode": "hooks",
+            "lastSignalAt": null,
+            "stopRequestedBy": null,
+            "exit": null
+          },
+          "notices": [],
+          "sessionStartedAt": null,
+          "primaryPath": null,
+          "repositoryPaths": [],
+          "costUsd": null,
+          "hasSession": false,
+          "resumable": false,
+          "restartable": false,
+          "liveSeq": 0,
+          "archivedAt": null,
+          "updatedAt": 1764374401500
+        },
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000011",
+          "boardId": "0190a0b0-0000-7000-8000-000000000001",
+          "columnId": "0190a0b0-0000-7000-8000-000000000002",
+          "position": 1,
+          "title": "Refactor 日本語 tests",
+          "color": "#3366cc",
+          "tagIds": [
+            "0190a0b0-0000-7000-8000-000000000020",
+            "0190a0b0-0000-7000-8000-000000000021"
+          ],
+          "agent": "claudeCode",
+          "model": "sonnet",
+          "resolvedModel": {
+            "id": "claude-sonnet-5-5",
+            "displayName": "Claude Sonnet 5.5"
+          },
+          "status": {
+            "state": "needsPermission",
+            "since": 1764374400000,
+            "toolInFlight": {
+              "toolName": "Bash",
+              "since": 1764374401500
+            },
+            "stuckReason": null,
+            "mode": "hooks",
+            "lastSignalAt": 1764374401500,
+            "stopRequestedBy": null,
+            "exit": null
+          },
+          "notices": [
+            {
+              "kind": "sharedWorkingDirectory",
+              "path": "/Users/dev/repo",
+              "otherCardIds": [
+                "0190a0b0-0000-7000-8000-000000000010"
+              ]
+            },
+            {
+              "kind": "cliVersionUntested",
+              "found": "2.2.0",
+              "testedRange": "2.1.273 – 2.1.326"
+            }
+          ],
+          "sessionStartedAt": 1764374400000,
+          "primaryPath": "/Users/dev/repo",
+          "repositoryPaths": [
+            "/Users/dev/repo",
+            "/Users/dev/other"
+          ],
+          "costUsd": 1.25,
+          "hasSession": true,
+          "resumable": false,
+          "restartable": false,
+          "liveSeq": 42,
+          "archivedAt": null,
+          "updatedAt": 1764374401500
+        }
+      ]
+    }
+  }
+]

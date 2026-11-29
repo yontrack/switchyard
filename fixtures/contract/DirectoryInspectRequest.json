@@ -1,0 +1,14 @@
+[
+  {
+    "name": "path",
+    "value": {
+      "path": "/Users/dev/repo"
+    }
+  },
+  {
+    "name": "Windows path",
+    "value": {
+      "path": "C:\\Users\\dev\\repo"
+    }
+  }
+]

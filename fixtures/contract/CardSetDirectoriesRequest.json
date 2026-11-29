@@ -1,0 +1,22 @@
+[
+  {
+    "name": "directories",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "directories": [
+        {
+          "role": "primary",
+          "path": "/Users/dev/repo",
+          "mode": "inPlace"
+        }
+      ]
+    }
+  },
+  {
+    "name": "clear all",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "directories": []
+    }
+  }
+]

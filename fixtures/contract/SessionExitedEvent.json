@@ -1,0 +1,40 @@
+[
+  {
+    "name": "ended and resumable",
+    "value": {
+      "seq": 30,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "sessionId": "0190a0b0-0000-7000-8000-000000000030",
+      "launchId": "0190a0b0-0000-7000-8000-000000000031",
+      "outcome": "ended",
+      "exit": {
+        "code": 0,
+        "signal": null,
+        "stopRequestedBy": null,
+        "sessionEndReason": "prompt_input_exit",
+        "at": 1764374401500
+      },
+      "resumable": true,
+      "restartable": false
+    }
+  },
+  {
+    "name": "failed and restartable",
+    "value": {
+      "seq": 31,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "sessionId": "0190a0b0-0000-7000-8000-000000000030",
+      "launchId": "0190a0b0-0000-7000-8000-000000000031",
+      "outcome": "failed",
+      "exit": {
+        "code": 1,
+        "signal": null,
+        "stopRequestedBy": null,
+        "sessionEndReason": null,
+        "at": 1764374401500
+      },
+      "resumable": false,
+      "restartable": true
+    }
+  }
+]

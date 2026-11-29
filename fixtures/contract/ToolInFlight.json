@@ -1,0 +1,16 @@
+[
+  {
+    "name": "named",
+    "value": {
+      "toolName": "Bash",
+      "since": 1764374400000
+    }
+  },
+  {
+    "name": "unnamed (null)",
+    "value": {
+      "toolName": null,
+      "since": 1764374400000
+    }
+  }
+]

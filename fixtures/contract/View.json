@@ -1,0 +1,80 @@
+[
+  {
+    "name": "built-in needsMe, highlighted",
+    "value": {
+      "id": "builtin:needsMe",
+      "name": "Needs me",
+      "builtIn": true,
+      "filter": {
+        "states": [
+          "needsPermission",
+          "waitingForMe",
+          "stuck",
+          "failed"
+        ]
+      },
+      "display": "list",
+      "position": 0,
+      "count": 2,
+      "highlight": true
+    }
+  },
+  {
+    "name": "built-in allRunning",
+    "value": {
+      "id": "builtin:allRunning",
+      "name": "All running",
+      "builtIn": true,
+      "filter": {
+        "states": [
+          "starting",
+          "running",
+          "needsPermission",
+          "waitingForMe",
+          "stuck"
+        ]
+      },
+      "display": "list",
+      "position": 1,
+      "count": 0,
+      "highlight": false
+    }
+  },
+  {
+    "name": "built-in recentlyEnded",
+    "value": {
+      "id": "builtin:recentlyEnded",
+      "name": "Recently ended",
+      "builtIn": true,
+      "filter": {
+        "states": [
+          "ended",
+          "failed"
+        ],
+        "endedWithinMs": 86400000
+      },
+      "display": "list",
+      "position": 2,
+      "count": 4,
+      "highlight": false
+    }
+  },
+  {
+    "name": "custom board-by-state view",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000060",
+      "name": "Bugs",
+      "builtIn": false,
+      "filter": {
+        "tagIds": [
+          "0190a0b0-0000-7000-8000-000000000020"
+        ],
+        "tagMode": "any"
+      },
+      "display": "boardByState",
+      "position": 3,
+      "count": 1,
+      "highlight": false
+    }
+  }
+]

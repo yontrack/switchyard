@@ -1,0 +1,200 @@
+[
+  {
+    "name": "notFound",
+    "value": {
+      "code": "notFound",
+      "message": "card not found",
+      "details": null
+    }
+  },
+  {
+    "name": "invalidArgument with validation details",
+    "value": {
+      "code": "invalidArgument",
+      "message": "name must be 1 to 200 characters",
+      "details": {
+        "kind": "validation",
+        "field": "name",
+        "reason": "empty"
+      }
+    }
+  },
+  {
+    "name": "invalidState",
+    "value": {
+      "code": "invalidState",
+      "message": "card is not a draft",
+      "details": null
+    }
+  },
+  {
+    "name": "confirmationRequired with confirmation details (quitWithLiveSessions)",
+    "value": {
+      "code": "confirmationRequired",
+      "message": "quitting stops live sessions",
+      "details": {
+        "kind": "confirmation",
+        "confirmation": "quitWithLiveSessions",
+        "liveSessionCount": 1,
+        "cardIds": [
+          "0190a0b0-0000-7000-8000-000000000010"
+        ],
+        "changedFiles": null,
+        "worktreePath": null,
+        "token": null
+      }
+    }
+  },
+  {
+    "name": "confirmationRequired with confirmation details (removeWorktree)",
+    "value": {
+      "code": "confirmationRequired",
+      "message": "confirm removal",
+      "details": {
+        "kind": "confirmation",
+        "confirmation": "removeWorktree",
+        "liveSessionCount": null,
+        "cardIds": null,
+        "changedFiles": 0,
+        "worktreePath": "/data/worktrees/repo-ab12cd/feature-x",
+        "token": "0123456789abcdef0123456789abcdef"
+      }
+    }
+  },
+  {
+    "name": "sessionActive",
+    "value": {
+      "code": "sessionActive",
+      "message": "the card has a live process",
+      "details": null
+    }
+  },
+  {
+    "name": "sessionNotLive",
+    "value": {
+      "code": "sessionNotLive",
+      "message": "the card has no live process",
+      "details": null
+    }
+  },
+  {
+    "name": "notResumable",
+    "value": {
+      "code": "notResumable",
+      "message": "no session evidence",
+      "details": null
+    }
+  },
+  {
+    "name": "agentUnavailable",
+    "value": {
+      "code": "agentUnavailable",
+      "message": "claude was not found on the PATH",
+      "details": null
+    }
+  },
+  {
+    "name": "spawnFailed",
+    "value": {
+      "code": "spawnFailed",
+      "message": "the pseudo-terminal could not start",
+      "details": null
+    }
+  },
+  {
+    "name": "directoryNotFound",
+    "value": {
+      "code": "directoryNotFound",
+      "message": "the directory does not exist",
+      "details": null
+    }
+  },
+  {
+    "name": "notAGitRepository",
+    "value": {
+      "code": "notAGitRepository",
+      "message": "not inside a git repository",
+      "details": null
+    }
+  },
+  {
+    "name": "gitFailed with git details",
+    "value": {
+      "code": "gitFailed",
+      "message": "git worktree add failed",
+      "details": {
+        "kind": "git",
+        "exitCode": 128,
+        "stderrFirstLine": "fatal: invalid reference: nope"
+      }
+    }
+  },
+  {
+    "name": "branchExists",
+    "value": {
+      "code": "branchExists",
+      "message": "branch already exists",
+      "details": null
+    }
+  },
+  {
+    "name": "branchNotFound",
+    "value": {
+      "code": "branchNotFound",
+      "message": "the kept branch no longer exists",
+      "details": null
+    }
+  },
+  {
+    "name": "worktreePathOccupied",
+    "value": {
+      "code": "worktreePathOccupied",
+      "message": "the folder holds something else",
+      "details": null
+    }
+  },
+  {
+    "name": "worktreeInUse",
+    "value": {
+      "code": "worktreeInUse",
+      "message": "a card using this worktree is live",
+      "details": null
+    }
+  },
+  {
+    "name": "columnNotEmpty",
+    "value": {
+      "code": "columnNotEmpty",
+      "message": "the column still holds cards",
+      "details": null
+    }
+  },
+  {
+    "name": "promptTooLong with limit details",
+    "value": {
+      "code": "promptTooLong",
+      "message": "the draft prompt exceeds the command-line limit",
+      "details": {
+        "kind": "limit",
+        "limit": 30000,
+        "actual": 41234
+      }
+    }
+  },
+  {
+    "name": "storage",
+    "value": {
+      "code": "storage",
+      "message": "database error",
+      "details": null
+    }
+  },
+  {
+    "name": "internal",
+    "value": {
+      "code": "internal",
+      "message": "unexpected error",
+      "details": null
+    }
+  }
+]

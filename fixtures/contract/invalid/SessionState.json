@@ -1,0 +1,7 @@
+[
+  {
+    "name": "snake_case",
+    "value": "needs_permission",
+    "reason": "wire names are camelCase"
+  }
+]

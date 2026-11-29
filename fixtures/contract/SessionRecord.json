@@ -1,0 +1,105 @@
+[
+  {
+    "name": "live session with evidence",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000030",
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "agent": "claudeCode",
+      "cliSessionId": "3f2c8a52-1c1e-4c0e-9d0b-6f0f5f0a1b2c",
+      "cliSessionConfirmedBy": "sessionStart",
+      "createdAt": 1764374400000,
+      "endedAt": null,
+      "launches": [
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000031",
+          "kind": "fresh",
+          "spawnedAt": 1764374400000,
+          "sessionStartAt": 1764374401500,
+          "exitedAt": null,
+          "exit": null,
+          "degraded": false,
+          "cliVersion": "2.1.326"
+        }
+      ]
+    }
+  },
+  {
+    "name": "ended, two launches",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000030",
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "agent": "claudeCode",
+      "cliSessionId": "3f2c8a52-1c1e-4c0e-9d0b-6f0f5f0a1b2c",
+      "cliSessionConfirmedBy": "hook",
+      "createdAt": 1764374400000,
+      "endedAt": 1764374401500,
+      "launches": [
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000031",
+          "kind": "fresh",
+          "spawnedAt": 1764374400000,
+          "sessionStartAt": 1764374401500,
+          "exitedAt": 1764374401500,
+          "exit": {
+            "code": 0,
+            "signal": null,
+            "stopRequestedBy": null,
+            "sessionEndReason": "prompt_input_exit",
+            "at": 1764374401500
+          },
+          "degraded": false,
+          "cliVersion": "2.1.326"
+        },
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000032",
+          "kind": "resume",
+          "spawnedAt": 1764374400000,
+          "sessionStartAt": 1764374401500,
+          "exitedAt": null,
+          "exit": null,
+          "degraded": false,
+          "cliVersion": "2.1.326"
+        }
+      ]
+    }
+  },
+  {
+    "name": "no evidence yet, generic, no launches",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000030",
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "agent": "generic",
+      "cliSessionId": null,
+      "cliSessionConfirmedBy": null,
+      "createdAt": 1764374400000,
+      "endedAt": null,
+      "launches": []
+    }
+  },
+  {
+    "name": "evidence by statusLine",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000030",
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "agent": "claudeCode",
+      "cliSessionId": "3f2c8a52-1c1e-4c0e-9d0b-6f0f5f0a1b2c",
+      "cliSessionConfirmedBy": "statusLine",
+      "createdAt": 1764374400000,
+      "endedAt": null,
+      "launches": []
+    }
+  },
+  {
+    "name": "evidence by transcript",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000030",
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "agent": "claudeCode",
+      "cliSessionId": "3f2c8a52-1c1e-4c0e-9d0b-6f0f5f0a1b2c",
+      "cliSessionConfirmedBy": "transcript",
+      "createdAt": 1764374400000,
+      "endedAt": null,
+      "launches": []
+    }
+  }
+]

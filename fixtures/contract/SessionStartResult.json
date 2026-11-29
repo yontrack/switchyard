@@ -1,0 +1,51 @@
+[
+  {
+    "name": "no warnings",
+    "value": {
+      "sessionId": "0190a0b0-0000-7000-8000-000000000030",
+      "launchId": "0190a0b0-0000-7000-8000-000000000031",
+      "status": {
+        "state": "starting",
+        "since": 1764374400000,
+        "toolInFlight": null,
+        "stuckReason": null,
+        "mode": "hooks",
+        "lastSignalAt": null,
+        "stopRequestedBy": null,
+        "exit": null
+      },
+      "warnings": []
+    }
+  },
+  {
+    "name": "with both launch warnings",
+    "value": {
+      "sessionId": "0190a0b0-0000-7000-8000-000000000030",
+      "launchId": "0190a0b0-0000-7000-8000-000000000031",
+      "status": {
+        "state": "starting",
+        "since": 1764374400000,
+        "toolInFlight": null,
+        "stuckReason": null,
+        "mode": "hooks",
+        "lastSignalAt": null,
+        "stopRequestedBy": null,
+        "exit": null
+      },
+      "warnings": [
+        {
+          "kind": "sharedWorkingDirectory",
+          "path": "/Users/dev/repo",
+          "otherCardIds": [
+            "0190a0b0-0000-7000-8000-000000000010"
+          ]
+        },
+        {
+          "kind": "cliVersionUntested",
+          "found": "2.2.0",
+          "testedRange": "2.1.273 – 2.1.326"
+        }
+      ]
+    }
+  }
+]

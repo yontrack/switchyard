@@ -1,0 +1,21 @@
+[
+  {
+    "name": "two other cards",
+    "value": {
+      "kind": "sharedWorkingDirectory",
+      "path": "/Users/dev/repo",
+      "otherCardIds": [
+        "0190a0b0-0000-7000-8000-000000000010",
+        "0190a0b0-0000-7000-8000-000000000011"
+      ]
+    }
+  },
+  {
+    "name": "empty otherCardIds array",
+    "value": {
+      "kind": "sharedWorkingDirectory",
+      "path": "/Users/dev/repo",
+      "otherCardIds": []
+    }
+  }
+]

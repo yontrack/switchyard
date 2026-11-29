@@ -1,0 +1,113 @@
+[
+  {
+    "name": "a transition",
+    "value": {
+      "seq": 12,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "sessionId": "0190a0b0-0000-7000-8000-000000000030",
+      "launchId": "0190a0b0-0000-7000-8000-000000000031",
+      "previousState": "running",
+      "status": {
+        "state": "needsPermission",
+        "since": 1764374400000,
+        "toolInFlight": {
+          "toolName": "Bash",
+          "since": 1764374401500
+        },
+        "stuckReason": null,
+        "mode": "hooks",
+        "lastSignalAt": 1764374401500,
+        "stopRequestedBy": null,
+        "exit": null
+      },
+      "cause": {
+        "event": "permissionRequested",
+        "source": "hook"
+      },
+      "at": 1764374401500
+    }
+  },
+  {
+    "name": "signal refresh: previousState equals the state",
+    "value": {
+      "seq": 13,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "sessionId": "0190a0b0-0000-7000-8000-000000000030",
+      "launchId": "0190a0b0-0000-7000-8000-000000000031",
+      "previousState": "running",
+      "status": {
+        "state": "running",
+        "since": 1764374400000,
+        "toolInFlight": null,
+        "stuckReason": null,
+        "mode": "hooks",
+        "lastSignalAt": 1764374416500,
+        "stopRequestedBy": null,
+        "exit": null
+      },
+      "cause": {
+        "event": "statusLine",
+        "source": "statusLine"
+      },
+      "at": 1764374416500
+    }
+  },
+  {
+    "name": "stuck by rate limit",
+    "value": {
+      "seq": 14,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "sessionId": "0190a0b0-0000-7000-8000-000000000030",
+      "launchId": "0190a0b0-0000-7000-8000-000000000031",
+      "previousState": "running",
+      "status": {
+        "state": "stuck",
+        "since": 1764374400000,
+        "toolInFlight": null,
+        "stuckReason": {
+          "kind": "rateLimit"
+        },
+        "mode": "hooks",
+        "lastSignalAt": 1764374401500,
+        "stopRequestedBy": null,
+        "exit": null
+      },
+      "cause": {
+        "event": "turnFailed",
+        "source": "hook"
+      },
+      "at": 1764374401500
+    }
+  },
+  {
+    "name": "process exit to failed",
+    "value": {
+      "seq": 15,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "sessionId": "0190a0b0-0000-7000-8000-000000000030",
+      "launchId": "0190a0b0-0000-7000-8000-000000000031",
+      "previousState": "running",
+      "status": {
+        "state": "failed",
+        "since": 1764374400000,
+        "toolInFlight": null,
+        "stuckReason": null,
+        "mode": "hooks",
+        "lastSignalAt": 1764374401500,
+        "stopRequestedBy": null,
+        "exit": {
+          "code": null,
+          "signal": 1,
+          "stopRequestedBy": null,
+          "sessionEndReason": null,
+          "at": 1764374401500
+        }
+      },
+      "cause": {
+        "event": "processExited",
+        "source": "process"
+      },
+      "at": 1764374401500
+    }
+  }
+]

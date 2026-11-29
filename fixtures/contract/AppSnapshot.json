@@ -1,0 +1,112 @@
+[
+  {
+    "name": "empty app",
+    "value": {
+      "seq": 0,
+      "boards": [],
+      "views": [],
+      "tags": [],
+      "settings": {
+        "stuckSilenceMinutes": 5,
+        "toolTimeoutMinutes": 15,
+        "toolFailureThreshold": 5,
+        "startupNoticeSeconds": 10,
+        "degradedAfterSeconds": 60,
+        "notifications": {
+          "needsPermission": true,
+          "waitingForMe": true,
+          "stuck": true,
+          "failed": true,
+          "answerPrompt": true
+        },
+        "defaultAgent": "claudeCode",
+        "defaultModel": null,
+        "defaultPermissionMode": null,
+        "claudePath": null
+      },
+      "agents": []
+    }
+  },
+  {
+    "name": "populated",
+    "value": {
+      "seq": 17,
+      "boards": [
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000001",
+          "name": "Backlog 📋",
+          "position": 0,
+          "archivedAt": null,
+          "createdAt": 1764374400000,
+          "updatedAt": 1764374401500,
+          "cardCount": 3
+        }
+      ],
+      "views": [
+        {
+          "id": "builtin:needsMe",
+          "name": "Needs me",
+          "builtIn": true,
+          "filter": {
+            "states": [
+              "needsPermission",
+              "waitingForMe",
+              "stuck",
+              "failed"
+            ]
+          },
+          "display": "list",
+          "position": 0,
+          "count": 1,
+          "highlight": true
+        }
+      ],
+      "tags": [
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000020",
+          "name": "bug",
+          "color": "#ff0000"
+        }
+      ],
+      "settings": {
+        "stuckSilenceMinutes": 5,
+        "toolTimeoutMinutes": 15,
+        "toolFailureThreshold": 5,
+        "startupNoticeSeconds": 10,
+        "degradedAfterSeconds": 60,
+        "notifications": {
+          "needsPermission": true,
+          "waitingForMe": true,
+          "stuck": true,
+          "failed": true,
+          "answerPrompt": true
+        },
+        "defaultAgent": "claudeCode",
+        "defaultModel": null,
+        "defaultPermissionMode": null,
+        "claudePath": null
+      },
+      "agents": [
+        {
+          "kind": "claudeCode",
+          "displayName": "Claude Code",
+          "available": true,
+          "programPath": "/usr/local/bin/claude",
+          "version": "2.1.326",
+          "versionTested": true,
+          "testedRange": "2.1.273 – 2.1.326",
+          "capabilities": {
+            "hooks": true,
+            "resume": true,
+            "modelSelection": true,
+            "permissionModes": true,
+            "additionalDirs": true,
+            "initialPrompt": true,
+            "cost": true,
+            "transcript": true
+          }
+        }
+      ]
+    }
+  }
+]

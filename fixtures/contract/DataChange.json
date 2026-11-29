@@ -1,0 +1,31 @@
+[
+  {
+    "name": "upsert",
+    "value": {
+      "entity": "card",
+      "ids": [
+        "0190a0b0-0000-7000-8000-000000000010",
+        "0190a0b0-0000-7000-8000-000000000011"
+      ],
+      "op": "upsert"
+    }
+  },
+  {
+    "name": "delete",
+    "value": {
+      "entity": "tag",
+      "ids": [
+        "0190a0b0-0000-7000-8000-000000000020"
+      ],
+      "op": "delete"
+    }
+  },
+  {
+    "name": "no ids (empty array)",
+    "value": {
+      "entity": "settings",
+      "ids": [],
+      "op": "upsert"
+    }
+  }
+]

@@ -1,0 +1,34 @@
+[
+  {
+    "name": "live fresh launch",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000031",
+      "kind": "fresh",
+      "spawnedAt": 1764374400000,
+      "sessionStartAt": 1764374401500,
+      "exitedAt": null,
+      "exit": null,
+      "degraded": false,
+      "cliVersion": "2.1.326"
+    }
+  },
+  {
+    "name": "exited resume, degraded, no session start",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000031",
+      "kind": "resume",
+      "spawnedAt": 1764374400000,
+      "sessionStartAt": null,
+      "exitedAt": 1764374401500,
+      "exit": {
+        "code": 0,
+        "signal": null,
+        "stopRequestedBy": null,
+        "sessionEndReason": "prompt_input_exit",
+        "at": 1764374401500
+      },
+      "degraded": true,
+      "cliVersion": null
+    }
+  }
+]

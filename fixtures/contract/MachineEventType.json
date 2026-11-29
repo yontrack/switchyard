@@ -1,0 +1,102 @@
+[
+  {
+    "name": "launched",
+    "value": "launched"
+  },
+  {
+    "name": "sessionStarted",
+    "value": "sessionStarted"
+  },
+  {
+    "name": "promptSubmitted",
+    "value": "promptSubmitted"
+  },
+  {
+    "name": "toolStarted",
+    "value": "toolStarted"
+  },
+  {
+    "name": "toolSucceeded",
+    "value": "toolSucceeded"
+  },
+  {
+    "name": "toolFailed",
+    "value": "toolFailed"
+  },
+  {
+    "name": "toolBatchFinished",
+    "value": "toolBatchFinished"
+  },
+  {
+    "name": "permissionRequested",
+    "value": "permissionRequested"
+  },
+  {
+    "name": "permissionDenied",
+    "value": "permissionDenied"
+  },
+  {
+    "name": "turnStopped",
+    "value": "turnStopped"
+  },
+  {
+    "name": "turnFailed",
+    "value": "turnFailed"
+  },
+  {
+    "name": "idlePrompt",
+    "value": "idlePrompt"
+  },
+  {
+    "name": "quotaAutoResumed",
+    "value": "quotaAutoResumed"
+  },
+  {
+    "name": "sessionEnded",
+    "value": "sessionEnded"
+  },
+  {
+    "name": "otherHook",
+    "value": "otherHook"
+  },
+  {
+    "name": "statusLine",
+    "value": "statusLine"
+  },
+  {
+    "name": "transcriptRejected",
+    "value": "transcriptRejected"
+  },
+  {
+    "name": "transcriptInterrupted",
+    "value": "transcriptInterrupted"
+  },
+  {
+    "name": "terminalBusy",
+    "value": "terminalBusy"
+  },
+  {
+    "name": "terminalQuiet",
+    "value": "terminalQuiet"
+  },
+  {
+    "name": "stopRequested",
+    "value": "stopRequested"
+  },
+  {
+    "name": "processExited",
+    "value": "processExited"
+  },
+  {
+    "name": "processLost",
+    "value": "processLost"
+  },
+  {
+    "name": "timerFired",
+    "value": "timerFired"
+  },
+  {
+    "name": "transcriptActivity",
+    "value": "transcriptActivity"
+  }
+]

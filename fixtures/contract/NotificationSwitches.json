@@ -1,0 +1,22 @@
+[
+  {
+    "name": "all on (the default)",
+    "value": {
+      "needsPermission": true,
+      "waitingForMe": true,
+      "stuck": true,
+      "failed": true,
+      "answerPrompt": true
+    }
+  },
+  {
+    "name": "mixed",
+    "value": {
+      "needsPermission": true,
+      "waitingForMe": false,
+      "stuck": true,
+      "failed": false,
+      "answerPrompt": false
+    }
+  }
+]

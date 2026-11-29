@@ -1,0 +1,32 @@
+[
+  {
+    "name": "clean",
+    "value": {
+      "worktreeId": "0190a0b0-0000-7000-8000-000000000040",
+      "exists": true,
+      "dirty": false,
+      "changedFiles": 0,
+      "branch": "feature-x"
+    }
+  },
+  {
+    "name": "dirty",
+    "value": {
+      "worktreeId": "0190a0b0-0000-7000-8000-000000000040",
+      "exists": true,
+      "dirty": true,
+      "changedFiles": 7,
+      "branch": "feature-x"
+    }
+  },
+  {
+    "name": "folder missing, branch unknown",
+    "value": {
+      "worktreeId": "0190a0b0-0000-7000-8000-000000000040",
+      "exists": false,
+      "dirty": false,
+      "changedFiles": 0,
+      "branch": null
+    }
+  }
+]

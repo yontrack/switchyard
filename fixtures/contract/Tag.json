@@ -1,0 +1,18 @@
+[
+  {
+    "name": "red tag",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000020",
+      "name": "bug",
+      "color": "#ff0000"
+    }
+  },
+  {
+    "name": "unicode name",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000021",
+      "name": "sécurité",
+      "color": "#00ff7f"
+    }
+  }
+]

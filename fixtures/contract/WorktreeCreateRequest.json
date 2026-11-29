@@ -1,0 +1,25 @@
+[
+  {
+    "name": "plain",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "directoryId": "0190a0b0-0000-7000-8000-000000000050"
+    }
+  },
+  {
+    "name": "recreate the branch",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "directoryId": "0190a0b0-0000-7000-8000-000000000050",
+      "recreateBranch": true
+    }
+  },
+  {
+    "name": "recreateBranch false",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "directoryId": "0190a0b0-0000-7000-8000-000000000050",
+      "recreateBranch": false
+    }
+  }
+]

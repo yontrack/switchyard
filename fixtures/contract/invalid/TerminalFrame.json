@@ -1,0 +1,10 @@
+[
+  {
+    "name": "unknown kind",
+    "value": {
+      "kind": "bogus",
+      "seq": 1
+    },
+    "reason": "kind not in the union"
+  }
+]

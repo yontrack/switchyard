@@ -1,0 +1,34 @@
+[
+  {
+    "name": "draft",
+    "value": "draft"
+  },
+  {
+    "name": "starting",
+    "value": "starting"
+  },
+  {
+    "name": "running",
+    "value": "running"
+  },
+  {
+    "name": "needsPermission",
+    "value": "needsPermission"
+  },
+  {
+    "name": "waitingForMe",
+    "value": "waitingForMe"
+  },
+  {
+    "name": "stuck",
+    "value": "stuck"
+  },
+  {
+    "name": "failed",
+    "value": "failed"
+  },
+  {
+    "name": "ended",
+    "value": "ended"
+  }
+]

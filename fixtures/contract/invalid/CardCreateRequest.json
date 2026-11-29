@@ -1,0 +1,34 @@
+[
+  {
+    "name": "unknown field",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "title": "x",
+      "model": null,
+      "permissionMode": null,
+      "bogus": 1
+    },
+    "reason": "requests reject unknown fields (commands.md section 1)"
+  },
+  {
+    "name": "model omitted",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "title": "x",
+      "permissionMode": null
+    },
+    "reason": "model is required, null meaningful (commands.md section 4.4)"
+  },
+  {
+    "name": "permissionMode omitted",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "title": "x",
+      "model": null
+    },
+    "reason": "permissionMode is required, null meaningful"
+  }
+]

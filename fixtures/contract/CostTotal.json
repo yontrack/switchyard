@@ -1,0 +1,20 @@
+[
+  {
+    "name": "totals",
+    "value": {
+      "usd": 12.375,
+      "cardCount": 4,
+      "cardsWithCost": 3,
+      "incomplete": false
+    }
+  },
+  {
+    "name": "incomplete, no cost yet",
+    "value": {
+      "usd": 0.5,
+      "cardCount": 2,
+      "cardsWithCost": 0,
+      "incomplete": true
+    }
+  }
+]

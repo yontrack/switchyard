@@ -1,0 +1,30 @@
+[
+  {
+    "name": "hook",
+    "value": "hook"
+  },
+  {
+    "name": "statusLine",
+    "value": "statusLine"
+  },
+  {
+    "name": "transcript",
+    "value": "transcript"
+  },
+  {
+    "name": "terminal",
+    "value": "terminal"
+  },
+  {
+    "name": "process",
+    "value": "process"
+  },
+  {
+    "name": "timer",
+    "value": "timer"
+  },
+  {
+    "name": "app",
+    "value": "app"
+  }
+]

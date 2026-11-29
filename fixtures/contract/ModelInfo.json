@@ -1,0 +1,16 @@
+[
+  {
+    "name": "with display name",
+    "value": {
+      "id": "claude-sonnet-5-5",
+      "displayName": "Claude Sonnet 5.5"
+    }
+  },
+  {
+    "name": "display name null",
+    "value": {
+      "id": "sonnet",
+      "displayName": null
+    }
+  }
+]
