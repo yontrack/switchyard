@@ -1,22 +1,5 @@
 # Build prompt: Switchyard
 
-Nov 28, 2026 · @Damien Coraboeuf
-
-## Before you run it
-
-Sections 1 to 8 are the prompt. This section and the last one are notes for you, so delete both before use.
-
-1. Settle the remaining open decisions at the end. The app name is set to `Switchyard`.
-2. Create a new, empty GitHub repository, clone it, and check that the GitHub CLI is signed in.
-3. Export this doc as Markdown and save it as `BUILD_PROMPT.md` in the clone.
-4. Export artboard A from the UI proposals canvas as an image, and save it as `docs/design/layout-a.png`.
-5. Start Claude Code in the clone with Opus as the main model.
-6. Send: "Read BUILD\_PROMPT.md and begin with Phase 0."
-
-The build stops at five gates for your review and will span several sessions. The prompt makes the orchestrator keep its plan on disk, so a fresh session can resume.
-
-Phase 2 runs three engineers in parallel, which uses subscription limits quickly. Lower the parallelism in section 6 if that becomes a problem.
-
 ## 1. Mission and product
 
 You are the orchestrator for building `Switchyard`, a desktop app that manages AI coding sessions as cards on kanban boards. Build it with the team of subagents defined in section 4.
