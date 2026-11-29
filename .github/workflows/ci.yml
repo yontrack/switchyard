@@ -104,9 +104,8 @@ jobs:
           SWITCHYARD_GUI_TESTS: "1"
         run: cargo test --workspace
 
-  # The Tauri app must compile on all three platforms. macOS is Apple silicon
-  # only (macos-15 is arm64) and also produces the .app bundle.
-  # Warm run: 2 to 4 minutes. Cold run: 6 to 9 minutes (Windows is slowest).
+  # The Tauri app must compile and bundle on macOS, Apple silicon only (macos-15 is arm64).
+  # Warm run: 2 to 4 minutes. Cold run: 6 to 9 minutes.
   build:
     name: build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
@@ -170,9 +169,9 @@ jobs:
           # No subcommand: one line on stderr, exit 0 (adapter.md section 4).
           "$app/Contents/MacOS/switchyard-relay"
 
-  # End-to-end tests with the fake CLI. The suite does not exist yet: the
-  # test engineer adds an `e2e` script to the root package.json. Until then this
-  # job reports plainly that nothing ran. It never pretends to have passed a test.
+  # End-to-end tests with the fake CLI: `npm run e2e` runs the fake CLI suites and the
+  # switchyard-e2e crate. The test that launches the real app (core/tests/binary_startup.rs) runs
+  # in the rust job, with SWITCHYARD_GUI_TESTS=1.
   e2e:
     name: end-to-end tests (fake CLI)
     runs-on: macos-15
@@ -183,28 +182,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Look for the e2e script
-        id: detect
-        run: |
-          if node -e 'process.exit(require("./package.json").scripts?.e2e ? 0 : 1)'; then
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=No end-to-end suite yet::NO END-TO-END TESTS RAN. The root package.json has no 'e2e' script, so this job did nothing. It is a placeholder until the test engineer adds one."
-            {
-              echo "### End-to-end tests: NOT RUN"
-              echo "No \`e2e\` script exists in the root package.json yet. Nothing was tested."
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
       - name: Install the pinned Rust toolchain
-        if: steps.detect.outputs.present == 'true'
         run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: steps.detect.outputs.present == 'true'
         with:
           key: e2e
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        if: steps.detect.outputs.present == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -212,14 +195,11 @@ jobs:
             package-lock.json
             ui/package-lock.json
       - name: Install dependencies
-        if: steps.detect.outputs.present == 'true'
         run: |
           npm ci
           npm ci --prefix ui
       - name: Build the relay binary
-        if: steps.detect.outputs.present == 'true'
         # The app's build script needs core/binaries/switchyard-relay-<triple> to exist.
         run: node scripts/build-relay.mjs --debug
       - name: End-to-end tests
-        if: steps.detect.outputs.present == 'true'
         run: npm run e2e
