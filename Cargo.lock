@@ -3057,7 +3057,9 @@ dependencies = [
 name = "switchyard-worktree"
 version = "0.1.0"
 dependencies = [
+ "sha2",
  "switchyard-platform",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
