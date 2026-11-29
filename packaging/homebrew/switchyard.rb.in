@@ -48,7 +48,7 @@ class Switchyard < Formula
     <<~EOS
       Switchyard.app is installed in the Cellar. Start it with:
         switchyard
-      To open it from Launchpad and Spotlight, link it into /Applications:
+      To see it in Finder, link it into /Applications:
         ln -sf "#{opt_prefix}/Switchyard.app" /Applications/Switchyard.app
       The app is signed ad hoc, not notarized. Homebrew does not quarantine it.
       It needs the Claude Code CLI (claude) installed and logged in.
