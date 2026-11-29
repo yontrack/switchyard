@@ -221,3 +221,16 @@ Accepted as they are:
 The tag `v0.1.0` was pushed on `f1b3708` and the release run failed in its first job, before anything was built. The check added the same day, which asks the code scanning API whether a completed CodeQL Rust analysis covers the release commit, got HTTP 403: the `check` job had no `security-events: read` permission. The dry run had not shown it, because that check was added after the dry run. The job now has the permission, read-only.
 
 A workflow runs from the workflow file at the tagged commit, so the fix cannot reach the existing tag. The owner chose to leave the `v0.1.0` tag where it is and to publish the fix as 0.1.1, so that no pushed tag is rewritten. Version 0.1.0 is therefore tagged but never published, and 0.1.1 is the first published release. The definition of done names 0.1.0; it is met by 0.1.1.
+
+## 2026-11-29: the 0.1.1 release run uploaded the bottle, then failed at the tap, and exposed part of a token
+
+The run for `v0.1.1` built, signed and bottled the app and uploaded the bottle to GitHub Packages. The job that pushes the formula to the tap then failed, so the tap still serves the Phase 0 placeholder and the install check did not run.
+
+Cause: the tap job built an HTTP authorization header by base64-encoding the tap token. On the Linux runner `base64` wraps its output at 76 characters. The header was therefore broken, the clone failed, and the workflow's own masking covered only the first line: the second line of the encoded value was printed in the public log of that run. That line decodes to roughly the last half of the token. The Phase 0 spike used the same code on a macOS runner, where `base64` does not wrap, which is why it had worked.
+
+Response:
+
+- The token `TAP_PUSH_TOKEN` is to be treated as compromised. Only the owner can revoke it and create a new one. Its scope was limited to writing contents of the tap repository.
+- The tap job no longer computes or prints anything derived from the token. git gets it through a credential helper that reads the environment.
+- The log of the failed run should be deleted by the owner's decision.
+- The bottle for 0.1.1 is on GitHub Packages without a formula pointing at it. The upload step refuses to overwrite a bottle, and a release runs from the workflow at its tag, so the fix ships as 0.1.2.
