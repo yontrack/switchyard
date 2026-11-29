@@ -261,7 +261,8 @@ pub(crate) fn map_event(p: &ParsedHook, seen_tools: &mut HashSet<String>) -> Mac
                 subagent,
             },
         },
-        // E10 is "main agent only". A `Stop` that names an agent is background noise.
+        // Contracts README erratum 16: a `Stop` with a non-empty `agent_id` is a subagent's and
+        // maps to `otherHook`, not `turnStopped` (untested against the real CLI).
         "Stop" if !subagent => MachineEvent::TurnStopped,
         "StopFailure" => MachineEvent::TurnFailed {
             error: p.error.clone().unwrap_or_else(|| "unknown".to_owned()),

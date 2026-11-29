@@ -27,6 +27,8 @@ pub struct ClaudeSession {
     detector: ActivityDetector,
     pending_edges: Vec<ActivityEdge>,
     last_permission_mode: Option<PermissionMode>,
+    /// The status line or `SessionStart` has named the model (README erratum 17).
+    model_given: bool,
     dropped: u64,
 }
 
@@ -42,6 +44,7 @@ impl ClaudeSession {
             detector: ActivityDetector::new(),
             pending_edges: Vec::new(),
             last_permission_mode: None,
+            model_given: false,
             dropped: 0,
         }
     }
@@ -119,6 +122,7 @@ impl ClaudeSession {
         if p.model.is_some() || mode_changed {
             let mut m = empty_update(MetadataSource::Hook);
             if p.event_name == "SessionStart" {
+                self.model_given |= p.model.is_some();
                 m.model = p.model;
             }
             if mode_changed {
@@ -131,6 +135,22 @@ impl ClaudeSession {
         }
         out
     }
+}
+
+/// Contracts README erratum 17: the model of the status line and `SessionStart` wins. The
+/// model ID in transcript `assistant` records only fills the card's model when neither has
+/// given one, so once one has, the model is removed from transcript updates (and an update
+/// that carried nothing else is dropped).
+fn drop_transcript_models(out: &mut Vec<AdapterOutput>) {
+    out.retain_mut(|o| match o {
+        AdapterOutput::Metadata(m)
+            if m.source == MetadataSource::TranscriptUsage && m.model.is_some() =>
+        {
+            m.model = None;
+            m.tokens.is_some() || m.cost_usd.is_some()
+        }
+        _ => true,
+    });
 }
 
 impl AgentSession for ClaudeSession {
@@ -163,6 +183,7 @@ impl AgentSession for ClaudeSession {
             self.evidence_status_line = true;
             out.push(AdapterOutput::Evidence(SessionEvidence::StatusLine));
         }
+        self.model_given |= p.update.model.is_some();
         out.push(AdapterOutput::Metadata(p.update));
         out
     }
@@ -181,6 +202,9 @@ impl AgentSession for ClaudeSession {
         let mut out = Vec::new();
         if let Some(t) = self.tailer.as_mut() {
             t.poll(at, &mut out);
+        }
+        if self.model_given {
+            drop_transcript_models(&mut out);
         }
         if let Some(edge) = self.detector.poll(at) {
             self.pending_edges.push(edge);

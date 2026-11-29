@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::Value;
-use switchyard_agent::platform_ops::{CommandLineTooLong, PlatformOps, posix_quote};
+use switchyard_agent::platform_ops::{CommandLineTooLong, PlatformOps};
 
 pub fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures/spike")
@@ -71,7 +71,15 @@ impl PlatformOps for TestPlatform {
     }
 
     fn quote_for_shell(&self, arg: &str) -> String {
-        posix_quote(arg)
+        if !arg.is_empty()
+            && arg
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_./:=@%+,".contains(&b))
+        {
+            arg.to_owned()
+        } else {
+            format!("'{}'", arg.replace('\'', "'\\''"))
+        }
     }
 
     fn run_version(&self, _program: &Path, _env: &[(OsString, OsString)]) -> Option<String> {

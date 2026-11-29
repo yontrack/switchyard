@@ -11,6 +11,14 @@
 //! the crate does not otherwise need) or `tiny_http`, whose last release is October 2022.
 //! About 300 lines of a strict HTTP/1.1 subset, with every limit below, add no dependency.
 //!
+//! API (contracts README, erratum 18): [`RelayServer::start`] takes `(registry, sink, clock)`.
+//! The sink is called on a server thread **before** the 204 is written, so the relay (which
+//! waits for the answer) cannot send a card's next body before the sink has seen this one:
+//! order per card holds. The server exposes [`RelayServer::local_addr`],
+//! [`RelayServer::rejected_total`], [`RelayServer::counts_for`] and [`RelayServer::shutdown`].
+//! The relay binary gives the user's chained status line command 5 s and exits 0 on bad
+//! arguments after one line on stderr.
+//!
 //! Logged: route kind, card ID, status code, body length. Never the body or the token.
 
 use std::collections::HashMap;

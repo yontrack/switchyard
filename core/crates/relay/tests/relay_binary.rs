@@ -348,10 +348,10 @@ fn statusline_with_an_unusable_chain_file_prints_nothing() {
     assert!(out.stdout.is_empty());
 }
 
-/// Needs `platform::shell::chain_command` and `platform::process::run_inherit`, which are
-/// stubs in round 1 (core-engineer). Round 2 removes the `ignore`.
+/// Runs the real `platform::shell::chain_command` and `platform::process::run_inherit`; the
+/// command uses `cat` and `printf`, so the test is Unix only.
 #[test]
-#[ignore = "needs the platform crate's run_inherit and chain_command (round 2)"]
+#[cfg(unix)]
 fn statusline_chains_to_the_users_command_and_passes_output_and_exit_code() {
     let server = TestServer::start(Mode::Answer(204));
     let dir = scratch("sl-chain");

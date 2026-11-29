@@ -1,10 +1,9 @@
 //! The seam between the adapters and `switchyard-platform`.
 //!
 //! The adapters need five platform services: private files, the command-line limit, shell
-//! quoting, running `--version`, and finding a program on the PATH. The platform crate is
-//! written in parallel (round 1 has stubs), so the adapters take these through a trait.
-//! [`SystemPlatform`] forwards to the platform crate and is what the app uses; tests supply
-//! their own implementation, which keeps them independent of the host.
+//! quoting, running `--version`, and finding a program on the PATH. They take them through
+//! a trait so unit tests stay independent of the host. [`SystemPlatform`] forwards to
+//! `switchyard-platform` and is what the app uses.
 
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -58,9 +57,11 @@ impl PlatformOps for SystemPlatform {
     }
 
     fn quote_for_shell(&self, arg: &str) -> String {
-        // The platform call can only fail while it is a stub; an unquoted fallback would be
-        // wrong for paths with spaces, so fall back to a POSIX single-quoted form.
-        shell::quote_for_shell(arg).unwrap_or_else(|_| posix_quote(arg))
+        // The platform call refuses only a NUL byte, which no launch argument contains (paths
+        // and URLs cannot). Refusing to guess, an unquotable argument becomes an empty word.
+        shell::quote_for_shell(arg)
+            .or_else(|_| shell::quote_for_shell(""))
+            .unwrap_or_default()
     }
 
     fn run_version(&self, program: &Path, env: &[(OsString, OsString)]) -> Option<String> {
@@ -77,31 +78,5 @@ impl PlatformOps for SystemPlatform {
 
     fn resolve_program(&self, name: &str, path: &OsStr) -> Option<PathBuf> {
         env::resolve_program(name, path)
-    }
-}
-
-/// POSIX single-quote form: safe words stay bare, anything else is wrapped in `'...'`.
-pub fn posix_quote(arg: &str) -> String {
-    let safe = !arg.is_empty()
-        && arg
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_./:=@%+,".contains(&b));
-    if safe {
-        arg.to_owned()
-    } else {
-        format!("'{}'", arg.replace('\'', "'\\''"))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn posix_quote_leaves_safe_words_and_wraps_the_rest() {
-        assert_eq!(posix_quote("/opt/sy/relay"), "/opt/sy/relay");
-        assert_eq!(posix_quote("/Users/a b/relay"), "'/Users/a b/relay'");
-        assert_eq!(posix_quote("it's"), "'it'\\''s'");
-        assert_eq!(posix_quote(""), "''");
     }
 }

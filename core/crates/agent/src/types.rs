@@ -97,6 +97,16 @@ pub enum MetadataSource {
     Hook,
 }
 
+impl MetadataSource {
+    /// Model precedence (contracts README, erratum 17). The model of the status line and of
+    /// `SessionStart` (source `Hook`) always replaces the card's model. The model of a
+    /// transcript `assistant` record (source `TranscriptUsage`) is a fallback: the core
+    /// applies it only when the card has no model yet.
+    pub fn model_is_authoritative(self) -> bool {
+        matches!(self, MetadataSource::StatusLine | MetadataSource::Hook)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct MetadataUpdate {
     pub source: MetadataSource,
@@ -113,6 +123,22 @@ pub struct MetadataUpdate {
     pub rate_limit_seven_day_pct: Option<f64>,
     pub cli_version: Option<String>,
     pub observed_permission_mode: Option<PermissionMode>,
+}
+
+impl MetadataUpdate {
+    /// The model to replace the card's with, if this update carries an authoritative one.
+    pub fn authoritative_model(&self) -> Option<&ModelInfo> {
+        self.model
+            .as_ref()
+            .filter(|_| self.source.model_is_authoritative())
+    }
+
+    /// The model to use only if the card has none, if this update carries a fallback one.
+    pub fn fallback_model(&self) -> Option<&ModelInfo> {
+        self.model
+            .as_ref()
+            .filter(|_| !self.source.model_is_authoritative())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
