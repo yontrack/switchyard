@@ -122,3 +122,16 @@ export const NOTICE_TEXT = {
     'Degraded mode: no start event arrived from the CLI, so the state follows terminal activity until a hook arrives.',
   transcriptUnavailable: 'The session transcript is unavailable, so some signals are missing.',
 } as const;
+
+/**
+ * A session that exited before the CLI started it (usually the folder trust question answered with
+ * its default "no"). Read from the core's exit summary, so it holds after a restart of the app.
+ */
+export function failedBeforeStart(card: CardSummary): boolean {
+  const state = card.status.state;
+  return (
+    (state === 'failed' || state === 'ended') &&
+    card.restartable &&
+    card.status.exit?.reachedSessionStart === false
+  );
+}

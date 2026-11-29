@@ -1,5 +1,12 @@
 import type { CSSProperties } from 'react';
-import { AGENT_LABEL, NOTICE_TEXT, cardElapsed, modelLabel, silentFor } from '../domain/format';
+import {
+  AGENT_LABEL,
+  NOTICE_TEXT,
+  cardElapsed,
+  failedBeforeStart,
+  modelLabel,
+  silentFor,
+} from '../domain/format';
 import type { CardNotice, CardSummary, Tag } from '../core/types';
 import { StateBadge } from './StateBadge';
 
@@ -40,7 +47,7 @@ export function CardFace({ card, tags, now, selected, dragging, boardName }: Car
   const elapsed = cardElapsed(card, now);
   const silent = silentFor(card, now);
   const model = modelLabel(card);
-  const notice = noticeLine(card.notices);
+  const notice = failedBeforeStart(card) ? 'Failed before it started' : noticeLine(card.notices);
   const meta = [
     AGENT_LABEL[card.agent],
     model,

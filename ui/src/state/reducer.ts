@@ -73,11 +73,6 @@ export interface AppState {
   toasts: Toast[];
   nextToastId: number;
   quitRequest: QuitRequestedEvent | null;
-  /**
-   * Cards whose current launch showed the answer-in-terminal notice and has not reached Running
-   * yet. Kept so a quick Failed afterwards can be explained (the notice itself is gone by then).
-   */
-  startupPrompt: Record<CardId, true>;
 }
 
 export const initialState: AppState = {
@@ -102,7 +97,6 @@ export const initialState: AppState = {
   toasts: [],
   nextToastId: 1,
   quitRequest: null,
-  startupPrompt: {},
 };
 
 export type Action =
@@ -202,34 +196,7 @@ function renumber(cards: Record<CardId, CardSummary>, columnId: ColumnId, ids: C
 }
 
 export function reducer(state: AppState, action: Action): AppState {
-  return trackStartupPrompt(state, action, reduceMain(state, action));
-}
-
-function trackStartupPrompt(prev: AppState, action: Action, next: AppState): AppState {
-  if (action.type === 'cardNotices') {
-    const id = action.event.cardId;
-    if (
-      next !== prev &&
-      next.cards[id]?.notices.some((n) => n.kind === 'answerPromptInTerminal') &&
-      !next.startupPrompt[id]
-    ) {
-      return { ...next, startupPrompt: { ...next.startupPrompt, [id]: true } };
-    }
-    return next;
-  }
-  if (action.type === 'cardStatus' && next !== prev) {
-    const id = action.event.cardId;
-    const was = prev.cards[id]?.status.state;
-    const now = action.event.status.state;
-    const fresh = now === 'starting' && (was === 'ended' || was === 'failed' || was === 'draft');
-    if (id in next.startupPrompt && (now === 'running' || fresh)) {
-      const rest = Object.fromEntries(
-        Object.entries(next.startupPrompt).filter(([k]) => k !== id),
-      ) as Record<CardId, true>;
-      return { ...next, startupPrompt: rest };
-    }
-  }
-  return next;
+  return reduceMain(state, action);
 }
 
 function reduceMain(state: AppState, action: Action): AppState {

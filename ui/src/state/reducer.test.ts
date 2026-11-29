@@ -386,17 +386,9 @@ describe('board state and selectors', () => {
   });
 });
 
-describe('start-up question tracking', () => {
-  it('remembers the answer-in-terminal notice until the card runs, and rewords its toast', () => {
-    let s = withBoard();
-    s = run(s, {
-      type: 'cardNotices',
-      event: { seq: 6, cardId: 'a', notices: [{ kind: 'answerPromptInTerminal' }], at: 0 },
-    });
-    expect(s.startupPrompt).toEqual({ a: true });
-    s = run(s, { type: 'cardNotices', event: { seq: 7, cardId: 'a', notices: [], at: 0 } });
-    expect(s.startupPrompt).toEqual({ a: true });
-    s = run(s, {
+describe('start-up question toast', () => {
+  it('rewords the answer-in-terminal toast', () => {
+    const s = run(withBoard(), {
       type: 'notification',
       event: {
         seq: 8,
@@ -409,7 +401,5 @@ describe('start-up question tracking', () => {
       },
     });
     expect(s.toasts[0]?.body).toContain('choose the option that accepts');
-    s = run(s, { type: 'cardStatus', event: statusEvent(9, 'a', 'running') });
-    expect(s.startupPrompt).toEqual({});
   });
 });

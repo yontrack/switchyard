@@ -19,6 +19,7 @@ import type {
 } from '../core/types';
 import {
   COST_LABEL,
+  failedBeforeStart,
   formatCost,
   formatElapsed,
   formatStarted,
@@ -399,15 +400,8 @@ export function Drawer() {
 
   if (!summary || !card) return null;
 
-  // Failed after the start-up question and before ever running: say why, in words.
-  const exit = card.status.exit;
-  const failedBeforeStart =
-    cardState === 'failed' &&
-    state.startupPrompt[card.id] === true &&
-    exit !== null &&
-    exit.code !== null &&
-    exit.code !== 0 &&
-    exit.stopRequestedBy === null;
+  // Exited before the CLI started: say why, in words (from the core's exit summary).
+  const notStarted = failedBeforeStart(card);
 
   function goToTerminal() {
     const host = drawerRef.current?.querySelector<HTMLElement>('.terminal');
@@ -579,10 +573,10 @@ export function Drawer() {
 
       <div className={showTerminal ? 'drawer__info drawer__info--compact' : 'drawer__info'}>
         <NoticeList notices={card.notices} onGoToTerminal={goToTerminal} />
-        {failedBeforeStart && (
+        {notStarted && (
           <div role="status" className="notice notice--failedBeforeStart">
             {NOTICE_TEXT.failedBeforeStart}
-            {detail && card.restartable && (
+            {detail && (
               <>
                 {' '}
                 <button

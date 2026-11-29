@@ -461,6 +461,43 @@ describe('S8: archived columns', () => {
   });
 });
 
+describe('failed before it started', () => {
+  async function scene(beforeStart: boolean) {
+    const core = new MockCore({ stepMs: 1_000_000 });
+    const board = core.seedBoard('Work', ['Todo']);
+    core.seedCard({
+      boardId: board.board.id,
+      columnId: first(board.columns).id,
+      title: 'Trust me',
+      state: 'failed',
+      noEvidence: true,
+      beforeStart,
+      directories: inPlace,
+    });
+    return core;
+  }
+
+  it('explains it on the card face and in a drawer opened later, with Restart', async () => {
+    render(<App core={await scene(true)} />);
+    const face = await screen.findByRole('button', { name: /^Trust me,/ });
+    expect(within(face).getByText('Failed before it started')).toBeInTheDocument();
+    fireEvent.click(face);
+    const drawer = await screen.findByRole('complementary', { name: 'Card Trust me' });
+    const note = (await within(drawer).findByText(/exited before it started/)).closest('.notice');
+    if (!(note instanceof HTMLElement)) throw new Error('no notice');
+    expect(within(note).getByRole('button', { name: 'Restart session' })).toBeEnabled();
+  });
+
+  it('says nothing of the kind when the session did reach its start', async () => {
+    render(<App core={await scene(false)} />);
+    const face = await screen.findByRole('button', { name: /^Trust me,/ });
+    expect(within(face).queryByText('Failed before it started')).toBeNull();
+    fireEvent.click(face);
+    const drawer = await screen.findByRole('complementary', { name: 'Card Trust me' });
+    expect(within(drawer).queryByText(/exited before it started/)).toBeNull();
+  });
+});
+
 describe('N10 and N7 in the drawer', () => {
   it('the resize separator carries its value, minimum and maximum', async () => {
     const { core } = twoBoards();

@@ -554,6 +554,8 @@ export class MockCore implements CoreApi {
     worktreeDirty?: number;
     /** An ended or failed session with no evidence of a CLI session: restartable, not resumable. */
     noEvidence?: boolean;
+    /** A failed or ended session whose exit says the CLI never started (`reachedSessionStart` false). */
+    beforeStart?: boolean;
   }): CardDetail {
     const now = this.now();
     const state = init.state ?? 'draft';
@@ -607,7 +609,7 @@ export class MockCore implements CoreApi {
           signal: null,
           stopRequestedBy: null,
           sessionEndReason: state === 'failed' ? null : 'prompt_input_exit',
-          reachedSessionStart: true,
+          reachedSessionStart: init.beforeStart !== true,
           at: since,
         };
         card.status.exit = exit;
