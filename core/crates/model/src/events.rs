@@ -1,0 +1,188 @@
+//! Event payloads and terminal frames (`events.md` sections 3 and 4).
+
+use serde::{Deserialize, Serialize};
+use switchyard_state::{
+    CardNotice, EpochMs, ExitSummary, MachineEventType, NotificationKind, SessionState,
+    SessionStatus,
+};
+
+use crate::ids::{CardId, LaunchId, SessionId};
+use crate::types::SessionMetadata;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CauseSource {
+    Hook,
+    StatusLine,
+    Transcript,
+    Terminal,
+    Process,
+    Timer,
+    App,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusCause {
+    pub event: MachineEventType,
+    pub source: CauseSource,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardStatusEvent {
+    pub seq: u64,
+    pub card_id: CardId,
+    pub session_id: SessionId,
+    pub launch_id: LaunchId,
+    pub previous_state: SessionState,
+    pub status: SessionStatus,
+    pub cause: StatusCause,
+    pub at: EpochMs,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardNoticesEvent {
+    pub seq: u64,
+    pub card_id: CardId,
+    pub notices: Vec<CardNotice>,
+    pub at: EpochMs,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionMetadataEvent {
+    pub seq: u64,
+    pub metadata: SessionMetadata,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExitOutcome {
+    Ended,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionExitedEvent {
+    pub seq: u64,
+    pub card_id: CardId,
+    pub session_id: SessionId,
+    pub launch_id: LaunchId,
+    pub outcome: ExitOutcome,
+    pub exit: ExitSummary,
+    pub resumable: bool,
+    pub restartable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationEvent {
+    pub seq: u64,
+    pub card_id: CardId,
+    pub kind: NotificationKind,
+    pub title: String,
+    pub body: String,
+    pub shown_by_system: bool,
+    pub at: EpochMs,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FocusReason {
+    NotificationActivated,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FocusCardEvent {
+    pub seq: u64,
+    pub card_id: CardId,
+    pub reason: FocusReason,
+    pub at: EpochMs,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DataEntity {
+    Board,
+    Column,
+    Card,
+    Tag,
+    View,
+    Settings,
+    Worktree,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DataChangeOp {
+    Upsert,
+    Delete,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataChange {
+    pub entity: DataEntity,
+    pub ids: Vec<String>,
+    pub op: DataChangeOp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataChangedEvent {
+    pub seq: u64,
+    pub changes: Vec<DataChange>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuitRequestedEvent {
+    pub seq: u64,
+    pub live_session_count: u32,
+    pub card_ids: Vec<CardId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DetachReason {
+    Replaced,
+    Requested,
+    SessionGone,
+}
+
+/// `data` fields are base64 (RFC 4648, padded).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum TerminalFrame {
+    Snapshot {
+        seq: u64,
+        cols: u16,
+        rows: u16,
+        data: String,
+    },
+    Output {
+        seq: u64,
+        data: String,
+    },
+    Resized {
+        seq: u64,
+        cols: u16,
+        rows: u16,
+    },
+    Exited {
+        seq: u64,
+        exit: ExitSummary,
+    },
+    Detached {
+        seq: u64,
+        reason: DetachReason,
+    },
+}

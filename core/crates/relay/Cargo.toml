@@ -1,0 +1,22 @@
+[package]
+name = "switchyard-relay"
+description = "Switchyard hook relay binary"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "switchyard-relay"
+path = "src/main.rs"
+
+# Skeleton phase: dependency edges are declared before the code that uses them. Remove
+# this table when the crate is populated.
+[lints.cargo]
+unused_dependencies = "allow"
+unused_workspace_dependencies = "allow"
+
+[dependencies]
+switchyard-platform.workspace = true

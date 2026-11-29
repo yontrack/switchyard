@@ -209,3 +209,16 @@ A script (kept out of the repository) parses the six files and checks:
 28. **A removed worktree makes the card restart-only until it is recreated;** recreation re-adds it on the kept branch at the same folder path and revives the same `worktrees` row, so the session's directories are unchanged and resume is expected to work (unverified until the Phase 3 manual run). An occupied folder gives `worktreePathOccupied`, a deleted branch `branchNotFound` unless the user asks to recreate it at its recorded base (commands §4.7, §4.9, adapter §6, §8). **Decided at Gate 1 (2026-11-29),** replacing "re-add at a new folder and repoint the session".
 29. **Late hooks in degraded mode notify** according to the row they reach (a late `Stop` notifies Waiting for me, a late permission request notifies Needs permission), and any late hook clears the start-up notices (state T33, §6).
 30. **Status line chaining reads only file-based managed settings,** not MDM, registry or server-managed ones (adapter §5.7), and the project-local file at the repository root, as the CLI docs now describe. **Decided at Gate 1 (2026-11-29)** for version 1.
+
+## 10. Errata after the crate skeletons (2026-11-29)
+
+Rulings by the orchestrator on points the skeleton work found. They override the text above where they differ.
+
+1. `CoreError.details` is `Option<Box<ErrorDetails>>` in Rust. The wire form is unchanged.
+2. `DataDir::resolve`, `home_dir` and `managed_settings_dir` return a `Result`, because the per-user directory can be missing.
+3. `PtySize` is defined once, in `switchyard-platform` (`platform::pty::PtySize`). `switchyard-agent` re-exports it and does not define its own.
+4. `CoreEvent` derives `Serialize` only. It is an untagged union that is never read back.
+5. `switchyard-e2e` enables `test-clock` on `switchyard-app`, so any `--workspace` build compiles the test clock. The app is always built for release with `-p switchyard` (which `tauri build` does), never with `--workspace`.
+6. The end-to-end harness finds `switchyard-fake-cli` and `switchyard-relay` as `fake-cli.md` section 7 says: `SWITCHYARD_E2E_BIN_DIR`, else the target directory. `cargo test --workspace` builds both.
+7. The skeleton's `[lints.cargo]` allow-table in each crate is temporary. The crate's owner deletes it once the crate has real code.
+8. `bundle.externalBin` for `switchyard-relay` is not set yet. Phase 3 adds it, with the step that copies the built relay to `core/binaries/switchyard-relay-<target triple>`.

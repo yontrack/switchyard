@@ -1,0 +1,18 @@
+[package]
+name = "switchyard-platform"
+description = "Switchyard platform module: paths, env, PTY, processes, shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+# Skeleton phase: dependency edges are declared before the code that uses them. Remove
+# this table when the crate is populated.
+[lints.cargo]
+unused_dependencies = "allow"
+unused_workspace_dependencies = "allow"
+
+[dependencies]
+thiserror.workspace = true

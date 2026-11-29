@@ -1,0 +1,33 @@
+[package]
+name = "switchyard-app"
+description = "Switchyard AppCore: session manager, timers, quit flow, notices"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[features]
+# Test-only clock and hooks. Only switchyard-e2e enables it; the app package never does.
+test-clock = []
+
+# Skeleton phase: dependency edges are declared before the code that uses them. Remove
+# this table when the crate is populated.
+[lints.cargo]
+unused_dependencies = "allow"
+unused_workspace_dependencies = "allow"
+
+[dependencies]
+tokio.workspace = true
+tracing.workspace = true
+base64.workspace = true
+switchyard-state.workspace = true
+switchyard-model.workspace = true
+switchyard-store.workspace = true
+switchyard-agent.workspace = true
+switchyard-worktree.workspace = true
+switchyard-platform.workspace = true
+serde.workspace = true
+[dev-dependencies]
+serde_json.workspace = true

@@ -1,0 +1,25 @@
+[package]
+name = "switchyard-agent"
+description = "Switchyard agent adapters, relay server, transcript tailer, activity detector"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+# Skeleton phase: dependency edges are declared before the code that uses them. Remove
+# this table when the crate is populated.
+[lints.cargo]
+unused_dependencies = "allow"
+unused_workspace_dependencies = "allow"
+
+[dependencies]
+tokio.workspace = true
+tracing.workspace = true
+switchyard-state.workspace = true
+switchyard-model.workspace = true
+switchyard-platform.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+uuid.workspace = true

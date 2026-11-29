@@ -1,0 +1,80 @@
+//! Event and callback interfaces of the core (`commands.md` section 5, `events.md` section 3).
+
+use std::path::PathBuf;
+
+use serde::Serialize;
+use switchyard_model::{
+    CardNoticesEvent, CardStatusEvent, DataChangedEvent, FocusCardEvent, NotificationEvent,
+    QuitRequestedEvent, SessionExitedEvent, SessionMetadataEvent, TerminalFrame,
+};
+
+/// One variant per event of `events.md` section 3. Serialises to exactly that event's payload.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum CoreEvent {
+    CardStatus(CardStatusEvent),
+    CardNotices(CardNoticesEvent),
+    SessionMetadata(SessionMetadataEvent),
+    SessionExited(SessionExitedEvent),
+    Notification(NotificationEvent),
+    DataChanged(DataChangedEvent),
+    QuitRequested(QuitRequestedEvent),
+    FocusCard(FocusCardEvent),
+}
+
+impl CoreEvent {
+    /// The `sy:` event name.
+    pub fn name(&self) -> &'static str {
+        match self {
+            CoreEvent::CardStatus(_) => "sy:card-status",
+            CoreEvent::CardNotices(_) => "sy:card-notices",
+            CoreEvent::SessionMetadata(_) => "sy:session-metadata",
+            CoreEvent::SessionExited(_) => "sy:session-exited",
+            CoreEvent::Notification(_) => "sy:notification",
+            CoreEvent::DataChanged(_) => "sy:data-changed",
+            CoreEvent::QuitRequested(_) => "sy:quit-requested",
+            CoreEvent::FocusCard(_) => "sy:focus-card",
+        }
+    }
+}
+
+pub trait EventSink: Send + Sync + 'static {
+    /// Called by the core's single emitter task, in `seq` order.
+    fn emit(&self, event: CoreEvent);
+}
+
+/// The receiving side of a frame sink is gone; the session keeps running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameSinkClosed;
+
+pub trait FrameSink: Send + 'static {
+    fn send(&self, frame: TerminalFrame) -> Result<(), FrameSinkClosed>;
+}
+
+pub trait SystemNotifier: Send + Sync + 'static {
+    /// `false` if the OS refused.
+    fn show(&self, title: &str, body: &str) -> bool;
+}
+
+pub trait Dialogs: Send + Sync + 'static {
+    fn pick_directory(&self, title: Option<&str>) -> Option<PathBuf>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use switchyard_model::QuitRequestedEvent;
+
+    #[test]
+    fn event_names_and_untagged_payload() {
+        let e = CoreEvent::QuitRequested(QuitRequestedEvent {
+            seq: 1,
+            live_session_count: 0,
+            card_ids: vec![],
+        });
+        assert_eq!(e.name(), "sy:quit-requested");
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(v["liveSessionCount"], 0);
+        assert!(v.get("quitRequested").is_none());
+    }
+}
