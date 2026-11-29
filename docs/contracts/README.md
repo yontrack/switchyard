@@ -237,3 +237,9 @@ Rulings by the orchestrator on points the skeleton work found. They override the
 21. On Windows the status line command runs through `cmd /C`. Windows-only environment variables pass on Windows only, and `LC_*` on Unix only.
 22. `ErrorDetails::Confirmation` must not print its token in `Debug` output. The core-engineer gives it a hand-written `Debug`.
 23. `status.since` changes only when the state after a step differs from the state before it. A running-arrow row that ends back in the state it started from (for example stuck to stuck through T48 then T14c, or T51e then T18) keeps `since`. Every such case drops its notification, not only T18 through T51e as `state-machine.md` section 6 says.
+24. On `session_resume`, `initialPrompt` is true when a resume prompt is given and false otherwise. The card's machine is reused across launches, so a resume starts at T52, not T01.
+25. `WorktreeError` has `BranchNotFound`. `create` with `existing_branch` returns it when the branch is gone. The core maps it to `branchNotFound` and `PathTaken` to `worktreePathOccupied`. `GitWorktreeOps` is built with `GitWorktreeOps::new(parent_env, path_env)`.
+26. A worktree registration that git lists but whose folder is missing is stale, whether git marks it `prunable` or only `locked`. Clearing a locked one fails in git and gives `gitFailed`.
+27. `ProbeContext` carries the allowlisted base environment as well as `path_env`, and the probe runs `--version` with it. A child with `PATH` only may not start on Windows.
+28. Test harnesses find `switchyard-fake-cli` and `switchyard-relay` through `SWITCHYARD_E2E_BIN_DIR`, else by walking up from the test executable to the nearest directory that holds the binary.
+29. The fake CLI creates its transcript file, empty, at start-up, as the real CLI's file exists long before the first prompt. The scenario `resume` covers rows T52, T03 and T45, because the chain resumes without a prompt.
