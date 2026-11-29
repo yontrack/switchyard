@@ -315,3 +315,17 @@ remove `TAP_PUSH_TOKEN`.
 [cask]: https://docs.brew.sh/Cask-Cookbook
 [acc]: https://docs.brew.sh/Acceptable-Casks
 [fc]: https://docs.brew.sh/Formula-Cookbook
+
+## Result of the first run (2026-11-29)
+
+Run: https://github.com/yontrack/switchyard/actions/runs/46243392921, on commit `7173b7a`.
+
+- `prepare`, `build` (arm64 and x86_64) and `publish` passed. `GITHUB_TOKEN` with `packages: write` was enough to create `ghcr.io/yontrack/switchyard/switchyard`, so no personal token is needed for the upload. `brew pr-upload` worked as the upload mechanism.
+- `verify` passed on `macos-15`, `macos-15-intel` and `macos-26`: tap, install from the bottle, launch of the ad hoc signed app, no Gatekeeper step. The `macos-15` arm64 bottle was poured on `macos-26`.
+- Two manual steps were needed once, both by the owner:
+  1. Create the secret `TAP_PUSH_TOKEN`.
+  2. Allow public packages in the organization's package settings, then set the new package to Public. Until then the install failed with HTTP 401. A new package name would need the visibility change again.
+
+Verdict: the default path (formula in the tap, bottles on GitHub Packages, ad hoc signature) works. The cask fallback is not needed.
+
+Still unproven: a real Tauri bundle through the same path, which Phase 1 checks.
