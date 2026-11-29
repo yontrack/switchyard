@@ -1,0 +1,16 @@
+{
+  "name": "app-quit",
+  "description": "Two cards run this scenario (SessionStart, prompt, hang). The harness quits the app with confirmation (SIGTERM), relaunches it; both are ended and resumable; a crash variant kills the app instead (processLost).",
+  "rows": ["T01", "T02", "T27", "T28", "T29"],
+  "resume": "resume",
+  "steps": [
+    {"do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"id": "hanging", "do": "hang"}
+  ],
+  "expect": [
+    {"afterStep": "prompted", "state": "running", "appAction": "quit"},
+    {"state": "ended"},
+    {"state": "ended", "appAction": "resume"}
+  ]
+}

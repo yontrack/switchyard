@@ -1,0 +1,16 @@
+{
+  "name": "no-prompt",
+  "description": "Launch with an empty draft prompt: SessionStart with no prompt, the session waits for the user, /exit.",
+  "rows": ["T01", "T03", "T28b"],
+  "steps": [
+    {"id": "started", "do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "started", "state": "waitingForMe", "notification": null, "appAction": "typeAnswer"},
+    {"state": "ended"}
+  ]
+}

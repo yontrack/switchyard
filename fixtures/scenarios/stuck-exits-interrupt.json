@@ -1,0 +1,21 @@
+{
+  "name": "stuck-exits-interrupt",
+  "description": "Stuck, then the transcript shows an interrupt: Waiting for me.",
+  "rows": ["T01", "T02", "T24", "T51c"],
+  "steps": [
+    {"do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"id": "quiet", "do": "waitInput", "note": "GATE: the harness advances `silence`, expects Stuck, then types Enter", "match": "\r", "timeoutMs": 10000},
+    {"id": "rejected", "do": "transcript", "afterMs": 60, "fixture": "spike/2.1.326/transcript/interrupt-and-deny-records.json", "index": 0},
+    {"id": "interrupted", "do": "transcript", "afterMs": 10, "fixture": "spike/2.1.326/transcript/interrupt-and-deny-records.json", "index": 1},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "prompted", "state": "stuck", "advanceTimer": "silence", "stuckReason": "silence", "notification": "stuck", "appAction": "typeAnswer"},
+    {"afterStep": "interrupted", "state": "waitingForMe", "notification": "waitingForMe"},
+    {"state": "ended"}
+  ]
+}

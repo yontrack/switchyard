@@ -1,0 +1,22 @@
+{
+  "name": "stuck-exits-timer",
+  "description": "Stuck, then another timer fires (silence again): ignored, still Stuck.",
+  "rows": ["T01", "T02", "T24", "T51d"],
+  "steps": [
+    {"do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"id": "quiet", "do": "waitInput", "note": "GATE: the harness advances `silence`, expects Stuck, then types Enter", "match": "\r", "timeoutMs": 10000},
+    {"id": "again", "do": "waitInput", "note": "GATE: the harness advances `silence` a second time; the state must stay Stuck with no new notification", "match": "\r", "timeoutMs": 10000},
+    {"id": "stopped", "do": "hook", "afterMs": 30, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "prompted", "state": "stuck", "advanceTimer": "silence", "stuckReason": "silence", "notification": "stuck", "appAction": "typeAnswer"},
+    {"afterStep": "quiet", "state": "stuck", "advanceTimer": "silence", "stuckReason": "silence", "notification": null, "appAction": "typeAnswer"},
+    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"state": "ended"}
+  ]
+}

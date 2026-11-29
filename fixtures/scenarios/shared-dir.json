@@ -1,0 +1,14 @@
+{
+  "name": "shared-dir",
+  "description": "Two cards in one in-place directory, both SessionStart, prompt, hang (notice sharedWorkingDirectory).",
+  "rows": ["T01", "T02"],
+  "steps": [
+    {"do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"id": "hanging", "do": "hang"}
+  ],
+  "expect": [
+    {"afterStep": "prompted", "state": "running", "notices": ["sharedWorkingDirectory"], "appAction": "stop"},
+    {"state": "ended"}
+  ]
+}

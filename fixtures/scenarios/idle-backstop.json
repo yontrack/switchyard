@@ -1,0 +1,18 @@
+{
+  "name": "idle-backstop",
+  "description": "UserPromptSubmit, no Stop (lost), then Notification idle_prompt: the backstop moves to Waiting for me.",
+  "rows": ["T01", "T02", "T20"],
+  "steps": [
+    {"do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"id": "idle", "do": "hook", "afterMs": 60, "event": "Notification", "fields": {"notification_type": "idle_prompt", "message": "Claude is waiting for your input"}},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "idle", "state": "waitingForMe", "notification": "waitingForMe"},
+    {"state": "ended"}
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "name": "interrupt-tool",
+  "description": "Approved tool, spinner, Esc, the transcript gets the interrupt pair (with interruptedMessageId), no hook follows (T21).",
+  "rows": ["T01", "T02", "T11", "T15", "T21", "T35", "T47"],
+  "steps": [
+    {"do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"do": "hook", "afterMs": 40, "event": "PreToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_input": {"command": "ping -c 2 localhost"}}},
+    {"id": "ask", "do": "hook", "afterMs": 30, "event": "PermissionRequest", "fields": {"tool_name": "Bash"}},
+    {"id": "answer", "do": "waitInput", "match": "1", "timeoutMs": 10000},
+    {"id": "approved", "do": "statusLine", "afterMs": 100},
+    {"id": "working", "do": "spinner", "durationMs": 300},
+    {"id": "esc", "do": "waitInput", "match": "\u001b", "timeoutMs": 10000},
+    {"id": "rejected", "do": "transcript", "afterMs": 60, "fixture": "spike/2.1.326/transcript/interrupt-and-deny-records.json", "index": 0},
+    {"id": "interrupted", "do": "transcript", "afterMs": 10, "fixture": "spike/2.1.326/transcript/interrupt-and-deny-records.json", "index": 1},
+    {"id": "silence", "do": "output", "afterMs": 300, "text": "\r\n[interrupted]\r\n"},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "ask", "state": "needsPermission", "notification": "needsPermission", "appAction": "typeAnswer"},
+    {"afterStep": "approved", "state": "running"},
+    {"afterStep": "working", "state": "running", "appAction": "typeAnswer"},
+    {"afterStep": "interrupted", "state": "waitingForMe", "notification": "waitingForMe"},
+    {"state": "ended"}
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "permission-next-events-stop-failure",
+  "description": "After PermissionRequest comes StopFailure server_error. DOCS ONLY payload shape.",
+  "rows": ["T01", "T02", "T11", "T15", "T43", "T19"],
+  "steps": [
+    {"do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"do": "hook", "afterMs": 40, "event": "PreToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_input": {"command": "ping -c 2 localhost"}}},
+    {"id": "ask", "do": "hook", "afterMs": 30, "event": "PermissionRequest", "fields": {"tool_name": "Bash"}},
+    {"id": "failed-turn", "do": "hook", "afterMs": 40, "event": "StopFailure", "fields": {"error": "server_error"}},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "ask", "state": "needsPermission", "notification": "needsPermission"},
+    {"afterStep": "failed-turn", "state": "waitingForMe", "notification": "waitingForMe", "notices": ["turnError"]},
+    {"state": "ended"}
+  ]
+}

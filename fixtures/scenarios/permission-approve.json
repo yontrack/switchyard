@@ -1,0 +1,30 @@
+{
+  "name": "permission-approve",
+  "description": "Prompt, a Bash call needs permission, the user approves, the tool runs, the turn stops. A status line after the approval leaves Needs permission (T35).",
+  "rows": ["T01", "T02", "T11", "T12", "T14", "T15", "T17", "T28b", "T35"],
+  "steps": [
+    {"do": "output", "text": "\u001b[c"},
+    {"do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"do": "hook", "afterMs": 40, "event": "PreToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_input": {"command": "ping -c 2 localhost"}}},
+    {"id": "ask", "do": "hook", "afterMs": 30, "event": "PermissionRequest", "fields": {"tool_name": "Bash"}},
+    {"id": "answer", "do": "waitInput", "match": "1", "timeoutMs": 10000},
+    {"id": "approved", "do": "statusLine", "afterMs": 100},
+    {"do": "spinner", "durationMs": 300},
+    {"id": "tool-done", "do": "hook", "afterMs": 0, "event": "PostToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_input": {"command": "ping"}, "tool_response": "ok"}},
+    {"do": "hook", "afterMs": 5, "event": "PostToolBatch", "fields": {"tool_calls": [{"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_response": "ok"}]}},
+    {"do": "cost", "usd": 0.0123},
+    {"id": "status2", "do": "statusLine", "afterMs": 30},
+    {"id": "stopped", "do": "hook", "afterMs": 60, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "ask", "state": "needsPermission", "notification": "needsPermission", "appAction": "typeAnswer"},
+    {"afterStep": "approved", "state": "running"},
+    {"afterStep": "stopped", "state": "waitingForMe", "notification": "waitingForMe"},
+    {"state": "ended"}
+  ]
+}

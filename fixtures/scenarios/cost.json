@@ -1,0 +1,27 @@
+{
+  "name": "cost",
+  "description": "Status line costs 0.01 then 0.02; assistant records sharing a message.id (last wins) plus a distinct one; costState twice with 0.025. Final cost 0.025, tokens deduplicated: record msg_fake_1 last usage (3 in, 40 out, 5 cache read, 7 cache creation) + msg_fake_2 (1 in, 2 out) on top of the costState totals.",
+  "rows": [],
+  "steps": [
+    {"do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"do": "cost", "usd": 0.01, "tokens": {"input": 10, "output": 20, "cacheRead": 30, "cacheCreation": 40}},
+    {"id": "live1", "do": "statusLine", "afterMs": 30},
+    {"do": "cost", "afterMs": 20, "usd": 0.02, "tokens": {"input": 10, "output": 20, "cacheRead": 30, "cacheCreation": 40}},
+    {"id": "live2", "do": "statusLine", "afterMs": 30},
+    {"id": "a1", "do": "transcript", "afterMs": 30, "fixture": "spike/2.1.326/transcript/assistant-record.json", "record": {"message": {"id": "msg_fake_1", "usage": {"input_tokens": 2, "output_tokens": 10, "cache_read_input_tokens": 5, "cache_creation_input_tokens": 7}}}},
+    {"id": "a1b", "do": "transcript", "afterMs": 20, "fixture": "spike/2.1.326/transcript/assistant-record.json", "record": {"message": {"id": "msg_fake_1", "usage": {"input_tokens": 3, "output_tokens": 40, "cache_read_input_tokens": 5, "cache_creation_input_tokens": 7}}}},
+    {"id": "a2", "do": "transcript", "afterMs": 20, "fixture": "spike/2.1.326/transcript/assistant-record.json", "record": {"message": {"id": "msg_fake_2", "usage": {"input_tokens": 1, "output_tokens": 2, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}}}},
+    {"id": "stopped", "do": "hook", "afterMs": 30, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"do": "cost", "afterMs": 20, "usd": 0.025, "tokens": {"input": 11, "output": 22, "cacheRead": 33, "cacheCreation": 44}},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"id": "final", "do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "live1", "state": "running"},
+    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"state": "ended"}
+  ]
+}

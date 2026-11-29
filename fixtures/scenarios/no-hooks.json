@@ -1,0 +1,24 @@
+{
+  "name": "no-hooks",
+  "description": "No hook ever arrives (as with disableAllHooks). The harness advances startupNotice then degraded; the card follows terminal activity: spinner = Running, quiet = Waiting for me, twice. Real-time pauses.",
+  "rows": ["T01", "T05", "T06", "T07", "T28b", "T30", "T31"],
+  "steps": [
+    {"id": "banner", "do": "output", "text": "Fake Claude Code (no hooks)\r\n"},
+    {"id": "g1", "do": "waitInput", "note": "GATE: after `banner` the harness advances `startupNotice`, then types Enter", "match": "\r", "timeoutMs": 10000},
+    {"id": "g2", "do": "waitInput", "note": "GATE: after `g1` the harness advances `degraded` (Activity mode), then types Enter", "match": "\r", "timeoutMs": 10000},
+    {"id": "busy1", "do": "spinner", "durationMs": 800},
+    {"id": "quiet1", "do": "output", "afterMs": 2600, "note": "the pause before this is the quiet period (terminalQuiet)", "text": "done 1\r\n"},
+    {"id": "busy2", "do": "spinner", "afterMs": 300, "durationMs": 800},
+    {"id": "quiet2", "do": "output", "afterMs": 2600, "text": "done 2\r\n"},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "banner", "state": "starting", "advanceTimer": "startupNotice", "notices": ["answerPromptInTerminal"], "notification": "answerPrompt", "appAction": "typeAnswer"},
+    {"afterStep": "g1", "state": "starting", "advanceTimer": "degraded", "notices": ["answerPromptInTerminal", "degradedMode"], "appAction": "typeAnswer"},
+    {"afterStep": "busy1", "state": "running"},
+    {"afterStep": "busy1", "state": "waitingForMe", "withinMs": 3500},
+    {"afterStep": "busy2", "state": "running"},
+    {"afterStep": "busy2", "state": "waitingForMe", "withinMs": 3500},
+    {"state": "ended"}
+  ]
+}

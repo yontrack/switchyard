@@ -1,0 +1,13 @@
+{
+  "name": "bad-resume",
+  "description": "Resume launch with an unknown session id: SessionEnd other, exit 1, no SessionStart (replays fixtures/spike/hooks/failed-bad-resume). Select it with the prompt `@scenario bad-resume` on a --resume launch.",
+  "rows": ["T08", "T09", "T28c", "T52"],
+  "steps": [
+    {"do": "output", "text": "No conversation found with session ID\r\n"},
+    {"id": "ended", "do": "hook", "afterMs": 100, "event": "SessionEnd", "fixture": "spike/hooks/failed-bad-resume/00-SessionEnd-other.json"},
+    {"do": "exit", "afterMs": 30, "code": 1}
+  ],
+  "expect": [
+    {"state": "failed", "notification": "failed"}
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "stale-hook-resume",
+  "description": "Resume launch of stale-hook. The fake cannot forge the previous token, so the harness does it at the gate and checks it gets 401 and the card does not move.",
+  "rows": [],
+  "steps": [
+    {"id": "started", "do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"id": "stale", "do": "waitInput", "note": "GATE: the harness POSTs a Stop with the previous launch's token, expects 401 and state unchanged, then types Enter", "match": "\r", "timeoutMs": 10000},
+    {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"id": "stopped", "do": "hook", "afterMs": 30, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "started", "state": "running", "appAction": "typeAnswer"},
+    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"state": "ended"}
+  ]
+}

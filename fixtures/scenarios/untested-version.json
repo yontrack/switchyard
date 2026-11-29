@@ -1,0 +1,20 @@
+{
+  "name": "untested-version",
+  "description": "A CLI outside the tested range: the scenario reports version 2.1.400 in the status line. (`--version` output comes from the sidecar config `version`, set by the harness.)",
+  "rows": [],
+  "version": "2.1.400",
+  "steps": [
+    {"do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"id": "status", "do": "statusLine", "afterMs": 30},
+    {"id": "stopped", "do": "hook", "afterMs": 30, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "stopped", "state": "waitingForMe", "notices": ["cliVersionUntested"]},
+    {"state": "ended"}
+  ]
+}

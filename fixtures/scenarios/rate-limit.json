@@ -1,0 +1,22 @@
+{
+  "name": "rate-limit",
+  "description": "DOCS ONLY (payload shape unverified). StopFailure rate_limit makes the card Stuck; Notification quota_auto_resume_fired resumes it.",
+  "rows": ["T01", "T02", "T18", "T50"],
+  "steps": [
+    {"do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"id": "limited", "do": "hook", "afterMs": 30, "event": "StopFailure", "fields": {"error": "rate_limit"}},
+    {"id": "resumed", "do": "hook", "afterMs": 40, "event": "Notification", "fields": {"notification_type": "quota_auto_resume_fired", "message": "Quota reset"}},
+    {"id": "stopped", "do": "hook", "afterMs": 30, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "limited", "state": "stuck", "stuckReason": "rateLimit", "notification": "stuck"},
+    {"afterStep": "resumed", "state": "running"},
+    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"state": "ended"}
+  ]
+}

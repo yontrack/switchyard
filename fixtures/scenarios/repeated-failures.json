@@ -1,0 +1,33 @@
+{
+  "name": "repeated-failures",
+  "description": "One interrupt failure (not counted), then three ordinary failures in one turn trip the threshold (Stuck); a fourth PreToolUse keeps it stuck; a success clears it.",
+  "rows": ["T01", "T02", "T11", "T13", "T13b", "T17", "T49", "T49b"],
+  "steps": [
+    {"do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"do": "hook", "afterMs": 30, "event": "PreToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_input": {"command": "ping -c 2 localhost"}}},
+    {"id": "interrupt-fail", "do": "hook", "afterMs": 20, "event": "PostToolUseFailure", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_input": {"command": "false"}, "error": "Exit code 1", "is_interrupt": true}},
+    {"do": "hook", "afterMs": 30, "event": "PreToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_2", "tool_input": {"command": "ping -c 2 localhost"}}},
+    {"id": "fail-a", "do": "hook", "afterMs": 20, "event": "PostToolUseFailure", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_2", "tool_input": {"command": "false"}, "error": "Exit code 1", "is_interrupt": false}},
+    {"do": "hook", "afterMs": 30, "event": "PreToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_3", "tool_input": {"command": "ping -c 2 localhost"}}},
+    {"id": "fail-b", "do": "hook", "afterMs": 20, "event": "PostToolUseFailure", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_3", "tool_input": {"command": "false"}, "error": "Exit code 1", "is_interrupt": false}},
+    {"do": "hook", "afterMs": 30, "event": "PreToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_4", "tool_input": {"command": "ping -c 2 localhost"}}},
+    {"id": "fail-c", "do": "hook", "afterMs": 20, "event": "PostToolUseFailure", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_4", "tool_input": {"command": "false"}, "error": "Exit code 1", "is_interrupt": false}},
+    {"id": "fourth-pre", "do": "hook", "afterMs": 30, "event": "PreToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_5", "tool_input": {"command": "ping -c 2 localhost"}}},
+    {"id": "recovered", "do": "hook", "afterMs": 20, "event": "PostToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_5", "tool_input": {"command": "ping"}, "tool_response": "ok"}},
+    {"id": "stopped", "do": "hook", "afterMs": 30, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "interrupt-fail", "state": "running", "notification": null},
+    {"afterStep": "fail-b", "state": "running"},
+    {"afterStep": "fail-c", "state": "stuck", "stuckReason": "repeatedToolFailures", "notification": "stuck"},
+    {"afterStep": "fourth-pre", "state": "stuck", "stuckReason": "repeatedToolFailures", "notification": null},
+    {"afterStep": "recovered", "state": "running"},
+    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"state": "ended"}
+  ]
+}

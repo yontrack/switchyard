@@ -1,0 +1,22 @@
+{
+  "name": "trust-dialog",
+  "description": "The trust dialog text, no hook. The harness advances startupNotice (notice + answerPrompt notification), then the user presses Enter; SessionStart and a prompt follow.",
+  "rows": ["T01", "T02", "T05", "T17", "T33"],
+  "steps": [
+    {"id": "dialog", "do": "output", "text": "\r\n Do you trust the files in this folder?\r\n\r\n > 1. Yes, proceed\r\n   2. No, exit\r\n"},
+    {"id": "answered", "do": "waitInput", "note": "GATE: the harness advances `startupNotice` after `dialog`, then types Enter", "match": "\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 300, "event": "SessionStart"},
+    {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"id": "stopped", "do": "hook", "afterMs": 40, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "dialog", "state": "starting", "advanceTimer": "startupNotice", "notices": ["answerPromptInTerminal"], "notification": "answerPrompt", "appAction": "typeAnswer"},
+    {"afterStep": "answered", "state": "running", "notices": []},
+    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"state": "ended"}
+  ]
+}

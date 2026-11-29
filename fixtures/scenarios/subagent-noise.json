@@ -1,0 +1,29 @@
+{
+  "name": "subagent-noise",
+  "description": "Hooks with agent_id (subagent) while running keep it running (T23); after Stop, tool hooks, subagent hooks and an otherHook are ignored (T47).",
+  "rows": ["T01", "T02", "T11", "T12", "T17", "T23", "T47"],
+  "steps": [
+    {"do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"id": "sub-pre", "do": "hook", "afterMs": 30, "event": "PreToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_input": {"command": "ping -c 2 localhost"}, "agent_id": "agent_fake_1", "agent_type": "general-purpose"}},
+    {"id": "sub-post", "do": "hook", "afterMs": 20, "event": "PostToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_1", "tool_input": {"command": "ping"}, "tool_response": "ok", "agent_id": "agent_fake_1"}},
+    {"id": "stopped", "do": "hook", "afterMs": 30, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"id": "late-sub-pre", "do": "hook", "afterMs": 30, "event": "PreToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_2", "tool_input": {"command": "ping -c 2 localhost"}, "agent_id": "agent_fake_1"}},
+    {"do": "hook", "afterMs": 20, "event": "PostToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_2", "tool_input": {"command": "ping"}, "tool_response": "ok", "agent_id": "agent_fake_1"}},
+    {"id": "late-main-pre", "do": "hook", "afterMs": 20, "event": "PreToolUse", "fields": {"tool_name": "Bash", "tool_use_id": "toolu_fake_3", "tool_input": {"command": "ping -c 2 localhost"}}},
+    {"id": "other-hook", "do": "hook", "afterMs": 20, "event": "Notification", "fields": {"notification_type": "permission_prompt", "message": "Claude needs your permission"}},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "sub-pre", "state": "running"},
+    {"afterStep": "sub-post", "state": "running"},
+    {"afterStep": "stopped", "state": "waitingForMe", "notification": "waitingForMe"},
+    {"afterStep": "late-sub-pre", "state": "waitingForMe", "notification": null},
+    {"afterStep": "late-main-pre", "state": "waitingForMe", "notification": null},
+    {"afterStep": "other-hook", "state": "waitingForMe", "notification": null},
+    {"state": "ended"}
+  ]
+}

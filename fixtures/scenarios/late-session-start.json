@@ -1,0 +1,24 @@
+{
+  "name": "late-session-start",
+  "description": "As no-hooks until degraded mode, then SessionStart finally arrives: back to hook-driven state (T33).",
+  "rows": ["T01", "T02", "T05", "T06", "T33"],
+  "steps": [
+    {"id": "banner", "do": "output", "text": "Fake Claude Code\r\n"},
+    {"id": "g1", "do": "waitInput", "note": "GATE: after `banner` the harness advances `startupNotice`, then types Enter", "match": "\r", "timeoutMs": 10000},
+    {"id": "g2", "do": "waitInput", "note": "GATE: after `g1` the harness advances `degraded`, then types Enter", "match": "\r", "timeoutMs": 10000},
+    {"id": "late-start", "do": "hook", "afterMs": 100, "event": "SessionStart"},
+    {"do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"id": "stopped", "do": "hook", "afterMs": 40, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "banner", "state": "starting", "advanceTimer": "startupNotice", "notices": ["answerPromptInTerminal"], "notification": "answerPrompt", "appAction": "typeAnswer"},
+    {"afterStep": "g1", "state": "starting", "advanceTimer": "degraded", "notices": ["answerPromptInTerminal", "degradedMode"], "appAction": "typeAnswer"},
+    {"afterStep": "late-start", "state": "running", "notices": []},
+    {"afterStep": "stopped", "state": "waitingForMe"},
+    {"state": "ended"}
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "name": "resume",
+  "description": "Resume launch of an earlier session: SessionStart with source resume and no model, a status line carrying the model, a prompt, Stop. Check --resume, --add-dir, --model, --permission-mode in the recorded argv.",
+  "rows": ["T02", "T17", "T28b", "T52"],
+  "steps": [
+    {"id": "started", "do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"id": "status", "do": "statusLine", "afterMs": 60},
+    {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"do": "cost", "usd": 0.002},
+    {"do": "statusLine", "afterMs": 20},
+    {"id": "stopped", "do": "hook", "afterMs": 40, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "prompted", "state": "running"},
+    {"afterStep": "stopped", "state": "waitingForMe", "notification": "waitingForMe"},
+    {"state": "ended"}
+  ]
+}

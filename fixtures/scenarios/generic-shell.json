@@ -1,0 +1,20 @@
+{
+  "name": "generic-shell",
+  "description": "Generic adapter (`--generic --scenario generic-shell`): output bursts with 2.6 s pauses, exit 3. No hooks, no settings. Real-time pauses.",
+  "rows": ["T01b", "T07", "T28c", "T30", "T31"],
+  "steps": [
+    {"id": "start", "do": "output", "text": "$ make\r\n"},
+    {"do": "output", "afterMs": 120, "text": "compiling a\r\n"},
+    {"do": "output", "afterMs": 120, "text": "compiling b\r\n"},
+    {"id": "quiet1", "do": "output", "afterMs": 2600, "text": "build ok\r\n"},
+    {"id": "busy2", "do": "output", "afterMs": 150, "text": "tests...\r\n"},
+    {"do": "output", "afterMs": 150, "text": "tests failed\r\n"},
+    {"do": "exit", "afterMs": 2600, "code": 3}
+  ],
+  "expect": [
+    {"afterStep": "start", "state": "running"},
+    {"afterStep": "start", "state": "waitingForMe", "withinMs": 3500},
+    {"afterStep": "busy2", "state": "running"},
+    {"state": "failed", "notification": "failed"}
+  ]
+}

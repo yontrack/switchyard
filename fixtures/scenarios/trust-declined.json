@@ -1,0 +1,14 @@
+{
+  "name": "trust-declined",
+  "description": "The trust dialog, the user presses Esc, the process exits 0 without any hook.",
+  "rows": ["T01", "T05", "T09", "T28b"],
+  "steps": [
+    {"id": "dialog", "do": "output", "text": "\r\n Do you trust the files in this folder?\r\n\r\n > 1. Yes, proceed\r\n   2. No, exit\r\n"},
+    {"id": "declined", "do": "waitInput", "note": "GATE: the harness advances `startupNotice` after `dialog`, then types Esc", "match": "\u001b", "timeoutMs": 10000},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "dialog", "state": "starting", "advanceTimer": "startupNotice", "notices": ["answerPromptInTerminal"], "notification": "answerPrompt", "appAction": "typeAnswer"},
+    {"state": "ended"}
+  ]
+}

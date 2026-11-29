@@ -1,0 +1,1127 @@
+//! Targeted behaviour tests for the fake CLI, against `docs/contracts/fake-cli.md` and
+//! `docs/contracts/adapter.md`. Platform gaps: signal behaviour and the PTY tests run on
+//! Unix only; on Windows the fake has no signal handling (see runtime.rs).
+
+mod common;
+
+use common::*;
+use serde_json::{Value, json};
+#[cfg(unix)]
+use std::io::Read;
+use std::io::Write;
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+use switchyard_fake_cli::scenario::Scenario;
+
+fn mini(env: &TestEnv, name: &str, steps: Value) {
+    env.write_scenario(
+        name,
+        &json!({ "name": name, "description": "test", "rows": [], "steps": steps, "expect": [] }),
+    );
+}
+
+fn custom_env() -> TestEnv {
+    TestEnv::with(EnvOpts {
+        custom_scenarios: true,
+        ..Default::default()
+    })
+}
+
+fn run_custom(env: &TestEnv, name: &str) -> Outcome {
+    run(env, None, &LaunchOpts::fresh(name))
+}
+
+// ---- argv, version, scenario selection --------------------------------------------------
+
+#[test]
+fn version_comes_from_the_sidecar_config_or_defaults() {
+    let env = TestEnv::new();
+    let o = env.command().arg("--version").output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout).trim(),
+        "2.1.326 (Claude Code)"
+    );
+    let env = TestEnv::with(EnvOpts {
+        version: Some("2.1.400"),
+        ..Default::default()
+    });
+    let o = env.command().arg("--version").output().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout).trim(),
+        "2.1.400 (Claude Code)"
+    );
+}
+
+#[test]
+fn works_without_a_sidecar_using_the_compiled_in_scenario_dir() {
+    // The binary in target/ has no sidecar: scenario dir defaults to the repository's.
+    let env = TestEnv::new();
+    let o = std::process::Command::new(FAKE)
+        .args(["--generic", "--scenario", "generic-relaunch"])
+        .env_clear()
+        .env("TMPDIR", &env.tmp)
+        .env("TMP", &env.tmp)
+        .env("TEMP", &env.tmp)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("hello"));
+}
+
+#[test]
+fn rejects_unknown_flags_and_bad_modes_with_exit_2() {
+    let env = TestEnv::new();
+    for args in [
+        vec!["--bogus"],
+        vec!["--permission-mode", "yolo", "hello"],
+        vec!["--resume", "a", "--session-id", "b"],
+        vec!["--print", "hello"],
+    ] {
+        let o = env
+            .command()
+            .args(&args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(o.status.code(), Some(2), "{args:?}");
+        assert!(o.stdout.is_empty());
+    }
+}
+
+#[test]
+fn unknown_scenario_exits_1_with_the_contract_message() {
+    let env = TestEnv::new();
+    let o = env
+        .command()
+        .args(["--session-id", "abc", "@scenario no-such"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout).trim(),
+        "fake-cli: unknown scenario no-such"
+    );
+    // A name that tries to leave the scenario directory is "unknown", not a file read.
+    let o = env
+        .command()
+        .args(["--session-id", "abc", "@scenario ../x"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+}
+
+#[test]
+fn a_prompt_that_is_not_a_scenario_selector_is_refused() {
+    let env = TestEnv::new();
+    let o = env
+        .command()
+        .args(["--session-id", "abc", "fix the bug"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+}
+
+#[test]
+fn a_fresh_launch_without_a_prompt_runs_no_prompt() {
+    let env = TestEnv::new();
+    let mut o = LaunchOpts::fresh("ignored");
+    o.prompt = None;
+    let sc = load("no-prompt");
+    let r = run(&env, Some(&sc), &o);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    assert_eq!(r.hook_names(), ["SessionStart", "SessionEnd"]);
+    assert_eq!(r.hooks[0]["body"]["source"], "startup");
+}
+
+#[test]
+fn resume_picks_the_remembered_scenario_and_a_prompt_overrides_it() {
+    let env = custom_env();
+    mini(
+        &env,
+        "first",
+        json!([{ "do": "output", "text": "first\r\n" }]),
+    );
+    env.write_scenario(
+        "first",
+        &json!({
+        "name": "first", "description": "t", "rows": [], "resume": "second",
+        "steps": [{ "do": "output", "text": "first-ran\r\n" }], "expect": [] }),
+    );
+    mini(
+        &env,
+        "second",
+        json!([{ "do": "output", "text": "second-ran\r\n" }]),
+    );
+    mini(
+        &env,
+        "third",
+        json!([{ "do": "output", "text": "third-ran\r\n" }]),
+    );
+    let o = LaunchOpts::fresh("first");
+    assert!(run(&env, None, &o).output.contains("first-ran"));
+    assert!(
+        run(&env, None, &LaunchOpts::resume(&o.session_id, None))
+            .output
+            .contains("second-ran")
+    );
+    assert!(
+        run(
+            &env,
+            None,
+            &LaunchOpts::resume(&o.session_id, Some("third"))
+        )
+        .output
+        .contains("third-ran")
+    );
+    // The state file keeps the argv of every launch for harness assertions.
+    let st = env.state_file(&o.session_id);
+    assert_eq!(st["launches"].as_array().unwrap().len(), 3);
+    assert_eq!(st["resume"], "second");
+}
+
+#[test]
+fn resuming_an_unknown_session_without_a_scenario_says_no_conversation() {
+    let env = TestEnv::new();
+    let o = env
+        .command()
+        .args(["--resume", "00000000-0000-4000-8000-000000000001"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("No conversation found"));
+}
+
+#[test]
+fn argv_permission_mode_model_and_add_dirs_reach_the_payloads_and_the_state_file() {
+    let env = custom_env();
+    mini(
+        &env,
+        "payloads",
+        json!([
+            { "do": "hook", "event": "SessionStart" },
+            { "do": "hook", "event": "UserPromptSubmit" },
+            { "do": "statusLine" }
+        ]),
+    );
+    let mut o = LaunchOpts::fresh("payloads");
+    o.permission_mode = Some("plan".into());
+    o.model = Some("some-model".into());
+    o.add_dirs = vec!["/dir/one".into(), "/dir/two".into()];
+    let r = run_custom_opts(&env, &o);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    assert_eq!(r.hooks[1]["body"]["permission_mode"], "plan");
+    assert!(r.hooks[0]["body"].get("permission_mode").is_none());
+    assert_eq!(
+        r.status_lines[0]["body"]["workspace"]["added_dirs"],
+        json!(["/dir/one", "/dir/two"])
+    );
+    assert_eq!(
+        r.status_lines[0]["body"]["session_name"],
+        "Switchyard: test card"
+    );
+    let st = env.state_file(&o.session_id);
+    let argv: Vec<String> = st["launches"][0]["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(argv, r.args);
+    assert_eq!(st["launches"][0]["cardId"], "card-test");
+    env.assert_home_untouched();
+}
+
+fn run_custom_opts(env: &TestEnv, o: &LaunchOpts) -> Outcome {
+    run(env, None, o)
+}
+
+// ---- hooks ------------------------------------------------------------------------------
+
+#[test]
+fn hook_body_is_common_fields_then_fixture_then_fields() {
+    let env = custom_env();
+    mini(
+        &env,
+        "body",
+        json!([
+            { "do": "hook", "event": "PreToolUse", "fixture": "spike/2.1.326/hooks/main/03-PreToolUse-Bash.json",
+              "fields": { "tool_name": "Edit" } }
+        ]),
+    );
+    let r = run_custom(&env, "body");
+    let b = &r.hooks[0]["body"];
+    assert_eq!(b["tool_name"], "Edit", "fields win over the fixture");
+    assert!(
+        b["tool_input"]["command"]
+            .as_str()
+            .unwrap()
+            .contains("does_not_exist.txt"),
+        "fixture content kept"
+    );
+    assert!(b["tool_use_id"].as_str().unwrap().starts_with("toolu_"));
+    assert_ne!(
+        b["session_id"], "0e056b83-fa49-4cc0-a128-8a752b184b79",
+        "session_id is rewritten"
+    );
+    assert!(
+        !b["cwd"].as_str().unwrap().contains("/Users/USER"),
+        "cwd is rewritten"
+    );
+    assert_eq!(b["hook_event_name"], "PreToolUse");
+    assert_eq!(b["permission_mode"], "auto");
+}
+
+#[test]
+fn hook_event_not_registered_in_the_settings_is_not_sent() {
+    let env = TestEnv::new();
+    let r = run(
+        &env,
+        Some(&load("happy-path")),
+        &LaunchOpts::fresh("happy-path"),
+    );
+    for unregistered in ["InstructionsLoaded", "MessageDisplay", "SubagentStop"] {
+        assert!(
+            !r.hook_names().iter().any(|n| n == unregistered),
+            "{unregistered} reached the relay"
+        );
+    }
+    assert_eq!(r.hooks[0]["body"]["hook_event_name"], "SessionStart");
+}
+
+#[test]
+fn recorded_model_ids_never_reach_the_payloads() {
+    let env = TestEnv::new();
+    let r = run(
+        &env,
+        Some(&load("happy-path")),
+        &LaunchOpts::fresh("happy-path"),
+    );
+    let start = &r.hooks[0]["body"];
+    assert_eq!(start["source"], "startup");
+    assert_eq!(start["model"], "fake-model");
+    assert_eq!(
+        r.status_lines[0]["body"]["model"],
+        json!({ "id": "fake-model", "display_name": "Fake" })
+    );
+}
+
+#[test]
+fn scenario_model_and_permission_mode_apply() {
+    let env = custom_env();
+    env.write_scenario("m", &json!({
+        "name": "m", "description": "t", "rows": [], "permissionMode": "acceptEdits",
+        "model": { "id": "test-model-x", "displayName": "Test X" },
+        "steps": [{ "do": "hook", "event": "SessionStart" }, { "do": "hook", "event": "Stop" }, { "do": "statusLine" }],
+        "expect": [] }));
+    let r = run_custom(&env, "m");
+    assert_eq!(r.hooks[0]["body"]["model"], "test-model-x");
+    assert_eq!(r.hooks[1]["body"]["permission_mode"], "acceptEdits");
+    assert_eq!(r.status_lines[0]["body"]["model"]["display_name"], "Test X");
+}
+
+#[test]
+fn a_hook_that_outlives_its_timeout_is_killed_and_the_run_goes_on() {
+    let env = custom_env();
+    mini(
+        &env,
+        "slow",
+        json!([
+            { "do": "hook", "event": "SessionStart" },
+            { "do": "output", "text": "after\r\n" }
+        ]),
+    );
+    let mut o = LaunchOpts::fresh("slow");
+    o.hook_timeout = Some(2.0);
+    o.extra_hook_args = vec!["--sleep-ms".into(), "20000".into()];
+    let t = Instant::now();
+    let r = run_custom_opts(&env, &o);
+    assert!(
+        t.elapsed() < Duration::from_secs(12),
+        "the 20 s stub was not cut at the 2 s timeout"
+    );
+    assert!(
+        t.elapsed() >= Duration::from_millis(1900),
+        "the timeout was not waited for"
+    );
+    assert_eq!(r.code, Some(0));
+    assert!(r.hooks.len() <= 1); // the stub may have been killed before it logged, under load
+    assert!(r.output.contains("after"));
+}
+
+#[test]
+fn a_hook_step_waits_for_the_relay_to_exit() {
+    let env = custom_env();
+    mini(
+        &env,
+        "sync",
+        json!([
+            { "do": "hook", "event": "SessionStart" },
+            { "do": "output", "text": "next\r\n" }
+        ]),
+    );
+    let mut o = LaunchOpts::fresh("sync");
+    o.extra_hook_args = vec!["--sleep-ms".into(), "400".into()];
+    let t = Instant::now();
+    let r = run_custom_opts(&env, &o);
+    assert!(t.elapsed() >= Duration::from_millis(400));
+    assert_eq!(r.code, Some(0));
+}
+
+#[test]
+fn after_ms_is_measured_from_the_end_of_the_previous_step() {
+    let env = custom_env();
+    mini(
+        &env,
+        "timing",
+        json!([
+            { "do": "output", "text": "a\r\n", "afterMs": 300 },
+            { "do": "output", "text": "b\r\n", "afterMs": 300 }
+        ]),
+    );
+    let t = Instant::now();
+    run_custom(&env, "timing");
+    assert!(t.elapsed() >= Duration::from_millis(600));
+}
+
+// ---- transcript, cost, status line ------------------------------------------------------
+
+#[test]
+fn cost_scenario_writes_deduplicable_records_and_two_identical_cost_states() {
+    let env = TestEnv::new();
+    let sc = load("cost");
+    let o = LaunchOpts::fresh("cost");
+    let r = run(&env, Some(&sc), &o);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let costs: Vec<f64> = r
+        .status_lines
+        .iter()
+        .map(|s| s["body"]["cost"]["total_cost_usd"].as_f64().unwrap())
+        .collect();
+    assert_eq!(costs, [0.01, 0.02]);
+    let t = env.transcript(&o.session_id);
+    let assistants: Vec<&Value> = t.iter().filter(|r| r["type"] == "assistant").collect();
+    assert_eq!(assistants.len(), 3);
+    assert_eq!(
+        assistants[0]["message"]["id"], assistants[1]["message"]["id"],
+        "records share a message.id"
+    );
+    assert_ne!(
+        assistants[1]["message"]["id"],
+        assistants[2]["message"]["id"]
+    );
+    assert_eq!(
+        assistants[1]["message"]["usage"]["output_tokens"], 40,
+        "later record of the same id differs"
+    );
+    assert_eq!(
+        assistants[0]["message"]["model"], "fake-model",
+        "recorded model id replaced"
+    );
+    assert_eq!(assistants[0]["sessionId"], o.session_id.as_str());
+    let cs: Vec<&Value> = t.iter().filter(|r| r["type"] == "cost-state").collect();
+    assert_eq!(cs.len(), 2);
+    for c in &cs {
+        assert_eq!(c["totalCostUSD"], 0.025);
+        let u = &c["modelUsage"]["fake-model"];
+        assert_eq!(u["inputTokens"], 11);
+        assert_eq!(u["outputTokens"], 22);
+        assert_eq!(u["cacheReadInputTokens"], 33);
+        assert_eq!(u["cacheCreationInputTokens"], 44);
+        assert_eq!(c["hasUnknownModelCost"], false);
+    }
+    // Identical except totalDuration, like the recorded pair.
+    let (mut a, mut b) = ((*cs[0]).clone(), (*cs[1]).clone());
+    assert_ne!(a["totalDuration"], b["totalDuration"]);
+    a["totalDuration"] = json!(0);
+    b["totalDuration"] = json!(0);
+    assert_eq!(a, b);
+}
+
+#[test]
+fn denial_and_interrupt_records_come_from_the_recorded_fixture() {
+    let env = TestEnv::new();
+    let o = LaunchOpts::fresh("permission-deny");
+    let r = run(&env, Some(&load("permission-deny")), &o);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let t: Vec<Value> = env
+        .transcript(&o.session_id)
+        .into_iter()
+        .filter(|r| r["type"] != "cost-state")
+        .collect();
+    assert_eq!(t.len(), 2);
+    assert_eq!(t[0]["toolDenialBeforeRun"], true);
+    assert_eq!(t[0]["toolDenialKind"], "user-rejected");
+    assert!(
+        t[1]["message"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("[Request interrupted by user")
+    );
+    assert!(t[1].get("interruptedMessageId").is_none());
+    for rec in &t {
+        assert_eq!(rec["sessionId"], o.session_id.as_str());
+    }
+    // And the interrupt pair carries interruptedMessageId.
+    let o = LaunchOpts::fresh("interrupt-tool");
+    run(&env, Some(&load("interrupt-tool")), &o);
+    let t: Vec<Value> = env
+        .transcript(&o.session_id)
+        .into_iter()
+        .filter(|r| r["type"] != "cost-state")
+        .collect();
+    assert!(t[1].get("interruptedMessageId").is_some());
+}
+
+#[test]
+fn status_line_cost_is_cumulative_across_resume() {
+    let env = TestEnv::new();
+    let first = LaunchOpts::fresh("happy-path");
+    run(&env, Some(&load("happy-path")), &first);
+    let r = run(
+        &env,
+        Some(&load("resume")),
+        &LaunchOpts::resume(&first.session_id, None),
+    );
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    assert_eq!(
+        r.status_lines[0]["body"]["cost"]["total_cost_usd"], 0.0047,
+        "carried over from the first launch"
+    );
+    assert_eq!(r.hooks[0]["body"]["source"], "resume");
+    assert!(
+        r.hooks[0]["body"].get("model").is_none(),
+        "no model on a resumed SessionStart"
+    );
+    assert_eq!(
+        r.status_lines[0]["body"]["model"]["id"], "fake-model",
+        "the status line is the model source on resume"
+    );
+}
+
+#[test]
+fn status_line_output_is_written_to_the_terminal_stream() {
+    let env = custom_env();
+    mini(&env, "sl", json!([{ "do": "statusLine" }]));
+    let r = run_custom(&env, "sl");
+    assert!(r.output.contains("FAKESTATUS"));
+    assert_eq!(r.status_lines.len(), 1);
+}
+
+// ---- terminal steps ---------------------------------------------------------------------
+
+#[test]
+fn output_text_base64_and_spinner() {
+    let env = custom_env();
+    mini(
+        &env,
+        "term",
+        json!([
+            { "do": "output", "base64": "G1tj" },
+            { "do": "output", "text": "T\u{e9}xt\r\n" },
+            { "do": "spinner", "durationMs": 500, "rateHz": 20 }
+        ]),
+    );
+    let r = run_custom(&env, "term");
+    assert!(r.output.starts_with("\u{1b}[c"));
+    assert!(r.output.contains("T\u{e9}xt"));
+    let frames = r.output.matches("Working").count();
+    assert!(
+        (5..=12).contains(&frames),
+        "{frames} spinner frames at 20 Hz for 0.5 s"
+    );
+}
+
+#[test]
+fn wait_input_matches_raw_bytes_and_keeps_early_input_buffered() {
+    let env = custom_env();
+    mini(
+        &env,
+        "wait",
+        json!([
+            { "do": "waitInput", "match": "ab", "timeoutMs": 5000 },
+            { "do": "output", "text": "got-ab\r\n" },
+            { "do": "waitInput", "match": "\u{1b}", "timeoutMs": 5000 },
+            { "do": "output", "text": "got-esc\r\n" }
+        ]),
+    );
+    let mut child = env
+        .command()
+        .args(["--session-id", "s1", "@scenario wait"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    // Everything up front, in pieces: the second wait must find its byte in the buffer.
+    stdin.write_all(b"xxa").unwrap();
+    stdin.flush().unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    stdin.write_all(b"b\x1b").unwrap();
+    stdin.flush().unwrap();
+    let out = child.wait_with_output().unwrap();
+    let s = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success());
+    assert!(s.contains("got-ab") && s.contains("got-esc"), "{s}");
+}
+
+#[test]
+fn wait_input_timeout_fails_by_default_and_continues_on_request() {
+    let env = custom_env();
+    mini(
+        &env,
+        "to-fail",
+        json!([{ "do": "waitInput", "match": "1", "timeoutMs": 200 }, { "do": "output", "text": "not-reached" }]),
+    );
+    mini(
+        &env,
+        "to-go",
+        json!([{ "do": "waitInput", "match": "1", "timeoutMs": 200, "onTimeout": "continue" }, { "do": "output", "text": "reached" }]),
+    );
+    for (name, code, text) in [("to-fail", 97, false), ("to-go", 0, true)] {
+        let mut c = env
+            .command()
+            .args(["--session-id", "s2", &format!("@scenario {name}")])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let stdin = c.stdin.take().unwrap(); // held open: no EOF
+        let out = c.wait_with_output().unwrap();
+        drop(stdin);
+        assert_eq!(out.status.code(), Some(code), "{name}");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).contains("reached"),
+            text,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn closed_stdin_ends_a_pending_wait_input_instead_of_hanging() {
+    let env = custom_env();
+    mini(&env, "eof", json!([{ "do": "waitInput", "match": "1" }]));
+    let out = env
+        .command()
+        .args(["--session-id", "s3", "@scenario eof"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(98));
+}
+
+// ---- process end (Unix signals) ---------------------------------------------------------
+
+#[cfg(unix)]
+fn spawn_and_signal(
+    env: &TestEnv,
+    name: &str,
+    sig: i32,
+    events_first: usize,
+) -> (Option<i32>, Option<i32>, Vec<Value>, String) {
+    let o = LaunchOpts::fresh(name);
+    let args = build_args(env, &o);
+    let mut child = env
+        .command()
+        .args(&args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let t = Instant::now();
+    while all_events(env, &o.session_id).len() < events_first {
+        assert!(t.elapsed() < BOUND);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // With no hook to wait for, give the process time to start and install its handlers.
+    std::thread::sleep(Duration::from_millis(if events_first == 0 {
+        1500
+    } else {
+        150
+    }));
+    // SAFETY: kill(2) on our own child.
+    unsafe { libc::kill(child.id() as i32, sig) };
+    let stdin = child.stdin.take();
+    let mut out = String::new();
+    child
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut out)
+        .unwrap();
+    let st = child.wait().unwrap();
+    drop(stdin);
+    let (code, signal) = exit_parts(st);
+    (code, signal, all_events(env, &o.session_id), out)
+}
+
+#[cfg(unix)]
+#[test]
+fn default_sigterm_sends_session_end_other_then_exits_143() {
+    let env = custom_env();
+    mini(
+        &env,
+        "h",
+        json!([{ "do": "hook", "event": "SessionStart" }, { "do": "hang" }]),
+    );
+    let (code, signal, events, _) = spawn_and_signal(&env, "h", libc::SIGTERM, 1);
+    assert_eq!((code, signal), (Some(143), None));
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[1]["body"]["hook_event_name"], "SessionEnd");
+    assert_eq!(events[1]["body"]["reason"], "other");
+}
+
+#[cfg(unix)]
+#[test]
+fn default_sighup_exits_129_with_session_end_other() {
+    let env = custom_env();
+    mini(
+        &env,
+        "h",
+        json!([{ "do": "hook", "event": "SessionStart" }, { "do": "hang" }]),
+    );
+    let (code, _, events, _) = spawn_and_signal(&env, "h", libc::SIGHUP, 1);
+    assert_eq!(code, Some(129));
+    assert_eq!(events[1]["body"]["reason"], "other");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_signal_before_session_start_exits_without_session_end() {
+    let env = custom_env();
+    mini(
+        &env,
+        "h",
+        json!([{ "do": "output", "text": "trust dialog\r\n" }, { "do": "hang" }]),
+    );
+    let (code, _, events, out) = spawn_and_signal(&env, "h", libc::SIGTERM, 0);
+    assert_eq!(code, Some(143));
+    assert!(events.is_empty());
+    assert!(out.contains("trust dialog"));
+}
+
+#[cfg(unix)]
+#[test]
+fn scenario_signal_override_replaces_the_default_handler() {
+    let env = custom_env();
+    env.write_scenario("o", &json!({
+        "name": "o", "description": "t", "rows": [],
+        "signals": { "SIGTERM": [{ "do": "output", "text": "custom-term\r\n" }, { "do": "exit", "code": 7 }] },
+        "steps": [{ "do": "hook", "event": "SessionStart" }, { "do": "hang" }], "expect": [] }));
+    let (code, _, events, out) = spawn_and_signal(&env, "o", libc::SIGTERM, 1);
+    assert_eq!(code, Some(7));
+    assert_eq!(events.len(), 1, "no default SessionEnd when overridden");
+    assert!(out.contains("custom-term"));
+}
+
+#[cfg(unix)]
+#[test]
+fn kill_self_terminates_by_the_requested_signal() {
+    let env = custom_env();
+    for (name, sig) in [("SIGKILL", 9), ("SIGTERM", 15), ("SIGHUP", 1)] {
+        mini(
+            &env,
+            "k",
+            json!([{ "do": "output", "text": "x" }, { "do": "killSelf", "signal": name }]),
+        );
+        let r = run_custom(&env, "k");
+        assert_eq!((r.code, r.signal), (None, Some(sig)), "{name}");
+        assert!(r.hooks.is_empty(), "killSelf is abrupt: no SessionEnd");
+    }
+}
+
+// ---- scenario format ---------------------------------------------------------------------
+
+fn parse(v: Value) -> Result<Scenario, String> {
+    Scenario::parse(&v.to_string(), "t")
+}
+
+fn base() -> Value {
+    json!({ "name": "t", "description": "d", "rows": ["T01"], "steps": [{ "do": "exit", "code": 0 }], "expect": [{ "state": "ended" }] })
+}
+
+fn with(mut v: Value, key: &str, val: Value) -> Value {
+    v[key] = val;
+    v
+}
+
+#[test]
+fn format_accepts_a_minimal_valid_scenario() {
+    assert!(parse(base()).is_ok());
+}
+
+#[test]
+fn format_rejects_unknown_fields_everywhere() {
+    assert!(
+        parse(with(base(), "extra", json!(1)))
+            .unwrap_err()
+            .contains("unknown field")
+    );
+    let e = parse(with(
+        base(),
+        "steps",
+        json!([{ "do": "exit", "code": 0, "bogus": 1 }]),
+    ))
+    .unwrap_err();
+    assert!(e.contains("unknown field `bogus`"), "{e}");
+    let e = parse(with(
+        base(),
+        "steps",
+        json!([{ "do": "output", "text": "x", "base65": "x" }]),
+    ))
+    .unwrap_err();
+    assert!(e.contains("base65"), "{e}");
+    // A field valid for another step kind is still unknown here.
+    let e = parse(with(base(), "steps", json!([{ "do": "hang", "code": 1 }]))).unwrap_err();
+    assert!(e.contains("unknown field `code`"), "{e}");
+    assert!(
+        parse(with(
+            base(),
+            "expect",
+            json!([{ "state": "ended", "bogus": 1 }])
+        ))
+        .is_err()
+    );
+    assert!(parse(with(base(), "signals", json!({ "SIGUSR1": [] }))).is_err());
+    assert!(
+        parse(with(
+            base(),
+            "model",
+            json!({ "id": "x", "displayName": "X", "extra": 1 })
+        ))
+        .is_err()
+    );
+}
+
+#[test]
+fn format_rejects_unknown_step_kinds_and_wrong_types() {
+    assert!(
+        parse(with(base(), "steps", json!([{ "do": "dance" }])))
+            .unwrap_err()
+            .contains("unknown step kind")
+    );
+    assert!(parse(with(base(), "steps", json!([{ "event": "Stop" }]))).is_err());
+    assert!(
+        parse(with(
+            base(),
+            "steps",
+            json!([{ "do": "exit", "code": "zero" }])
+        ))
+        .is_err()
+    );
+    assert!(
+        parse(with(
+            base(),
+            "steps",
+            json!([{ "do": "killSelf", "signal": "SIGUSR1" }])
+        ))
+        .is_err()
+    );
+    assert!(parse(with(base(), "steps", json!([{ "do": "spinner" }]))).is_err());
+    assert!(parse(with(base(), "steps", json!([{ "do": "afterMs" }]))).is_err());
+}
+
+#[test]
+fn format_validation_rules() {
+    let cases: Vec<(Value, &str)> = vec![
+        (
+            with(base(), "name", json!("other")),
+            "must equal the file name",
+        ),
+        (
+            with(base(), "description", json!(" ")),
+            "description is empty",
+        ),
+        (
+            with(base(), "rows", json!(["metadata"])),
+            "not a state-machine row",
+        ),
+        (
+            with(base(), "permissionMode", json!("yolo")),
+            "permissionMode",
+        ),
+        (
+            with(
+                base(),
+                "steps",
+                json!([{ "do": "exit", "code": 0 }, { "do": "hang" }]),
+            ),
+            "never run",
+        ),
+        (
+            with(
+                base(),
+                "steps",
+                json!([{ "id": "a", "do": "hang" }, { "id": "a", "do": "hang" }]),
+            ),
+            "duplicated",
+        ),
+        (
+            with(base(), "steps", json!([{ "do": "output" }])),
+            "exactly one of",
+        ),
+        (
+            with(
+                base(),
+                "steps",
+                json!([{ "do": "output", "text": "a", "base64": "YQ==" }]),
+            ),
+            "exactly one of",
+        ),
+        (
+            with(base(), "steps", json!([{ "do": "output", "base64": "!!" }])),
+            "valid base64",
+        ),
+        (
+            with(base(), "steps", json!([{ "do": "transcript" }])),
+            "needs `record` or `fixture`",
+        ),
+        (
+            with(
+                base(),
+                "steps",
+                json!([{ "do": "transcript", "record": {}, "index": 1 }]),
+            ),
+            "`index` needs `fixture`",
+        ),
+        (
+            with(
+                base(),
+                "steps",
+                json!([{ "do": "hook", "event": "Stop", "fixture": "../x.json" }]),
+            ),
+            "without `..`",
+        ),
+        (
+            with(
+                base(),
+                "steps",
+                json!([{ "do": "hook", "event": "Stop", "fixture": "/etc/passwd" }]),
+            ),
+            "relative path",
+        ),
+        (
+            with(base(), "steps", json!([{ "do": "waitInput", "match": "" }])),
+            "`match` is empty",
+        ),
+        (
+            with(
+                base(),
+                "steps",
+                json!([{ "do": "spinner", "durationMs": 10, "rateHz": 0 }]),
+            ),
+            "rateHz",
+        ),
+        (
+            with(base(), "steps", json!([{ "do": "cost", "usd": -1 }])),
+            "usd",
+        ),
+        (
+            with(base(), "expect", json!([{ "afterStep": "nope" }])),
+            "not a step id",
+        ),
+        (
+            with(base(), "expect", json!([{ "state": "sleeping" }])),
+            "state `sleeping`",
+        ),
+        (
+            with(base(), "expect", json!([{ "stuckReason": "bored" }])),
+            "stuckReason",
+        ),
+        (
+            with(base(), "expect", json!([{ "notification": "ping" }])),
+            "notification",
+        ),
+        (
+            with(base(), "expect", json!([{ "notices": ["x"] }])),
+            "notices",
+        ),
+        (
+            with(base(), "expect", json!([{ "appAction": "dance" }])),
+            "appAction",
+        ),
+        (
+            with(base(), "expect", json!([{ "advanceTimer": "midnight" }])),
+            "advanceTimer",
+        ),
+        (
+            with(
+                base(),
+                "signals",
+                json!({ "SIGTERM": [{ "do": "output", "text": "x" }] }),
+            ),
+            "must end with exit",
+        ),
+    ];
+    for (v, needle) in cases {
+        let e = parse(v.clone()).unwrap_err();
+        assert!(e.contains(needle), "{v}: expected {needle:?} in {e:?}");
+    }
+}
+
+#[test]
+fn format_accepts_null_notification_as_an_assertion_that_none_fires() {
+    let sc = parse(with(
+        base(),
+        "expect",
+        json!([{ "notification": null }, { "state": "ended" }]),
+    ))
+    .unwrap();
+    assert_eq!(sc.expect[0].notification, Some(None));
+    assert_eq!(sc.expect[1].notification, None);
+}
+
+// ---- real PTY (Unix) ---------------------------------------------------------------------
+
+#[cfg(unix)]
+mod pty {
+    use super::*;
+    use portable_pty::{CommandBuilder, PtySize, native_pty_system};
+    use std::sync::{Arc, Mutex};
+
+    struct PtyRun {
+        output: Arc<Mutex<Vec<u8>>>,
+        code: u32,
+    }
+
+    /// Follows the six PTY rules of the spike report: env_clear, cwd checked, writer kept for
+    /// the whole run, slave dropped after spawn, exit read from the child.
+    fn run_in_pty(
+        env: &TestEnv,
+        args: &[String],
+        mut driver: impl FnMut(&mut dyn Write, &Arc<Mutex<Vec<u8>>>),
+    ) -> PtyRun {
+        let pair = native_pty_system()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let mut cmd = CommandBuilder::new(&env.fake);
+        cmd.env_clear();
+        assert!(env.work.is_dir());
+        cmd.cwd(&env.work);
+        for (k, v) in [("TMPDIR", &env.tmp), ("HOME", &env.home)] {
+            cmd.env(k, v);
+        }
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("SWITCHYARD_CARD_ID", "card-test");
+        cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
+        cmd.args(args);
+        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let mut writer = pair.master.take_writer().unwrap();
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let sink = output.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 1024];
+            while let Ok(n) = reader.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                sink.lock().unwrap().extend_from_slice(&buf[..n]);
+            }
+        });
+        driver(&mut writer, &output);
+        let t = Instant::now();
+        let code = loop {
+            if let Some(st) = child.try_wait().unwrap() {
+                break st.exit_code();
+            }
+            if t.elapsed() > BOUND {
+                let _ = child.kill();
+                panic!("fake did not exit in the PTY");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        std::thread::sleep(Duration::from_millis(200));
+        drop(writer); // only after the child exited (rule 3)
+        PtyRun { output, code }
+    }
+
+    fn wait_for(output: &Arc<Mutex<Vec<u8>>>, needle: &str) {
+        let t = Instant::now();
+        while !String::from_utf8_lossy(&output.lock().unwrap()).contains(needle) {
+            assert!(t.elapsed() < BOUND, "never saw {needle:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn terminal_is_put_in_raw_mode_so_keystrokes_arrive_unechoed_and_unprocessed() {
+        let env = custom_env();
+        mini(
+            &env,
+            "raw",
+            json!([
+                { "do": "output", "text": "READY\r\n" },
+                { "do": "waitInput", "match": "q\u{3}\r", "timeoutMs": 10000 },
+                { "do": "output", "text": "GOT\r\n" }
+            ]),
+        );
+        let r = run_in_pty(
+            &env,
+            &["--session-id".into(), "pty1".into(), "@scenario raw".into()],
+            |w, out| {
+                wait_for(out, "READY");
+                std::thread::sleep(Duration::from_millis(100));
+                // Ctrl-C and CR must be delivered as bytes, not turned into a signal or a newline.
+                w.write_all(b"q\x03\r").unwrap();
+                w.flush().unwrap();
+            },
+        );
+        assert_eq!(r.code, 0);
+        let s = String::from_utf8_lossy(&r.output.lock().unwrap()).into_owned();
+        let after = s.split("READY").nth(1).unwrap();
+        assert!(after.contains("GOT"), "{s:?}");
+        assert!(!after.contains('q'), "typed input was echoed: {s:?}");
+    }
+
+    #[test]
+    fn permission_approve_runs_in_a_real_pty_driven_by_keystrokes() {
+        let env = TestEnv::new();
+        let sc = load("permission-approve");
+        let o = LaunchOpts::fresh("permission-approve");
+        let args = build_args(&env, &o);
+        let plan = plan(&sc, true);
+        let sid = o.session_id.clone();
+        let r = run_in_pty(&env, &args, |w, _| {
+            for d in &plan {
+                let Drive::Type { bytes, events } = d else {
+                    continue;
+                };
+                let t = Instant::now();
+                while all_events(&env, &sid).len() < *events {
+                    assert!(t.elapsed() < BOUND);
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                std::thread::sleep(Duration::from_millis(120));
+                w.write_all(bytes).unwrap();
+                w.flush().unwrap();
+            }
+        });
+        assert_eq!(r.code, 0);
+        let s = String::from_utf8_lossy(&r.output.lock().unwrap()).into_owned();
+        assert!(s.contains("FAKESTATUS"), "status line text on the terminal");
+        assert!(s.contains("Working"), "spinner on the terminal");
+        let names: Vec<String> = all_events(&env, &sid)
+            .iter()
+            .filter(|e| e["kind"] == "hook")
+            .map(|e| e["body"]["hook_event_name"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(names.first().map(String::as_str), Some("SessionStart"));
+        assert_eq!(names.last().map(String::as_str), Some("SessionEnd"));
+        env.assert_home_untouched();
+    }
+}
