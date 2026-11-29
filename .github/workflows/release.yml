@@ -484,17 +484,21 @@ jobs:
             echo "::error::Switchyard is already present on this runner"
             exit 1
           fi
-      - name: Tap and install from the published bottle
+      - name: Install exactly as the README says
         run: |
           set -euo pipefail
-          brew tap "$TAP"
-          # Fully qualified name: trusts only this formula, not the whole tap.
-          brew install --force-bottle "$TAP/$FORMULA"
+          # The README's command, character for character: no prior tap, no --force-bottle.
+          # The fully qualified name taps the repository and trusts this one formula.
+          brew install yontrack/switchyard/switchyard
       - name: Assert the bottle was poured
         run: |
           set -euo pipefail
           receipt="$(brew --prefix "$FORMULA")/INSTALL_RECEIPT.json"
-          [ "$(jq -r '.poured_from_bottle' "$receipt")" = "true" ]
+          poured="$(jq -r '.poured_from_bottle' "$receipt")"
+          if [ "$poured" != "true" ]; then
+            echo "::error::$FORMULA was built from source, not poured from the bottle (poured_from_bottle=$poured)"
+            exit 1
+          fi
           brew info --json=v2 "$TAP/$FORMULA" | jq '.formulae[0].bottle'
           [ "$(brew info --json=v2 "$TAP/$FORMULA" | jq -r '.formulae[0].versions.stable')" = "$VERSION" ]
       - name: Seal, quarantine and launch
