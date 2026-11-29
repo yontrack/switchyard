@@ -607,6 +607,7 @@ export class MockCore implements CoreApi {
           signal: null,
           stopRequestedBy: null,
           sessionEndReason: state === 'failed' ? null : 'prompt_input_exit',
+          reachedSessionStart: true,
           at: since,
         };
         card.status.exit = exit;
@@ -1125,6 +1126,7 @@ export class MockCore implements CoreApi {
             signal: null,
             stopRequestedBy: null,
             sessionEndReason: 'prompt_input_exit',
+            reachedSessionStart: true,
             at: now,
           },
           'sessionEnded',
@@ -1239,7 +1241,14 @@ export class MockCore implements CoreApi {
     this.finish(
       card,
       run,
-      { code, signal: null, stopRequestedBy: null, sessionEndReason: null, at: this.now() },
+      {
+        code,
+        signal: null,
+        stopRequestedBy: null,
+        sessionEndReason: null,
+        reachedSessionStart: !run.holdForTrust && run.step > 0,
+        at: this.now(),
+      },
       'processExited',
     );
   }
@@ -1295,6 +1304,7 @@ export class MockCore implements CoreApi {
           signal: 15,
           stopRequestedBy: 'appQuit',
           sessionEndReason: 'appExited',
+          reachedSessionStart: true,
           at: this.now(),
         },
         'stopRequested',
@@ -1965,7 +1975,14 @@ export class MockCore implements CoreApi {
       this.finish(
         card,
         run,
-        { code: null, signal: 15, stopRequestedBy: 'user', sessionEndReason: null, at: this.now() },
+        {
+          code: null,
+          signal: 15,
+          stopRequestedBy: 'user',
+          sessionEndReason: null,
+          reachedSessionStart: true,
+          at: this.now(),
+        },
         'processExited',
       );
     }, this.stopDelayMs);
@@ -1994,7 +2011,14 @@ export class MockCore implements CoreApi {
       this.finish(
         card,
         run,
-        { code: 1, signal: null, stopRequestedBy: null, sessionEndReason: null, at: this.now() },
+        {
+          code: 1,
+          signal: null,
+          stopRequestedBy: null,
+          sessionEndReason: null,
+          reachedSessionStart: false,
+          at: this.now(),
+        },
         'processExited',
       );
     } else if (run.holdForTrust && enter) {

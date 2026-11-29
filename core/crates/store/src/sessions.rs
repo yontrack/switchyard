@@ -156,6 +156,10 @@ fn launch_from_row(row: &Row<'_>) -> rusqlite::Result<Result<LaunchRow>> {
                 signal: row.get(7)?,
                 stop_requested_by: opt_enum_from(stop)?,
                 session_end_reason: row.get(9)?,
+                // The launch row keeps only its `SessionStart` time (no migration for this):
+                // history entries read "reached" from that. The card's own status carries the
+                // machine's fuller evidence rule and is the authority for the card face.
+                reached_session_start: row.get::<_, Option<EpochMs>>(4)?.is_some(),
                 at,
             }),
             None => None,

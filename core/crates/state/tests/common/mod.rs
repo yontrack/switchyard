@@ -383,6 +383,8 @@ impl Rig {
         let m = SessionMachine::restore(status, cfg);
         let mut r = Self::wrap(m, cfg, is_live(status.state));
         r.stop_requested = status.stop_requested_by;
+        // `restore` expects hooks exactly when the persisted mode is hooks.
+        r.hooks_expected = status.mode == SignalMode::Hooks;
         r
     }
 
@@ -868,6 +870,9 @@ impl Rig {
                         signal: *signal,
                         stop_requested_by: self.stop_requested,
                         session_end_reason: self.session_end_reason.clone(),
+                        reached_session_start: after.last_signal_at.is_some()
+                            || !self.hooks_expected
+                            || before.state != SessionState::Starting,
                         at,
                     };
                     if *exit != want {
@@ -884,6 +889,9 @@ impl Rig {
                                 .clone()
                                 .unwrap_or_else(|| "appExited".into()),
                         ),
+                        reached_session_start: after.last_signal_at.is_some()
+                            || !self.hooks_expected
+                            || before.state != SessionState::Starting,
                         at,
                     };
                     if *exit != want {

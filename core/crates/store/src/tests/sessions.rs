@@ -182,6 +182,7 @@ fn launch_lifecycle() {
         signal: Some(15),
         stop_requested_by: Some(StopRequester::User),
         session_end_reason: Some("other".into()),
+        reached_session_start: true,
         at: 500,
     };
     store

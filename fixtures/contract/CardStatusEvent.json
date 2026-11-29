@@ -100,6 +100,7 @@
           "signal": 1,
           "stopRequestedBy": null,
           "sessionEndReason": null,
+          "reachedSessionStart": true,
           "at": 1764374401500
         }
       },

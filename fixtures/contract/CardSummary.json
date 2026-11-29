@@ -125,6 +125,7 @@
           "signal": null,
           "stopRequestedBy": null,
           "sessionEndReason": "prompt_input_exit",
+          "reachedSessionStart": true,
           "at": 1764374401500
         }
       },
@@ -173,6 +174,7 @@
           "signal": null,
           "stopRequestedBy": null,
           "sessionEndReason": null,
+          "reachedSessionStart": true,
           "at": 1764374401500
         }
       },

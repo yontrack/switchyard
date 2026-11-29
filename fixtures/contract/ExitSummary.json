@@ -6,6 +6,7 @@
       "signal": null,
       "stopRequestedBy": null,
       "sessionEndReason": "prompt_input_exit",
+      "reachedSessionStart": true,
       "at": 1764374401500
     }
   },
@@ -16,16 +17,18 @@
       "signal": 9,
       "stopRequestedBy": "user",
       "sessionEndReason": null,
+      "reachedSessionStart": true,
       "at": 1764374401500
     }
   },
   {
-    "name": "non-zero code, no end reason",
+    "name": "non-zero code, no end reason, after the session started",
     "value": {
       "code": 1,
       "signal": null,
       "stopRequestedBy": null,
       "sessionEndReason": null,
+      "reachedSessionStart": true,
       "at": 1764374401500
     }
   },
@@ -36,6 +39,18 @@
       "signal": null,
       "stopRequestedBy": null,
       "sessionEndReason": "other",
+      "reachedSessionStart": true,
+      "at": 1764374401500
+    }
+  },
+  {
+    "name": "exited before the session started (trust question refused)",
+    "value": {
+      "code": 1,
+      "signal": null,
+      "stopRequestedBy": null,
+      "sessionEndReason": null,
+      "reachedSessionStart": false,
       "at": 1764374401500
     }
   }

@@ -287,8 +287,14 @@ fn exit_sum(
         signal,
         stop_requested_by: by,
         session_end_reason: reason.map(Into::into),
+        reached_session_start: true,
         at,
     }
+}
+/// The same exit of a launch that produced no session evidence.
+fn unreached(mut e: ExitSummary) -> ExitSummary {
+    e.reached_session_start = false;
+    e
 }
 fn rs(
     state: SessionState,
@@ -918,6 +924,23 @@ fn cases() -> Vec<Case> {
         )
         .n(NK::Failed)
         .chk(Chk::Exit(Some(exit_sum(Some(1), None, None, None, 600)))),
+    );
+    v.push(
+        c(
+            "T28c/code-1-before-any-signal",
+            starting(true),
+            ev(600, exited(Some(1), None)),
+            S::Failed,
+            Some("T28c"),
+        )
+        .n(NK::Failed)
+        .chk(Chk::Exit(Some(unreached(exit_sum(
+            Some(1),
+            None,
+            None,
+            None,
+            600,
+        ))))),
     );
     v.push(
         c(

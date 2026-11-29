@@ -45,6 +45,7 @@
             "signal": null,
             "stopRequestedBy": null,
             "sessionEndReason": "prompt_input_exit",
+            "reachedSessionStart": true,
             "at": 1764374401500
           },
           "degraded": false,

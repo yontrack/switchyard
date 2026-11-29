@@ -119,7 +119,19 @@ pub struct ExitSummary {
     pub signal: Option<i32>,
     pub stop_requested_by: Option<StopRequester>,
     pub session_end_reason: Option<String>,
+    /// True when the launch produced session evidence (a signal: hook, status line or
+    /// transcript) before it exited, when no hook was ever expected (activity-only agent), or
+    /// when the card had already left `starting`. False for a launch that exited while still
+    /// starting with no evidence, typically a refused trust dialog.
+    /// Statuses persisted before this field existed read as true (the safe reading: no card
+    /// that did real work is explained as "never started").
+    #[serde(default = "default_reached")]
+    pub reached_session_start: bool,
     pub at: EpochMs,
+}
+
+fn default_reached() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

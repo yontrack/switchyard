@@ -397,6 +397,7 @@ const exitSummary = obj<T.ExitSummary>({
   signal: nullable(int),
   stopRequestedBy: nullable(stopRequester),
   sessionEndReason: nullable(str),
+  reachedSessionStart: bool,
   at: int,
 });
 const sessionStatus = obj<T.SessionStatus>({

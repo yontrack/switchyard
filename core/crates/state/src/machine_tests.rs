@@ -1769,3 +1769,35 @@ fn every_contract_row_is_implemented_and_tested() {
     assert_eq!(seen.len(), implemented.len(), "duplicate row id");
     assert!(problems.is_empty(), "{problems:#?}");
 }
+
+#[test]
+fn exit_summary_reached_session_start_follows_the_launch_evidence() {
+    // Exit before any signal while hooks are expected: never started.
+    let mut m = SessionMachine::new_draft(0, cfg());
+    step(&mut m, 0, launched(false, true));
+    let o = step(&mut m, 500, exited(Some(1), None));
+    assert_eq!(o.status.state, S::Failed);
+    assert!(!o.status.exit.unwrap().reached_session_start);
+
+    // A hook arrived first.
+    let mut m = SessionMachine::new_draft(0, cfg());
+    step(&mut m, 0, launched(false, true));
+    step(&mut m, 10, session_started("startup"));
+    let o = step(&mut m, 500, exited(Some(1), None));
+    assert!(o.status.exit.unwrap().reached_session_start);
+
+    // No hooks expected (activity-only agent): there is no evidence to wait for.
+    let mut m = SessionMachine::new_draft(0, cfg());
+    step(&mut m, 0, launched(false, false));
+    let o = step(&mut m, 500, exited(Some(1), None));
+    assert!(o.status.exit.unwrap().reached_session_start);
+}
+
+#[test]
+fn exit_summary_of_an_old_status_reads_as_reached() {
+    let old = r#"{"code":1,"signal":null,"stopRequestedBy":null,"sessionEndReason":null,"at":5}"#;
+    let exit: crate::ExitSummary = serde_json::from_str(old).unwrap();
+    assert!(exit.reached_session_start);
+    let json = serde_json::to_value(&exit).unwrap();
+    assert_eq!(json["reachedSessionStart"], true);
+}

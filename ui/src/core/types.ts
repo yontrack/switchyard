@@ -96,6 +96,7 @@ export interface ExitSummary {
   signal: number | null;
   stopRequestedBy: StopRequester | null;
   sessionEndReason: string | null;
+  reachedSessionStart: boolean;
   at: EpochMs;
 }
 

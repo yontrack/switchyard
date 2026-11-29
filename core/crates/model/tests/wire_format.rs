@@ -229,7 +229,7 @@ fn session_and_launch_records() {
         "launches": [{
             "id": "l1", "kind": "fresh", "spawnedAt": 1, "sessionStartAt": 2, "exitedAt": 9,
             "exit": {"code": 0, "signal": null, "stopRequestedBy": null,
-                     "sessionEndReason": "prompt_input_exit", "at": 9},
+                     "sessionEndReason": "prompt_input_exit", "reachedSessionStart": true, "at": 9},
             "degraded": false, "cliVersion": "2.1.326"
         }, {
             "id": "l2", "kind": "resume", "spawnedAt": 10, "sessionStartAt": null, "exitedAt": null,
@@ -389,7 +389,7 @@ fn event_payloads() {
     }));
     rt::<SessionExitedEvent>(json!({
         "seq": 6, "cardId": "c1", "sessionId": "s1", "launchId": "l1", "outcome": "failed",
-        "exit": {"code": null, "signal": 9, "stopRequestedBy": "user", "sessionEndReason": null, "at": 8},
+        "exit": {"code": null, "signal": 9, "stopRequestedBy": "user", "sessionEndReason": null, "reachedSessionStart": true, "at": 8},
         "resumable": true, "restartable": false
     }));
     rt::<NotificationEvent>(json!({
@@ -416,7 +416,7 @@ fn terminal_frames() {
     rt::<TerminalFrame>(json!({"kind": "resized", "seq": 3, "cols": 100, "rows": 30}));
     rt::<TerminalFrame>(json!({
         "kind": "exited", "seq": 4,
-        "exit": {"code": 0, "signal": null, "stopRequestedBy": null, "sessionEndReason": null, "at": 1}
+        "exit": {"code": 0, "signal": null, "stopRequestedBy": null, "sessionEndReason": null, "reachedSessionStart": true, "at": 1}
     }));
     for reason in ["replaced", "requested", "sessionGone"] {
         rt::<TerminalFrame>(json!({"kind": "detached", "seq": 5, "reason": reason}));

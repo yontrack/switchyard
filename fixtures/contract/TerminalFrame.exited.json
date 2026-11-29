@@ -9,6 +9,7 @@
         "signal": null,
         "stopRequestedBy": null,
         "sessionEndReason": "prompt_input_exit",
+        "reachedSessionStart": true,
         "at": 1764374401500
       }
     }
@@ -23,6 +24,7 @@
         "signal": 1,
         "stopRequestedBy": "appQuit",
         "sessionEndReason": "appExited",
+        "reachedSessionStart": true,
         "at": 1764374401500
       }
     }

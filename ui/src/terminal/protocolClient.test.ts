@@ -233,7 +233,14 @@ describe('TerminalProtocolClient', () => {
     client.handleFrame({
       kind: 'exited',
       seq: 4,
-      exit: { code: 0, signal: null, stopRequestedBy: null, sessionEndReason: null, at: 0 },
+      exit: {
+        code: 0,
+        signal: null,
+        stopRequestedBy: null,
+        sessionEndReason: null,
+        reachedSessionStart: true,
+        at: 0,
+      },
     });
     await vi.advanceTimersByTimeAsync(ACK_INTERVAL_MS * 3);
     expect(ack).not.toHaveBeenCalled(); // xterm has written nothing yet

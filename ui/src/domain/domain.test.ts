@@ -51,6 +51,7 @@ describe('formatting', () => {
           signal: null,
           stopRequestedBy: null,
           sessionEndReason: null,
+          reachedSessionStart: true,
           at: 40 * MIN,
         },
       }),

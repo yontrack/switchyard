@@ -133,6 +133,7 @@ interface ExitSummary {
   signal: number | null;                               // POSIX signal number; always null on Windows
   stopRequestedBy: StopRequester | null;
   sessionEndReason: string | null;                     // CLI SessionEnd reason, e.g. 'prompt_input_exit', 'other', 'appExited'
+  reachedSessionStart: boolean;                        // false: the launch exited before it produced session evidence (typically the trust question answered "No"); true otherwise. Statuses persisted before this field read as true
   at: EpochMs;
 }
 

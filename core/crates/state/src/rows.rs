@@ -238,6 +238,9 @@ fn record_exit(m: &mut SessionMachine, code: Option<i32>, signal: Option<i32>, a
         signal,
         stop_requested_by: m.stop_requested,
         session_end_reason: m.session_end_reason.clone(),
+        reached_session_start: m.last_signal_at.is_some()
+            || !m.hooks_expected
+            || m.state != S::Starting,
         at,
     });
 }
