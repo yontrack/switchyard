@@ -11,5 +11,7 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: ['./src/test-setup.ts'],
+    // The contrast test reads styles.css as text (`?raw`); vitest empties CSS files by default.
+    css: { include: [/styles\.css/] },
   },
 });

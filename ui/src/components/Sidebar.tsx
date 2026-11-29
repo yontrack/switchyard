@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { useApp } from '../state/AppProvider';
+import { ArchivedDialog } from './ArchivedDialog';
 import { PromptDialog } from './Dialog';
 
 /** Boards with counts, then the cross-board views (Needs me highlighted), then New board. */
 export function Sidebar() {
   const { state, actions } = useApp();
   const [creating, setCreating] = useState(false);
+  const [archivedOpen, setArchivedOpen] = useState(false);
   const selection = state.selection;
 
   return (
@@ -68,6 +70,10 @@ export function Sidebar() {
       <button type="button" className="new-board" onClick={() => setCreating(true)}>
         New board
       </button>
+      <button type="button" className="new-board" onClick={() => setArchivedOpen(true)}>
+        Archived
+      </button>
+      {archivedOpen && <ArchivedDialog onClose={() => setArchivedOpen(false)} />}
       {creating && (
         <PromptDialog
           title="New board"

@@ -21,6 +21,7 @@ import {
 import { useApp, useCore, useNow } from '../state/AppProvider';
 import { openCard as selectOpenCard } from '../state/selectors';
 import { TagChip } from './CardFace';
+import { ColourInput } from './ColourInput';
 import { ConfirmDialog, Dialog, PromptDialog } from './Dialog';
 import {
   findRestartBlock,
@@ -35,6 +36,22 @@ import { TerminalView } from './TerminalView';
 import { estimateTerminalSize, FALLBACK_SIZE, type TerminalSize } from '../terminal/size';
 
 const MIN_WIDTH = 380;
+const maxWidth = () => Math.max(MIN_WIDTH, window.innerWidth - 320);
+
+/**
+ * Closing the drawer unmounts the control that had focus. Focus goes to the card that was open
+ * (if it is still on screen) or else to the board or view, never to the page body.
+ */
+function restoreFocus(cardId: string | null): void {
+  setTimeout(() => {
+    const card = cardId
+      ? Array.from(document.querySelectorAll<HTMLElement>('[data-card-id]')).find(
+          (el) => el.dataset.cardId === cardId,
+        )
+      : undefined;
+    (card ?? document.querySelector<HTMLElement>('main'))?.focus();
+  }, 0);
+}
 const DEFAULT_WIDTH = 560;
 const STORAGE_KEY = 'switchyard.drawerWidth';
 
@@ -215,17 +232,14 @@ function TagsAndColour({ card, onChanged }: { card: CardDetail; onChanged: () =>
         <label htmlFor="card-colour" className="field__label">
           Card colour
         </label>
-        <input
+        <ColourInput
           id="card-colour"
-          type="color"
           value={card.color ?? '#6366f1'}
-          onChange={(e) =>
-            void actions
-              .guard(core.cardSetColor({ cardId: card.id, color: e.target.value }))
-              .then(() => {
-                onChanged();
-                void actions.refresh();
-              })
+          onCommit={(color) =>
+            void actions.guard(core.cardSetColor({ cardId: card.id, color })).then(() => {
+              onChanged();
+              void actions.refresh();
+            })
           }
         />
         <button
@@ -336,7 +350,7 @@ export function Drawer() {
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
     const drag = dragRef.current;
     if (!drag) return;
-    const max = Math.max(MIN_WIDTH, window.innerWidth - 320);
+    const max = maxWidth();
     setWidth(Math.min(max, Math.max(MIN_WIDTH, drag.startWidth + (drag.startX - event.clientX))));
   }
   function onPointerUp() {
@@ -348,10 +362,7 @@ export function Drawer() {
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault();
       const delta = event.key === 'ArrowLeft' ? step : -step;
-      const next = Math.min(
-        Math.max(MIN_WIDTH, window.innerWidth - 320),
-        Math.max(MIN_WIDTH, width + delta),
-      );
+      const next = Math.min(maxWidth(), Math.max(MIN_WIDTH, width + delta));
       setWidth(next);
       window.localStorage.setItem(STORAGE_KEY, String(next));
     }
@@ -440,6 +451,8 @@ export function Drawer() {
           aria-label="Resize drawer"
           aria-valuenow={width}
           aria-valuemin={MIN_WIDTH}
+          aria-valuemax={maxWidth()}
+          aria-valuetext={`${width} pixels wide`}
           tabIndex={0}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -468,7 +481,10 @@ export function Drawer() {
             type="button"
             className="btn btn--icon"
             aria-label="Close card"
-            onClick={() => actions.openCard(null)}
+            onClick={() => {
+              actions.openCard(null);
+              restoreFocus(id);
+            }}
           >
             ✕
           </button>
@@ -548,7 +564,12 @@ export function Drawer() {
             disabled={live}
             title={live ? 'Stop the session first' : undefined}
             onClick={() =>
-              void run(() => core.cardArchive({ cardId: id }).then(() => actions.openCard(null)))
+              void run(() =>
+                core.cardArchive({ cardId: id }).then(() => {
+                  actions.openCard(null);
+                  restoreFocus(null);
+                }),
+              )
             }
           >
             Archive
@@ -653,6 +674,7 @@ export function Drawer() {
             void run(async () => {
               await core.cardDelete({ cardId: id, confirmed: true });
               actions.openCard(null);
+              restoreFocus(null);
             });
           }}
         />

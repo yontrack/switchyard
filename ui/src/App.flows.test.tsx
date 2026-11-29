@@ -358,3 +358,134 @@ describe('quit', () => {
     expect(running).toHaveLength(2);
   });
 });
+
+describe('S8: the way back from Archive', () => {
+  async function archivedScene() {
+    const core = new MockCore({ stepMs: 1_000_000 });
+    const one = core.seedBoard('One', ['Todo']);
+    const two = core.seedBoard('Two', ['Doing']);
+    const idea = core.seedCard({
+      boardId: one.board.id,
+      columnId: first(one.columns).id,
+      title: 'Old idea',
+      directories: inPlace,
+    });
+    const other = core.seedCard({
+      boardId: two.board.id,
+      columnId: first(two.columns).id,
+      title: 'Other idea',
+    });
+    await core.cardArchive({ cardId: idea.id });
+    await core.cardArchive({ cardId: other.id });
+    await core.boardArchive({ boardId: two.board.id });
+    return { core, idea, other, two };
+  }
+
+  async function openArchived() {
+    await screen.findByRole('main', { name: 'Board One' });
+    fireEvent.click(
+      within(screen.getByRole('navigation')).getByRole('button', { name: 'Archived' }),
+    );
+    return screen.findByRole('dialog', { name: 'Archived' });
+  }
+
+  it('lists archived boards and cards, and restores a card', async () => {
+    const { core, idea } = await archivedScene();
+    render(<App core={core} />);
+    const dialog = await openArchived();
+    const boards = await within(dialog).findByRole('list', { name: 'Archived boards' });
+    expect(within(boards).getByText('Two')).toBeInTheDocument();
+    const cards = within(dialog).getByRole('list', { name: 'Archived cards' });
+    expect(within(cards).getByText('Old idea')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Old idea,/ })).toBeNull(); // not on the board
+    const restore = vi.spyOn(core, 'cardUnarchive');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore card Old idea' }));
+    await waitFor(() => expect(restore).toHaveBeenCalledWith({ cardId: idea.id }));
+    await waitFor(() =>
+      expect(within(dialog).queryByRole('button', { name: 'Restore card Old idea' })).toBeNull(),
+    );
+    expect(await screen.findByRole('button', { name: /^Old idea,/ })).toBeInTheDocument();
+  });
+
+  it('restores a board into the sidebar, and holds back a card whose board is archived', async () => {
+    const { core, two } = await archivedScene();
+    render(<App core={core} />);
+    const dialog = await openArchived();
+    const blocked = await within(dialog).findByRole('button', { name: 'Restore card Other idea' });
+    expect(blocked).toBeDisabled(); // restore its board first
+    const nav = screen.getByRole('navigation');
+    expect(within(nav).queryByRole('button', { name: /^Two/ })).toBeNull();
+    const restore = vi.spyOn(core, 'boardUnarchive');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore board Two' }));
+    await waitFor(() => expect(restore).toHaveBeenCalledWith({ boardId: two.board.id }));
+    expect(await within(nav).findByRole('button', { name: /^Two/ })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Restore card Other idea' })).toBeEnabled(),
+    );
+    expect(within(dialog).getByText('No archived boards.')).toBeInTheDocument();
+  });
+
+  it('says so when nothing is archived, and closes with Escape', async () => {
+    const { core } = twoBoards();
+    render(<App core={core} />);
+    const dialog = await openArchived();
+    expect(await within(dialog).findByText('No archived boards.')).toBeInTheDocument();
+    expect(within(dialog).getByText('No archived cards.')).toBeInTheDocument();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+describe('N10 and N7 in the drawer', () => {
+  it('the resize separator carries its value, minimum and maximum', async () => {
+    const { core } = twoBoards();
+    render(<App core={core} />);
+    await screen.findByRole('main', { name: 'Board One' });
+    const drawer = await openCardByTitle('Alpha');
+    const handle = within(drawer).getByRole('separator', { name: 'Resize drawer' });
+    expect(handle).toHaveAttribute('aria-valuemin', '380');
+    expect(Number(handle.getAttribute('aria-valuemax'))).toBeGreaterThanOrEqual(380);
+    expect(Number(handle.getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(380);
+    expect(Number(handle.getAttribute('aria-valuenow'))).toBeLessThanOrEqual(
+      Number(handle.getAttribute('aria-valuemax')),
+    );
+  });
+
+  it('after deleting a card, focus moves to the board, not to the page body', async () => {
+    const { core } = await draftScene();
+    render(<App core={core} />);
+    const drawer = await openCardByTitle('Walk');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete card' }));
+    await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('main', { name: 'Board Work' })).toHaveFocus());
+  });
+
+  it('closing the drawer returns focus to the card that was open', async () => {
+    const { core } = twoBoards();
+    render(<App core={core} />);
+    const drawer = await openCardByTitle('Alpha');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close card' }));
+    await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Alpha,/ })).toHaveFocus());
+  });
+
+  it('N7: dragging the colour picker sets the colour once, when it is committed', async () => {
+    const { core, card } = await draftScene();
+    render(<App core={core} />);
+    const drawer = await openCardByTitle('Walk');
+    fireEvent.click(within(drawer).getByText('Tags and colour'));
+    const input = await within(drawer).findByLabelText('Card colour');
+    const setColor = vi.spyOn(core, 'cardSetColor');
+    const refresh = vi.spyOn(core, 'boardsList');
+    const before = refresh.mock.calls.length;
+    for (const value of ['#112233', '#223344', '#334455'])
+      fireEvent.input(input, { target: { value } });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(setColor).not.toHaveBeenCalled();
+    expect(refresh.mock.calls.length).toBe(before); // no refresh either
+    fireEvent.change(input);
+    await waitFor(() => expect(setColor).toHaveBeenCalledTimes(1));
+    expect(setColor).toHaveBeenCalledWith({ cardId: card.id, color: '#334455' });
+  });
+});

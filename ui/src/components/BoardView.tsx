@@ -65,6 +65,7 @@ function SortableCard({ card }: { card: CardSummary }) {
       ref={setNodeRef}
       style={style}
       className="card-slot"
+      data-card-id={card.id}
       {...attributes}
       {...listeners}
       onKeyDown={onKeyDown}
@@ -279,7 +280,7 @@ export function BoardView() {
   const boardIndex = state.boards.findIndex((b) => b.id === board.id);
 
   return (
-    <main className="board" aria-label={`Board ${board.name}`}>
+    <main className="board" aria-label={`Board ${board.name}`} tabIndex={-1}>
       <header className="board__top">
         <div className="board__row">
           <h1 className="board__title">{board.name}</h1>

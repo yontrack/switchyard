@@ -19,7 +19,7 @@
   --st-permission: #fbbf24;
   --st-waiting: #60a5fa;
   --st-stuck: #f87171;
-  --st-failed: #ef4444;
+  --st-failed: #ff5f6d; /* 5.07:1 or more on the card, hover and drawer backgrounds (WCAG AA 4.5:1) */
   --st-ended: #9aa1b2;
   font-family:
     Inter,
@@ -873,4 +873,119 @@ div.toast__main {
 }
 .view__empty {
   padding: 24px 4px;
+}
+
+/* ---------- long text: unbroken titles, names and paths wrap or truncate instead of overflowing ---------- */
+.board:focus {
+  outline: none;
+}
+.board__title,
+.drawer__title,
+.column__name,
+.card__title,
+.card__meta,
+.card__notice,
+.tile__value,
+.details dd,
+.repo__path,
+.worktree,
+.notice,
+.toast__main,
+.archived__name,
+.dialog__body {
+  overflow-wrap: anywhere;
+}
+.card-slot,
+.card,
+.column__header,
+.column__name,
+.drawer__header > div,
+.tile,
+.tile__value,
+.repos > li,
+.repo__head,
+.details dd,
+.fold,
+.toast__main {
+  min-width: 0;
+}
+.card__title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+}
+.board__title {
+  flex: 0 1 auto;
+  max-width: 100%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.drawer__title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.nav-item__name {
+  flex: 1;
+  min-width: 0;
+  margin-right: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-item__count {
+  flex: none;
+}
+.sidebar {
+  min-width: 0;
+}
+.drawer__info {
+  overflow-x: hidden;
+}
+
+/* ---------- archived dialog ---------- */
+.archived__heading {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-dim);
+}
+.archived__heading:first-child {
+  margin-top: 0;
+}
+.archived__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.archived__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.archived__name {
+  flex: 1;
+  min-width: 0;
+}
+.archived__meta {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

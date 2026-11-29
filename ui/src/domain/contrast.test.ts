@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import cssModule from '../styles.css?raw';
+
+const css: string = cssModule;
+
+function variable(name: string): string {
+  const match = new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(css);
+  if (!match?.[1]) throw new Error(`${name} is not a hex colour in styles.css`);
+  return match[1];
+}
+
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5]
+    .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+}
+
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
+}
+
+const STATE_VARS = {
+  draft: '--st-draft',
+  starting: '--st-starting',
+  running: '--st-running',
+  needsPermission: '--st-permission',
+  waitingForMe: '--st-waiting',
+  stuck: '--st-stuck',
+  failed: '--st-failed',
+  ended: '--st-ended',
+} as const;
+
+const SURFACES = {
+  card: '--bg-card',
+  'card hover': '--bg-card-hover',
+  column: '--bg-column',
+  drawer: '--bg-drawer',
+  app: '--bg',
+} as const;
+
+describe('N10: state badge colours meet WCAG AA (4.5:1 for small text)', () => {
+  for (const [state, name] of Object.entries(STATE_VARS)) {
+    for (const [surface, bg] of Object.entries(SURFACES)) {
+      it(`${state} on ${surface}`, () => {
+        expect(contrast(variable(name), variable(bg))).toBeGreaterThanOrEqual(4.5);
+      });
+    }
+  }
+
+  it('the secondary text colour passes on the same surfaces', () => {
+    for (const bg of Object.values(SURFACES)) {
+      expect(contrast(variable('--text-dim'), variable(bg))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

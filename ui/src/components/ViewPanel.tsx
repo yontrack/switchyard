@@ -39,6 +39,7 @@ export function ViewPanel() {
         <button
           type="button"
           className="view-card"
+          data-card-id={card.id}
           aria-label={`${card.title}, ${STATE_LABEL[card.status.state]}`}
           onClick={() => actions.openCard(card.id)}
         >
@@ -55,7 +56,7 @@ export function ViewPanel() {
   }
 
   return (
-    <main className="board" aria-label={`View ${view.name}`}>
+    <main className="board" aria-label={`View ${view.name}`} tabIndex={-1}>
       <header className="board__top">
         <div className="board__row">
           <h1 className="board__title">{view.name}</h1>

@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import type { Tag } from '../core/types';
 import { useApp, useCore } from '../state/AppProvider';
+import { ColourInput } from './ColourInput';
 import { ConfirmDialog, Dialog } from './Dialog';
 import { TagChip } from './CardFace';
 
@@ -40,13 +41,12 @@ export function TagManager({ onClose }: { onClose: () => void }) {
           {state.tags.map((tag) => (
             <li key={tag.id} className="tag-list__row">
               <TagChip tag={tag} />
-              <input
-                type="color"
+              <ColourInput
                 aria-label={`Colour of ${tag.name}`}
                 value={tag.color}
-                onChange={(e) => {
+                onCommit={(color) => {
                   void actions
-                    .guard(core.tagUpdate({ tagId: tag.id, color: e.target.value }))
+                    .guard(core.tagUpdate({ tagId: tag.id, color }))
                     .then(() => actions.refresh());
                 }}
               />
