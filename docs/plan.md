@@ -4,7 +4,7 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## Current phase
 
-**Phase 1: foundations. Waiting at Gate 1** for the owner to review the contracts in `docs/contracts/`, starting with README section 9.
+**Phase 2: parallel build.** Gate 1 was approved on 2026-11-29.
 
 ## Done
 
@@ -16,9 +16,10 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## In progress
 
-Nothing. Stopped at Gate 1.
+- core-engineer: the commit that creates every crate skeleton.
+- architect: contract edit so a recreated worktree reuses its old folder path.
 
-## Next (Phase 2, after Gate 1 approval)
+## Next (Phase 2)
 
 1. core-engineer first: one commit that creates every crate skeleton of `docs/contracts/README.md` section 2. It is integrated before the others start.
 2. Then in parallel, each in a git worktree on a branch, committing there and never pushing: core-engineer (platform, store, app core, PTY, commands), adapter-engineer (state machine, adapters, relay, worktrees), ui-engineer (front end against the mocked core). The orchestrator rebases each branch onto `main`, adds the changelog line, runs the checks and pushes.
@@ -27,12 +28,7 @@ Nothing. Stopped at Gate 1.
 
 ## Open questions
 
-For the owner, at Gate 1:
-
-- Confirm the separate `switchyard-relay` binary. It changes Gate 0 decision 4, "the app binary in relay mode". Until confirmed, `CLAUDE.md` and `BUILD_PROMPT.md` still say the app binary.
-- Recreating a removed worktree: reuse the old folder path, so resume is likely to work, or always use a new folder. Recommended: reuse. Costly to change once migration 0001 is on `main`.
-- Status line chaining reads only file-based managed settings. A status line set by device management would be missed. Recommended: accept for version 1.
-- Enable secret scanning, push protection and Dependabot alerts in the repository settings. Still disabled.
+- Owner action pending: enable secret scanning, push protection and Dependabot alerts in the repository settings.
 
 Resolved:
 
@@ -41,6 +37,7 @@ Resolved:
 - 2026-11-29: delivery workflow approved and run. Package `ghcr.io/yontrack/switchyard/switchyard` is public.
 - 2026-11-29: macOS on Intel dropped.
 - 2026-11-29: Gate 0 approved, seven decisions, see `docs/decisions.md`.
+- 2026-11-29: Gate 1 approved: separate relay binary, recreated worktrees reuse their folder, file-based managed settings only.
 
 ## Environment recorded
 

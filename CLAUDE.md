@@ -43,7 +43,7 @@ These rules bind every agent, the orchestrator included.
 - All CLI-specific behaviour sits behind the agent adapter interface.
 - One pure, deterministic state machine in the core is the only writer of card state. It is unit-tested from recorded event fixtures.
 - State derives from hook events first. The session transcript, the status line payload and process exit are fallbacks. Terminal output is not a state signal.
-- Every hook is a command hook that runs the app binary in relay mode. `disableAllHooks` is never forced off.
+- Every hook is a command hook that runs `switchyard-relay`, a small separate binary shipped with the app. The app binary is not used, because it loads WebKit before `main`. `disableAllHooks` is never forced off.
 - The child environment is built from an allowlist. The model and the additional directories are passed again on every resume.
 - Every launched session is tagged with its card ID.
 - Model and cost come from the CLI's own data. Cost is always labelled "API-equivalent estimate", never presented as a bill.

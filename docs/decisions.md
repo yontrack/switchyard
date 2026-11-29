@@ -118,3 +118,11 @@ The second review found no blocker and judged the contracts ready for Gate 1. It
 - **Resume after a worktree is recreated** resolves the session's directories to the card's current worktree. A removed worktree that is not recreated makes the card restart-only.
 - **End-to-end tests get a home override**, so they never read the owner's real Claude settings or run the owner's status line command.
 - **The orchestrator made one small test change itself**: two optional fields on the fake CLI's `Expectation` type and the two scenario files that use them, as the contract revision required.
+
+## 2026-11-29: Gate 1 approved
+
+The owner approved the contracts (revision 3) and three recommendations:
+
+1. **The hook relay is a separate binary**, `switchyard-relay`, shipped with the app. This replaces Gate 0 decision 4, "the app binary in relay mode". `CLAUDE.md` and `BUILD_PROMPT.md` are updated.
+2. **A recreated worktree reuses its old folder path**, so a resume is likely to keep working. The contracts are amended.
+3. **Status line chaining reads only file-based managed settings** in version 1.

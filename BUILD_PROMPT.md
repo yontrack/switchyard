@@ -102,7 +102,7 @@ These decisions are fixed unless Phase 0 proves one unworkable. In that case, st
 
 - Launch the real `claude` binary interactively in a pseudo-terminal. Do not use print mode or the Agent SDK for the session itself.
 - Never edit my global or project Claude settings. Inject per-session configuration at launch, through CLI flags or environment, such as a settings file passed on the command line.
-- Receive lifecycle signals through Claude Code hooks that send events to a local endpoint owned by the app. Bind it to loopback or a local socket, and require a per-launch token. Every hook is a command hook that runs the app binary in a relay mode, which forwards the event to the endpoint.
+- Receive lifecycle signals through Claude Code hooks that send events to a local endpoint owned by the app. Bind it to loopback or a local socket, and require a per-launch token. Every hook is a command hook that runs `switchyard-relay`, a small separate binary shipped with the app, which forwards the event to the endpoint.
 - Never force `disableAllHooks` off. If no session start event arrives, show a degraded-mode notice on the card and fall back to the transcript and process signals.
 - The adapter may tail the session transcript, read-only, as a signal source. Its format is undocumented, so the adapter names a tested CLI version range and checks `claude --version` at launch.
 - Build the child environment from an allowlist, and resolve `claude` on `PATH` even when the app is launched from Finder.
