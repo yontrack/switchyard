@@ -3376,7 +3376,9 @@ dependencies = [
  "switchyard-app",
  "switchyard-model",
  "switchyard-state",
+ "switchyard-store",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]

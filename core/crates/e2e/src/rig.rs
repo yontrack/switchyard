@@ -1,0 +1,317 @@
+//! One isolated test environment: temp data dir, temp home, temp `TMPDIR`, a PATH with no
+//! `claude`, the built fake CLI and relay, a test clock and the collecting doubles
+//! (`fake-cli.md` sections 6 and 7).
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+
+use switchyard_app::{
+    AgentPolicy, AppCore, AppCoreConfig, ClockSource, CoreEvent, EventSink, SystemNotifier,
+    TestClock,
+};
+use switchyard_model::*;
+use tempfile::TempDir;
+
+use crate::events::{Collector, Recorder, ScriptedDialogs};
+
+pub const NOT_BUILT: &str = "switchyard-fake-cli and switchyard-relay are not built; run \
+    `cargo build -p switchyard-fake-cli -p switchyard-relay` (cargo test --workspace builds both)";
+
+/// The PATH every core in the harness gets: the system directories only. `git` lives there on
+/// macOS. No `claude` may be on it ([`assert_no_claude_on_path`]).
+pub const TEST_PATH: &str = "/usr/bin:/bin";
+
+/// Finds a built executable: `SWITCHYARD_E2E_BIN_DIR`, else the nearest ancestor of the test
+/// executable that holds it (errata 28).
+pub fn find_bin(name: &str) -> PathBuf {
+    let file = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_owned()
+    };
+    if let Some(dir) = std::env::var_os("SWITCHYARD_E2E_BIN_DIR") {
+        let path = PathBuf::from(dir).join(&file);
+        assert!(path.is_file(), "{} is missing. {NOT_BUILT}", path.display());
+        return path;
+    }
+    let exe = std::env::current_exe().expect("current_exe");
+    exe.ancestors()
+        .skip(1)
+        .map(|dir| dir.join(&file))
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| panic!("{file} not found above {}. {NOT_BUILT}", exe.display()))
+}
+
+/// Fails if `claude` resolves on [`TEST_PATH`]. Called before the first test of a process.
+pub fn assert_no_claude_on_path() {
+    for dir in TEST_PATH.split(':') {
+        for name in ["claude", "claude.exe"] {
+            assert!(
+                !Path::new(dir).join(name).exists(),
+                "`claude` is on the harness PATH ({dir}); refusing to run: the end-to-end suite \
+                 must never be able to start the real CLI"
+            );
+        }
+    }
+}
+
+/// Every copy of the fake takes the write side, every spawn the read side (the contract's
+/// copied-binary mechanism; an exec of a file still open for writing fails with ETXTBSY on
+/// Linux, so no thread of this process may fork while a copy is being written).
+pub static EXEC_LOCK: RwLock<()> = RwLock::new(());
+
+/// The harness's temp tree and the pieces an `AppCore` is built from.
+pub struct Rig {
+    pub tmp: TempDir,
+    pub data: PathBuf,
+    pub home: PathBuf,
+    pub tmpdir: PathBuf,
+    /// The fake the core is allowed to start (the shared build, or a private copy).
+    pub fake: PathBuf,
+    pub relay: PathBuf,
+    pub clock: TestClock,
+    pub events: Arc<Collector>,
+    pub notifier: Arc<Recorder>,
+    pub core: Option<AppCore>,
+    pub board: Option<Board>,
+    pub column: Option<Column>,
+}
+
+impl Rig {
+    /// Builds the tree, optionally with a private copy of the fake whose sidecar reports
+    /// `fake_version`, and opens the first `AppCore`.
+    pub async fn new(fake_version: Option<&str>) -> Rig {
+        assert_no_claude_on_path();
+        let tmp = tempfile::Builder::new()
+            .prefix("sy-e2e-")
+            .tempdir()
+            .expect("temp dir");
+        let root = tmp.path().canonicalize().expect("canonical temp dir");
+        let (data, home, tmpdir) = (root.join("data"), root.join("home"), root.join("tmp"));
+        for dir in [&home, &tmpdir] {
+            std::fs::create_dir_all(dir).expect("create dir");
+        }
+        let shared_fake = find_bin("switchyard-fake-cli");
+        let relay = find_bin("switchyard-relay");
+        let fake = match fake_version {
+            None => shared_fake,
+            Some(version) => {
+                let dir = root.join("fake-copy");
+                std::fs::create_dir_all(&dir).expect("create dir");
+                let copy = dir.join("switchyard-fake-cli");
+                {
+                    let _w = EXEC_LOCK.write().unwrap_or_else(|e| e.into_inner());
+                    std::fs::copy(&shared_fake, &copy).expect("copy the fake");
+                }
+                let sidecar = serde_json::json!({ "version": version });
+                std::fs::write(
+                    dir.join("switchyard-fake-cli.config.json"),
+                    serde_json::to_vec(&sidecar).expect("sidecar"),
+                )
+                .expect("write sidecar");
+                copy
+            }
+        };
+        let mut rig = Rig {
+            tmp,
+            data,
+            home,
+            tmpdir,
+            fake,
+            relay,
+            clock: TestClock::new(),
+            events: Arc::new(Collector::default()),
+            notifier: Arc::new(Recorder::default()),
+            core: None,
+            board: None,
+            column: None,
+        };
+        rig.open_core().await;
+        rig
+    }
+
+    pub fn root(&self) -> PathBuf {
+        self.tmp.path().canonicalize().expect("canonical temp dir")
+    }
+
+    /// The core's configuration for this tree.
+    pub fn config(&self) -> AppCoreConfig {
+        let events: Arc<dyn EventSink> = self.events.clone();
+        let notifier: Arc<dyn SystemNotifier> = self.notifier.clone();
+        AppCoreConfig {
+            data_dir: self.data.clone(),
+            relay_program: self.relay.clone(),
+            parent_env: vec![
+                (OsString::from("HOME"), self.home.clone().into_os_string()),
+                (
+                    OsString::from("TMPDIR"),
+                    self.tmpdir.clone().into_os_string(),
+                ),
+            ],
+            path_override: Some(OsString::from(TEST_PATH)),
+            home_dir: self.home.clone(),
+            managed_settings_dir: None,
+            agent_policy: AgentPolicy::TestOnly {
+                fake_cli: self.fake.clone(),
+            },
+            clock: ClockSource::Test(self.clock.clone()),
+            events,
+            notifier,
+            dialogs: Arc::new(ScriptedDialogs(None)),
+        }
+    }
+
+    /// Opens an `AppCore` on the data directory with a clone of the same test clock, and
+    /// replaces the collecting sink (a new app run restarts `seq`, events.md section 2).
+    pub async fn open_core(&mut self) {
+        assert!(
+            self.core.is_none(),
+            "drop the running app before opening another"
+        );
+        self.events = Arc::new(Collector::default());
+        self.notifier = Arc::new(Recorder::default());
+        let core = AppCore::open(self.config())
+            .await
+            .unwrap_or_else(|e| panic!("AppCore::open failed: {e:?}"));
+        self.core = Some(core);
+    }
+
+    pub fn core(&self) -> &AppCore {
+        self.core.as_ref().expect("the app is running")
+    }
+
+    /// Sets `claudePath` to the fake (the contract's first step), then creates the board and
+    /// column the cards go on.
+    pub async fn prepare_board(&mut self) {
+        let fake = self.fake.to_string_lossy().into_owned();
+        self.core()
+            .settings_update(SettingsUpdateRequest {
+                patch: SettingsPatch {
+                    claude_path: Some(Some(fake)),
+                    ..Default::default()
+                },
+            })
+            .await
+            .expect("settings_update claudePath");
+        let board = self
+            .core()
+            .board_create(BoardCreateRequest { name: "E2E".into() })
+            .await
+            .expect("board_create");
+        let column = self
+            .core()
+            .column_create(ColumnCreateRequest {
+                board_id: board.id.clone(),
+                name: "Work".into(),
+                to_index: None,
+            })
+            .await
+            .expect("column_create");
+        self.board = Some(board);
+        self.column = Some(column);
+    }
+
+    /// A card on the rig's board with one in-place primary directory.
+    pub async fn create_card(&self, spec: CardSpec) -> CardDetail {
+        let board = self.board.as_ref().expect("board");
+        let column = self.column.as_ref().expect("column");
+        self.core()
+            .card_create(CardCreateRequest {
+                board_id: board.id.clone(),
+                column_id: column.id.clone(),
+                title: spec.title,
+                model: None,
+                permission_mode: None,
+                to_index: None,
+                draft_prompt: spec.draft,
+                agent: spec.generic_command.as_ref().map(|_| AgentKind::Generic),
+                generic_command: spec.generic_command,
+                color: None,
+                tag_ids: None,
+                directories: Some(spec.directories),
+            })
+            .await
+            .unwrap_or_else(|e| panic!("card_create failed: {e:?}"))
+    }
+
+    /// A fresh working directory under the temp tree, holding one file: a real project is never
+    /// empty, and the core removes an empty working directory when a Generic launch ends
+    /// (known finding F1, see `tests/cross_cutting.rs`), which would break every restart.
+    pub fn work_dir(&self, name: &str) -> PathBuf {
+        let dir = self.empty_work_dir(name);
+        std::fs::write(dir.join(".keep"), b"").expect("write .keep");
+        dir
+    }
+
+    /// A fresh, empty working directory under the temp tree.
+    pub fn empty_work_dir(&self, name: &str) -> PathBuf {
+        let dir = self.root().join("work").join(name);
+        std::fs::create_dir_all(&dir).expect("create work dir");
+        dir
+    }
+
+    /// Plants the owner-style settings files under the temp home so a test can prove they
+    /// are left untouched. Benign contents: no hooks, no status line.
+    pub fn plant_home_settings(&self) -> Vec<(PathBuf, Vec<u8>)> {
+        let dir = self.home.join(".claude");
+        std::fs::create_dir_all(&dir).expect("create .claude");
+        let files = [
+            ("settings.json", br#"{"theme":"dark"}"#.to_vec()),
+            ("settings.local.json", br#"{"verbose":false}"#.to_vec()),
+        ];
+        files
+            .into_iter()
+            .map(|(name, bytes)| {
+                let path = dir.join(name);
+                std::fs::write(&path, &bytes).expect("write settings");
+                (path, bytes)
+            })
+            .collect()
+    }
+
+    /// Every file under `<home>/.claude` with its bytes, sorted by path.
+    pub fn home_claude_files(&self) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut out = Vec::new();
+        collect_files(&self.home.join(".claude"), &mut out);
+        out.sort();
+        out
+    }
+}
+
+fn collect_files(dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_files(&path, out);
+        } else if let Ok(bytes) = std::fs::read(&path) {
+            out.push((path, bytes));
+        }
+    }
+}
+
+/// What a card is created with.
+pub struct CardSpec {
+    pub title: String,
+    pub draft: Option<String>,
+    pub generic_command: Option<Vec<String>>,
+    pub directories: Vec<CardDirectoryInput>,
+}
+
+pub fn in_place(path: &Path) -> CardDirectoryInput {
+    CardDirectoryInput {
+        role: DirectoryRole::Primary,
+        path: path.to_string_lossy().into_owned(),
+        mode: DirectoryMode::InPlace,
+        branch_name: None,
+        base_ref: None,
+    }
+}
+
+/// `true` for the events a test treats as "the card changed state".
+pub fn is_status_of(event: &CoreEvent, card_id: &str) -> bool {
+    matches!(event, CoreEvent::CardStatus(s) if s.card_id == card_id)
+}

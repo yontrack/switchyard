@@ -2,8 +2,16 @@
 //!
 //! Contract: `docs/contracts/fake-cli.md` section 7. Owner: test-engineer.
 //!
-//! The tests under `tests/` are the contract-fixture round trip and the fixture replay. The
-//! `AppCore` scenario harness is the next step and will grow here; the `AppCore` dependency
-//! (with its `test-clock` feature, README section 10 item 5) is already declared for it.
+//! The library is the harness: [`rig`] builds one isolated environment (temp data directory,
+//! temp home, a PATH with no `claude`, the fake CLI as the only permitted agent, a test clock),
+//! [`scenario`] reads the scenario files and the run plan, and [`run`] walks a scenario's
+//! `expect` list against a real `AppCore`. The tests under `tests/` are the scenario suite, the
+//! cross-cutting tests, the contract-fixture round trip and the fixture replay.
+//!
+//! The suite needs the built `switchyard-fake-cli` and `switchyard-relay`; see
+//! [`rig::NOT_BUILT`].
 
-use switchyard_app as _;
+pub mod events;
+pub mod rig;
+pub mod run;
+pub mod scenario;
