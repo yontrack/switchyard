@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Board, CardSummary } from '../core/types';
+import type { Board, CardSummary, Column } from '../core/types';
+import { toCoreError } from '../core/api';
 import { userMessage } from '../domain/errors';
 import { STATE_LABEL } from '../domain/format';
 import { useApp, useCore } from '../state/AppProvider';
 import { Dialog } from './Dialog';
 
+/** An archived column and the board it belongs to. */
+interface ArchivedColumn {
+  column: Column;
+  boardName: string;
+}
+
 interface Archived {
   boards: Board[];
+  columns: ArchivedColumn[];
   cards: CardSummary[];
   /** Every board by id, archived or not, to name the board of a card. */
   allBoards: Board[];
@@ -15,8 +23,8 @@ interface Archived {
 /**
  * The way back from Archive: lists archived boards and archived cards (the `includeArchived`
  * options of `boards_list` and `cards_search`) and restores them with `board_unarchive` and
- * `card_unarchive`. The contract has no command that lists archived columns, so a column cannot
- * be restored from here (see the open questions of the UI report).
+ * `card_unarchive`. Archived columns come from `board_get` with `includeArchived` for each active
+ * board and are restored with `column_unarchive` (they come back last).
  */
 export function ArchivedDialog({ onClose }: { onClose: () => void }) {
   const core = useCore();
@@ -25,25 +33,33 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+  const [refusal, setRefusal] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      core.boardsList({ includeArchived: true }),
-      core.cardsSearch({ filter: { includeArchived: true } }),
-    ]).then(
-      ([boards, cards]) => {
-        if (cancelled) return;
-        setData({
-          allBoards: boards,
-          boards: boards.filter((b) => b.archivedAt !== null),
-          cards: cards.filter((c) => c.archivedAt !== null),
-        });
-      },
-      (error: unknown) => {
-        if (!cancelled) setLoadError(userMessage(error));
-      },
-    );
+    async function load() {
+      const [boards, cards] = await Promise.all([
+        core.boardsList({ includeArchived: true }),
+        core.cardsSearch({ filter: { includeArchived: true } }),
+      ]);
+      const columns: ArchivedColumn[] = [];
+      for (const board of boards.filter((b) => b.archivedAt === null)) {
+        const view = await core.boardGet({ boardId: board.id, includeArchived: true });
+        for (const column of view.columns) {
+          if (column.archivedAt !== null) columns.push({ column, boardName: board.name });
+        }
+      }
+      if (cancelled) return;
+      setData({
+        allBoards: boards,
+        boards: boards.filter((b) => b.archivedAt !== null),
+        columns,
+        cards: cards.filter((c) => c.archivedAt !== null),
+      });
+    }
+    load().catch((error: unknown) => {
+      if (!cancelled) setLoadError(userMessage(error));
+    });
     return () => {
       cancelled = true;
     };
@@ -52,7 +68,17 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
   const restore = useCallback(
     async (key: string, action: () => Promise<unknown>) => {
       setBusy(key);
-      const done = await actions.guard(action());
+      setRefusal(null);
+      let done: unknown;
+      try {
+        done = await action();
+      } catch (error) {
+        const err = toCoreError(error);
+        // The core's own sentence says why a restore is refused (for example an archived board).
+        if (err.code === 'invalidState' && err.message.trim() !== '') setRefusal(err.message);
+        else void actions.guard(Promise.reject(error));
+        done = undefined;
+      }
       setBusy(null);
       if (done !== undefined) {
         await actions.refresh();
@@ -73,6 +99,11 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
         {loadError && (
           <p role="alert" className="form__error">
             {loadError}
+          </p>
+        )}
+        {refusal && (
+          <p role="alert" className="form__error">
+            {refusal}
           </p>
         )}
         {!data && !loadError && <p className="muted">Loading</p>}
@@ -101,12 +132,30 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
                 ))}
               </ul>
             )}
-            {/*
-              CONTRACT-GAP: no command lists archived columns (docs/contracts/README.md section 10,
-              errata 33; `board_get` has no `includeArchived` yet), so archived columns are not
-              listed here and `column_unarchive` has nothing to be called with. When the contract
-              adds the option, list them under "Columns" here with a Restore button.
-            */}
+            <h3 className="archived__heading">Columns</h3>
+            {data.columns.length === 0 ? (
+              <p className="muted">No archived columns.</p>
+            ) : (
+              <ul className="archived__list" aria-label="Archived columns">
+                {data.columns.map(({ column, boardName: board }) => (
+                  <li key={column.id} className="archived__item">
+                    <span className="archived__name">{column.name}</span>
+                    <span className="muted archived__meta">{board}</span>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy !== null}
+                      aria-label={`Restore column ${column.name}`}
+                      onClick={() =>
+                        void restore(column.id, () => core.columnUnarchive({ columnId: column.id }))
+                      }
+                    >
+                      Restore
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
             <h3 className="archived__heading">Cards</h3>
             {data.cards.length === 0 ? (
               <p className="muted">No archived cards.</p>

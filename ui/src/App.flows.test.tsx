@@ -436,6 +436,31 @@ describe('S8: the way back from Archive', () => {
   });
 });
 
+describe('S8: archived columns', () => {
+  it('lists an archived column and restores it last among the active ones', async () => {
+    const core = new MockCore({ stepMs: 1_000_000 });
+    const { board, columns } = core.seedBoard('Work', ['Todo', 'Doing', 'Done']);
+    const doing = columns[1];
+    if (!doing) throw new Error('no column');
+    await core.columnArchive({ columnId: doing.id });
+    render(<App core={core} />);
+    await screen.findByRole('main', { name: 'Board Work' });
+    expect(screen.queryByText('Doing')).toBeNull(); // never on the board while archived
+    fireEvent.click(
+      within(screen.getByRole('navigation')).getByRole('button', { name: 'Archived' }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Archived' });
+    const list = await within(dialog).findByRole('list', { name: 'Archived columns' });
+    expect(within(list).getByText('Doing')).toBeInTheDocument();
+    const restore = vi.spyOn(core, 'columnUnarchive');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore column Doing' }));
+    await waitFor(() => expect(restore).toHaveBeenCalledWith({ columnId: doing.id }));
+    await waitFor(() => expect(within(dialog).getByText('No archived columns.')).toBeVisible());
+    const view = await core.boardGet({ boardId: board.id });
+    expect(view.columns.map((c) => c.name)).toEqual(['Todo', 'Done', 'Doing']);
+  });
+});
+
 describe('N10 and N7 in the drawer', () => {
   it('the resize separator carries its value, minimum and maximum', async () => {
     const { core } = twoBoards();
