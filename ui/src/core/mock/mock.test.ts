@@ -909,6 +909,85 @@ describe('settings', () => {
     expect(next.defaultModel).toBe('opus');
     expect((await core.settingsUpdate({ patch: { defaultModel: null } })).defaultModel).toBeNull();
   });
+
+  it('names the field in a validation error, for every range and rule', async () => {
+    const core = new MockCore();
+    const cases: [Record<string, number>, string][] = [
+      [{ stuckSilenceMinutes: 241 }, 'stuckSilenceMinutes'],
+      [{ toolTimeoutMinutes: 0 }, 'toolTimeoutMinutes'],
+      [{ toolFailureThreshold: 1 }, 'toolFailureThreshold'],
+      [{ startupNoticeSeconds: 2 }, 'startupNoticeSeconds'],
+      [{ degradedAfterSeconds: 9 }, 'degradedAfterSeconds'],
+      [{ startupNoticeSeconds: 100, degradedAfterSeconds: 50 }, 'degradedAfterSeconds'],
+    ];
+    for (const [patch, field] of cases) {
+      const error = await rejection(core.settingsUpdate({ patch }));
+      expect(error.code).toBe('invalidArgument');
+      expect(error.details).toMatchObject({ kind: 'validation', field });
+    }
+    // A refused patch changes nothing.
+    expect((await core.settingsGet()).startupNoticeSeconds).toBe(10);
+  });
+
+  it('refuses a claude path that cannot be a program, and resets it with null', async () => {
+    const core = new MockCore();
+    const error = await rejection(core.settingsUpdate({ patch: { claudePath: 'claude' } }));
+    expect(error.details).toMatchObject({ kind: 'validation', field: 'claudePath' });
+    expect((await core.settingsUpdate({ patch: { claudePath: '/opt/claude' } })).claudePath).toBe(
+      '/opt/claude',
+    );
+    expect((await core.settingsUpdate({ patch: {} })).claudePath).toBe('/opt/claude');
+    expect((await core.settingsUpdate({ patch: { claudePath: null } })).claudePath).toBeNull();
+  });
+
+  it('reports a changed agent probe', async () => {
+    const core = new MockCore();
+    core.setAgentVersion('claudeCode', '9.9.9', false);
+    const claude = (await core.agentsList()).find((a) => a.kind === 'claudeCode');
+    expect(claude).toMatchObject({ version: '9.9.9', versionTested: false });
+    expect((await core.appSnapshot()).agents.find((a) => a.kind === 'claudeCode')?.version).toBe(
+      '9.9.9',
+    );
+  });
+});
+
+describe('custom views, reorder and validation', () => {
+  it('keeps positions dense through reorder and delete, after the built-ins', async () => {
+    const core = new MockCore();
+    const make = (name: string) => core.viewCreate({ name, filter: {}, display: 'list' });
+    const [a, b, c] = [await make('A'), await make('B'), await make('C')];
+    const names = async () => (await core.viewsList()).map((v) => `${v.name}:${v.position}`);
+    expect((await names()).slice(3)).toEqual(['A:3', 'B:4', 'C:5']);
+    await core.viewReorder({ viewId: c.id, toIndex: 0 });
+    expect((await names()).slice(3)).toEqual(['C:3', 'A:4', 'B:5']);
+    await core.viewDelete({ viewId: a.id });
+    expect((await names()).slice(3)).toEqual(['C:3', 'B:4']);
+    expect(b.builtIn).toBe(false);
+    expect(
+      (await rejection(core.viewReorder({ viewId: 'builtin:needsMe', toIndex: 0 }))).code,
+    ).toBe('invalidArgument');
+  });
+
+  it('refuses an empty name and an over-long filter, and an update is all or nothing', async () => {
+    const core = new MockCore();
+    expect(
+      (await rejection(core.viewCreate({ name: '  ', filter: {}, display: 'list' }))).details,
+    ).toMatchObject({ kind: 'validation', field: 'name' });
+    expect(
+      (
+        await rejection(
+          core.viewCreate({ name: 'x', filter: { text: 'a'.repeat(1001) }, display: 'list' }),
+        )
+      ).code,
+    ).toBe('invalidArgument');
+    const view = await core.viewCreate({ name: 'Keep', filter: { text: 'a' }, display: 'list' });
+    await rejection(
+      core.viewUpdate({ viewId: view.id, name: 'Changed', filter: { text: 'b'.repeat(1001) } }),
+    );
+    const after = (await core.viewsList()).find((v) => v.id === view.id);
+    expect(after?.name).toBe('Keep');
+    expect(after?.filter).toEqual({ text: 'a' });
+  });
 });
 
 describe('asynchrony of the real core', () => {

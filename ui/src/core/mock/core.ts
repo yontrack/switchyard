@@ -3,6 +3,7 @@ import { base64ToText, textToBase64 } from '../base64';
 import type {
   ErrorDetails,
   AgentInfo,
+  AgentKind,
   AppQuitRequest,
   AppSnapshot,
   Board,
@@ -19,6 +20,7 @@ import type {
   CardCreateRequest,
   CardDeleteRequest,
   CardDetail,
+  CardFilter,
   CardDirectory,
   CardDirectoryInput,
   CardGetRequest,
@@ -292,6 +294,20 @@ function cleanName(name: string, max: number, field = 'name'): string {
   return trimmed;
 }
 
+/** Errata 32: a filter text over 1,000 characters or a list over 1,000 entries is refused. */
+function checkFilter(filter: CardFilter): void {
+  if ((filter.text ?? '').length > 1_000) invalid('filter.text', 'tooLong');
+  for (const list of [
+    filter.tagIds,
+    filter.states,
+    filter.models,
+    filter.repositories,
+    filter.boardIds,
+  ]) {
+    if (list && list.length > 1_000) invalid('filter', 'tooLong');
+  }
+}
+
 /** Subset of `git check-ref-format` rules, enough for the mock. */
 function validBranchName(name: string): boolean {
   return (
@@ -340,6 +356,7 @@ export class MockCore implements CoreApi {
   private readonly tags = new Map<string, Tag>();
   private readonly customViews = new Map<ViewId, View>();
   private settings: Settings = clone(DEFAULT_SETTINGS);
+  private readonly agents: AgentInfo[] = clone(MOCK_AGENTS);
   private readonly sessions = new Map<CardId, SessionRecord[]>();
   private readonly metadata = new Map<CardId, SessionMetadata>();
   private readonly sessionCost = new Map<SessionId, number>();
@@ -1249,7 +1266,7 @@ export class MockCore implements CoreApi {
       views: await this.raw('viewsList')(),
       tags: await this.raw('tagsList')(),
       settings: clone(this.settings),
-      agents: clone(MOCK_AGENTS),
+      agents: clone(this.agents),
     };
   }
 
@@ -1740,6 +1757,7 @@ export class MockCore implements CoreApi {
 
   async viewCreate(req: ViewCreateRequest): Promise<View> {
     const name = cleanName(req.name, 200);
+    checkFilter(req.filter);
     const view: View = {
       id: this.newId(),
       name,
@@ -1758,7 +1776,10 @@ export class MockCore implements CoreApi {
   async viewUpdate(req: ViewUpdateRequest): Promise<View> {
     const view = this.findView(req.viewId);
     if (view.builtIn) invalid('viewId', 'builtIn');
-    if (req.name !== undefined) view.name = cleanName(req.name, 200);
+    // Validate everything before changing anything: a refused update leaves the view as it was.
+    const name = req.name !== undefined ? cleanName(req.name, 200) : undefined;
+    if (req.filter !== undefined) checkFilter(req.filter);
+    if (name !== undefined) view.name = name;
     if (req.filter !== undefined) view.filter = clone(req.filter);
     if (req.display !== undefined) view.display = req.display;
     this.changed([{ entity: 'view', ids: [view.id], op: 'upsert' }]);
@@ -1794,7 +1815,15 @@ export class MockCore implements CoreApi {
   // ---------------------------------------------------------------- 4.7 sessions
 
   async agentsList(): Promise<AgentInfo[]> {
-    return clone(MOCK_AGENTS);
+    return clone(this.agents);
+  }
+
+  /** Test hook: the probe finds another version of an agent (an untested one, for the notice). */
+  setAgentVersion(kind: AgentKind, version: string | null, versionTested: boolean): void {
+    const agent = this.agents.find((a) => a.kind === kind);
+    if (!agent) return;
+    agent.version = version;
+    agent.versionTested = versionTested;
   }
 
   private launch(card: CardDetail, cols: number, rows: number, fresh: boolean): SessionStartResult {
@@ -2214,7 +2243,14 @@ export class MockCore implements CoreApi {
     if (p.defaultAgent !== undefined) next.defaultAgent = p.defaultAgent;
     if (p.defaultModel !== undefined) next.defaultModel = p.defaultModel;
     if (p.defaultPermissionMode !== undefined) next.defaultPermissionMode = p.defaultPermissionMode;
-    if (p.claudePath !== undefined) next.claudePath = p.claudePath;
+    if (p.claudePath !== undefined) {
+      // The real core refuses a path that is not an executable file (commands.md 4.11). The mock
+      // has no file system: it refuses what can never be one, an empty or relative path.
+      if (p.claudePath !== null && !p.claudePath.startsWith('/')) {
+        invalid('claudePath', 'notExecutable');
+      }
+      next.claudePath = p.claudePath;
+    }
     this.settings = next;
     this.changed([{ entity: 'settings', ids: ['settings'], op: 'upsert' }]);
     return clone(next);
