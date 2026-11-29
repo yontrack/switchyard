@@ -6,6 +6,7 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Added
 
+- UI: saved views (create from the filter row, edit, reorder, delete, shown as a list or as a board by state) with live counts and totals; a settings screen for every setting, with range validation; session cost and token details with their sources.
 - Tests of the Tauri wrapper through its real IPC path on Tauri's mock runtime (commands, fixtures, error envelope, events, terminal channel, a full session, the quit flow), and of the real binary's start-up.
 - Phase 3 manual check with the real CLI 2.1.326: a gated harness (`core/crates/e2e/examples/real_cli_check.rs`, never run by tests or CI) and `docs/phase3-real-cli-check.md`. Hooks, resume, worktrees and the relay timing hold; `--add-dir` folders raise a trust dialog on every launch.
 - The app bundle embeds `switchyard-relay` (in `Contents/MacOS`), built by `scripts/build-relay.mjs` and signed ad hoc with a verified seal. CI checks the relay and the bundle signature.
