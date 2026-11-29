@@ -34,6 +34,7 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Fixed
 
+- Quitting with Cmd-Q or the Quit menu item no longer exits at once with sessions running: it goes through the confirmation, and the window is brought back if hidden. Sessions still live when the process ends by a path that cannot be intercepted (Dock Quit, log-out) are stopped first.
 - `npm run tauri` and `npm run relay` find Rust when `cargo` is not on the PATH, as with rustup from Homebrew.
 - An unusable data directory makes the app exit with one clear line, not a panic. A missing request argument is `invalidArgument`.
 - Session lifecycle: PTY writes and output are bounded and off the session task, stop and quit always end the process, a task panic fails the card cleanly, a whitespace-only prompt is not a prompt, and a session end no longer deletes an empty working directory.
