@@ -4,12 +4,14 @@
 //! Contract: `docs/contracts/commands.md` section 5 (and sections 1 to 4 for the commands).
 //! Owner: core-engineer.
 //!
-//! SKELETON: the configuration types, the sink traits, `CoreEvent` and `FrameSinkClosed` are
-//! real definitions. `AppCore::open` and the other methods are stubs. The one-method-per-command
-//! API of `commands.md` section 4 is not declared yet, because its request types (in
-//! `switchyard-model`) do not exist yet.
+//! STATE: the configuration types, the sink traits, `CoreEvent` and `FrameSinkClosed` are
+//! real definitions. The one-method-per-command API (`commands.rs`) is declared with the
+//! contract's request and result types, but every body is a stub that returns the
+//! "not implemented" `CoreError`, and so are `AppCore::open` and the other methods of `core.rs`.
+//! Round 2 of Phase 2 writes the behaviour.
 
 mod clock;
+mod commands;
 mod config;
 mod core;
 mod events;
