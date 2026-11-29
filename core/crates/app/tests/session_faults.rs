@@ -151,7 +151,9 @@ async fn a_panic_before_ready_fails_the_start_and_the_card() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_panic_of_the_terminal_emulator_degrades_the_view_not_the_session() {
-    let h = Harness::with_script("echo pid=$$ ready; read x; echo after-$x; exec sleep 600").await;
+    let h =
+        Harness::with_script("read a; echo pid=$$ ready; read x; echo after-$x; exec sleep 600")
+            .await;
     let (board, column) = h.board().await;
     let card = h.card(&board, &column, "view").await;
     h.core()
@@ -169,8 +171,16 @@ async fn a_panic_of_the_terminal_emulator_degrades_the_view_not_the_session() {
         )
         .await
         .unwrap();
+    // The child prints nothing before it is told to, so every byte arrives after the attach.
     // The first output hits the panicking emulator; the raw bytes still reach the view, the
     // session stays live, and later output (after the input below) arrives too.
+    h.core()
+        .session_write(SessionWriteRequest {
+            card_id: card.id.clone(),
+            data: STANDARD.encode(b"a\n"),
+        })
+        .await
+        .unwrap();
     log.wait_for(|_| pid_of(&terminal_text(&log)).is_some())
         .await;
     h.core()
