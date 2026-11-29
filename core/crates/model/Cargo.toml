@@ -8,12 +8,6 @@ repository.workspace = true
 rust-version.workspace = true
 publish = false
 
-# Skeleton phase: dependency edges are declared before the code that uses them. Remove
-# this table when the crate is populated.
-[lints.cargo]
-unused_dependencies = "allow"
-unused_workspace_dependencies = "allow"
-
 [dependencies]
 switchyard-state.workspace = true
 serde.workspace = true

@@ -20,6 +20,8 @@ pub enum ErrorCode {
     NotAGitRepository,
     GitFailed,
     BranchExists,
+    BranchNotFound,
+    WorktreePathOccupied,
     WorktreeInUse,
     ColumnNotEmpty,
     PromptTooLong,

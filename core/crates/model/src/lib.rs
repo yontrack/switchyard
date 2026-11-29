@@ -4,14 +4,21 @@
 //! Contract: `docs/contracts/commands.md` sections 1 to 4, `docs/contracts/events.md`
 //! sections 3 and 4. Owner: core-engineer.
 //!
-//! SKELETON: only the types below are defined. The board, column, card, tag, view and
-//! settings DTOs, every `<Command>Request` type and `TerminalAttachResult` are not
-//! written yet (core-engineer, Phase 2).
+//! Wire format (`commands.md` section 1): `camelCase` fields, string enums, tagged unions
+//! with a `kind` tag, epoch milliseconds, requests reject unknown fields.
 
+pub mod entities;
 pub mod error;
 pub mod events;
 pub mod ids;
+pub mod requests;
+pub mod serde_helpers;
+pub mod settings;
 pub mod types;
+
+pub use entities::*;
+pub use requests::*;
+pub use settings::{NotificationSwitches, NotificationSwitchesPatch, Settings, SettingsPatch};
 
 pub use error::{ConfirmationKind, CoreError, ErrorCode, ErrorDetails};
 pub use events::{

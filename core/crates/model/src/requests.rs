@@ -1,0 +1,394 @@
+//! One `<Command>Request` per command with input (`commands.md` section 1: the command name
+//! in PascalCase plus `Request`; fields in the order of the request column of section 4).
+//!
+//! Every request is `camelCase` and rejects unknown fields. `?: T` is
+//! `#[serde(default, skip_serializing_if = "Option::is_none")] Option<T>`; `: T | null`
+//! (required, `null` meaningful) uses `required_option`; the tri-state fields exist only in
+//! `CardPatch` and `SettingsPatch` and use `double_option`.
+//!
+//! Indices, sizes and counts are `u32`: a negative or oversized value from the UI fails to
+//! deserialise, which the Tauri wrapper reports as `invalidArgument` (`commands.md` section 1,
+//! unknown fields). The range checks (`1..1000` for terminal sizes) are the core's.
+//!
+//! Requests that carry prompt text or terminal input (`CardCreateRequest`, `CardPatch`,
+//! `SessionResumeRequest`, `SessionWriteRequest`) print only lengths in `Debug`.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::entities::{
+    CardDirectoryInput, CardFilter, CostScope, ViewDisplay, WorktreeRemoveConfirmation,
+};
+use crate::ids::{BoardId, CardId, Color, ColumnId, DirectoryId, TagId, ViewId, WorktreeId};
+use crate::settings::SettingsPatch;
+use crate::types::{AgentKind, PermissionMode};
+
+macro_rules! request {
+    ($(#[$meta:meta])* $name:ident { $( $(#[$fmeta:meta])* $field:ident : $ty:ty ),* $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        pub struct $name {
+            $( $(#[$fmeta])* pub $field: $ty, )*
+        }
+    };
+}
+
+// ---- 4.1 App ---------------------------------------------------------------------------
+
+request!(
+    /// `app_quit`.
+    AppQuitRequest { confirmed: bool }
+);
+request!(
+    /// `dialog_pick_directory`.
+    DialogPickDirectoryRequest {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+    }
+);
+
+// ---- 4.2 Boards ------------------------------------------------------------------------
+
+request!(
+    /// `boards_list`.
+    BoardsListRequest {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        include_archived: Option<bool>,
+    }
+);
+request!(BoardGetRequest { board_id: BoardId });
+request!(BoardCreateRequest { name: String });
+request!(BoardRenameRequest {
+    board_id: BoardId,
+    name: String
+});
+request!(BoardReorderRequest {
+    board_id: BoardId,
+    to_index: u32
+});
+request!(BoardArchiveRequest { board_id: BoardId });
+request!(BoardUnarchiveRequest { board_id: BoardId });
+
+// ---- 4.3 Columns -----------------------------------------------------------------------
+
+request!(
+    /// `to_index` absent = last.
+    ColumnCreateRequest {
+        board_id: BoardId,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_index: Option<u32>,
+    }
+);
+request!(ColumnRenameRequest {
+    column_id: ColumnId,
+    name: String
+});
+request!(ColumnReorderRequest {
+    column_id: ColumnId,
+    to_index: u32
+});
+request!(ColumnArchiveRequest {
+    column_id: ColumnId
+});
+request!(ColumnUnarchiveRequest {
+    column_id: ColumnId
+});
+
+// ---- 4.4 Cards -------------------------------------------------------------------------
+
+request!(CardGetRequest { card_id: CardId });
+
+/// `card_create`. No tri-state field. `model` and `permission_mode` are required and
+/// nullable: a missing key is an error, `null` is the CLI default.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardCreateRequest {
+    pub board_id: BoardId,
+    pub column_id: ColumnId,
+    pub title: String,
+    #[serde(deserialize_with = "crate::serde_helpers::required_option::deserialize")]
+    pub model: Option<String>,
+    #[serde(deserialize_with = "crate::serde_helpers::required_option::deserialize")]
+    pub permission_mode: Option<PermissionMode>,
+    /// Absent = last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_index: Option<u32>,
+    /// Absent = `''`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_prompt: Option<String>,
+    /// Absent = `settings.defaultAgent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentKind>,
+    /// Required and non-empty when the agent is `generic`; ignored otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generic_command: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_ids: Option<Vec<TagId>>,
+    /// At most one `primary`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directories: Option<Vec<CardDirectoryInput>>,
+}
+
+impl fmt::Debug for CardCreateRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CardCreateRequest")
+            .field("board_id", &self.board_id)
+            .field("column_id", &self.column_id)
+            .field("title_len", &self.title.len())
+            .field("agent", &self.agent)
+            .field(
+                "draft_prompt_len",
+                &self.draft_prompt.as_ref().map(String::len),
+            )
+            .finish_non_exhaustive()
+    }
+}
+
+/// Tri-state per `commands.md` section 1 (absent = unchanged, `null` = clear, value = set).
+#[derive(Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardPatch {
+    /// Any time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Draft, or ended/failed and restartable; else `invalidState`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_prompt: Option<String>,
+    /// No session yet, else `invalidState`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentKind>,
+    /// No session yet.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::serde_helpers::double_option"
+    )]
+    pub generic_command: Option<Option<Vec<String>>>,
+    /// No live process; applies to the next launch or resume.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::serde_helpers::double_option"
+    )]
+    pub model: Option<Option<String>>,
+    /// No live process; applies to the next launch or resume.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::serde_helpers::double_option"
+    )]
+    pub permission_mode: Option<Option<PermissionMode>>,
+}
+
+impl fmt::Debug for CardPatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CardPatch")
+            .field("title", &self.title.as_ref().map(|_| "<set>"))
+            .field("draft_prompt", &self.draft_prompt.as_ref().map(|_| "<set>"))
+            .field("agent", &self.agent)
+            .field("model", &self.model)
+            .field("permission_mode", &self.permission_mode)
+            .finish_non_exhaustive()
+    }
+}
+
+request!(CardUpdateRequest {
+    card_id: CardId,
+    patch: CardPatch
+});
+request!(CardSetDirectoriesRequest {
+    card_id: CardId,
+    directories: Vec<CardDirectoryInput>,
+});
+request!(CardMoveRequest {
+    card_id: CardId,
+    to_board_id: BoardId,
+    to_column_id: ColumnId,
+    /// Among the destination column's non-archived cards after removal from the source;
+    /// 0 is the top, a value above the count is last.
+    to_index: u32,
+});
+request!(CardArchiveRequest { card_id: CardId });
+request!(
+    /// `to_column_id` absent: its column if active, else the board's first.
+    CardUnarchiveRequest {
+        card_id: CardId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to_column_id: Option<ColumnId>,
+    }
+);
+request!(CardDeleteRequest {
+    card_id: CardId,
+    confirmed: bool
+});
+request!(CardSetTagsRequest { card_id: CardId, tag_ids: Vec<TagId> });
+
+/// `card_set_color`: `color` is required, `null` clears it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardSetColorRequest {
+    pub card_id: CardId,
+    #[serde(deserialize_with = "crate::serde_helpers::required_option::deserialize")]
+    pub color: Option<Color>,
+}
+
+request!(CardsSearchRequest { filter: CardFilter });
+
+// ---- 4.5 Tags --------------------------------------------------------------------------
+
+request!(TagCreateRequest {
+    name: String,
+    color: Color
+});
+request!(
+    /// Not tri-state: neither field is nullable.
+    TagUpdateRequest {
+        tag_id: TagId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<Color>,
+    }
+);
+request!(TagDeleteRequest { tag_id: TagId });
+
+// ---- 4.6 Views -------------------------------------------------------------------------
+
+request!(ViewCardsRequest { view_id: ViewId });
+request!(ViewCreateRequest {
+    name: String,
+    filter: CardFilter,
+    display: ViewDisplay,
+});
+request!(
+    /// Not tri-state: no field is nullable.
+    ViewUpdateRequest {
+        view_id: ViewId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        filter: Option<CardFilter>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        display: Option<ViewDisplay>,
+    }
+);
+request!(ViewReorderRequest {
+    view_id: ViewId,
+    to_index: u32
+});
+request!(ViewDeleteRequest { view_id: ViewId });
+
+// ---- 4.7 Sessions ----------------------------------------------------------------------
+
+request!(SessionStartRequest {
+    card_id: CardId,
+    cols: u32,
+    rows: u32,
+});
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionResumeRequest {
+    pub card_id: CardId,
+    pub cols: u32,
+    pub rows: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+}
+
+impl fmt::Debug for SessionResumeRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SessionResumeRequest")
+            .field("card_id", &self.card_id)
+            .field("cols", &self.cols)
+            .field("rows", &self.rows)
+            .field("prompt_len", &self.prompt.as_ref().map(String::len))
+            .finish()
+    }
+}
+
+request!(SessionStopRequest { card_id: CardId });
+
+/// `data` is base64 (RFC 4648, padded) of the bytes xterm.js produced. It can hold typed
+/// text, so `Debug` prints its length only.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionWriteRequest {
+    pub card_id: CardId,
+    pub data: String,
+}
+
+impl fmt::Debug for SessionWriteRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SessionWriteRequest")
+            .field("card_id", &self.card_id)
+            .field("data_len", &self.data.len())
+            .finish()
+    }
+}
+
+request!(SessionResizeRequest {
+    card_id: CardId,
+    /// 1..=1000, checked by the core.
+    cols: u32,
+    /// 1..=1000, checked by the core.
+    rows: u32,
+});
+request!(SessionMetadataRequest { card_id: CardId });
+request!(SessionHistoryRequest { card_id: CardId });
+
+// ---- 4.8 Terminal ----------------------------------------------------------------------
+
+request!(
+    /// The first argument of `terminal_attach`; the channel is the second.
+    TerminalAttachRequest {
+        card_id: CardId,
+        cols: u32,
+        rows: u32,
+    }
+);
+request!(TerminalDetachRequest {
+    attachment_id: String
+});
+request!(TerminalAckRequest {
+    attachment_id: String,
+    seq: u64,
+});
+
+// ---- 4.9 Repositories and worktrees ---------------------------------------------------
+
+request!(DirectoryInspectRequest { path: String });
+request!(WorktreeListRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    repo_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    card_id: Option<CardId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    include_removed: Option<bool>,
+});
+request!(WorktreeStatusRequest {
+    worktree_id: WorktreeId
+});
+request!(WorktreeCreateRequest {
+    card_id: CardId,
+    directory_id: DirectoryId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recreate_branch: Option<bool>,
+});
+request!(WorktreeRemoveRequest {
+    worktree_id: WorktreeId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    confirmation: Option<WorktreeRemoveConfirmation>,
+});
+
+// ---- 4.10 Costs and 4.11 Settings ------------------------------------------------------
+
+request!(CostsTotalsRequest { scope: CostScope });
+request!(SettingsUpdateRequest {
+    patch: SettingsPatch
+});

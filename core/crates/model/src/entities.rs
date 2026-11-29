@@ -1,0 +1,381 @@
+//! Entities and results of `commands.md` sections 3 and 4 (boards, cards, directories,
+//! sessions, views, agents, totals). Request types are in `requests.rs`.
+//!
+//! Every struct is `camelCase`; `T | null` fields are plain `Option<T>` and always
+//! serialised (`commands.md` section 1). Types that also appear in requests
+//! (`CardDirectoryInput`, `CardFilter`, `WorktreeRemoveConfirmation`, `CostScope`) reject
+//! unknown fields.
+
+use std::ops::Deref;
+
+use serde::{Deserialize, Serialize};
+use switchyard_state::{CardNotice, EpochMs, ExitSummary, SessionStatus};
+
+use crate::ids::{
+    BoardId, CardId, Color, ColumnId, DirectoryId, LaunchId, SessionId, TagId, ViewId,
+};
+use crate::settings::Settings;
+use crate::types::{AdapterCapabilities, AgentKind, ModelInfo, PermissionMode, WorktreeInfo};
+use switchyard_state::SessionState;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Board {
+    pub id: BoardId,
+    pub name: String,
+    pub position: u32,
+    pub archived_at: Option<EpochMs>,
+    pub created_at: EpochMs,
+    pub updated_at: EpochMs,
+    /// Non-archived cards.
+    pub card_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Column {
+    pub id: ColumnId,
+    pub board_id: BoardId,
+    pub name: String,
+    pub position: u32,
+    pub archived_at: Option<EpochMs>,
+    pub card_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tag {
+    pub id: TagId,
+    pub name: String,
+    pub color: Color,
+}
+
+/// Non-archived; cards by column then position.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardView {
+    pub seq: u64,
+    pub board: Board,
+    pub columns: Vec<Column>,
+    pub cards: Vec<CardSummary>,
+}
+
+/// Everything the card face and filters need.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardSummary {
+    pub id: CardId,
+    pub board_id: BoardId,
+    pub column_id: ColumnId,
+    pub position: u32,
+    pub title: String,
+    pub color: Option<Color>,
+    pub tag_ids: Vec<TagId>,
+    pub agent: AgentKind,
+    /// The requested alias or ID; `None` is the CLI default.
+    pub model: Option<String>,
+    /// Last seen from the CLI.
+    pub resolved_model: Option<ModelInfo>,
+    pub status: SessionStatus,
+    /// Machine notices and core notices.
+    pub notices: Vec<CardNotice>,
+    /// First launch of the current session.
+    pub session_started_at: Option<EpochMs>,
+    /// The effective working directory.
+    pub primary_path: Option<String>,
+    /// Repository roots or directories of all card directories.
+    pub repository_paths: Vec<String>,
+    /// An API-equivalent estimate (`commands.md` section 4.10 rule), never a bill.
+    pub cost_usd: Option<f64>,
+    pub has_session: bool,
+    pub resumable: bool,
+    /// For an ended or failed card, `resumable || restartable`.
+    pub restartable: bool,
+    /// `seq` of the last `sy:card-status` or `sy:card-notices` for this card in this app run;
+    /// 0 if none (`events.md` section 2).
+    pub live_seq: u64,
+    pub archived_at: Option<EpochMs>,
+    pub updated_at: EpochMs,
+}
+
+/// `CardDetail extends CardSummary`: the summary's fields sit at the top level on the wire.
+/// In Rust they are in `summary`, which `Deref` exposes, so `detail.title` reads as it
+/// would on a flat struct.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardDetail {
+    #[serde(flatten)]
+    pub summary: CardSummary,
+    pub draft_prompt: String,
+    /// `None` is the CLI default.
+    pub permission_mode: Option<PermissionMode>,
+    /// The argv for the Generic adapter.
+    pub generic_command: Option<Vec<String>>,
+    pub directories: Vec<CardDirectory>,
+    pub created_at: EpochMs,
+}
+
+impl Deref for CardDetail {
+    type Target = CardSummary;
+    fn deref(&self) -> &CardSummary {
+        &self.summary
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DirectoryMode {
+    InPlace,
+    NewWorktree,
+}
+
+/// `CardDirectory.role` and `CardDirectoryInput.role`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DirectoryRole {
+    Primary,
+    Additional,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardDirectory {
+    pub id: DirectoryId,
+    pub role: DirectoryRole,
+    /// 0 for primary; additional from 0 in order.
+    pub position: u32,
+    /// What the user chose (a directory or repository).
+    pub path: String,
+    pub mode: DirectoryMode,
+    /// `newWorktree` only.
+    pub branch_name: Option<String>,
+    /// `newWorktree` only; `None` is the repository HEAD at creation.
+    pub base_ref: Option<String>,
+    /// Set once created.
+    pub worktree: Option<WorktreeInfo>,
+    /// The worktree path if created, else `path`.
+    pub effective_path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardDirectoryInput {
+    pub role: DirectoryRole,
+    pub path: String,
+    pub mode: DirectoryMode,
+    /// Required for `newWorktree`; validated with `git check-ref-format`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_ref: Option<String>,
+}
+
+/// `SessionRecord.cliSessionConfirmedBy` (first session evidence, `commands.md` section 4.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EvidenceKind {
+    SessionStart,
+    Hook,
+    StatusLine,
+    Transcript,
+}
+
+/// `LaunchRecord.kind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LaunchRecordKind {
+    Fresh,
+    Resume,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchRecord {
+    pub id: LaunchId,
+    pub kind: LaunchRecordKind,
+    pub spawned_at: EpochMs,
+    pub session_start_at: Option<EpochMs>,
+    pub exited_at: Option<EpochMs>,
+    pub exit: Option<ExitSummary>,
+    pub degraded: bool,
+    pub cli_version: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionRecord {
+    pub id: SessionId,
+    pub card_id: CardId,
+    pub agent: AgentKind,
+    pub cli_session_id: Option<String>,
+    pub cli_session_confirmed_by: Option<EvidenceKind>,
+    pub created_at: EpochMs,
+    pub ended_at: Option<EpochMs>,
+    pub launches: Vec<LaunchRecord>,
+}
+
+/// `CardFilter.tagMode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TagMode {
+    Any,
+    All,
+}
+
+/// Also stored as JSON in `views.filter_json` (`schema.md`). Every field is optional.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardFilter {
+    /// Case-insensitive substring of title or draft prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_ids: Option<Vec<TagId>>,
+    /// Default `any`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_mode: Option<TagMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub states: Option<Vec<SessionState>>,
+    /// Matches `card.model` or `resolvedModel.id`, exact, case-insensitive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub models: Option<Vec<String>>,
+    /// Matches any of `repositoryPaths`, exact path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repositories: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board_ids: Option<Vec<BoardId>>,
+    /// Only ended or failed cards whose `status.since` is within this window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_within_ms: Option<u64>,
+    /// Default false; archived boards' cards count as archived.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub include_archived: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ViewDisplay {
+    List,
+    BoardByState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    /// Custom: a UUID. Built-in: `builtin:allRunning`, `builtin:needsMe`, `builtin:recentlyEnded`.
+    pub id: ViewId,
+    pub name: String,
+    pub built_in: bool,
+    pub filter: CardFilter,
+    pub display: ViewDisplay,
+    pub position: u32,
+    /// Cards matching now.
+    pub count: u32,
+    /// True for `builtin:needsMe` when `count > 0`.
+    pub highlight: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentInfo {
+    pub kind: AgentKind,
+    pub display_name: String,
+    /// The program was found.
+    pub available: bool,
+    pub program_path: Option<String>,
+    pub version: Option<String>,
+    pub version_tested: bool,
+    /// For example `2.1.273 – 2.1.326`.
+    pub tested_range: Option<String>,
+    pub capabilities: AdapterCapabilities,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CostTotal {
+    pub usd: f64,
+    pub card_count: u32,
+    pub cards_with_cost: u32,
+    pub incomplete: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum CostScope {
+    Board { board_id: BoardId },
+    View { view_id: ViewId },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSnapshot {
+    /// The last event `seq` assigned before the snapshot (`events.md` section 2).
+    pub seq: u64,
+    /// Non-archived, by position.
+    pub boards: Vec<Board>,
+    /// Built-ins first, then custom by position.
+    pub views: Vec<View>,
+    pub tags: Vec<Tag>,
+    pub settings: Settings,
+    pub agents: Vec<AgentInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionStartResult {
+    pub session_id: SessionId,
+    pub launch_id: LaunchId,
+    /// `starting`.
+    pub status: SessionStatus,
+    /// `sharedWorkingDirectory`, `cliVersionUntested`; also delivered by `sy:card-notices`.
+    pub warnings: Vec<CardNotice>,
+}
+
+/// The inline result of `terminal_attach`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalAttachResult {
+    pub attachment_id: String,
+    pub launch_id: LaunchId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectoryInfo {
+    pub path: String,
+    pub exists: bool,
+    pub is_directory: bool,
+    pub git_root: Option<String>,
+    pub current_branch: Option<String>,
+    pub is_worktree: bool,
+}
+
+/// `WorktreeRemoveConfirmation.kind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WorktreeConfirmationKind {
+    RemoveWorktree,
+    RemoveDirtyWorktree,
+}
+
+/// A confirmation token is a secret of the call: never log it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorktreeRemoveConfirmation {
+    pub kind: WorktreeConfirmationKind,
+    pub token: String,
+}
+
+impl std::fmt::Debug for WorktreeRemoveConfirmation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorktreeRemoveConfirmation")
+            .field("kind", &self.kind)
+            .field("token", &"<redacted>")
+            .finish()
+    }
+}
