@@ -144,3 +144,15 @@ The owner approved the contracts (revision 3) and three recommendations:
 ## 2026-11-29: macOS only for now
 
 The owner's decision, to save time: Windows and Linux are not targets. CI drops the Linux and Windows builds, and the Rust checks and the fake CLI suite move from a Linux runner to a macOS one, so that Linux-only failures no longer stop the line. The security scans and the front end checks stay on Linux runners, because they only run tools. The platform module stays as the single place for platform-specific code. Existing Linux and Windows branches are left as they are, unmaintained and untested. The contracts' Windows and Linux statements are no longer requirements.
+
+## 2026-11-29: Gate 2 reviews, and what was decided from them
+
+Two independent reviews, one of the Rust side and one of the front end, found no blocker. Their findings are being fixed before Gate 3. Decisions taken from their open questions:
+
+- **Production builds default to the real core** (`VITE_SWITCHYARD_CORE` unset means `tauri`); development and tests default to the mock. The first plan was to keep the mock as default through Phase 2, but the bundle cannot be tried by the owner on a mock.
+- **Archive gets a way back now**, not in Phase 4: an Archived dialog restores boards and cards. Without it, archiving a card worked like a delete without confirmation. Columns cannot be restored yet, because no command lists archived columns.
+- **The card face names the agent on every card**, as the requirement says, not only for the Generic terminal.
+- **One app instance per data directory.** A second instance would mark the first one's live cards as lost and delete their runtime files.
+- **The `claude --version` probe is cached** for the app run, per program path.
+- **A panic in a session task ends the card as Failed through the state machine** and kills the process group. The terminal emulator parses raw CLI output and is the likeliest source.
+- **The mocked core is asynchronous like the real one.** Every UI defect the review found had been hidden by the mock answering synchronously.

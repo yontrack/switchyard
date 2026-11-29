@@ -6,6 +6,7 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Added
 
+- UI: an Archived dialog to restore boards and cards, one clear sentence per error code, long-text wrapping, badge colours that meet WCAG AA, and the agent name on every card. The mocked core is asynchronous like the real one.
 - `AppCore` is real: all 55 commands, session manager with PTY, screen model, timers and test clock, worktrees with confirmation tokens, quit flow. The Tauri package is a thin wrapper with permissions for exactly those commands. The worktree layer is the real `GitWorktreeOps`.
 - UI: a restart blocked by a removed worktree uses the directory named in the error to open the right dialog.
 - Adapters launch for real: the fake CLI runs through the Claude Code and Generic adapters, the PTY, the real relay and the state machine in tests. Git worktrees (create, list, status, remove, recreate at the same path) over the git CLI. Relay start-up measured at about 2 ms per hook on macOS arm64.
@@ -25,6 +26,7 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Fixed
 
+- UI defects that the synchronous mocked core hid: stale board reads overwriting a live status, view lists not following state changes, notifications for cards on another board, Start racing the prompt autosave, card cost after a restart, drop position under a filter, start-up event buffering, terminal ack order and sizes.
 - The fake CLI creates its transcript file, empty, at start-up, as the real CLI does. The `resume` scenario claims rows T52, T03 and T45.
 - A state-machine step that ends in the state it started from keeps the card's "since" time, so a stuck card that passes through a running row no longer shows a fresh time.
 
