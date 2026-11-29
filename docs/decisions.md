@@ -61,3 +61,11 @@ The owner approved Gate 0 and every recommendation in `docs/spike-report.md`:
 7. The Stuck silence timer pauses while a tool is in flight. A separate tool timeout, 15 minutes by default, raises Stuck.
 
 `BUILD_PROMPT.md` (state table, CLI integration contract, working rules) and `CLAUDE.md` are updated to match. The `~/.claude` rule now covers what Switchyard writes, not what the CLI writes.
+
+## 2026-11-29: scaffold choices
+
+- Tauri 2.13 stable, not the 3.0 alpha. React 19, Vite 8, Vitest 5.
+- The version's single source is `[workspace.package]` in the root `Cargo.toml`. `tauri.conf.json` has no version. `scripts/sync-version.mjs` copies it into the `package.json` files and checks them in CI.
+- TypeScript stays on 6.0 because typescript-eslint does not support 7 yet.
+- `ui/.npmrc` sets `legacy-peer-deps=true` to work around an npm 10.9 crash while resolving Vitest's optional peers.
+- CI uses Node 24. Node 23 on the owner's machine works but is outside Vitest's supported range.

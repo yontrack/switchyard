@@ -1,0 +1,13 @@
+:root {
+  color-scheme: dark;
+  background: #0f1115;
+  color: #e6e8ec;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: #0f1115;
+}
