@@ -742,6 +742,48 @@ fn denial_and_interrupt_records_come_from_the_recorded_fixture() {
 }
 
 #[test]
+fn transcript_file_exists_empty_from_start_up_and_follows_a_session_id_change() {
+    let env = custom_env();
+    let path = |id: &str| {
+        env.tmp
+            .join("switchyard-fake-cli")
+            .join(format!("{id}.jsonl"))
+    };
+    // A scenario with no transcript step still leaves an empty transcript file.
+    mini(&env, "quiet", json!([{"do": "exit", "code": 0}]));
+    let opts = LaunchOpts::fresh("quiet");
+    let r = run(&env, None, &opts);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    assert_eq!(std::fs::metadata(path(&opts.session_id)).unwrap().len(), 0);
+    // A resume keeps the existing content.
+    mini(
+        &env,
+        "writer",
+        json!([{"do": "transcript", "record": {"type": "summary"}}, {"do": "exit", "code": 0}]),
+    );
+    let opts = LaunchOpts::fresh("writer");
+    run(&env, None, &opts);
+    let before = std::fs::read(path(&opts.session_id)).unwrap();
+    assert!(!before.is_empty());
+    run(
+        &env,
+        None,
+        &LaunchOpts::resume(&opts.session_id, Some("quiet")),
+    );
+    assert_eq!(std::fs::read(path(&opts.session_id)).unwrap(), before);
+    // A SessionStart that changes the session id creates the new file at once.
+    let new_id = "00000000-0000-4000-8000-0000000000c2";
+    mini(
+        &env,
+        "cleared",
+        json!([{"do": "hook", "event": "SessionStart", "fields": {"source": "clear", "session_id": new_id}}, {"do": "exit", "code": 0}]),
+    );
+    let r = run_custom(&env, "cleared");
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    assert_eq!(std::fs::metadata(path(new_id)).unwrap().len(), 0);
+}
+
+#[test]
 fn status_line_cost_is_cumulative_across_resume() {
     let env = TestEnv::new();
     let first = LaunchOpts::fresh("happy-path");

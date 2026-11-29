@@ -4,7 +4,6 @@
   "rows": ["T06", "T31", "T34"],
   "steps": [
     {"id": "banner", "do": "output", "text": "Fake Claude Code (hooks disabled, status line on)\r\n"},
-    {"id": "history", "do": "transcript", "note": "the transcript exists before the tailer opens it: its start offset is the end of this line, so the pair below is not history", "record": {"type": "summary", "summary": "fake history", "leafUuid": "fake-leaf"}},
     {"id": "status", "do": "statusLine", "afterMs": 20},
     {"id": "g1", "do": "waitInput", "note": "GATE: the harness advances `startupNotice`, then types Enter", "match": "\r", "timeoutMs": 10000},
     {"id": "g2", "do": "waitInput", "note": "GATE: the harness advances `degraded` while the terminal is quiet, then types Enter", "match": "\r", "timeoutMs": 10000},

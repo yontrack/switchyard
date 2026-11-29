@@ -582,6 +582,7 @@ impl Runner {
                 && id != self.session_id
             {
                 self.session_id = id.to_string(); // /clear and similar: a new session id
+                self.ensure_transcript();
             }
         }
         let bytes = serde_json::to_vec(&Value::Object(body)).unwrap_or_default();
@@ -701,6 +702,19 @@ impl Runner {
     }
 
     // --- transcript ------------------------------------------------------------------
+
+    /// Creates the transcript file, empty, if it does not exist yet. The real CLI's file exists
+    /// long before the first prompt, and a tailer that opens it starts at its end.
+    fn ensure_transcript(&self) {
+        let path = self.transcript_path();
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path);
+    }
 
     fn append_transcript(&self, record: &Value) {
         let path = self.transcript_path();
@@ -1186,5 +1200,6 @@ pub fn run(argv: Vec<String>) -> i32 {
     // Saved before the first step so that a launch that dies abruptly (killSelf, SIGKILL)
     // still leaves its argv, token and remembered `resume` scenario behind.
     runner.save_state();
+    runner.ensure_transcript();
     runner.run()
 }
