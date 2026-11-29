@@ -1,0 +1,141 @@
+# Contract: core-to-UI event protocol
+
+Status: draft for Gate 1. Owner of the code: core-engineer (`core/src/events/`). Consumer: ui-engineer. Types and wire conventions: `commands.md` §1 and §3.
+
+## 1. Two transports
+
+| Transport | Used for | Why |
+| --- | --- | --- |
+| Tauri events (`AppHandle::emit`, JS `listen` from `@tauri-apps/api/event`) | Everything except terminal bytes: small, occasional, JSON | The Tauri docs say the event system "is not designed for low latency or high throughput"; it suits these. |
+| Tauri `Channel<TerminalFrame>` passed to `terminal_attach` | Terminal output for one attached view | The Tauri docs say channels "are designed to be fast and deliver ordered data". |
+
+Event names are prefixed `sy:`. Every event is emitted to all webviews (`emit`). There is one window in version 1.
+
+## 2. Ordering and the sequence number
+
+- One emitter task in the core serialises every Tauri event. Each payload carries `seq: number`, strictly increasing by 1 per event over the app run, starting at 1. The UI may use gaps for diagnostics only; it must not depend on receiving every seq.
+- `app_snapshot` and `board_get` return the `seq` of the last event emitted before their read. Start-up protocol for the UI: (1) register all listeners, (2) call `app_snapshot`, (3) drop any event with `seq ≤ snapshot.seq`, (4) apply the rest in order. The same applies to `board_get` for its board.
+- Per card, the core guarantees this order: `sy:card-status` for a transition, then the `sy:card-notices` it changed, then the `sy:notification` it raised. `sy:session-exited` follows the final `sy:card-status` (`ended` or `failed`) of that launch.
+- `sy:data-changed` is emitted after the database commit it describes.
+- For a card, the UI keeps the highest `seq` it applied and ignores older `sy:card-status` and `sy:card-notices` payloads.
+- The core emits `sy:card-status` within 1 s of the signal that caused it (requirement: badge within one second). The machine step and the emit are synchronous in the session task; only persistence may lag, and it never reorders events.
+
+## 3. Events
+
+### `sy:card-status`
+
+A state machine step changed `SessionStatus` (`changed: true`). Not emitted for ignored or stale inputs.
+
+```ts
+interface CardStatusEvent {
+  seq: number;
+  cardId: CardId; sessionId: SessionId; launchId: LaunchId;
+  previousState: SessionState;
+  status: SessionStatus;
+  cause: { event: MachineEventType; source: 'hook' | 'statusLine' | 'transcript' | 'terminal' | 'process' | 'timer' | 'app' };
+  at: EpochMs;
+}
+type MachineEventType = 'launched' | 'sessionStarted' | 'promptSubmitted' | 'toolStarted' | 'toolSucceeded' | 'toolFailed'
+  | 'toolBatchFinished' | 'permissionRequested' | 'permissionDenied' | 'turnStopped' | 'turnFailed' | 'idlePrompt'
+  | 'quotaAutoResumed' | 'sessionEnded' | 'otherHook' | 'statusLine' | 'transcriptRejected' | 'transcriptInterrupted'
+  | 'terminalBusy' | 'terminalQuiet' | 'stopRequested' | 'processExited' | 'processLost' | 'timerFired';
+```
+
+### `sy:card-notices`
+
+The card's full notice list changed. It replaces the previous list. This event carries the degraded-mode notice (`degradedMode`), the trust-dialog notice (`answerPromptInTerminal`), the shared-working-directory warning (`sharedWorkingDirectory`), and the others in `CardNotice`.
+
+```ts
+interface CardNoticesEvent { seq: number; cardId: CardId; notices: CardNotice[]; at: EpochMs }
+```
+
+Shared working directory rule: when a card enters a live state, and whenever a live card's process exits, the core recomputes, for every live card, the set of effective in-place directories (primary and additional with `mode: 'inPlace'`, canonicalised by the platform module). Two live cards that share one such path both get a `sharedWorkingDirectory` notice naming the path and the other cards. Worktree directories never conflict. The notice disappears when the overlap ends.
+
+### `sy:session-metadata`
+
+Model, cost, tokens, context or rate limits changed. Throttled to at most one event per card per 500 ms; the last value in a burst is always delivered.
+
+```ts
+interface SessionMetadataEvent { seq: number; metadata: SessionMetadata }
+```
+
+### `sy:session-exited`
+
+The process of a launch exited, after the final `sy:card-status`.
+
+```ts
+interface SessionExitedEvent {
+  seq: number; cardId: CardId; sessionId: SessionId; launchId: LaunchId;
+  outcome: 'ended' | 'failed';
+  exit: ExitSummary;
+  resumable: boolean;
+}
+```
+
+### `sy:notification`
+
+The machine emitted `Notify` and the setting for that kind is on. The core shows the desktop notification itself (through the Tauri notification plugin), so it works while the window is hidden, then emits this event so the UI can show it in-app and focus the card on click.
+
+```ts
+interface NotificationEvent {
+  seq: number; cardId: CardId; kind: NotificationKind;
+  title: string;   // card title
+  body: string;    // fixed text per kind, e.g. "Needs permission"; never prompt or terminal content
+  shownBySystem: boolean; // false if the OS refused (permission not granted)
+  at: EpochMs;
+}
+```
+
+Fixed bodies: `needsPermission` "Needs permission", `waitingForMe` "Waiting for you", `stuck` "Stuck: <reason>" (reason text from `StuckReason.kind`: "silent", "tool running too long", "repeated tool failures", "rate limited"), `failed` "Failed (exit <code or signal>)", `answerPrompt` "Answer the prompt in the terminal".
+
+### `sy:data-changed`
+
+Persistent data changed, by a command or by the core itself (card counts, cost totals). The UI refetches what it shows. Batched per transaction.
+
+```ts
+interface DataChangedEvent { seq: number; changes: DataChange[] }
+interface DataChange { entity: DataEntity; ids: string[]; op: 'upsert' | 'delete' }
+```
+
+Card state changes do not emit `sy:data-changed`: `sy:card-status` is enough. View counts and totals are derived; the UI recomputes them after `sy:card-status`, `sy:session-metadata` or `sy:data-changed` by calling `views_list` or `costs_totals`, throttled on its side.
+
+### `sy:quit-requested`
+
+The user tried to quit or close the window with live sessions.
+
+```ts
+interface QuitRequestedEvent { seq: number; liveSessionCount: number; cardIds: CardId[] }
+```
+
+The UI shows a confirmation, then calls `app_quit { confirmed: true }`, or does nothing to cancel.
+
+## 4. Terminal stream
+
+### Frames
+
+```ts
+type TerminalFrame =
+  | { kind: 'snapshot'; seq: number; cols: number; rows: number; data: string } // base64; replaces the view's content
+  | { kind: 'output';   seq: number; data: string }                             // base64 PTY bytes, in order
+  | { kind: 'resized';  seq: number; cols: number; rows: number }
+  | { kind: 'exited';   seq: number; exit: ExitSummary }                        // last frame of the launch
+  | { kind: 'detached'; seq: number; reason: 'replaced' | 'requested' | 'sessionGone' };
+```
+
+Rust: `#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")] enum TerminalFrame`. `seq` is per attachment, starting at 1, strictly increasing.
+
+### Rules
+
+1. **Binary safety.** `data` is base64 of raw PTY bytes. The UI decodes to `Uint8Array` and calls `term.write(bytes)`. The core never decodes, splits by character, or transcodes. A frame may end in the middle of a UTF-8 sequence or an escape sequence; xterm.js handles that across writes.
+2. **Coalescing.** The core reads the PTY continuously in its own thread. For an attached view, it batches bytes into an `output` frame every 8 ms or at 64 KiB, whichever comes first.
+3. **The core always reads.** The PTY reader never blocks on the UI. With no view attached, output still feeds the session's in-memory screen model, so the CLI never stalls on a full PTY buffer.
+4. **Current screen on attach.** The core keeps a headless terminal emulator per live session (in memory only; crate choice is the core engineer's, for example `vt100` or `alacritty_terminal`), fed with every PTY byte, with an in-memory scrollback of 5,000 lines. The first frame of every attachment is a `snapshot`: a byte sequence that, written into a freshly reset xterm.js of `cols × rows`, reproduces the scrollback, the screen, cursor position and visibility, text attributes, the alternate screen, and the input modes the CLI set (bracketed paste, application cursor keys, mouse reporting). `output` frames follow with only bytes read after the snapshot. Attach also applies the view's size to the PTY; the CLI redraws on resize (spike report §1: within 18 to 20 ms), which repairs anything the snapshot missed. Nothing of this is persisted (requirement: no scrollback persistence in version 1).
+5. **Flow control.** The UI calls `terminal_ack { attachmentId, seq }` after xterm.js's write callback has run for that frame, at least every 256 KiB or every 100 ms while frames are pending. The core tracks unacknowledged bytes per attachment. Above 2 MiB unacknowledged, it stops sending `output` frames to that attachment (the PTY is still read and the screen model still updated). When the UI has acknowledged everything sent, the core sends a new `snapshot` and resumes `output`. The UI therefore never falls behind by more than 2 MiB and never blocks the CLI.
+6. **Input.** Keystrokes, paste and xterm.js's own replies to terminal queries (DA1, cursor position, XTVERSION) go through `session_write`, base64-encoded from xterm.js `onData` (UTF-8) or `onBinary` (bytes). Copy is handled by xterm.js in the UI.
+7. **Terminal queries with no view attached.** The CLI sends DA1 `ESC [ c`, kitty `ESC [ ? u` and XTVERSION `ESC [ > 0 q` at start-up (spike report §1). When no view is attached, the core answers DA1 with `ESC [ ? 1 ; 2 c` and cursor position requests `ESC [ 6 n` from its screen model, and ignores the rest. When a view is attached, the core does not answer: xterm.js does. Windows ConPTY may hang without a cursor-position answer (spike report, Windows notes; not run).
+8. **Resize.** `session_resize` resizes the PTY and the screen model, and the core sends a `resized` frame. Only the attached view should call it.
+9. **Exit.** On process exit the core flushes pending output, sends `exited`, and closes the attachment. The UI keeps the last screen visible, read-only.
+
+### Mock core
+
+The UI's mock core (`README.md` §5) must emit the same frame kinds in the same order: `snapshot` first, then `output`, then `exited`. It may ignore acknowledgements.

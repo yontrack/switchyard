@@ -6,6 +6,7 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ### Added
 
+- Contracts in `docs/contracts/`: command API, event protocol, database schema, adapter interface, state transition table and fake CLI scenario format.
 - Continuous integration: `ci.yml` and `security.yml` workflows, Dependabot configuration and `deny.toml`.
 - Project scaffold: Tauri 2 app with a Rust core in `core/` and a React, TypeScript and Vite front end in `ui/`. It builds and opens an empty window. The version lives in the root `Cargo.toml`.
 - Phase 0 CLI spike: throwaway harness in `spike/`, recorded hook, status line and transcript fixtures in `fixtures/spike/`, and `docs/spike-report.md`.
