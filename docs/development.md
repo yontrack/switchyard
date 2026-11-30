@@ -9,7 +9,7 @@
 
 ## Layout
 
-- `Cargo.toml` is the workspace root. `[workspace.package] version` is the single source of truth for the version.
+- `Cargo.toml` is the workspace root. Its `[workspace.package] version`, like every other copy of the version in the manifests, is the placeholder `0.0.0-dev`. The real version is computed at build time (see Versions below).
 - `core/` is the Tauri application crate (`tauri.conf.json`, `build.rs`, `capabilities/`, `icons/`).
 - `ui/` is the React, strict TypeScript, Vite front end.
 - The root `package.json` holds convenience scripts and `@tauri-apps/cli` only.
@@ -60,14 +60,29 @@ npm test
 npm run build
 ```
 
-Version consistency (from the repository root):
+Scripts and version consistency (from the repository root):
 
 ```sh
-node scripts/sync-version.mjs          # copy the Cargo version into package.json files
-node scripts/sync-version.mjs --check  # exit 1 if a copy differs (CI)
+node --test scripts/*.test.mjs         # tests of the version, release and findings scripts
+node scripts/sync-version.mjs --check  # exit 1 if a copy of the version differs (CI)
+node scripts/version.mjs               # the version this checkout would build as
 ```
 
-`tauri.conf.json` has no `version`, so Tauri uses the crate version.
+`npm run e2e` runs the end-to-end tests with `cargo test`. CI runs the same tests, and the Rust unit tests, with `cargo-nextest` (profile `ci` in `.config/nextest.toml`) for its JUnit report; locally `cargo test` is enough.
+
+## Versions
+
+Nothing is committed to make a release. The `VERSION` file names the line, `0.2`, and changes only to start a new minor or major version. `scripts/version.mjs` computes the version of a build from it and the git tags:
+
+| Build | Version | Example |
+| --- | --- | --- |
+| CI on `main` | `X.Y.Z-rc.<run number>`, the candidate a GOLD promotion can release | `0.2.0-rc.412` |
+| CI on another branch | `X.Y.Z-<branch>-<sha7>`, never released | `0.2.0-feature-x-0123abc` |
+| outside CI | `X.Y.Z-dev` | `0.2.0-dev` |
+
+`X.Y.Z` is the next patch of the line: one above the highest tag `X.Y.N` (or `vX.Y.N`, the 0.1 tags), or `X.Y.0`. Publishing `0.2.0` makes the next build compute `0.2.1`.
+
+The manifests (`Cargo.toml`, `Cargo.lock`, both `package.json` and `package-lock.json`) all hold `0.0.0-dev`. The CI `build` job writes the base version into them in its working copy only (`node scripts/sync-version.mjs --set 0.2.0`) and passes the run number to Tauri as `bundle.macOS.bundleVersion`, so the app has `CFBundleShortVersionString` 0.2.0 and `CFBundleVersion` 412, and its About panel shows "Version 0.2.0 (412)". Apple defines `CFBundleVersion` as period-separated integers, so the candidate string does not go there; Yontrack keeps it as the build's `rc-version`. `tauri.conf.json` has no `version`, so Tauri uses the crate version.
 
 ## Continuous integration
 
@@ -75,14 +90,30 @@ Two workflows run on every push to `main` (and by hand with `workflow_dispatch`)
 
 A red `main` stops the line. Run the Checks above locally before every push.
 
+### Yontrack
+
+Every CI run is a build in Yontrack (project `switchyard`, the instance set by the organisation variable `YONTRACK_URL` and secret `YONTRACK_TOKEN`). `.yontrack/ci.yaml` declares its stamps and promotions:
+
+| Promotion | Granted | When |
+| --- | --- | --- |
+| BRONZE | automatically | `FRONTEND`, `RUST`, `BUILD` and `E2E` passed (`ci.yml`) |
+| SILVER | automatically | BRONZE, and `CARGO_DENY`, `NPM_AUDIT`, `NPM_LICENCES`, `GITLEAKS` and `CODEQL` passed (`security.yml`) |
+| GOLD | by the owner, by hand, on a SILVER build | starts the release |
+| RELEASE | automatically | GOLD, and `GHCR.BOTTLE`, `HOMEBREW.TAP`, `BREW.INSTALL` and `GITHUB.RELEASE` passed (`release.yml`) |
+
+The `yontrack` job of `ci.yml` registers the build (`nemerosa/ontrack-github-actions-cli-config`), sets its `release` property, which is its display name, to the candidate version, and records the same value as the `rc-version` meta-info item. Every other job links to the build through `.github/actions/yontrack`, which installs the pinned Yontrack CLI with its checksum checked and finds the build by commit, and records one stamp, timed over the whole job, with a link back to the run. Tests are typed stamps (JUnit from vitest and nextest); the security scans send their findings in Yontrack's neutral format (`scripts/findings.mjs`) or, for npm audit, CHML counts. `security.yml` starts alongside `ci.yml`, so its last job waits up to 10 minutes for the build to exist.
+
+Reporting never turns `main` red: the Yontrack steps continue on error and show as warnings. A release, on the other hand, fails if Yontrack cannot be reached.
+
 ### `ci.yml`
 
 | Job | Runs | Duration |
 | --- | --- | --- |
-| `frontend` | version check, lint, format check, type check, unit tests in `ui/` | 1 to 2 min |
-| `rust` | `cargo fmt --check`, `clippy -D warnings`, `cargo test` on macOS 15, with `SWITCHYARD_GUI_TESTS=1` | about 6 min (one recent run: 352 s) |
-| `build` | `tauri build --debug --bundles app` on macOS arm64, then checks the bundle and its signature seal | about 1.5 min (one recent run: 79 s) |
-| `e2e` | `npm run e2e`: the fake CLI suites (`scenarios`, `behaviour`) and the `switchyard-e2e` crate, which drives the core with the fake CLI and no webview | about 2.5 min (one recent run: 143 s) |
+| `yontrack` | computes the version, registers the build in Yontrack | under 30 s, before the others |
+| `frontend` | version check, script tests, lint, format check, type check, unit tests in `ui/` (stamp `FRONTEND`) | 1 to 2 min |
+| `rust` | `cargo fmt --check`, `clippy -D warnings`, doctests, `cargo nextest run` on macOS 15, with `SWITCHYARD_GUI_TESTS=1` (stamp `RUST`) | about 6 min |
+| `build` | the release build of the app with the computed version on macOS arm64, checks the bundle and its seal, and keeps the packed app 90 days for a release (stamp `BUILD`) | not yet measured: a release build is slower than the former debug build |
+| `e2e` | the fake CLI suites (`scenarios`, `behaviour`) and the `switchyard-e2e` crate, which drives the core with the fake CLI and no webview, through nextest (stamp `E2E`) | about 2.5 min |
 
 The jobs run in parallel, so the wall time is the slowest job, normally under 10 minutes. The CodeQL Rust analysis (see below) is the longest and is skipped when no Rust input changed. Caching: `Swatinem/rust-cache` keeps the cargo registry and `target/` (keyed per job and per platform, from `Cargo.lock` and the toolchain), and `actions/setup-node` caches the npm download cache from both lockfiles. A newer push to the same ref cancels a superseded run.
 
@@ -122,49 +153,49 @@ Not changeable from a workflow. In Settings, Advanced Security: enable secret sc
 
 ## Releasing
 
-A release is a tag `vX.Y.Z` on a green commit of `main`. Only the owner creates the tag. Everything after it is automatic (`.github/workflows/release.yml`).
+A release is the owner's GOLD promotion of a SILVER build of `main`, in Yontrack. Granting GOLD dispatches `.github/workflows/release.yml`, which publishes that build with no further manual step. Nothing is committed to make a release, and nothing is rebuilt: the app released is the one CI built and tested for that commit. The model is yontrack/yontrack's own (its ADR 0006 and ADR 0020).
 
 ### Steps
 
-1. In one commit on `main`: set the version in the root `Cargo.toml`, run `node scripts/sync-version.mjs`, and turn the `[Unreleased]` part of `CHANGELOG.md` into a `## [X.Y.Z] - date` section.
-2. Wait until `ci.yml` and `security.yml` are green for that commit. If Rust changed since the last completed CodeQL Rust analysis, the push run of `security.yml` analyses it. If the `check` job still reports that Rust is not covered, run `security.yml` by hand (Actions, security, Run workflow): a manual run analyses every language.
-3. Optionally rehearse: Actions, release, Run workflow, on `main`, with `dry_run` left on. It builds, signs, bottles, installs the bottle on the runner and launches it. It publishes nothing.
-4. The owner pushes the tag: `git tag vX.Y.Z <commit> && git push origin vX.Y.Z`.
+1. Pick a build of `main` that is SILVER. Its display name is its candidate version, `0.2.0-rc.412`.
+2. Optionally rehearse: Actions, release, Run workflow, on `main`, with `version` set to that candidate and `id` left at `manual`. That is a dry run (below).
+3. Grant GOLD to the build in Yontrack.
 
-Nothing else is done by hand. The workflow ends with the `verify` jobs, which are the proof that `brew install` works.
+The release ends with the build renamed `0.2.0` and promoted RELEASE, the tag `0.2.0` on its commit, a GitHub release with the change log, the bottle on GitHub Packages, and the formula in the tap.
 
 ### What the workflow does
 
 | Job | Runs on | Permissions | Does |
 | --- | --- | --- | --- |
-| `check` | Linux | contents, actions (read) | The tag equals `v` plus the Cargo version, all copies of the version agree, `CHANGELOG.md` has the section, the commit is in the history of `main`, `ci.yml` and `security.yml` each have a successful push run for the commit, and the newest completed CodeQL Rust analysis covers the commit's Rust tree (`scripts/release-check.mjs`). |
-| `build` | macOS 15 arm64 | contents (read) | `npm run tauri -- build --bundles app` (release relay and front end first), then `packaging/macos/verify-app.sh`: both executables present, arm64 only, version, seal. |
-| `sign` | macOS 15 arm64 | contents (read) | The only job that sees the signing secrets. Developer ID signing and notarization when the secrets exist, otherwise the ad hoc seal is kept. Packs `switchyard-X.Y.Z.tar.gz` (the app and the licence) and checks that it unpacks with the same CDHash. |
+| `resolve` | Linux | contents, actions (read) | Uploads the correlation artefact Yontrack waits for, then `scripts/release.mjs resolve`: finds the build by its display name on `main`, and refuses a build that is not SILVER, that records no commit or no CI run, whose app artefact has expired, whose base version is already tagged or already on GitHub Packages, or a version other than its base version. |
+| `sign` | macOS 15 arm64 | contents, actions (read) | Downloads the app CI built from the build's CI run, checks its checksum and its two versions, then signs it: the only job that sees the signing secrets. Developer ID signing and notarization when the secrets exist, otherwise the ad hoc seal is kept. Packs `switchyard-X.Y.Z.tar.gz` (the app and the licence) and checks that it unpacks with the same CDHash. |
+| `tag` | Linux | contents (write) | Creates the tag `X.Y.Z` on the build's commit: the published formula names the tag's source archive. Skipped in a dry run. |
 | `bottle` | macOS 15 arm64 | contents (read) | Audits the published formula, installs a formula whose URL is the signed archive with `--build-bottle`, runs `brew test`, makes the bottle, installs the bottle from the local file, checks the seal and launches the app. |
 | `upload` | macOS 15 arm64 | packages (write) | `brew pr-upload` merges the bottle block into the formula and uploads the bottle to `ghcr.io/yontrack/switchyard/switchyard`. Skipped in a dry run. |
 | `tap` | Linux | contents (read) | The only job with `TAP_PUSH_TOKEN`. Commits the formula to `yontrack/homebrew-switchyard`. Skipped in a dry run. |
 | `verify` | macOS 15 and 26 | contents (read) | On a clean runner: asserts nothing is installed or tapped, runs the README's command `brew install yontrack/switchyard/switchyard` (no prior tap, no `--force-bottle`), asserts from the install receipt that the bottle was poured and not built from source, the seal and CDHash equal the built app's, no quarantine attribute, then launches the app. Skipped in a dry run. |
+| `finish` | Linux | contents (write) | Creates the GitHub release with the notes from `scripts/release.mjs notes` (Yontrack's change log since the last RELEASE build, or the git log since the previous tag), renames the build to `X.Y.Z` in Yontrack, then records `GHCR.BOTTLE`, `HOMEBREW.TAP`, `BREW.INSTALL` and, last, `GITHUB.RELEASE`, which grants RELEASE. Skipped in a dry run. |
 
-The artifact is the bottle on GitHub Packages. No GitHub Release is created and nothing is attached to one. The workflow artifacts that pass files between jobs expire after three days.
+The app CI keeps for a release expires after 90 days, GitHub's maximum: an older build cannot be released, re-run CI on its commit instead. The workflow artifacts that pass files between jobs expire after three days.
 
 ### Decisions behind it
 
 - **Formula and bottle, not a cask.** Homebrew applies quarantine to cask downloads, and official casks must pass Gatekeeper ([Security and Supply Chain](https://docs.brew.sh/Homebrew-Security-and-Supply-Chain), [Cask Cookbook](https://docs.brew.sh/Cask-Cookbook)). An ad hoc signed app in a cask would hit Gatekeeper at the first launch. A bottle is a plain tarball poured by Homebrew, and the spike run showed no quarantine attribute on the result. Nothing read on 2026-11-29 changes that: tap trust (Homebrew 6.0.0) is the one new rule for third-party taps, and installing by the fully qualified name trusts that formula only ([Tap Trust](https://docs.brew.sh/Tap-Trust), [Taps](https://docs.brew.sh/Taps)). The cask on GitHub Pages stays the fallback if bottles stop working; it needs notarization to be usable.
-- **The formula installs a prebuilt app.** It never compiles. The bottle is built from `switchyard-X.Y.Z.tar.gz`, which the workflow made and signed, using a formula with a `file://` URL in a local tap. The published formula has the same body, but its URL is the tag's source archive on github.com and its checksum is that archive's. Homebrew reads that URL only for a source build, and the formula's `install` stops with a clear message if the app is missing. Casks cannot be bottled; formulae cannot install into `/Applications`, so the caveats tell the user to link the app.
-- **`switchyard` launcher.** `switchyard` opens the app with `open`. `switchyard --version` prints `switchyard X.Y.Z`. `switchyard --foreground` runs the app in the terminal, with its environment, which is how CI launches it with `SWITCHYARD_DATA_DIR` on a temporary directory and waits for the log line "switchyard started" and the database file.
+- **The formula installs a prebuilt app.** It never compiles. The bottle is built from `switchyard-X.Y.Z.tar.gz`, which the workflow signed, using a formula with a `file://` URL in a local tap. The published formula has the same body, but its URL is the tag's source archive on github.com and its checksum is that archive's. Homebrew reads that URL only for a source build, and the formula's `install` stops with a clear message if the app is missing, so a brew install never yields a `0.0.0-dev` app. Casks cannot be bottled; formulae cannot install into `/Applications`, so the caveats tell the user to link the app.
+- **`switchyard` launcher.** `switchyard` opens the app with `open`. `switchyard --version` prints `switchyard X.Y.Z`, the formula's version. `switchyard --foreground` runs the app in the terminal, with its environment, which is how CI launches it with `SWITCHYARD_DATA_DIR` on a temporary directory and waits for the log line "switchyard started" and the database file.
 - **Bottle tag.** One bottle, `arm64_sequoia`, built on `macos-15`. The spike showed it pours on `macos-26`, and the `verify` job checks that each time. The formula needs macOS 15 or later and Apple silicon, so older systems get a clear refusal, not a source build.
-- **Upload.** `brew pr-upload` is a developer command of Homebrew, and it needs `skopeo`. Instead of pinning skopeo (homebrew-core serves one current version, and the Homebrew install checks the bottle checksum from its own metadata), the job is isolated: it has `packages: write` and no other secret, the install step has no token in its environment, and the tap token is in a different job that runs no brew. The skopeo version is printed in the log. Unproven: this job has not run yet.
+- **Upload.** `brew pr-upload` is a developer command of Homebrew, and it needs `skopeo`. Instead of pinning skopeo (homebrew-core serves one current version, and the Homebrew install checks the bottle checksum from its own metadata), the job is isolated: it has `packages: write` and no other secret, the install step has no token in its environment, and the tap token is in a different job that runs no brew. The skopeo version is printed in the log.
 - **Signing.** Developer ID signing is inside out (`packaging/macos/sign-app.sh`: nested Mach-O files first, then the bundle, hardened runtime, timestamp), not `--deep`. Secrets: `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGN_IDENTITY` (all three switch on signing), and `NOTARY_APPLE_ID`, `NOTARY_TEAM_ID`, `NOTARY_PASSWORD` (all three switch on notarization). With the hardened runtime on, the first Developer ID build must be launched once by hand to confirm it starts; no entitlements are configured.
 
 ### If a release run fails
 
-- Before `upload`: fix, then push a new commit and a new tag, or re-run the workflow. Nothing was published.
-- After `upload`, before `tap`: the bottle exists on GitHub Packages. Re-run the failed jobs. `brew pr-upload` refuses a bottle that already exists, so delete that package version in the organisation's package settings first, or release the next patch version.
-- Never move or delete a published tag. Release the next version.
+- Before `upload`: nothing was published. Fix the cause, then grant GOLD again or re-run the failed jobs. If the tag was already created, `resolve` sees it on the build's commit with no bottle published, and resumes: the tag is kept as it is.
+- After `upload`, before `tap`: the bottle exists on GitHub Packages. `brew pr-upload` refuses a bottle that already exists, so re-run only the jobs after `upload`, or delete that package version in the organisation's package settings first.
+- Never move or delete a published tag.
 
 ### Dry run
 
-Actions, release, Run workflow, choose `main`, keep `dry_run` on. The `check` job reports a missing tag, a missing changelog section or an uncovered Rust analysis as a warning. Look at the `bottle` job: its last steps are the proof that the bottle pours and the app starts.
+Actions, release, Run workflow, choose `main`, set `version` to the candidate (for example `0.2.0-rc.412`) and leave `id` at `manual`. The run resolves the build (all the refusals apply), downloads and signs its app, bottles it, installs the bottle on the runner and launches it. It creates no tag, publishes nothing and reports nothing to Yontrack. Look at the `bottle` job: its last steps are the proof that the bottle pours and the app starts.
 
 ## Rust on the PATH
 

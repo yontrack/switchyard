@@ -65,7 +65,7 @@ The owner approved Gate 0 and every recommendation in `docs/spike-report.md`:
 ## 2026-11-29: scaffold choices
 
 - Tauri 2.13 stable, not the 3.0 alpha. React 19, Vite 8, Vitest 5.
-- The version's single source is `[workspace.package]` in the root `Cargo.toml`. `tauri.conf.json` has no version. `scripts/sync-version.mjs` copies it into the `package.json` files and checks them in CI.
+- The version's single source is `[workspace.package]` in the root `Cargo.toml`. `tauri.conf.json` has no version. `scripts/sync-version.mjs` copies it into the `package.json` files and checks them in CI. *Superseded on 2026-11-30: the version is computed from `VERSION` and the tags, see "Yontrack, and releases from a GOLD promotion".*
 - TypeScript stays on 6.0 because typescript-eslint does not support 7 yet.
 - `ui/.npmrc` sets `legacy-peer-deps=true` to work around an npm 10.9 crash while resolving Vitest's optional peers.
 - CI uses Node 24. Node 23 on the owner's machine works but is outside Vitest's supported range.
@@ -274,3 +274,33 @@ The owner found the repository rows hard to read and chose proposal A of three (
 - **Move up and move down live in the row menu**, as the keyboard way to reorder; the drag handle keeps dnd-kit's keyboard sensor too. A board with one repository shows no move actions.
 - **The last of several rows opens its menu upward**, so the menu stays inside the dialog instead of making it scroll.
 - **The path is cut at its start with CSS** (`direction: rtl` around an isolated `<bdi>`), and the full path is in the tooltip. The UI has no home directory to shorten it to `~`.
+
+## 2026-11-30: Yontrack, and releases from a GOLD promotion (issue #1)
+
+The owner settled the design in a grilling session (issue #1) and asked to align the release process with yontrack/yontrack's own (its `release.yml`, `scripts/release.sh`, ADR 0006 and ADR 0020). Decisions taken there:
+
+- **The version is computed, never committed per release.** `VERSION` holds the line, `0.2` (started at 0.2 so that no version collides with the `v0.1.x` tags). `scripts/version.mjs` gives `X.Y.Z-rc.<run>` on `main`, the next patch of the line by the tags. The manifests hold `0.0.0-dev`; the CI `build` job injects the base version, and the full one as `CFBundleVersion`.
+- **Tags are bare** (`0.2.0`) and created by the release workflow; the `v0.1.x` tags stay.
+- **Build once.** CI builds the release app on every push and keeps it 90 days. The release downloads it from the build's CI run, signs it and bottles it; it never rebuilds.
+- **One Yontrack build per commit.** `ci.yml` registers it; `security.yml` and `release.yml` find it by commit. Its display name is the `release` property: the candidate version, then the base version once released. `rc-version` keeps the candidate.
+- **Ladder:** BRONZE (`FRONTEND`, `RUST`, `BUILD`, `E2E`), SILVER (BRONZE and `CARGO_DENY`, `NPM_AUDIT`, `NPM_LICENCES`, `GITLEAKS`, `CODEQL`), GOLD (manual, `dependsOn: SILVER`, dispatches the release), RELEASE (GOLD and `GHCR.BOTTLE`, `HOMEBREW.TAP`, `BREW.INSTALL`, `GITHUB.RELEASE`).
+- **Reporting never turns `main` red**; a release fails if Yontrack fails.
+- **No `CHANGELOG.md`.** Release notes are Yontrack's change log since the last RELEASE build, in the GitHub release; the first release falls back to the git log since `v0.1.4`.
+- **Out of scope:** auto-versioning of the tap, the agent-conduct `AGENTS.md`, alpha and beta lines, release branches, notifications.
+
+Choices made while implementing it:
+
+- **Linking goes through a local action**, `.github/actions/yontrack`, not `ontrack-cli-workflow-build`. That action installs the CLI through a nested action referenced by a movable tag (`ontrack-github-actions-cli-install@v1.1.0`) and checks no checksum, which the "pin every action to a SHA" rule forbids. The local action downloads CLI 6.1.0 from yontrack/yontrack-cli, checks it against the release's `checksums.txt` values, and searches the build by commit across the project, as the upstream action does. Registration still uses `nemerosa/ontrack-github-actions-cli-config` v2.0.1, pinned to its SHA: it is one self-contained action, but it does not check the CLI's checksum either.
+- **Security stamps use Yontrack's neutral findings format**, not SARIF: `--format sarif` needs a Yontrack licence feature. `scripts/findings.mjs` converts cargo-deny's JSON diagnostics (errors only), gitleaks' JSON report and the open code scanning alerts. npm audit sends CHML counts. Stamps are `security-findings`/`chml` typed with HIGH failing and MEDIUM warning without blocking SILVER, the same line as the scans' own gates.
+- **`CODEQL` reports the open code scanning alerts of the branch**, not the SARIF of the run: the Rust analysis is skipped when Rust did not change, and its alerts still count, as they do in the `codeql gate` job.
+- **A scan that did not succeed is stamped FAILED** with a plain status, whatever its report says, so that a scan that crashed never passes SILVER.
+- **`security.yml` waits up to 10 minutes for the build**: it starts alongside `ci.yml`, whose `yontrack` job registers the build within about a minute.
+- **Rust tests run through cargo-nextest 0.9.152 in CI** (installed by `taiki-e/install-action`, which checks the checksum), for its JUnit report; doctests run separately with `cargo test --doc`. Locally, `cargo test` and `npm run e2e` are unchanged. Both runners counted the same tests (835 in the workspace, 192 end-to-end) on 2026-11-30.
+- **`CFBundleVersion` is the run number, not the candidate string** (deviation from the issue, which asked for `0.2.0-rc.412`). Apple defines the key as period-separated integers, and LaunchServices compares it numerically. The About panel shows "Version 0.2.0 (412)"; the candidate stays on the build in Yontrack (`rc-version`), and `release.yml` checks that the app it downloads carries that run number.
+- **CI jobs link to their build by name**, the one their `yontrack` job registered, so that a second run on the same commit (a manual dispatch) never stamps the first run's build. `security.yml` cannot know the name and links by commit, to the most recent build Yontrack returns.
+- **A failed scan still sends its findings** when its report has any, so the stamp shows what was found; a failed scan with an empty report is stamped FAILED with a plain status.
+- **The CI `build` job is now a release build**, not a debug build: it is the app a release ships. It is slower; the pipeline time must be checked on the first run.
+- **The tag is created before the bottle**, because the published formula names the tag's source archive and its checksum. A run that fails after it leaves the tag; `resolve` accepts a tag that sits on the build's own commit while the bottle is not published yet, so granting GOLD again resumes the release. A tag on another commit, a `v` tag, or a published bottle is still refused.
+- **A manual dispatch is always a dry run**: the `id` input stays `manual`; only Yontrack sets another one. No other input can make a manual run publish.
+- **`scripts/release-check.mjs` is removed.** `scripts/release.mjs resolve` replaces it; GOLD's `dependsOn: SILVER`, checked again by `resolve`, replaces its green-CI and CodeQL checks.
+- **Not verified before the first run** (no Yontrack token is available outside CI): that the server accepts `security-findings` (it needs Yontrack 6.0), the exact JSON shape of `yontrack build search --output json`, and the GOLD dispatch, which needs a `github.com` GitHub configuration on the server allowed to dispatch workflows on `yontrack/switchyard` (the owner says it is in place).

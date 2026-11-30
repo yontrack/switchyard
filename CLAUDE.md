@@ -60,7 +60,7 @@ These rules bind every agent, the orchestrator included.
 - Engineers working in parallel may use local worktrees. Each rebases on `main` and pushes after every green unit of work.
 - The pipeline stays under ten minutes, with caching.
 - Third-party actions are pinned to a commit SHA. Each workflow gets the least permissions it needs.
-- Update `CHANGELOG.md` in the same commit as the change it describes.
+- There is no `CHANGELOG.md`. Release notes come from Yontrack's change log of the conventional commit messages, so write each commit message as its change log line.
 
 ## Security scans
 
@@ -75,16 +75,16 @@ A high or critical finding fails the pipeline. Never silence a finding without a
 
 ## Versioning
 
-- Semantic versioning, starting at 0.1.0.
-- One source of truth for the version. The build copies it wherever else it is needed.
-- A release is a tag `vX.Y.Z` on a green commit of `main`. Only the owner creates or approves a tag.
+- Semantic versioning. Releases up to 0.1.4 were tagged `vX.Y.Z`; from 0.2.0 tags are bare, `X.Y.Z`.
+- Nothing is committed to make a release. The `VERSION` file names the line (`0.2`) and changes only to start a new minor or major version. `scripts/version.mjs` computes each build's version from it and the git tags; the manifests keep the placeholder `0.0.0-dev`.
+- A release is the owner's GOLD promotion, in Yontrack, of a SILVER build of `main`. Only the owner grants GOLD. The release workflow creates the tag.
 
 ## Delivery
 
 - Publish through GitHub Packages or GitHub Pages only.
 - macOS installs with Homebrew from our own tap, and upgrades with `brew upgrade`.
 - Default path: a formula in a tap repository, with prebuilt bottles for Apple silicon on GitHub Packages. Intel Macs are not supported. Fallback: a cask whose installer is served from GitHub Pages.
-- The tag triggers a release workflow that builds, publishes and updates the tap with no manual step.
+- GOLD triggers a release workflow that publishes the build CI already made, updates the tap and creates the tag and the GitHub release, with no manual step.
 - CI proves each release by installing it with brew on a clean macOS runner and launching it.
 - Sign ad hoc until Developer ID secrets exist. The workflow switches to Developer ID signing and notarization when they are added.
 - Creating the tap repository, or any other repository or package, needs the owner's approval first.

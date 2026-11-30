@@ -14,12 +14,24 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## In progress
 
-- Nothing.
+- Issue #1, Switchyard in Yontrack (2026-11-30): computed versions (`VERSION` line `0.2`, placeholder `0.0.0-dev` in the manifests), CI and security stamps, the BRONZE/SILVER/GOLD/RELEASE ladder in `.yontrack/ci.yaml`, and a release workflow dispatched by GOLD that republishes the CI build. Committed on the branch `sy/1-yontrack-integration`, not yet on `main`. Not yet run in CI: see "Before the first release from Yontrack".
 
 ## Next
 
-1. The owner installs with brew on their own Mac and reports.
-2. The owner checks the items under "Not verified by anyone yet".
+1. Push issue #1 to `main` and check the first runs: the `yontrack` job registers build `0.2.0-rc.<run>`; every `ci` and `security` stamp lands with its run time and link; SILVER is granted; the `ci` wall time stays under ten minutes with the release build.
+2. A dry run of `release.yml` (Actions, release, Run workflow, `version` = that candidate, `id` = `manual`).
+3. The owner installs with brew on their own Mac and reports.
+4. The owner checks the items under "Not verified by anyone yet".
+
+## Before the first release from Yontrack
+
+The first GOLD grant is the owner's, and the only proof of the release path. Check after it:
+
+- the release run was dispatched by Yontrack and its `resolve` job found the build;
+- tag `0.2.0` on the build's commit, and a GitHub release `0.2.0` with the change log since `v0.1.4`;
+- the bottle `0.2.0` on GitHub Packages and the formula in `yontrack/homebrew-switchyard`;
+- the `verify` jobs installed and launched it with brew on macOS 15 and 26;
+- the build is renamed `0.2.0` in Yontrack and promoted RELEASE.
 
 ## Verified by the owner in the built app (2026-11-29)
 
@@ -54,3 +66,4 @@ Resolved:
 - Rust 1.100.1 from rustup (Homebrew, keg-only): add `/opt/homebrew/opt/rustup/bin` to `PATH`. Node 23.7.0, npm 10.9.2.
 - Organization setting changed by the owner: public packages are allowed in `yontrack`.
 - Repository secret: `TAP_PUSH_TOKEN`, a fine-grained token with Contents write on the tap only.
+- Organisation variable `YONTRACK_URL` and secret `YONTRACK_TOKEN` (set by the owner). The Yontrack server has a GitHub configuration `github.com` able to dispatch workflows on `yontrack/switchyard` (owner, 2026-11-30, not yet exercised).
