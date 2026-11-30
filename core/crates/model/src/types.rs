@@ -79,6 +79,7 @@ pub struct AdapterCapabilities {
     pub initial_prompt: bool,
     pub cost: bool,
     pub transcript: bool,
+    pub attachments: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

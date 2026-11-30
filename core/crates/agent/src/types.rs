@@ -74,6 +74,8 @@ pub struct LaunchRequest {
     pub kind: LaunchKind,
     pub cwd: PathBuf,
     pub additional_dirs: Vec<PathBuf>,
+    /// The card attachments folder, passed after `additional_dirs` when set (adapter.md §2).
+    pub attachments_dir: Option<PathBuf>,
     pub model: Option<String>,
     pub permission_mode: Option<PermissionMode>,
     pub generic_command: Option<Vec<String>>,
@@ -282,6 +284,7 @@ mod tests {
             },
             cwd: PathBuf::from("/w"),
             additional_dirs: vec![],
+            attachments_dir: None,
             model: None,
             permission_mode: None,
             generic_command: Some(vec![secret.clone()]),

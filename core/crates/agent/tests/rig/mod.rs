@@ -295,6 +295,7 @@ impl Rig {
             kind: p.kind.clone(),
             cwd: self.work.clone(),
             additional_dirs: p.additional_dirs.clone(),
+            attachments_dir: None,
             model: p.model.clone(),
             permission_mode: p.permission_mode,
             generic_command: p.generic_command.clone(),

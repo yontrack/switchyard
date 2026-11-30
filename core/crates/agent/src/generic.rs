@@ -60,6 +60,7 @@ impl AgentAdapter for GenericAdapter {
             initial_prompt: false,
             cost: false,
             transcript: false,
+            attachments: false,
         }
     }
 

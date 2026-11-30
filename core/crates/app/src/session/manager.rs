@@ -603,6 +603,7 @@ impl Inner {
             },
             cwd: plan.cwd.clone(),
             additional_dirs: plan.additional_dirs.clone(),
+            attachments_dir: None,
             model: plan.model.clone(),
             permission_mode: plan.permission_mode,
             generic_command: plan.card.generic_command.clone(),

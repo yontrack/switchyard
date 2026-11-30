@@ -341,6 +341,7 @@ impl AgentAdapter for ScriptedAdapter {
             initial_prompt: true,
             cost: true,
             transcript: true,
+            attachments: true,
         }
     }
 

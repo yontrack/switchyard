@@ -116,6 +116,7 @@ impl AgentAdapter for ClaudeCodeAdapter {
             initial_prompt: true,
             cost: true,
             transcript: true,
+            attachments: true,
         }
     }
 
@@ -210,13 +211,19 @@ impl AgentAdapter for ClaudeCodeAdapter {
             .write_private_file(&settings_file, text.as_bytes())?;
         files_written.push(settings_file.clone());
 
+        let add_dirs: Vec<PathBuf> = req
+            .additional_dirs
+            .iter()
+            .chain(req.attachments_dir.iter())
+            .cloned()
+            .collect();
         let args = build_args(&ArgvInput {
             settings_file: &settings_file,
             session_id,
             resume,
             model: req.model.as_deref(),
             permission_mode: req.permission_mode,
-            add_dirs: &req.additional_dirs,
+            add_dirs: &add_dirs,
             card_title: &req.card_title,
             prompt,
         });

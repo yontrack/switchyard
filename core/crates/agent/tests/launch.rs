@@ -57,6 +57,7 @@ fn request(e: &Env, kind: LaunchKind) -> LaunchRequest {
         kind,
         cwd: e.cwd.clone(),
         additional_dirs: vec![],
+        attachments_dir: None,
         model: None,
         permission_mode: None,
         generic_command: None,
@@ -796,11 +797,13 @@ fn capabilities_and_identity() {
     let c = a.capabilities();
     assert!(c.hooks && c.resume && c.model_selection && c.permission_modes);
     assert!(c.additional_dirs && c.initial_prompt && c.cost && c.transcript);
+    assert!(c.attachments);
     assert_eq!(a.display_name(), "Claude Code");
     let g = GenericAdapter::with_platform(Arc::new(TestPlatform::default()));
     let c = g.capabilities();
     assert!(!(c.hooks || c.resume || c.model_selection || c.permission_modes));
     assert!(!(c.additional_dirs || c.initial_prompt || c.cost || c.transcript));
+    assert!(!c.attachments);
 }
 
 // ----- generic adapter -----
@@ -862,4 +865,38 @@ fn generic_launch_uses_the_command_and_no_files_or_token() {
         ..by_name
     };
     assert_eq!(g.probe(&denied).program, None);
+}
+
+fn add_dir_args(kind: LaunchKind, extra: &[&str], attach: Option<&str>) -> Vec<String> {
+    let e = env();
+    let mut req = request(&e, kind);
+    req.additional_dirs = extra.iter().map(Into::into).collect();
+    req.attachments_dir = attach.map(Into::into);
+    let spec = adapter()
+        .build_launch(&req, Some(&relay(&e)), &claude_probe(&e))
+        .unwrap();
+    let args: Vec<String> = args_of(&spec, &e).into_iter().collect();
+    match args.iter().position(|a| a == "--add-dir") {
+        None => vec![],
+        Some(i) => {
+            let n = args.iter().position(|a| a == "-n").unwrap();
+            assert!(n > i);
+            args[i + 1..n].to_vec()
+        }
+    }
+}
+
+#[test]
+fn attachments_dir_follows_additional_dirs_fresh_and_resume() {
+    let fresh = || LaunchKind::Fresh { prompt: None };
+    let resume = || LaunchKind::Resume { prompt: None };
+    for kind in [fresh as fn() -> LaunchKind, resume] {
+        assert!(add_dir_args(kind(), &[], None).is_empty());
+        assert_eq!(add_dir_args(kind(), &[], Some("/att")), ["/att"]);
+        assert_eq!(
+            add_dir_args(kind(), &["/a", "/b"], Some("/att")),
+            ["/a", "/b", "/att"]
+        );
+        assert_eq!(add_dir_args(kind(), &["/a"], None), ["/a"]);
+    }
 }

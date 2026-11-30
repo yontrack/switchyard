@@ -288,7 +288,8 @@ fn agents_and_capabilities() {
         "testedRange": "2.1.273 \u{2013} 2.1.326",
         "capabilities": {"hooks": true, "resume": true, "modelSelection": true,
                          "permissionModes": true, "additionalDirs": true,
-                         "initialPrompt": true, "cost": true, "transcript": true}
+                         "initialPrompt": true, "cost": true, "transcript": true,
+                         "attachments": true}
     }));
 }
 
