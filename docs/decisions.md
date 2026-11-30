@@ -234,3 +234,10 @@ Response:
 - The tap job no longer computes or prints anything derived from the token. git gets it through a credential helper that reads the environment.
 - The log of the failed run should be deleted by the owner's decision.
 - The bottle for 0.1.1 is on GitHub Packages without a formula pointing at it. The upload step refuses to overwrite a bottle, and a release runs from the workflow at its tag, so the fix ships as 0.1.2.
+
+## 2026-11-30: 0.1.2 released; the token replaced and the log deleted
+
+- The owner asked for the log of the failed 0.1.1 run (46306181774) to be deleted. Done: the run and each of its jobs return 404 for logs.
+- The owner revoked `TAP_PUSH_TOKEN` and stored a new one.
+- Version 0.1.2 was tagged on 1bc6dc8 after green CI and security runs, with the CodeQL Rust analysis completed on that commit. Release run 46368664859 passed every job, including the push to the tap through the credential helper and the brew install and launch on macOS 15 and 26.
+- The 0.1.1 bottle stays on GitHub Packages, unreferenced. Deleting a package version is the owner's call; it harms nothing where it is.

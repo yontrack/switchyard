@@ -4,24 +4,21 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## Current phase
 
-**Phase 4: views, worktrees, packaging. Releasing 0.1.2 (0.1.0 and 0.1.1 were tagged but never became installable: see `docs/decisions.md`).** The owner passed Gate 3 on 2026-11-29 and approved cutting the release once the final review's findings are fixed and `main` is green.
+**Version 0.1.2 is released (2026-11-30).** It is the first installable version: `brew install yontrack/switchyard/switchyard`. Tags `v0.1.0` and `v0.1.1` exist but never became installable (see `docs/decisions.md`).
 
 ## Done
 
-- Phases 0 to 3, Gates 0 to 3.
-- Phase 4: saved views, settings screen, cost and token details, trust-question guidance, repositories in the new-card dialog, quit confirmation on every interceptable path, archived columns, the "exited before it started" marker, the new icon, the release pipeline (dry run green), the README, CodeQL back on every push.
-- Final independent review: no product defect blocks the tag. Its findings are being fixed.
+- Phases 0 to 4, Gates 0 to 3.
+- Release 0.1.2: tag `v0.1.2` on 1bc6dc8, release run 46368664859 green on every job. The bottle is on GitHub Packages, the tap `yontrack/homebrew-switchyard` serves the 0.1.2 formula, and the release run installed it with brew from the bottle and launched it on clean macOS 15 and macOS 26 runners.
 
 ## In progress
 
-- release-engineer: the CodeQL Rust scope must ignore cancelled analyses; README and development doc corrections; the release `verify` job runs the exact README command.
-- core-engineer: a real-core test of the built-in views across two boards; stale contract-gap markers.
+- Nothing.
 
 ## Next
 
-1. Merge those, then run `security.yml` by hand so the Rust code on the release commit is analysed, and confirm the gate is clean.
-2. Tag `v0.1.2` on the green commit (approved by the owner) and watch the release run: bottle upload, tap update, brew install and launch on clean macOS 15 and 26 runners.
-3. After the release: the owner installs with brew on their own Mac.
+1. The owner installs with brew on their own Mac and reports.
+2. The owner checks the items under "Not verified by anyone yet".
 
 ## Verified by the owner in the built app (2026-11-29)
 
@@ -34,7 +31,7 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 - Desktop notifications in the built app, and clicking one to focus the card.
 - The native folder picker in the new-card dialog.
 - The Needs me view with cards from two boards in the real app (covered by tests against the mocked core, and by a real-core test being added).
-- Installing with brew from the tap on a clean Mac: only the real release run proves it.
+- Installing with brew on the owner's own Mac. The release run proved it on clean CI runners only.
 
 ## Open questions
 
