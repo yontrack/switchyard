@@ -3313,7 +3313,7 @@ dependencies = [
 
 [[package]]
 name = "switchyard"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.23.1",
  "serde",
@@ -3332,7 +3332,7 @@ dependencies = [
 
 [[package]]
 name = "switchyard-agent"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -3346,7 +3346,7 @@ dependencies = [
 
 [[package]]
 name = "switchyard-app"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
@@ -3368,7 +3368,7 @@ dependencies = [
 
 [[package]]
 name = "switchyard-e2e"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.23.1",
  "serde",
@@ -3384,7 +3384,7 @@ dependencies = [
 
 [[package]]
 name = "switchyard-fake-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "libc",
  "portable-pty",
@@ -3394,7 +3394,7 @@ dependencies = [
 
 [[package]]
 name = "switchyard-model"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -3404,7 +3404,7 @@ dependencies = [
 
 [[package]]
 name = "switchyard-platform"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "libc",
  "portable-pty",
@@ -3415,7 +3415,7 @@ dependencies = [
 
 [[package]]
 name = "switchyard-relay"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde_json",
  "switchyard-platform",
@@ -3423,7 +3423,7 @@ dependencies = [
 
 [[package]]
 name = "switchyard-state"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -3431,7 +3431,7 @@ dependencies = [
 
 [[package]]
 name = "switchyard-store"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "rusqlite",
  "serde",
@@ -3444,7 +3444,7 @@ dependencies = [
 
 [[package]]
 name = "switchyard-worktree"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "sha2",
  "switchyard-platform",
