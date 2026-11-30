@@ -40,6 +40,20 @@ npm run build:debug  # tauri build --debug --bundles app: target/debug/bundle/ma
 - `tauri dev` starts `cargo run` at the same time as `beforeDevCommand`, so the relay would not be ready in time. `npm run tauri -- dev` goes through `scripts/tauri.mjs`, which builds a debug relay first. Calling the Tauri CLI directly (`npx tauri dev`) skips that step and fails in the build script until `npm run relay -- --debug` has been run once. In dev the app runs from `target/debug/switchyard`, and the debug relay that Cargo builds sits beside it.
 - `bundle.macOS.signingIdentity` is `-` (ad hoc), so Tauri signs the relay and then the whole bundle. `codesign --verify --deep --strict` on the `.app` passes, and CI checks it. Developer ID signing and notarization happen in the release workflow, from the `MACOS_*` and `NOTARY_*` secrets (see Releasing).
 
+## README screenshots
+
+`node scripts/screenshots.mjs [--no-build] [--settle <seconds>] [board|terminal|permission]` re-takes `docs/images/board.png`, `card-terminal.png` and `needs-permission.png`. Re-take the affected ones whenever the UI they show changes.
+
+For each shot it:
+
+1. builds the fake CLI, the relay, the seeder and the debug app (skipped with `--no-build`);
+2. runs `target/debug/seed-screenshots` into a fresh temporary directory: sample git repositories, a data directory with two boards and their cards (the two ended ones are run to completion headless with the fake CLI), a copy of the fake with a `promptScenarios` sidecar, and `scene.json`;
+3. launches `Switchyard.app/Contents/MacOS/switchyard` with `SWITCHYARD_TEST_MODE=1`, that data directory, the fake, the scene, and `HOME` and `TMPDIR` inside the temporary directory. The scene starts the live cards (`fixtures/scenarios/readme-*.json`) and opens the shot's card;
+4. waits for the window (`scripts/window-id.swift` reads its number from the window list), lets it settle (8 s by default), and captures that window only with `screencapture -x -o -l`;
+5. sends SIGTERM to the app's PID, a clean quit, and deletes the temporary directory.
+
+It never touches the real data directory, never runs the real `claude`, and sends no click or keystroke. The process that runs it needs the macOS Screen Recording permission: without it, `screencapture` fails with "could not create image from window". The app's window comes to the front while each shot is taken.
+
 ## Checks
 
 Rust (from the repository root):
