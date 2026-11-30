@@ -4,6 +4,10 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+
+- Shift+Enter in a card's terminal inserts a newline in the Claude Code prompt instead of submitting it (issue #7). The terminal sends ESC CR, the CLI's Meta+Enter newline, because xterm.js has no kitty keyboard protocol and sends a plain CR for Shift+Enter.
+
 ## [0.1.3] - 2026-11-30
 
 ### Added

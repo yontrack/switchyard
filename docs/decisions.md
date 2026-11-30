@@ -258,3 +258,10 @@ The grilling session of 2026-11-29 fixed the behaviour (issue #4, decisions 1 to
 - The owner asked for issue #4 to be pushed to `main` and released as 0.1.3.
 - Version 0.1.3 was tagged on f900206 after green CI (46385965932) and security (46385965934) runs and a local dry run of `scripts/release-check.mjs`. Release run 46387967552 passed every job, including the brew install and launch on macOS 15 and 26.
 - Known gaps at release: board repositories have not been tried in the built app or with the real CLI. Two end-to-end scenarios of the issue (title change, board with no repositories) are covered by app-level tests only. The review's code smells (the primary rule written in four places, a duplicated `require_board`) are left for a later cleanup.
+
+## 2026-11-30: Shift+Enter newline (issue #7)
+
+- **Sequence: ESC CR (`\x1b\r`).** xterm.js 6.0.0 has no kitty keyboard protocol, so it sends CR for Shift+Enter and the CLI cannot tell it from Enter. ESC CR is what a terminal sends for Meta+Enter, which the Claude Code docs list as a newline (Option+Enter). `\x1b[13;2u` is not used: the kitty protocol is never negotiated. Fallback if the real CLI rejects ESC CR: `\n`, the default `chat:newline` binding. Both break if the user rebinds the CLI's newline.
+- **Hard-coded in the UI** (`ui/src/terminal/keys.ts`), although it is Claude-specific. Claude is the only agent; the sequence moves behind the agent adapter when a second one arrives. No contract change.
+- **Only Shift+Enter** is remapped. Option+Enter and Cmd+Enter keep xterm's behaviour.
+- **Manual check (2026-11-30):** the owner confirmed in a local dev build that Shift+Enter inserts a newline and Enter still submits, with the real CLI.
