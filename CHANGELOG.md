@@ -4,6 +4,8 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-11-30
+
 ### Added
 
 - Board repositories (issue #4): each board keeps an ordered list of git repositories (display name, base ref, branch prefix `sy/`, an optional primary), managed in a new Board settings dialog and in board creation. A card only checks which of them it uses; its working directory is the board's primary if checked, else the first checked. Every checked repository gets a new worktree on a branch named from the card title, frozen at the first start, with `-2`, `-3` appended when the branch exists. The branch shows on the card face, at the top of the drawer with the worktree path and a copy button, and in the terminal header. Schema migration 0002; contract revision 4. Cards created before this change keep their directories and offer "Use board repositories".
