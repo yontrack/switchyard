@@ -316,3 +316,17 @@ The owner settled the design in a grilling session (issue #14). Contract revisio
 - **The issue link opens through `Dialogs::open_url`**, with the platform's `open`, rather than a new Tauri plugin: one dependency less, and tests record the call instead of opening a browser.
 - **Load more** asks gh for a larger `limit` rather than a page offset: `gh issue list` has no offset, and the lists are small.
 - **No `CHANGELOG.md`** entry, although the issue's work list asks for one: the file was removed with issue #1, and the commit message is the change log line.
+
+Choices made while implementing it:
+
+- **The end-to-end tests wrap the fake CLI** (`Rig::with_argv_recorder`): the fake accepts only a prompt that is exactly `@scenario <name>` (`fake-cli.md` §2), so a bash wrapper records each launch's argv and strips the `Issue:` line before running the fake. The fake and its contract are unchanged.
+- **The core sorts issues newest first itself** (`createdAt`, then number) before cutting to `limit`, rather than trusting gh's order with and without `--search`.
+- **The history holds only templates that were used**; the default is offered only while it is empty. `{{title}}` is the trimmed issue title.
+- **A gh run that fails to start or times out is `failed`**, with a synthetic first line ("gh did not answer within 30 seconds").
+- **`gh repo view` is classified from its messages** (gh 2.102.0): "no git remotes found", "none of the git remotes … known GitHub host" and "Could not resolve to a Repository" are `notGitHub`; the second one also names `gh auth login` and must not read as `notAuthenticated`. Anything else is `failed`, so a network error is not reported as "not on GitHub" (found in review; contract amended).
+- **Resolved repositories are cached in memory** by path, refreshed by `github_repositories_list`, resolved concurrently, so a search or Load more runs one gh call, not two (found in review; contract amended).
+- **Labels are passed as CSV fields**: gh splits `--label` values as CSV, so a label with a comma would become two.
+- **The request types are `Github…Request`**, the mechanical PascalCase of the command names, as the IPC contract test requires; the response types keep `GitHub…`.
+- **`open_url`** is `switchyard_platform::process::open_url`: `https://` only, checked in the platform and the app, `/usr/bin/open` with a minimal environment and a 10 s limit.
+- **The import dialog stays open after an import** and reports "N imported, M already on this board" in a live region, so the user can read it and import more.
+- **The Import issues button uses `aria-disabled`** with its reason as tooltip and description, and stays focusable, so a keyboard or screen reader user learns why it is unavailable.

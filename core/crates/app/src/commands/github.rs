@@ -40,13 +40,10 @@ pub(crate) fn valid_repo(repo: &str) -> bool {
     repo.len() <= REPO_MAX && ok(parts.next()) && ok(parts.next()) && parts.next().is_none()
 }
 
-/// An `https://` URL with something after the scheme and no whitespace or control character.
+/// A URL the platform opens (`https://`, no whitespace or control character), at most
+/// 2000 bytes long.
 pub(crate) fn valid_issue_url(url: &str) -> bool {
-    url.len() <= URL_MAX
-        && url
-            .strip_prefix("https://")
-            .is_some_and(|rest| !rest.is_empty())
-        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+    url.len() <= URL_MAX && switchyard_platform::process::is_openable_url(url)
 }
 
 /// `#<number> <title trimmed>`, cut to 500 characters.
@@ -92,11 +89,25 @@ impl Inner {
             .map_err(|_| join_error())?
             .map_err(CoreError::from)
     }
+
+    /// `owner/name` of the repository folder: from the cache, or resolved by `gh` and cached.
+    async fn resolved_repo(self: &Arc<Self>, path: PathBuf) -> Result<String, CoreError> {
+        if let Some(repo) = lock(&self.github_repos).get(&path) {
+            return Ok(repo.clone());
+        }
+        let key = path.clone();
+        let repo = self
+            .with_github(move |gh| gh.resolve_repository(&path))
+            .await?;
+        lock(&self.github_repos).insert(key, repo.clone());
+        Ok(repo)
+    }
 }
 
 impl AppCore {
-    /// `github_repositories_list`: one row per board repository, in board order. `gh` missing
-    /// or not logged in fails the command; any other problem is reported in its row.
+    /// `github_repositories_list`: one row per board repository, in board order, every one
+    /// resolved again, concurrently, refreshing the cache. `gh` missing or not logged in fails
+    /// the command; any other problem is reported in its row.
     pub async fn github_repositories_list(
         &self,
         req: GithubRepositoriesListRequest,
@@ -110,33 +121,55 @@ impl AppCore {
             .iter()
             .map(|r| (r.id.clone(), PathBuf::from(&r.path)))
             .collect();
-        let github = Arc::clone(&inner.github);
-        tokio::task::spawn_blocking(move || {
-            let mut rows = Vec::with_capacity(repositories.len());
-            for (repository_id, path) in repositories {
-                let row = match github.resolve_repository(&path) {
-                    Ok(repo) => GitHubRepository {
-                        repository_id,
-                        repo: Some(repo),
-                        problem: None,
-                    },
-                    Err(e) => match e.problem {
-                        GitHubProblem::GhNotFound | GitHubProblem::NotAuthenticated => {
-                            return Err(CoreError::from(e));
-                        }
-                        problem => GitHubRepository {
-                            repository_id,
-                            repo: None,
-                            problem: Some(problem),
-                        },
-                    },
-                };
-                rows.push(row);
+        // One blocking task per repository, all at once, joined in board order.
+        let tasks: Vec<_> = repositories
+            .into_iter()
+            .map(|(repository_id, path)| {
+                let github = Arc::clone(&inner.github);
+                tokio::task::spawn_blocking(move || {
+                    let result = github.resolve_repository(&path);
+                    (repository_id, path, result)
+                })
+            })
+            .collect();
+        let mut resolved = Vec::with_capacity(tasks.len());
+        for task in tasks {
+            resolved.push(task.await.map_err(|_| join_error())?);
+        }
+        // Refresh the cache with every answer before any error is returned.
+        {
+            let mut cache = lock(&inner.github_repos);
+            for (_, path, result) in &resolved {
+                match result {
+                    Ok(repo) => {
+                        cache.insert(path.clone(), repo.clone());
+                    }
+                    Err(_) => {
+                        cache.remove(path);
+                    }
+                }
             }
-            Ok(rows)
-        })
-        .await
-        .map_err(|_| join_error())?
+        }
+        resolved
+            .into_iter()
+            .map(|(repository_id, _, result)| match result {
+                Ok(repo) => Ok(GitHubRepository {
+                    repository_id,
+                    repo: Some(repo),
+                    problem: None,
+                }),
+                Err(e) => match e.problem {
+                    GitHubProblem::GhNotFound | GitHubProblem::NotAuthenticated => {
+                        Err(CoreError::from(e))
+                    }
+                    problem => Ok(GitHubRepository {
+                        repository_id,
+                        repo: None,
+                        problem: Some(problem),
+                    }),
+                },
+            })
+            .collect()
     }
 
     /// `github_labels_list`: the label names of the repository, sorted case-insensitively.
@@ -146,13 +179,8 @@ impl AppCore {
     ) -> Result<Vec<String>, CoreError> {
         let inner = &self.inner;
         let repository = inner.board_repository(&req.repository_id)?;
-        let path = PathBuf::from(&repository.path);
-        let mut labels = inner
-            .with_github(move |gh| {
-                let repo = gh.resolve_repository(&path)?;
-                gh.list_labels(&repo)
-            })
-            .await?;
+        let repo = inner.resolved_repo(PathBuf::from(&repository.path)).await?;
+        let mut labels = inner.with_github(move |gh| gh.list_labels(&repo)).await?;
         labels.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then(a.cmp(b)));
         labels.dedup();
         Ok(labels)
@@ -170,7 +198,6 @@ impl AppCore {
             return Err(invalid("limit", "must be between 1 and 1000"));
         }
         let repository = inner.board_repository(&req.repository_id)?;
-        let path = PathBuf::from(&repository.path);
         let labels: Vec<String> = req
             .labels
             .unwrap_or_default()
@@ -181,12 +208,10 @@ impl AppCore {
             .search
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        let (repo, mut found) = inner
-            .with_github(move |gh| {
-                let repo = gh.resolve_repository(&path)?;
-                let issues = gh.list_issues(&repo, &labels, search.as_deref(), limit + 1)?;
-                Ok((repo, issues))
-            })
+        let repo = inner.resolved_repo(PathBuf::from(&repository.path)).await?;
+        let listed = repo.clone();
+        let mut found = inner
+            .with_github(move |gh| gh.list_issues(&listed, &labels, search.as_deref(), limit + 1))
             .await?;
         found.sort_by(|a, b| {
             b.created_at
@@ -414,6 +439,9 @@ mod tests {
         ] {
             assert!(!valid_issue_url(bad), "{bad}");
         }
+        let long = format!("https://github.com/{}", "a".repeat(2000));
+        assert!(!valid_issue_url(&long));
+        assert!(valid_issue_url(&long[..2000]));
     }
 
     #[test]

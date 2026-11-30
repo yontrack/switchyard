@@ -670,7 +670,7 @@ Issue #14, decided in a grilling session on 2026-11-30.
 
 | Command | Request | Result | Errors |
 | --- | --- | --- | --- |
-| `github_repositories_list` | `{ boardId }` | `GitHubRepository[]` (one per board repository, in board order) | `notFound`, `githubUnavailable` (`ghNotFound` or `notAuthenticated` only: a repository that is not on GitHub is reported in its row) |
+| `github_repositories_list` | `{ boardId }` | `GitHubRepository[]` (one per board repository, in board order; resolved again on every call) | `notFound`, `githubUnavailable` (`ghNotFound` or `notAuthenticated` only: a repository that is not on GitHub is reported in its row) |
 | `github_labels_list` | `{ repositoryId }` | `string[]` (label names, sorted case-insensitively) | `notFound`, `githubUnavailable`, `githubFailed` |
 | `github_issues_list` | `{ repositoryId, labels?: string[], search?: string, limit?: number }` | `GitHubIssuePage` | `notFound`, `invalidArgument` (`limit` outside 1..1000), `githubUnavailable`, `githubFailed` |
 | `issues_import_options` | `{ boardId }` | `IssuesImportOptions` | `notFound` |
@@ -719,7 +719,8 @@ interface IssuesImportResult {
 
 **Reaching GitHub.** Every GitHub call runs the user's `gh` program through `GitHubOps` (§5). Switchyard never reads, stores or passes a token. `gh` is looked up on the same PATH as the agents (`AppCoreConfig.path_override`, else the login PATH), and runs with an allowlisted environment: `PATH`, `HOME`, `USER`, `LANG`, `XDG_CONFIG_HOME`, `GH_CONFIG_DIR`, `GH_HOST`, the system proxy variables, `GH_PROMPT_DISABLED=1`, `NO_COLOR=1`, `GH_NO_UPDATE_NOTIFIER=1`. Mapping: program not found → `githubUnavailable`/`ghNotFound`; stderr asking to run `gh auth login` → `githubUnavailable`/`notAuthenticated`; any other failure → `githubFailed`/`failed`, with the first line of stderr. A call is killed after 30 s (`githubFailed`). Commands used (gh 2.102.0):
 
-- resolve: `gh repo view --json nameWithOwner` in the repository's `path`; a failure that is neither of the two above is `notGitHub`.
+- resolve: `gh repo view --json nameWithOwner` in the repository's `path`. A failure is `notGitHub` only when gh says the folder has no GitHub repository (no git remote, no remote on a GitHub host, or the repository cannot be found); any other failure, a network error for instance, is `failed`. `github_repositories_list` resolves every repository concurrently and refreshes an in-memory cache of `path` → `repo`; `github_labels_list` and `github_issues_list` use the cache and resolve only a path missing from it.
+- labels are passed one `--label` each, written as a CSV field (gh splits the value as CSV): a name with a comma or a double quote is quoted, its quotes doubled.
 - labels: `gh label list --repo <repo> --json name --limit 1000`.
 - issues: `gh issue list --repo <repo> --state open --json number,title,url,labels,createdAt --limit <limit + 1>`, one `--label <name>` per label (gh requires all of them), and with a non-blank `search`, `--search "<search> in:title sort:created-desc"`. `limit` defaults to 100. The UI's **Load more** calls again with a larger `limit`; `hasMore` is true when gh returned `limit + 1` issues, and the extra one is dropped.
 

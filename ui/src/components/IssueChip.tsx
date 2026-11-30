@@ -8,16 +8,15 @@ export function issueRef(issue: CardIssue): string {
 interface Props {
   issue: CardIssue;
   /**
-   * Opens the issue in the browser (card_issue_open). Without it the chip is plain text: inside a
-   * view's card button, where a nested button is not allowed, and on the dragged copy of a card.
+   * Opens the issue in the browser (card_issue_open). Without it the chip is plain text: on a card
+   * face, inside a control that a nested button would break.
    */
   onOpen?: () => void;
 }
 
 /**
- * The GitHub issue a card was imported from (issue #14). On the board the chip sits inside the
- * card slot, which opens the card on click and Enter and drags it on pointer down and Space: the
- * chip keeps those events to itself so that it only opens the issue.
+ * The GitHub issue a card was imported from (issue #14). As a button it is never placed inside
+ * another control: on the board it is a sibling of the draggable card slot (see `SortableCard`).
  */
 export function IssueChip({ issue, onOpen }: Props) {
   const ref = issueRef(issue);
@@ -34,12 +33,7 @@ export function IssueChip({ issue, onOpen }: Props) {
       className="chip chip--issue chip--button"
       title={issue.url}
       aria-label={`Issue ${ref}, open on GitHub`}
-      onPointerDown={(e) => e.stopPropagation()}
-      onKeyDown={(e) => e.stopPropagation()}
-      onClick={(e) => {
-        e.stopPropagation();
-        onOpen();
-      }}
+      onClick={onOpen}
     >
       {ref}
     </button>

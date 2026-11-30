@@ -5,7 +5,8 @@ mod common;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 use common::*;
 use serde_json::json;
@@ -45,6 +46,13 @@ struct FakeGitHub {
     /// Returned by `list_labels` and `list_issues` when set.
     fail_lists: Mutex<Option<GitHubError>>,
     calls: Mutex<Vec<IssuesCall>>,
+    /// Every `resolve_repository` call, by path.
+    resolves: Mutex<Vec<PathBuf>>,
+    /// When set to `n`, a resolve waits (up to 5 s) until `n` resolves are in flight at once.
+    rendezvous: Mutex<Option<usize>>,
+    /// Resolves in flight now, and the most seen at once.
+    in_flight: Mutex<(usize, usize)>,
+    in_flight_changed: Condvar,
 }
 
 impl FakeGitHub {
@@ -54,10 +62,33 @@ impl FakeGitHub {
             .unwrap()
             .insert(PathBuf::from(path), result.map(str::to_string));
     }
+
+    fn resolve_count(&self) -> usize {
+        self.resolves.lock().unwrap().len()
+    }
+
+    /// Waits for the rendezvous, if any, and records how many resolves ran at once.
+    fn enter_resolve(&self) {
+        let target = *self.rendezvous.lock().unwrap();
+        let mut state = self.in_flight.lock().unwrap();
+        state.0 += 1;
+        state.1 = state.1.max(state.0);
+        self.in_flight_changed.notify_all();
+        if let Some(target) = target {
+            let (guard, _) = self
+                .in_flight_changed
+                .wait_timeout_while(state, Duration::from_secs(5), |s| s.1 < target)
+                .unwrap();
+            state = guard;
+        }
+        state.0 -= 1;
+    }
 }
 
 impl GitHubOps for FakeGitHub {
     fn resolve_repository(&self, repo_path: &Path) -> Result<String, GitHubError> {
+        self.resolves.lock().unwrap().push(repo_path.to_path_buf());
+        self.enter_resolve();
         if let Some(e) = self.fail.lock().unwrap().clone() {
             return Err(e);
         }
@@ -220,6 +251,22 @@ impl Setup {
             .await
     }
 
+    async fn repositories(&self) -> Result<Vec<GitHubRepository>, CoreError> {
+        self.core()
+            .github_repositories_list(GithubRepositoriesListRequest {
+                board_id: self.board.id.clone(),
+            })
+            .await
+    }
+
+    async fn labels(&self) -> Result<Vec<String>, CoreError> {
+        self.core()
+            .github_labels_list(GithubLabelsListRequest {
+                repository_id: self.repo_two(),
+            })
+            .await
+    }
+
     async fn detail(&self, id: &str) -> CardDetail {
         self.core()
             .card_get(CardGetRequest { card_id: id.into() })
@@ -307,6 +354,65 @@ async fn repositories_resolve_in_board_order_with_their_problems() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn repositories_resolve_concurrently() {
+    let s = Setup::new().await;
+    // Each resolve waits until both are in flight: run one after the other, they would not.
+    *s.fake.rendezvous.lock().unwrap() = Some(2);
+    let rows = s.repositories().await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(s.fake.in_flight.lock().unwrap().1, 2);
+    assert_eq!(s.fake.resolve_count(), 2);
+    s.h.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lists_use_the_cache_and_resolve_only_on_a_miss() {
+    let s = Setup::new().await;
+    *s.fake.issues.lock().unwrap() = vec![gh_issue(1, "T", 1)];
+
+    // A miss: labels resolve once, then the issues and the labels use the cache.
+    s.labels().await.unwrap();
+    assert_eq!(s.fake.resolve_count(), 1);
+    assert_eq!(s.list(None).await.unwrap().repo, "o/r");
+    s.labels().await.unwrap();
+    assert_eq!(s.fake.resolve_count(), 1);
+
+    // The repositories list resolves every repository again, on every call.
+    s.repositories().await.unwrap();
+    assert_eq!(s.fake.resolve_count(), 3);
+    s.repositories().await.unwrap();
+    assert_eq!(s.fake.resolve_count(), 5);
+
+    // It refreshes the cache: a repository now under another name is listed under it...
+    s.fake
+        .set_repo(&s.board.repositories[1].path, Ok("o/renamed"));
+    assert_eq!(s.list(None).await.unwrap().repo, "o/r", "still cached");
+    s.repositories().await.unwrap();
+    assert_eq!(s.fake.resolve_count(), 7);
+    assert_eq!(s.list(None).await.unwrap().repo, "o/renamed");
+    assert_eq!(
+        s.fake.calls.lock().unwrap().last().unwrap().repo,
+        "o/renamed"
+    );
+
+    // ...and one that no longer resolves leaves it, so the next list resolves it again.
+    s.fake.set_repo(
+        &s.board.repositories[1].path,
+        Err(GitHubError::new(GitHubProblem::Failed, None)),
+    );
+    s.repositories().await.unwrap();
+    assert_eq!(s.fake.resolve_count(), 9);
+    assert_eq!(code(s.list(None).await), ErrorCode::GithubFailed);
+    assert_eq!(s.fake.resolve_count(), 10);
+    s.fake.set_repo(&s.board.repositories[1].path, Ok("o/r"));
+    assert_eq!(s.list(None).await.unwrap().repo, "o/r");
+    assert_eq!(s.fake.resolve_count(), 11);
+    assert_eq!(s.list(None).await.unwrap().repo, "o/r");
+    assert_eq!(s.fake.resolve_count(), 11);
+    s.h.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn labels_are_sorted_case_insensitively_and_errors_map_to_codes() {
     let s = Setup::new().await;
     *s.fake.labels.lock().unwrap() =
@@ -340,12 +446,13 @@ async fn labels_are_sorted_case_insensitively_and_errors_map_to_codes() {
             stderr_first_line: Some("HTTP 502".into())
         })
     );
-    // A repository that is not on GitHub.
+    // A repository that is not on GitHub: the repositories list refreshes the cache.
     *s.fake.fail_lists.lock().unwrap() = None;
     s.fake.set_repo(
         &s.board.repositories[1].path,
         Err(GitHubError::new(GitHubProblem::NotGitHub, None)),
     );
+    s.repositories().await.unwrap();
     let e = s
         .core()
         .github_labels_list(GithubLabelsListRequest {

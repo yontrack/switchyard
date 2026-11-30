@@ -49,10 +49,24 @@ function GhProblem({ problem, onRetry }: { problem: GitHubProblem; onRetry: () =
   );
 }
 
+/** Any other failure: what went wrong, and a way to ask again. */
+function Failure({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="gh-problem" role="alert">
+      <p className="form__error">{message}</p>
+      <button type="button" className="btn" onClick={onRetry}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
 /** A GitHub error that makes the whole list unusable, as opposed to an ordinary failure. */
 function ghProblemOf(error: CoreError): GitHubProblem | null {
   if (error.code !== 'githubUnavailable' || error.details?.kind !== 'github') return null;
-  return error.details.problem;
+  const { problem } = error.details;
+  // notGitHub concerns one repository only: the list reports it, the dialog stays usable.
+  return problem === 'ghNotFound' || problem === 'notAuthenticated' ? problem : null;
 }
 
 function defaultRepository(
@@ -197,8 +211,9 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
           if (request !== listRequest.current) return;
           const err = toCoreError(e);
           const problem = ghProblemOf(err);
-          if (problem && problem !== 'notGitHub') setGhProblem(problem);
-          setAnswer({ key, repositoryId, page: null, error: problem ? null : userMessage(err) });
+          if (problem) setGhProblem(problem);
+          // Every failure leaves a message, so that the list never looks as if it were loading.
+          setAnswer({ key, repositoryId, page: null, error: userMessage(err) });
         },
       );
     // queryKey stands for every input of the request.
@@ -294,9 +309,7 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
           {ghProblem !== null ? (
             <GhProblem problem={ghProblem} onRetry={retry} />
           ) : loadError !== null ? (
-            <p role="alert" className="form__error">
-              {loadError}
-            </p>
+            <Failure message={loadError} onRetry={retry} />
           ) : github === null ? (
             <p className="muted" role="status">
               Asking GitHub…
@@ -358,11 +371,7 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
                       Issues with all of these labels: {selectedLabels.join(', ')}
                     </p>
                   )}
-                  {listError !== null && (
-                    <p role="alert" className="form__error">
-                      {listError}
-                    </p>
-                  )}
+                  {listError !== null && <Failure message={listError} onRetry={retry} />}
                   {page !== null && (
                     <>
                       <p className="muted" aria-live="polite">

@@ -52,6 +52,9 @@ pub(crate) struct Inner {
     pub dialogs: Arc<dyn Dialogs>,
     /// The `gh` calls of `commands.md` section 4.12.
     pub github: Arc<dyn crate::github::GitHubOps>,
+    /// `owner/name` of each repository folder `gh` resolved, by path (`commands.md` section
+    /// 4.12): refreshed by `github_repositories_list`, filled on a miss by the other calls.
+    pub github_repos: Mutex<HashMap<PathBuf, String>>,
     pub claude: Arc<dyn AgentAdapter>,
     pub generic: Arc<dyn AgentAdapter>,
     pub worktrees: Arc<dyn WorktreeOps>,

@@ -13,6 +13,8 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 - Issue #1, Switchyard in Yontrack (2026-11-30, 3bb8528): computed versions, CI and security stamps, the BRONZE/SILVER/GOLD/RELEASE ladder, and a release dispatched by GOLD. First runs on `main` green: ci 46422305675 (6 min 39 s wall, the release build took 382 s) and security 46422305798; every stamp recorded on build `20261130124928-59` (`0.2.0-rc.59`). Release dry run 46423902678 green: `resolve` found that build SILVER, `sign` checked CI's app, `bottle` installed and launched it.
 - Issue #4, board repositories: contract revision 4, migration 0002, core, UI, unit and fake-CLI end-to-end tests (2026-11-30). Released in 0.1.3 (tag `v0.1.3` on f900206, release run 46387967552 green on every job). Not yet checked by the owner in the app or with the real CLI.
 
+- Issue #14, GitHub issues imported as cards: contract revision 5, migration 0003, core, UI, unit, integration and fake-CLI end-to-end tests (2026-11-30). Not yet checked by the owner in the app, nor against the real `gh` (only its error messages were captured by hand, gh 2.102.0).
+
 ## In progress
 
 - Nothing.
@@ -22,6 +24,7 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 1. The owner grants GOLD to a SILVER build to make the first release from Yontrack (0.2.0), and checks the list below.
 2. The owner installs with brew on their own Mac and reports.
 3. The owner checks the items under "Not verified by anyone yet".
+4. The owner tries Import issues in the app with their own `gh` (issue #14).
 
 ## Before the first release from Yontrack
 
@@ -45,6 +48,7 @@ The first GOLD grant is the owner's, and the only proof of the release path. Che
 - The native folder picker in the new-card dialog.
 - The Needs me view with cards from two boards in the real app (covered by tests against the mocked core, and by a real-core test being added).
 - Installing with brew on the owner's own Mac. The release run proved it on clean CI runners only.
+- Issue #14 with the real `gh`: listing, labels, the 30 s limit, and the issue link opening in the browser.
 
 ## Open questions
 

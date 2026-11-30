@@ -310,7 +310,8 @@ describe('issues_import', () => {
     expect(card.status.state).toBe('draft');
     expect(card.branchName).toBe('sy/6-checkout-totals');
     const detail = await core.cardGet({ cardId: card.id });
-    // The card title trims the issue title; the template uses the issue title as gh gave it.
+    // The card title and {{title}} both use the trimmed issue title, as the core does.
+    expect(detail.draftPrompt).toBe('Work on issue #6: Checkout totals');
     expect((await core.cardGet({ cardId: result.cards[1]?.id ?? '' })).draftPrompt).toBe(
       'Work on issue #2: Checkout crash',
     );
@@ -391,6 +392,25 @@ describe('issues_import', () => {
     expect(detail.genericCommand).toBeNull();
   });
 
+  it('keeps the default template once it is used', async () => {
+    const { core, board, todo, web } = await setup();
+    const run = (template: string, n: number) =>
+      core.issuesImport({
+        boardId: board.id,
+        columnId: todo.id,
+        repositoryId: web.id,
+        repo: 'Demo/shop-web',
+        issues: [issue(n)],
+        template,
+      });
+    await run(DEFAULT_TEMPLATE, 1);
+    await run('Other', 2);
+    expect((await core.issuesImportOptions({ boardId: board.id })).templates).toEqual([
+      'Other',
+      DEFAULT_TEMPLATE,
+    ]);
+  });
+
   it('records the template in a global history: distinct, most recent first, at most 20', async () => {
     const { core, board, todo, web } = await setup();
     const other = await core.boardCreate({ name: 'Other' });
@@ -404,13 +424,19 @@ describe('issues_import', () => {
         issues: [issue(n)],
         template,
       });
+    expect((await core.issuesImportOptions({ boardId: board.id })).templates).toEqual([
+      DEFAULT_TEMPLATE,
+    ]);
     await run('A {{number}}', 1);
+    expect((await core.issuesImportOptions({ boardId: board.id })).templates).toEqual([
+      'A {{number}}',
+    ]);
     await run('B {{number}}', 2);
     await run('A {{number}}', 3);
+    // The default is offered only while the history is empty, never kept in it.
     expect((await core.issuesImportOptions({ boardId: other.id })).templates).toEqual([
       'A {{number}}',
       'B {{number}}',
-      DEFAULT_TEMPLATE,
     ]);
     // Recorded even when every issue was skipped.
     await run('C', 3);

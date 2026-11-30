@@ -44,19 +44,30 @@ import { ConfirmDialog, PromptDialog } from './Dialog';
 import { CheckMenu, Menu } from './Menu';
 import { NewCardDialog } from './NewCardDialog';
 import { ImportIssuesDialog } from './ImportIssuesDialog';
+import { IssueChip } from './IssueChip';
 import { importBlocker } from '../domain/issues';
 import { TagChip } from './CardFace';
 import { TagManager } from './TagManager';
 import { ViewEditorDialog } from './ViewEditorDialog';
 
-/** Enter opens the card; dnd-kit keeps Space to lift it (see the KeyboardSensor below). */
+/**
+ * Enter opens the card; dnd-kit keeps Space to lift it (see the KeyboardSensor below). The slot
+ * carries dnd-kit's role and listeners; an imported card's issue button is its sibling in a plain
+ * wrapper, laid over the card's last line, so that no control is nested in another one.
+ */
 function SortableCard({ card }: { card: CardSummary }) {
   const { state, actions } = useApp();
   const core = useCore();
   const now = useNow();
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: card.id,
-  });
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    setActivatorNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: card.id });
   const style = { transform: CSS.Transform.toString(transform), transition };
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Enter') {
@@ -66,26 +77,36 @@ function SortableCard({ card }: { card: CardSummary }) {
     }
     listeners?.onKeyDown?.(event);
   }
+  const issue = card.issue;
   return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      className="card-slot"
-      data-card-id={card.id}
-      {...attributes}
-      {...listeners}
-      onKeyDown={onKeyDown}
-      onClick={() => actions.openCard(card.id)}
-      aria-label={`${card.title}, ${STATE_LABEL[card.status.state]}`}
-    >
-      <CardFace
-        card={card}
-        tags={state.tags}
-        now={now}
-        selected={state.openCardId === card.id}
-        dragging={isDragging}
-        onOpenIssue={() => void actions.guard(core.cardIssueOpen({ cardId: card.id }))}
-      />
+    <div ref={setNodeRef} style={style} className="card-cell">
+      <div
+        ref={setActivatorNodeRef}
+        className="card-slot"
+        data-card-id={card.id}
+        {...attributes}
+        {...listeners}
+        onKeyDown={onKeyDown}
+        onClick={() => actions.openCard(card.id)}
+        aria-label={`${card.title}, ${STATE_LABEL[card.status.state]}`}
+      >
+        <CardFace
+          card={card}
+          tags={state.tags}
+          now={now}
+          selected={state.openCardId === card.id}
+          dragging={isDragging}
+          issueSlot={issue !== null}
+        />
+      </div>
+      {issue !== null && !isDragging && (
+        <div className="card-cell__issue">
+          <IssueChip
+            issue={issue}
+            onOpen={() => void actions.guard(core.cardIssueOpen({ cardId: card.id }))}
+          />
+        </div>
+      )}
     </div>
   );
 }

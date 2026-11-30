@@ -171,14 +171,24 @@ pub(crate) fn first_line(stderr: &str) -> Option<String> {
         .map(|l| l.chars().take(STDERR_LINE_MAX).collect())
 }
 
-/// Classifies a `gh` run that exited with a failure: stderr asking to run `gh auth login` is
-/// `notAuthenticated`; anything else is `failed`, or `notGitHub` when resolving a repository.
+/// What `gh repo view` says when the folder has no GitHub repository (gh 2.102.0): no git
+/// remote, no remote on a GitHub host, or a repository GitHub cannot find.
+const NO_REMOTE: &str = "no git remotes found";
+const NO_GITHUB_HOST: &str = "point to a known GitHub host";
+const NO_REPOSITORY: &str = "Could not resolve to a Repository";
+
+/// Classifies a `gh` run that exited with a failure. The known-host message is checked first:
+/// it ends by suggesting `gh auth login` but is not an authentication failure. Then stderr
+/// asking to run `gh auth login` is `notAuthenticated`. While resolving, the three messages of
+/// a folder without a GitHub repository are `notGitHub`. Anything else is `failed`.
 pub(crate) fn classify_failure(stderr: &str, resolving: bool) -> GitHubError {
     let line = first_line(stderr);
-    if stderr.contains("gh auth login") {
+    let no_github_host = stderr.contains(NO_GITHUB_HOST);
+    if !no_github_host && stderr.contains("gh auth login") {
         return GitHubError::new(GitHubProblem::NotAuthenticated, line);
     }
-    let problem = if resolving {
+    let not_github = no_github_host || stderr.contains(NO_REMOTE) || stderr.contains(NO_REPOSITORY);
+    let problem = if resolving && not_github {
         GitHubProblem::NotGitHub
     } else {
         GitHubProblem::Failed
@@ -449,8 +459,19 @@ impl GhRunner {
     }
 }
 
-/// The `gh issue list` arguments (gh 2.102.0): one `--label` per label (gh requires all of
-/// them), and with a non-blank `search`, `--search "<search> in:title sort:created-desc"`.
+/// A label written as one CSV field, since gh splits a `--label` value as CSV: a name with a
+/// comma or a double quote is quoted, its quotes doubled.
+pub(crate) fn csv_field(label: &str) -> String {
+    if label.contains([',', '"']) {
+        format!("\"{}\"", label.replace('"', "\"\""))
+    } else {
+        label.to_string()
+    }
+}
+
+/// The `gh issue list` arguments (gh 2.102.0): one `--label` per label, as a CSV field (gh
+/// requires all of them), and with a non-blank `search`,
+/// `--search "<search> in:title sort:created-desc"`.
 pub(crate) fn issue_list_args(
     repo: &str,
     labels: &[String],
@@ -474,7 +495,7 @@ pub(crate) fn issue_list_args(
     args.push(limit.to_string());
     for label in labels {
         args.push("--label".into());
-        args.push(label.clone());
+        args.push(csv_field(label));
     }
     if let Some(search) = search.map(str::trim).filter(|s| !s.is_empty()) {
         args.push("--search".into());
@@ -665,12 +686,53 @@ mod tests {
         assert!(get("GH_TOKEN").is_none() && get("GITHUB_TOKEN").is_none());
     }
 
+    /// Verified with gh 2.102.0.
+    const NO_REMOTE: &str = "no git remotes found";
+    const NOT_GITHUB_HOST: &str = "none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`";
+    const NO_REPOSITORY: &str =
+        "GraphQL: Could not resolve to a Repository with the name 'o/r'. (repository)";
+    const NOT_LOGGED_IN: &str = "To get started with GitHub CLI, please run:  gh auth login\n\
+                                 Alternatively, populate the GH_TOKEN environment variable.";
+    const NETWORK: &str = "error connecting to api.github.com\n\
+                           check your internet connection or https://githubstatus.com";
+
+    #[test]
+    fn a_folder_without_a_github_repository_is_not_github_while_resolving() {
+        for stderr in [NO_REMOTE, NOT_GITHUB_HOST, NO_REPOSITORY] {
+            let e = classify_failure(&format!("{stderr}\n"), true);
+            assert_eq!(e.problem, GitHubProblem::NotGitHub, "{stderr}");
+            assert_eq!(e.stderr_first_line.as_deref(), Some(stderr));
+        }
+    }
+
+    #[test]
+    fn the_known_host_message_is_not_an_authentication_failure() {
+        assert_eq!(
+            classify_failure(NOT_GITHUB_HOST, false).problem,
+            GitHubProblem::Failed
+        );
+    }
+
+    #[test]
+    fn a_network_error_is_failed_even_while_resolving() {
+        for resolving in [true, false] {
+            let e = classify_failure(NETWORK, resolving);
+            assert_eq!(e.problem, GitHubProblem::Failed);
+            assert_eq!(
+                e.stderr_first_line.as_deref(),
+                Some("error connecting to api.github.com")
+            );
+        }
+        assert_eq!(
+            classify_failure("HTTP 502: Bad Gateway", true).problem,
+            GitHubProblem::Failed
+        );
+    }
+
     #[test]
     fn failures_are_classified_from_stderr() {
-        let login = "To get started with GitHub CLI, please run:  gh auth login\n\
-                     Alternatively, populate the GH_TOKEN environment variable.";
         for resolving in [true, false] {
-            let e = classify_failure(login, resolving);
+            let e = classify_failure(NOT_LOGGED_IN, resolving);
             assert_eq!(e.problem, GitHubProblem::NotAuthenticated);
             assert_eq!(
                 e.stderr_first_line.as_deref(),
@@ -688,6 +750,7 @@ mod tests {
         );
         let e = classify_failure("", false);
         assert_eq!(e, GitHubError::new(GitHubProblem::Failed, None));
+        assert_eq!(classify_failure("", true).problem, GitHubProblem::Failed);
         let long = "x".repeat(2000);
         assert_eq!(
             classify_failure(&long, false)
@@ -826,6 +889,41 @@ mod tests {
             ]
         );
         assert!(!issue_list_args("o/r", &[], Some("   "), 1).contains(&"--search".to_string()));
+    }
+
+    #[test]
+    fn each_label_is_one_csv_field() {
+        let labels: Vec<String> = [
+            "bug",
+            "a,b",
+            "say \"hi\"",
+            "\"",
+            "x, \"y\"",
+            "good first issue",
+        ]
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect();
+        let args = issue_list_args("o/r", &labels, None, 11);
+        assert_eq!(
+            &args[10..],
+            [
+                "--label",
+                "bug",
+                "--label",
+                "\"a,b\"",
+                "--label",
+                "\"say \"\"hi\"\"\"",
+                "--label",
+                "\"\"\"\"",
+                "--label",
+                "\"x, \"\"y\"\"\"",
+                "--label",
+                "good first issue",
+            ]
+        );
+        assert_eq!(csv_field("plain"), "plain");
+        assert_eq!(csv_field(""), "");
     }
 
     #[test]

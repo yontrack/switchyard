@@ -421,8 +421,8 @@ export class MockCore implements CoreApi {
   private ghUnavailable: 'ghNotFound' | 'notAuthenticated' | null = null;
   /** Any other gh error, for the label and issue lists. */
   private ghFailure: string | null = null;
-  /** The template history (commands.md 4.12), global. */
-  private issueTemplates: string[] = [DEFAULT_ISSUE_TEMPLATE];
+  /** The template history (commands.md 4.12), global; empty before the first import, as in the core. */
+  private issueTemplates: string[] = [];
   /** Each board's last import column. */
   private readonly importColumns = new Map<BoardId, ColumnId>();
   /** The URLs card_issue_open opened, in order (the real core calls Dialogs::open_url). */
@@ -2776,7 +2776,10 @@ export class MockCore implements CoreApi {
 
   async issuesImportOptions(req: IssuesImportOptionsRequest): Promise<IssuesImportOptions> {
     const board = this.requireBoard(req.boardId);
-    return { templates: [...this.issueTemplates], columnId: this.importColumnOf(board.id) };
+    // The default is offered only while the history is empty; it is never stored.
+    const templates =
+      this.issueTemplates.length > 0 ? [...this.issueTemplates] : [DEFAULT_ISSUE_TEMPLATE];
+    return { templates, columnId: this.importColumnOf(board.id) };
   }
 
   async cardIssueOpen(req: CardIssueOpenRequest): Promise<void> {
@@ -2820,7 +2823,12 @@ export class MockCore implements CoreApi {
         title: importedCardTitle(issue.number, issue.title),
         model: this.settings.defaultModel,
         permissionMode: this.settings.defaultPermissionMode,
-        draftPrompt: expandIssueTemplate(req.template, issue, req.repo),
+        // {{title}} is the trimmed issue title, as in the core.
+        draftPrompt: expandIssueTemplate(
+          req.template,
+          { ...issue, title: issue.title.trim() },
+          req.repo,
+        ),
         tagIds: [],
         directories: [],
         repositoryIds: [repository.id],

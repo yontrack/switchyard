@@ -275,6 +275,25 @@ textarea {
 }
 
 /* ---------- card ---------- */
+/* A card on the board: the draggable slot, and an imported card's issue button laid over the
+   card's last line (CardFace keeps that line's room, hidden). Not nested, for VoiceOver. */
+.card-cell {
+  position: relative;
+}
+.card-cell__issue {
+  position: absolute;
+  left: 14px; /* the card's padding and border */
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  pointer-events: none;
+}
+.card-cell__issue > .chip {
+  pointer-events: auto;
+}
+.card__issue--slot {
+  visibility: hidden;
+}
 .card-slot {
   touch-action: manipulation;
   cursor: pointer;
@@ -928,6 +947,7 @@ div.toast__main {
 .dialog__body {
   overflow-wrap: anywhere;
 }
+.card-cell,
 .card-slot,
 .card,
 .column__header,

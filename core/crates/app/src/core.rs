@@ -270,6 +270,7 @@ impl AppCore {
             notifier,
             dialogs,
             github,
+            github_repos: Mutex::new(HashMap::new()),
             claude: deps.claude,
             generic: deps.generic,
             worktrees,

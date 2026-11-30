@@ -153,22 +153,14 @@ describe('IssueChip (issue #14)', () => {
     url: 'https://github.com/demo/shop-web/issues/14',
   };
 
-  it('is a button named after the issue that opens it without reaching the card', () => {
+  it('is a button named after the issue that opens it', () => {
     const onOpen = vi.fn();
-    const onCard = vi.fn();
-    render(
-      <div onClick={onCard} onKeyDown={onCard} onPointerDown={onCard}>
-        <IssueChip issue={issue} onOpen={onOpen} />
-      </div>,
-    );
+    render(<IssueChip issue={issue} onOpen={onOpen} />);
     const chip = screen.getByRole('button', { name: 'Issue demo/shop-web#14, open on GitHub' });
     expect(chip).toHaveTextContent('demo/shop-web#14');
     expect(chip).toHaveAttribute('title', issue.url);
-    fireEvent.pointerDown(chip);
-    fireEvent.keyDown(chip, { key: 'Enter' });
     fireEvent.click(chip);
     expect(onOpen).toHaveBeenCalledTimes(1);
-    expect(onCard).not.toHaveBeenCalled();
   });
 
   it('is plain text without a handler (inside another button, or while dragged)', () => {
@@ -177,17 +169,25 @@ describe('IssueChip (issue #14)', () => {
     expect(screen.getByText('demo/shop-web#14')).toBeInTheDocument();
   });
 
-  it('shows on the face of an imported card only', () => {
-    const onOpenIssue = vi.fn();
-    const { rerender } = render(
-      <CardFace card={makeCard({ issue })} tags={[]} now={0} onOpenIssue={onOpenIssue} />,
+  it('shows on the face of an imported card only, as text, last', () => {
+    const { container, rerender } = render(
+      <CardFace card={makeCard({ issue })} tags={[]} now={0} />,
     );
-    fireEvent.click(screen.getByRole('button', { name: /demo\/shop-web#14/ }));
-    expect(onOpenIssue).toHaveBeenCalledTimes(1);
-    rerender(
-      <CardFace card={makeCard({ issue: null })} tags={[]} now={0} onOpenIssue={onOpenIssue} />,
-    );
+    expect(screen.queryByRole('button')).toBeNull();
+    const line = screen.getByText('demo/shop-web#14').closest('p');
+    expect(line).toHaveClass('card__issue');
+    expect(line).not.toHaveAttribute('aria-hidden');
+    expect(container.querySelector('article')?.lastElementChild).toBe(line);
+    rerender(<CardFace card={makeCard({ issue: null })} tags={[]} now={0} />);
     expect(screen.queryByText(/#14/)).toBeNull();
+  });
+
+  it('keeps only the room of the chip when the board lays its button over the card', () => {
+    render(<CardFace card={makeCard({ issue })} tags={[]} now={0} issueSlot />);
+    const line = screen.getByText('demo/shop-web#14').closest('p');
+    expect(line).toHaveClass('card__issue', 'card__issue--slot');
+    expect(line).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });
 

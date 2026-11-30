@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+import { makeError } from './core/api';
 import { MockCore } from './core/mock';
 import type { MockGitHubIssue } from './core/mock/github';
 
@@ -272,6 +273,55 @@ describe('Import issues dialog', () => {
     expect(await within(dialog).findByRole('list', { name: 'Issues' })).toBeInTheDocument();
   });
 
+  it('reports an issue list that fails with notGitHub after the repositories resolved, with a retry', async () => {
+    const core = await renderBoard();
+    const real = core.githubIssuesList.bind(core);
+    const spy = vi.spyOn(core, 'githubIssuesList').mockRejectedValue(
+      makeError('githubUnavailable', 'not on GitHub', {
+        kind: 'github',
+        problem: 'notGitHub',
+        stderrFirstLine: 'no git remotes found',
+      }),
+    );
+    fireEvent.click(importButton());
+    const dialog = await screen.findByRole('dialog', { name: 'Import issues' });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'This repository is not on GitHub.',
+    );
+    expect(within(dialog).queryByText('Loading issues…')).toBeNull();
+    // Fixed meanwhile, then tried again.
+    spy.mockImplementation(real);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    expect(await within(dialog).findByRole('list', { name: 'Issues' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+  });
+
+  it('reports an issue list that gh fails to give, with a retry', async () => {
+    const core = await renderBoard();
+    core.setGitHubFailure('HTTP 502: Bad Gateway');
+    fireEvent.click(importButton());
+    const dialog = await screen.findByRole('dialog', { name: 'Import issues' });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('HTTP 502: Bad Gateway');
+    expect(within(dialog).queryByText('Loading issues…')).toBeNull();
+    core.setGitHubFailure(null);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    expect(await within(dialog).findByRole('list', { name: 'Issues' })).toBeInTheDocument();
+  });
+
+  it('offers a retry when the dialog cannot load at all', async () => {
+    const core = await renderBoard();
+    const real = core.issuesImportOptions.bind(core);
+    const spy = vi
+      .spyOn(core, 'issuesImportOptions')
+      .mockRejectedValue(makeError('storage', 'disk full'));
+    fireEvent.click(importButton());
+    const dialog = await screen.findByRole('dialog', { name: 'Import issues' });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('could not be saved');
+    spy.mockImplementation(real);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    expect(await within(dialog).findByRole('list', { name: 'Issues' })).toBeInTheDocument();
+  });
+
   it('tells the user to install the GitHub CLI when gh is missing', async () => {
     const core = await renderBoard();
     core.setGitHubUnavailable('ghNotFound');
@@ -428,6 +478,33 @@ describe('the issue on an imported card', () => {
       expect(core.openedUrls).toEqual(['https://github.com/demo/shop-web/issues/3']),
     );
     expect(screen.queryByRole('complementary', { name: 'Card #3 Dark mode' })).toBeNull();
+  });
+
+  it('keeps the chip out of the draggable card, which still opens on click', async () => {
+    await renderImported();
+    const chip = await screen.findByRole('button', {
+      name: 'Issue demo/shop-web#3, open on GitHub',
+    });
+    // No interactive ancestor: VoiceOver reaches the chip on its own.
+    expect(
+      chip.parentElement?.closest(
+        'button, [role="button"], a[href], [tabindex]:not([tabindex="-1"])',
+      ),
+    ).toBeNull();
+    const card = screen.getByRole('button', { name: /^#3 Dark mode, / });
+    expect(card).toHaveAttribute('data-card-id');
+    expect(card.contains(chip)).toBe(false);
+    // The card's own copy of the chip only keeps its room, hidden from assistive technology.
+    expect(within(card).queryByRole('button')).toBeNull();
+    expect(card.querySelector('.card__issue')).toHaveAttribute('aria-hidden', 'true');
+    // Both live in one plain wrapper, so the chip sits within the card's area.
+    expect(card.parentElement).toBe(chip.closest('.card-cell'));
+    expect(card.parentElement).not.toHaveAttribute('role');
+    expect(card.parentElement).not.toHaveAttribute('tabindex');
+    fireEvent.click(card);
+    expect(
+      await screen.findByRole('complementary', { name: 'Card #3 Dark mode' }),
+    ).toBeInTheDocument();
   });
 
   it('shows the chip and the line added at start in the drawer', async () => {

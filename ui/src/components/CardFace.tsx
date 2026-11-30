@@ -38,11 +38,14 @@ interface CardFaceProps {
   dragging?: boolean;
   /** Board name, for cards shown outside their board (views). */
   boardName?: string;
-  /** Opens the card's GitHub issue; without it the issue chip is plain text. */
-  onOpenIssue?: () => void;
+  /**
+   * The board lays the issue's button over this card, outside the draggable slot, so that it is
+   * not nested in another control: the face then keeps only the chip's room, hidden.
+   */
+  issueSlot?: boolean;
 }
 
-/** The face of a card: title, state badge, agent, model, tags and elapsed time. */
+/** The face of a card: title, state badge, agent, model, tags, elapsed time and issue. */
 export function CardFace({
   card,
   tags,
@@ -50,7 +53,7 @@ export function CardFace({
   selected,
   dragging,
   boardName,
-  onOpenIssue,
+  issueSlot,
 }: CardFaceProps) {
   const cardTags = card.tagIds
     .map((id) => tags.find((t) => t.id === id))
@@ -76,11 +79,6 @@ export function CardFace({
       <div className="card__status">
         <StateBadge state={card.status.state} />
       </div>
-      {card.issue !== null && (
-        <p className="card__issue">
-          <IssueChip issue={card.issue} onOpen={onOpenIssue} />
-        </p>
-      )}
       {card.branchName !== null && (
         <p className="card__branch" title={`Branch ${card.branchName}`}>
           <span className="chip chip--branch">
@@ -100,6 +98,15 @@ export function CardFace({
             <TagChip key={t.id} tag={t} />
           ))}
         </div>
+      )}
+      {/* Last, so that the board can lay the chip's button over this line at a known place. */}
+      {card.issue !== null && (
+        <p
+          className={issueSlot ? 'card__issue card__issue--slot' : 'card__issue'}
+          aria-hidden={issueSlot ? true : undefined}
+        >
+          <IssueChip issue={card.issue} />
+        </p>
       )}
     </article>
   );
