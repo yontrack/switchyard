@@ -41,7 +41,13 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      started: ${{ steps.job_start.outputs.started }}
+      ended: ${{ steps.job_end.outputs.ended }}
     steps:
+      - name: Record the job start
+        id: job_start
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -52,7 +58,32 @@ jobs:
         with:
           tool: cargo-deny@0.22.2
       - name: cargo deny check
-        run: cargo deny --locked check
+        # The JSON diagnostics (on stderr) become the findings of the CARGO_DENY stamp, and are
+        # printed too, so the log still shows them.
+        run: |
+          set +e
+          cargo deny --format json --locked check 2> "$RUNNER_TEMP/cargo-deny.jsonl"
+          status=$?
+          cat "$RUNNER_TEMP/cargo-deny.jsonl"
+          exit "$status"
+      - name: Findings for Yontrack
+        if: always()
+        run: |
+          mkdir -p findings
+          if [ -s "$RUNNER_TEMP/cargo-deny.jsonl" ]; then
+            node scripts/findings.mjs cargo-deny "$RUNNER_TEMP/cargo-deny.jsonl" > findings/cargo-deny.json
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: findings-cargo-deny
+          path: findings/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Record the job end
+        id: job_end
+        if: always()
+        run: echo "ended=$(date +%s)" >> "$GITHUB_OUTPUT"
 
   # npm: audit both trees, dev dependencies included. Fails on high or critical.
   npm-audit:
@@ -61,7 +92,14 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      started: ${{ steps.job_start.outputs.started }}
+      ended: ${{ steps.job_end.outputs.ended }}
+      chml: ${{ steps.counts.outputs.chml }}
     steps:
+      - name: Record the job start
+        id: job_start
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -73,6 +111,19 @@ jobs:
       - name: Audit the ui tree
         run: npm audit --audit-level=high
         working-directory: ui
+      # The counts of both trees, for the NPM_AUDIT stamp. `npm audit` exits non-zero when it
+      # finds anything, which is not a failure here: the steps above are the gate.
+      - name: Counts for Yontrack
+        id: counts
+        if: always()
+        run: |
+          npm audit --json > "$RUNNER_TEMP/audit-root.json" || true
+          (cd ui && npm audit --json > "$RUNNER_TEMP/audit-ui.json") || true
+          echo "chml=$(node scripts/findings.mjs npm-audit "$RUNNER_TEMP/audit-root.json" "$RUNNER_TEMP/audit-ui.json")" >> "$GITHUB_OUTPUT"
+      - name: Record the job end
+        id: job_end
+        if: always()
+        run: echo "ended=$(date +%s)" >> "$GITHUB_OUTPUT"
 
   # npm licences. Two tiers for ui/:
   #   shipped (production) dependencies: permissive licences only;
@@ -89,7 +140,13 @@ jobs:
     env:
       PERMISSIVE: "MIT;MIT-0;ISC;0BSD;Apache-2.0;BSD-2-Clause;BSD-3-Clause;BlueOak-1.0.0;Apache-2.0 OR MIT"
       LICENSE_CHECKER: license-checker-rseidelsohn@5.0.1
+    outputs:
+      started: ${{ steps.job_start.outputs.started }}
+      ended: ${{ steps.job_end.outputs.ended }}
     steps:
+      - name: Record the job start
+        id: job_start
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -112,6 +169,10 @@ jobs:
       - name: ui build tooling
         run: npx --yes "$LICENSE_CHECKER" --excludePrivatePackages --onlyAllow "$PERMISSIVE;MPL-2.0;CC-BY-4.0" --summary
         working-directory: ui
+      - name: Record the job end
+        id: job_end
+        if: always()
+        run: echo "ended=$(date +%s)" >> "$GITHUB_OUTPUT"
 
   # Secrets: gitleaks over the whole git history with its default rules.
   # The binary is downloaded from the release and verified against a checksum
@@ -125,7 +186,13 @@ jobs:
     env:
       GITLEAKS_VERSION: "8.30.1"
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb # linux_x64 tarball
+    outputs:
+      started: ${{ steps.job_start.outputs.started }}
+      ended: ${{ steps.job_end.outputs.ended }}
     steps:
+      - name: Record the job start
+        id: job_start
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -138,7 +205,32 @@ jobs:
           mkdir "$RUNNER_TEMP/gitleaks"
           tar -xzf "$RUNNER_TEMP/gitleaks.tgz" -C "$RUNNER_TEMP/gitleaks" gitleaks
       - name: Scan the history
-        run: '"$RUNNER_TEMP/gitleaks/gitleaks" git --redact --no-banner --exit-code 1 .'
+        # The JSON report (secrets redacted) becomes the findings of the GITLEAKS stamp.
+        run: |
+          "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --no-banner --exit-code 1 \
+            --report-format json --report-path "$RUNNER_TEMP/gitleaks.json" .
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: always()
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Findings for Yontrack
+        if: always()
+        run: |
+          mkdir -p findings
+          if [ -s "$RUNNER_TEMP/gitleaks.json" ]; then
+            node scripts/findings.mjs gitleaks "$RUNNER_TEMP/gitleaks.json" > findings/gitleaks.json
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: findings-gitleaks
+          path: findings/
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Record the job end
+        id: job_end
+        if: always()
+        run: echo "ended=$(date +%s)" >> "$GITHUB_OUTPUT"
 
   # CodeQL static analysis. Languages and why (checked 2026-11-29 against
   # https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/):
@@ -249,7 +341,34 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       REF: ${{ github.ref }}
+    outputs:
+      started: ${{ steps.job_start.outputs.started }}
+      ended: ${{ steps.job_end.outputs.ended }}
     steps:
+      - name: Record the job start
+        id: job_start
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Every open alert of the branch, all languages: the findings of the CODEQL stamp. The Rust
+      # analysis is skipped when the Rust tree has not changed, and its alerts still count here.
+      - name: Findings for Yontrack
+        run: |
+          set -euo pipefail
+          gh api --method GET "repos/${REPO}/code-scanning/alerts" \
+            -f ref="${REF}" -f state=open -f per_page=100 --paginate > "$RUNNER_TEMP/pages.json"
+          # One JSON array per page, one after the other.
+          jq -s 'add // []' "$RUNNER_TEMP/pages.json" > "$RUNNER_TEMP/alerts.json"
+          mkdir -p findings
+          node scripts/findings.mjs codeql-alerts "$RUNNER_TEMP/alerts.json" > findings/codeql.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: findings-codeql
+          path: findings/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Fail on open high or critical alerts
         run: |
           gh api --method GET "repos/${REPO}/code-scanning/alerts" \
@@ -262,3 +381,107 @@ jobs:
             exit 1
           fi
           echo "No open high or critical code scanning alerts on ${REF}."
+      - name: Record the job end
+        id: job_end
+        if: always()
+        run: echo "ended=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+  # The five stamps of SILVER, on the build ci.yml registered for this commit. This workflow
+  # starts alongside ci.yml, so the build may not exist yet: the link waits up to 10 minutes. The
+  # weekly run finds the build of main's head the same way. A scan that did not succeed is
+  # recorded FAILED, whatever its report says. Reporting never fails this workflow.
+  yontrack:
+    name: report to Yontrack
+    needs: [cargo-deny, npm-audit, npm-licenses, gitleaks, codeql-gate]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      YONTRACK_RUN_INFO: >-
+        --source-type github-workflow
+        --source-uri ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        --trigger-type ${{ github.event_name }}
+        --trigger-data ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Link to the Yontrack build
+        id: link
+        continue-on-error: true
+        uses: ./.github/actions/yontrack
+        with:
+          url: ${{ vars.YONTRACK_URL }}
+          token: ${{ secrets.YONTRACK_TOKEN }}
+          wait-seconds: "600"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.link.outcome == 'success'
+        continue-on-error: true
+        with:
+          pattern: findings-*
+          path: findings
+          merge-multiple: true
+      - name: Record the stamps
+        if: steps.link.outcome == 'success'
+        continue-on-error: true
+        env:
+          DENY: ${{ needs.cargo-deny.result }}
+          DENY_TIME: ${{ needs.cargo-deny.outputs.started && needs.cargo-deny.outputs.ended && format('{0} {1}', needs.cargo-deny.outputs.started, needs.cargo-deny.outputs.ended) || '' }}
+          AUDIT: ${{ needs.npm-audit.result }}
+          AUDIT_TIME: ${{ needs.npm-audit.outputs.started && needs.npm-audit.outputs.ended && format('{0} {1}', needs.npm-audit.outputs.started, needs.npm-audit.outputs.ended) || '' }}
+          AUDIT_CHML: ${{ needs.npm-audit.outputs.chml }}
+          LICENCES: ${{ needs.npm-licenses.result }}
+          LICENCES_TIME: ${{ needs.npm-licenses.outputs.started && needs.npm-licenses.outputs.ended && format('{0} {1}', needs.npm-licenses.outputs.started, needs.npm-licenses.outputs.ended) || '' }}
+          LEAKS: ${{ needs.gitleaks.result }}
+          LEAKS_TIME: ${{ needs.gitleaks.outputs.started && needs.gitleaks.outputs.ended && format('{0} {1}', needs.gitleaks.outputs.started, needs.gitleaks.outputs.ended) || '' }}
+          CODEQL: ${{ needs.codeql-gate.result }}
+          CODEQL_TIME: ${{ needs.codeql-gate.outputs.started && needs.codeql-gate.outputs.ended && format('{0} {1}', needs.codeql-gate.outputs.started, needs.codeql-gate.outputs.ended) || '' }}
+        run: |
+          failures=0
+          # run_time "STARTED ENDED": the --run-time flag, or nothing when a time is missing.
+          run_time() {
+            # shellcheck disable=SC2086 # deliberate: "STARTED ENDED" splits in two
+            set -- $1
+            if [ -n "${1:-}" ] && [ -n "${2:-}" ]; then echo "--run-time $(( $2 - $1 ))"; fi
+          }
+          # plain STAMP RESULT TIMES
+          plain() {
+            local status=PASSED
+            [ "$2" = success ] || status=FAILED
+            # shellcheck disable=SC2046,SC2086 # deliberate word splitting
+            yontrack validate --validation "$1" --status "$status" --description "job: $2" \
+              $(run_time "$3") $YONTRACK_RUN_INFO || failures=$((failures + 1))
+          }
+          # findings STAMP RESULT TIMES KIND FILE
+          # The report goes with the stamp whenever there is one, so a failed scan shows what it
+          # found. A scan that failed with nothing in its report crashed: plain FAILED, so that it
+          # never passes SILVER on an empty report.
+          findings() {
+            local count=0
+            [ -s "$5" ] && count="$(jq '.findings | length' "$5" 2>/dev/null || echo 0)"
+            if [ ! -s "$5" ] || { [ "$2" != success ] && [ "$count" -eq 0 ]; }; then
+              plain "$1" "$2" "$3"
+              return
+            fi
+            # shellcheck disable=SC2046,SC2086 # deliberate word splitting
+            yontrack validate --validation "$1" \
+              findings --format findings --kind "$4" --report "$5" \
+              $(run_time "$3") $YONTRACK_RUN_INFO || failures=$((failures + 1))
+          }
+          findings CARGO_DENY "$DENY" "$DENY_TIME" DEPENDENCIES findings/cargo-deny.json
+          findings GITLEAKS "$LEAKS" "$LEAKS_TIME" SECRETS findings/gitleaks.json
+          findings CODEQL "$CODEQL" "$CODEQL_TIME" CODE findings/codeql.json
+          plain NPM_LICENCES "$LICENCES" "$LICENCES_TIME"
+          if [ "$AUDIT" = success ] && [ -n "$AUDIT_CHML" ]; then
+            # shellcheck disable=SC2046,SC2086 # deliberate word splitting
+            yontrack validate --validation NPM_AUDIT chml $AUDIT_CHML \
+              $(run_time "$AUDIT_TIME") $YONTRACK_RUN_INFO || failures=$((failures + 1))
+          else
+            plain NPM_AUDIT "$AUDIT" "$AUDIT_TIME"
+          fi
+          if [ "$failures" -gt 0 ]; then
+            echo "::warning title=Yontrack::$failures stamp(s) could not be recorded."
+            exit 1
+          fi

@@ -1,0 +1,103 @@
+# Installs the pinned Yontrack CLI, checks its checksum, configures it, and optionally links the
+# job to the Yontrack build of this commit, which ci.yml's `yontrack` job registered.
+#
+# Used instead of nemerosa/ontrack-github-actions-cli-library/ontrack-cli-workflow-build, which
+# installs the CLI through a nested action referenced by a movable tag and checks no checksum.
+# The search is the same: by commit, across the project. See docs/decisions.md.
+#
+# After it, `yontrack` is on the PATH, YONTRACK_CONFIG points at its configuration (so any working
+# directory works), and when linked, YONTRACK_PROJECT_NAME, YONTRACK_BRANCH_NAME,
+# YONTRACK_BUILD_NAME and YONTRACK_BUILD_ID are set for the rest of the job, so `yontrack validate`
+# needs no --project, --branch or --build.
+name: yontrack
+description: Install and configure the Yontrack CLI, and link the job to the build of this commit
+inputs:
+  url:
+    description: Yontrack URL (vars.YONTRACK_URL)
+    required: true
+  token:
+    description: Yontrack token (secrets.YONTRACK_TOKEN)
+    required: true
+  project:
+    description: Yontrack project of this repository
+    default: switchyard
+  link:
+    description: '"true" to find the build of this commit and export its coordinates'
+    default: "true"
+  build:
+    description: >-
+      Name of the build to link to, when known: ci.yml passes the one its `yontrack` job
+      registered, so that a second run on the same commit never stamps the first run's build.
+      Empty: the build of this commit, the most recent one Yontrack returns.
+    default: ""
+  wait-seconds:
+    description: >-
+      How long to wait for the build to appear. 0 fails at once. security.yml waits, because it
+      starts alongside ci.yml, which registers the build.
+    default: "0"
+runs:
+  using: composite
+  steps:
+    - name: Install the Yontrack CLI
+      shell: bash
+      env:
+        # Pinned: an unpinned CLI lets a Yontrack release turn a green pipeline red. The
+        # checksums come from the release's checksums.txt.
+        CLI_VERSION: "6.1.0"
+        SHA_LINUX_AMD64: cea1863b8b43dbe703bf415a370b916da7cc857c25b7de7f7ca47862f55798c5
+        SHA_DARWIN_ARM64: a26a67e5fe3bd61a1f68ced1244e9b8bb9e1d6e90a7ee388e8dc3f72b2cd05ca
+      run: |
+        set -euo pipefail
+        case "$(uname -s)-$(uname -m)" in
+          Linux-x86_64) platform=linux-amd64; sum="$SHA_LINUX_AMD64" ;;
+          Darwin-arm64) platform=darwin-arm64; sum="$SHA_DARWIN_ARM64" ;;
+          *) echo "::error::No pinned Yontrack CLI for $(uname -s)-$(uname -m)"; exit 1 ;;
+        esac
+        dir="$RUNNER_TEMP/yontrack-cli"
+        mkdir -p "$dir"
+        curl -sSfL --retry 3 -o "$dir/yontrack" \
+          "https://github.com/yontrack/yontrack-cli/releases/download/${CLI_VERSION}/yontrack-${platform}"
+        echo "${sum}  $dir/yontrack" | shasum -a 256 -c -
+        chmod +x "$dir/yontrack"
+        echo "$dir" >> "$GITHUB_PATH"
+        echo "YONTRACK_CONFIG=$dir/config.yaml" >> "$GITHUB_ENV"
+        "$dir/yontrack" version --cli
+    - name: Configure the Yontrack CLI
+      shell: bash
+      env:
+        YONTRACK_URL: ${{ inputs.url }}
+        YONTRACK_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        if [ -z "$YONTRACK_URL" ] || [ -z "$YONTRACK_TOKEN" ]; then
+          echo "::error::YONTRACK_URL or YONTRACK_TOKEN is not set for this repository."
+          exit 1
+        fi
+        yontrack config create default "$YONTRACK_URL" --token "$YONTRACK_TOKEN" --override
+    - name: Link to the Yontrack build of this commit
+      if: inputs.link == 'true'
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project }}
+        BUILD: ${{ inputs.build }}
+        WAIT: ${{ inputs.wait-seconds }}
+      run: |
+        set -euo pipefail
+        by=(--commit "$GITHUB_SHA")
+        [ -n "$BUILD" ] && by=(--name "$BUILD" --name-exact)
+        deadline=$(( $(date +%s) + WAIT ))
+        while :; do
+          found="$(yontrack build search --project "$PROJECT" "${by[@]}" \
+            --count 1 --output env --accept-not-found)"
+          [ -n "$found" ] && break
+          if [ "$(date +%s)" -ge "$deadline" ]; then
+            echo "::error::No Yontrack build ${BUILD:-for $GITHUB_SHA} in $PROJECT."
+            exit 1
+          fi
+          echo "No build for $GITHUB_SHA yet; waiting."
+          sleep 20
+        done
+        # Lines of the form `export YONTRACK_BUILD_NAME=...`.
+        printf '%s\n' "$found" | sed -n 's/^export \(YONTRACK_[A-Z_]*\)=\(.*\)$/\1=\2/p' \
+          | tr -d "'\"" >> "$GITHUB_ENV"
+        printf '%s\n' "$found" | sed 's/^export //'

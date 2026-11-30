@@ -1,6 +1,16 @@
 # Continuous integration: validates every push to main.
 # Security scans live in security.yml and run alongside this workflow.
 # Target: under ten minutes wall time (jobs run in parallel, caches warm).
+#
+# Every run is one build in Yontrack (project `switchyard`), registered by the `yontrack` job and
+# stamped by every other job: FRONTEND, RUST, BUILD and E2E, which together grant BRONZE. See
+# .yontrack/ci.yaml. Reporting to Yontrack never turns main red: its steps continue on error and
+# show as warnings.
+#
+# The `build` job builds the app that a release ships. The version is computed here (scripts/
+# version.mjs), never committed: CFBundleShortVersionString is the base version (0.2.0) and
+# CFBundleVersion the run number (412), whose candidate is 0.2.0-rc.412. The packed app is kept 90 days, the time a build
+# has to be granted GOLD and released.
 name: ci
 
 on:
@@ -23,21 +33,96 @@ env:
   RUST_BACKTRACE: short
   # Node 24 everywhere (also the version the front end is developed on).
   NODE_VERSION: "24"
+  # Where and why each validation ran, sent with every stamp: the Yontrack CLI sends no run info
+  # unless asked. The run time is added at each call site. No value holds whitespace, so the
+  # variable is expanded unquoted on purpose.
+  YONTRACK_RUN_INFO: >-
+    --source-type github-workflow
+    --source-uri ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    --trigger-type ${{ github.event_name }}
+    --trigger-data ${{ github.sha }}
 
 defaults:
   run:
     shell: bash
 
 jobs:
-  # Front end: lint, format, types and unit tests, plus the version check.
-  # Warm run: about 1 to 2 minutes.
+  # The version of this build, and its registration in Yontrack. Everything else waits for it,
+  # about 20 seconds. The workflow's concurrency group keeps one run per branch, so builds are
+  # registered in push order, which is the order Yontrack keeps them in.
+  yontrack:
+    name: version and Yontrack build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      base: ${{ steps.version.outputs.base }}
+      full: ${{ steps.version.outputs.full }}
+      bundle: ${{ steps.version.outputs.bundle }}
+      build: ${{ steps.config.outputs.buildName }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The tags: the next patch is one above the highest released one.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Compute the version
+        id: version
+        run: |
+          set -euo pipefail
+          node scripts/version.mjs
+          echo "### Version $(sed -n 's/^full=//p' "$GITHUB_OUTPUT" | tail -n1)" >> "$GITHUB_STEP_SUMMARY"
+      # Reads .yontrack/ci.yaml; creates the project, the branch, the build of this commit and its
+      # stamps and promotions. VERSION becomes the build's release label.
+      - name: Register the build
+        id: config
+        continue-on-error: true
+        uses: nemerosa/ontrack-github-actions-cli-config@3024a81f7c0204b3f5eeb290eeb53ae43b499ce5 # v2.0.1
+        env:
+          YONTRACK_URL: ${{ vars.YONTRACK_URL }}
+          YONTRACK_TOKEN: ${{ secrets.YONTRACK_TOKEN }}
+          VERSION: ${{ steps.version.outputs.full }}
+        with:
+          version: "6.1.0"
+      # The display name of the build is its `release` property: the candidate version. A GOLD
+      # grant passes it to release.yml, which finds the build by it and rewrites it to the base
+      # version once published. The `rc-version` meta-info item keeps the candidate for good.
+      - name: Record the version on the build
+        id: record
+        if: steps.config.outcome == 'success'
+        continue-on-error: true
+        env:
+          FULL: ${{ steps.version.outputs.full }}
+          BUILD_ID: ${{ steps.config.outputs.buildId }}
+        run: |
+          set -euo pipefail
+          yontrack build set-property release "$FULL"
+          # shellcheck disable=SC2016 # GraphQL variables, not shell ones
+          yontrack graphql --fail-on-user-errors \
+            --query 'mutation($input: SetBuildMetaInfoPropertyByIdInput!) { setBuildMetaInfoPropertyById(input: $input) { errors { message } } }' \
+            --vars-json "$(jq -cn --argjson id "$BUILD_ID" --arg value "$FULL" \
+              '{input: {id: $id, append: true, items: [{name: "rc-version", value: $value}]}}')"
+      - name: Report a Yontrack failure
+        if: steps.config.outcome == 'failure' || steps.record.outcome == 'failure'
+        run: echo "::warning title=Yontrack::The build could not be registered in Yontrack. CI goes on; this run will not be stamped."
+
+  # Front end: lint, format, types and unit tests, plus the version check and the tests of the
+  # scripts. Warm run: about 1 to 2 minutes. Stamp: FRONTEND (vitest's JUnit report).
   frontend:
     name: front end and version
+    needs: yontrack
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
     steps:
+      - name: Record the job start
+        id: job_start
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -48,10 +133,20 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             ui/package-lock.json
+      - name: Link to the Yontrack build
+        id: link
+        continue-on-error: true
+        uses: ./.github/actions/yontrack
+        with:
+          url: ${{ vars.YONTRACK_URL }}
+          token: ${{ secrets.YONTRACK_TOKEN }}
+          build: ${{ needs.yontrack.outputs.build }}
       - name: Install ui dependencies
         run: npm ci --prefix ui
       - name: Version is consistent
         run: node scripts/sync-version.mjs --check
+      - name: Script tests
+        run: node --test scripts/*.test.mjs
       - name: Lint
         run: npm run lint
         working-directory: ui
@@ -61,18 +156,38 @@ jobs:
       - name: Type check
         run: npm run typecheck
         working-directory: ui
+      # Last, so that a failure above leaves no report and the stamp records FAILED.
       - name: Unit tests
-        run: npm test
+        run: npm test -- --reporter=default --reporter=junit --outputFile.junit=reports/junit.xml
         working-directory: ui
+      - name: Validate FRONTEND
+        if: ${{ !cancelled() && steps.link.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          STARTED: ${{ steps.job_start.outputs.started }}
+        run: |
+          run_time_flag=""
+          if [ -n "${STARTED:-}" ]; then
+            run_time_flag="--run-time $(( $(date +%s) - STARTED ))"
+          fi
+          # shellcheck disable=SC2086 # deliberate: see YONTRACK_RUN_INFO
+          yontrack validate --validation FRONTEND \
+            junit --pattern "ui/reports/*.xml" --fail-when-no-results \
+            $run_time_flag $YONTRACK_RUN_INFO
 
-  # Rust: format, clippy and unit tests on macOS, the only target for now.
+  # Rust: format, clippy and unit tests on macOS, the only target for now. Stamp: RUST
+  # (nextest's JUnit report). Locally, `cargo test` runs the same tests.
   rust:
     name: rust format, lint and tests
+    needs: yontrack
     runs-on: macos-15
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
+      - name: Record the job start
+        id: job_start
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -80,11 +195,23 @@ jobs:
         # Reads rust-toolchain.toml: channel and components.
         run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          # The action checks the download against the checksum in its own manifest.
+          tool: cargo-nextest@0.9.152
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: ui/package-lock.json
+      - name: Link to the Yontrack build
+        id: link
+        continue-on-error: true
+        uses: ./.github/actions/yontrack
+        with:
+          url: ${{ vars.YONTRACK_URL }}
+          token: ${{ secrets.YONTRACK_TOKEN }}
+          build: ${{ needs.yontrack.outputs.build }}
       - name: Build the front end
         # tauri::generate_context! needs ../ui/dist to exist at compile time.
         run: |
@@ -97,45 +224,56 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Doc tests
+        # Nextest does not run doctests.
+        run: cargo test --workspace --doc
+      # Last, so that a failure above leaves no report and the stamp records FAILED.
       - name: Unit tests
         # The start-up tests launch the real app. They are opt-in so they never run on a
         # developer's desktop, where killing the app leaves macOS "reopen windows" alerts.
         env:
           SWITCHYARD_GUI_TESTS: "1"
-        run: cargo test --workspace
+        run: cargo nextest run --workspace --profile ci
+      - name: Validate RUST
+        if: ${{ !cancelled() && steps.link.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          STARTED: ${{ steps.job_start.outputs.started }}
+        run: |
+          run_time_flag=""
+          if [ -n "${STARTED:-}" ]; then
+            run_time_flag="--run-time $(( $(date +%s) - STARTED ))"
+          fi
+          # shellcheck disable=SC2086 # deliberate: see YONTRACK_RUN_INFO
+          yontrack validate --validation RUST \
+            junit --pattern "target/nextest/ci/junit.xml" --fail-when-no-results \
+            $run_time_flag $YONTRACK_RUN_INFO
 
-  # The Tauri app must compile and bundle on macOS, Apple silicon only (macos-15 is arm64).
-  # Warm run: 2 to 4 minutes. Cold run: 6 to 9 minutes.
+  # The release build of Switchyard.app, Apple silicon only (macos-15 is arm64), with the computed
+  # version. It is the app a release ships: release.yml downloads it from this run, signs it and
+  # bottles it; nothing is rebuilt. Stamp: BUILD.
   build:
-    name: build (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    name: build the app (macOS arm64)
+    needs: yontrack
+    runs-on: macos-15
+    timeout-minutes: 30
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macos-arm64
-            os: macos-15
-            # Compile and bundle Switchyard.app.
-            tauri_args: "--debug --bundles app"
+    env:
+      BASE: ${{ needs.yontrack.outputs.base }}
+      BUNDLE: ${{ needs.yontrack.outputs.bundle }}
     steps:
+      - name: Record the job start
+        id: job_start
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Tauri system packages
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
-            libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: build-${{ matrix.name }}
+          key: build-release
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -143,42 +281,76 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             ui/package-lock.json
+      - name: Link to the Yontrack build
+        id: link
+        continue-on-error: true
+        uses: ./.github/actions/yontrack
+        with:
+          url: ${{ vars.YONTRACK_URL }}
+          token: ${{ secrets.YONTRACK_TOKEN }}
+          build: ${{ needs.yontrack.outputs.build }}
       - name: Install dependencies
         run: |
           npm ci
           npm ci --prefix ui
+      - name: Stamp the version
+        # In the working copy only: the committed manifests keep 0.0.0-dev.
+        run: |
+          set -euo pipefail
+          [ -n "$BASE" ] && [ -n "$BUNDLE" ] || { echo "::error::No version from the yontrack job"; exit 1; }
+          node scripts/sync-version.mjs --set "$BASE"
+          jq -n --arg v "$BUNDLE" '{bundle: {macOS: {bundleVersion: $v}}}' > "$RUNNER_TEMP/version.json"
       - name: Build the app
-        # tauri.conf.json runs the front end build first (beforeBuildCommand).
-        run: |
-          read -r -a args <<< "$TAURI_ARGS"
-          npm run tauri -- build "${args[@]}"
+        # beforeBuildCommand builds the release relay and the front end first.
+        run: npm run tauri -- build --bundles app --config "$RUNNER_TEMP/version.json"
+      - name: Check the bundle
         env:
-          TAURI_ARGS: ${{ matrix.tauri_args }}
-      - name: Check the macOS bundle
-        if: runner.os == 'macOS'
+          EXPECTED_BUNDLE_VERSION: ${{ env.BUNDLE }}
         run: |
-          test -d target/debug/bundle/macos/Switchyard.app
-          plutil -p target/debug/bundle/macos/Switchyard.app/Contents/Info.plist
-          app=target/debug/bundle/macos/Switchyard.app
-          # The relay must sit next to the main executable, executable and signed.
-          test -x "$app/Contents/MacOS/switchyard"
-          test -x "$app/Contents/MacOS/switchyard-relay"
-          codesign --verify --strict --verbose=2 "$app/Contents/MacOS/switchyard-relay"
-          codesign --verify --deep --strict --verbose=2 "$app"
-          codesign -dv "$app" 2>&1
+          set -euo pipefail
+          app=target/release/bundle/macos/Switchyard.app
+          packaging/macos/verify-app.sh "$app" "$BASE"
           # No subcommand: one line on stderr, exit 0 (adapter.md section 4).
           "$app/Contents/MacOS/switchyard-relay"
+      - name: Pack the ad hoc signed app
+        run: packaging/macos/make-tarball.sh target/release/bundle/macos/Switchyard.app "$BASE" dist-adhoc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-adhoc
+          path: |
+            dist-adhoc/switchyard-${{ env.BASE }}.tar.gz
+            dist-adhoc/switchyard-${{ env.BASE }}.tar.gz.sha256
+          if-no-files-found: error
+          # A build can be released while its app is here: 90 days, GitHub's maximum.
+          retention-days: 90
+      - name: Validate BUILD
+        if: ${{ !cancelled() && steps.link.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          STARTED: ${{ steps.job_start.outputs.started }}
+          STATUS: ${{ job.status == 'success' && 'PASSED' || 'FAILED' }}
+        run: |
+          run_time_flag=""
+          if [ -n "${STARTED:-}" ]; then
+            run_time_flag="--run-time $(( $(date +%s) - STARTED ))"
+          fi
+          # shellcheck disable=SC2086 # deliberate: see YONTRACK_RUN_INFO
+          yontrack validate --validation BUILD --status "$STATUS" $run_time_flag $YONTRACK_RUN_INFO
 
-  # End-to-end tests with the fake CLI: `npm run e2e` runs the fake CLI suites and the
-  # switchyard-e2e crate. The test that launches the real app (core/tests/binary_startup.rs) runs
-  # in the rust job, with SWITCHYARD_GUI_TESTS=1.
+  # End-to-end tests with the fake CLI: the fake CLI suites and the switchyard-e2e crate, the same
+  # tests as `npm run e2e`, through nextest for the JUnit report. The test that launches the real
+  # app (core/tests/binary_startup.rs) runs in the rust job, with SWITCHYARD_GUI_TESTS=1. Stamp: E2E.
   e2e:
     name: end-to-end tests (fake CLI)
+    needs: yontrack
     runs-on: macos-15
     timeout-minutes: 15
     permissions:
       contents: read
     steps:
+      - name: Record the job start
+        id: job_start
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -187,6 +359,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: e2e
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@0.9.152
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -194,6 +369,14 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             ui/package-lock.json
+      - name: Link to the Yontrack build
+        id: link
+        continue-on-error: true
+        uses: ./.github/actions/yontrack
+        with:
+          url: ${{ vars.YONTRACK_URL }}
+          token: ${{ secrets.YONTRACK_TOKEN }}
+          build: ${{ needs.yontrack.outputs.build }}
       - name: Install dependencies
         run: |
           npm ci
@@ -202,4 +385,22 @@ jobs:
         # The app's build script needs core/binaries/switchyard-relay-<triple> to exist.
         run: node scripts/build-relay.mjs --debug
       - name: End-to-end tests
-        run: npm run e2e
+        run: |
+          set -euo pipefail
+          cargo build -p switchyard-fake-cli -p switchyard-relay
+          cargo nextest run --profile ci -p switchyard-fake-cli -p switchyard-e2e \
+            -E 'package(switchyard-e2e) | binary(scenarios) | binary(behaviour)'
+      - name: Validate E2E
+        if: ${{ !cancelled() && steps.link.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          STARTED: ${{ steps.job_start.outputs.started }}
+        run: |
+          run_time_flag=""
+          if [ -n "${STARTED:-}" ]; then
+            run_time_flag="--run-time $(( $(date +%s) - STARTED ))"
+          fi
+          # shellcheck disable=SC2086 # deliberate: see YONTRACK_RUN_INFO
+          yontrack validate --validation E2E \
+            junit --pattern "target/nextest/ci/junit.xml" --fail-when-no-results \
+            $run_time_flag $YONTRACK_RUN_INFO

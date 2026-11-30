@@ -1,0 +1,127 @@
+# Yontrack configuration, read by the `yontrack` job of .github/workflows/ci.yml when it registers
+# the build of a commit. Modelled on yontrack/yontrack's own .yontrack/ci.yaml.
+# Reference: https://docs.yontrack.com/yontrack/ref/index.html
+#
+# One build per commit. ci.yml registers it; security.yml and release.yml only find it again by
+# its commit and add their stamps. Every validation recorded anywhere is declared here.
+#
+# The ladder:
+#   BRONZE   ci.yml is green                                    automatic
+#   SILVER   BRONZE, and every security scan is clean           automatic
+#   GOLD     the owner decides to release this build            manual, owner only
+#   RELEASE  release.yml published it                           automatic
+#
+# GOLD triggers the release (its workflow below dispatches release.yml); RELEASE records that the
+# release succeeded. See docs/decisions.md, "Releases come from a GOLD promotion".
+version: v1
+configuration:
+  defaults:
+    branch:
+      validations:
+        # ci.yml, one stamp per job, timed over the whole job.
+        FRONTEND:
+          tests: {}
+        RUST:
+          tests: {}
+        BUILD: {}
+        E2E:
+          tests: {}
+        # security.yml, reported by its last job. The thresholds mirror the scans' own gates:
+        # a high or critical finding fails, a medium one warns without blocking SILVER.
+        CARGO_DENY:
+          security-findings:
+            warningLevel: MEDIUM
+            warningValue: 1
+            failedLevel: HIGH
+            failedValue: 1
+            warningPassesAutoPromotion: true
+        NPM_AUDIT:
+          chml:
+            warningLevel: MEDIUM
+            warningValue: 1
+            failedLevel: HIGH
+            failedValue: 1
+            warningPassesAutoPromotion: true
+        NPM_LICENCES: {}
+        GITLEAKS:
+          security-findings:
+            warningLevel: MEDIUM
+            warningValue: 1
+            failedLevel: HIGH
+            failedValue: 1
+            warningPassesAutoPromotion: true
+        CODEQL:
+          security-findings:
+            warningLevel: MEDIUM
+            warningValue: 1
+            failedLevel: HIGH
+            failedValue: 1
+            warningPassesAutoPromotion: true
+        # release.yml, reported by its last job.
+        GHCR.BOTTLE: {}
+        HOMEBREW.TAP: {}
+        BREW.INSTALL: {}
+        GITHUB.RELEASE: {}
+      promotions:
+        BRONZE:
+          validations:
+            - FRONTEND
+            - RUST
+            - BUILD
+            - E2E
+        SILVER:
+          promotions:
+            - BRONZE
+          validations:
+            - CARGO_DENY
+            - NPM_AUDIT
+            - NPM_LICENCES
+            - GITLEAKS
+            - CODEQL
+        # `dependsOn`, not `promotions`: `promotions: [SILVER]` would make GOLD automatic, and
+        # publish every SILVER build. `dependsOn` grants nothing by itself; it only refuses a
+        # manual grant on a build that is not SILVER. Only the owner grants GOLD; agents are not
+        # admitted to it.
+        GOLD:
+          dependsOn:
+            - SILVER
+        # A receipt, not a trigger: granted once GOLD is there and release.yml has reported all
+        # four stamps PASSED.
+        RELEASE:
+          promotions:
+            - GOLD
+          validations:
+            - GHCR.BOTTLE
+            - HOMEBREW.TAP
+            - BREW.INSTALL
+            - GITHUB.RELEASE
+      workflows:
+        # Granting GOLD publishes. The display name of the build, its `release` property, is the
+        # candidate version (0.2.0-rc.412); release.yml finds the build again by it and publishes
+        # it as 0.2.0. It needs a GitHub configuration named `github.com` on the Yontrack server
+        # that may dispatch workflows on yontrack/switchyard.
+        GOLD:
+          - name: On GOLD
+            nodes:
+              - id: release
+                # Above the channel's own timeout, so that the channel reports which run it gave
+                # up on rather than the node a bare "Timeout".
+                timeout: 3000
+                executorId: notification
+                data:
+                  channel: github-workflow
+                  channelConfig:
+                    config: github.com
+                    owner: yontrack
+                    repository: switchyard
+                    workflowId: release.yml
+                    reference: main
+                    # SYNC, so that a failed release shows on the promotion.
+                    callMode: SYNC
+                    # The release builds a bottle and installs it on two runners: about 30 minutes.
+                    timeoutSeconds: 2700
+                    inputs:
+                      - name: version
+                        value: "${build.release}"
+                      - name: branch
+                        value: "${branch}"
