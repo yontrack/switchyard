@@ -1,6 +1,6 @@
 # Contract: UI-to-core command API
 
-Status: revision 5 (GitHub issues imported as cards, issue #14, 2026-11-30; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
+Status: revision 6 (the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
 
 ## 1. Conventions
 
@@ -391,6 +391,8 @@ interface AppSnapshot {
   tags: Tag[];
   settings: Settings;
   agents: AgentInfo[];
+  startupCard: CardId | null;  // the card the UI opens once the snapshot is applied. Always null,
+                               // except in test mode with a start-up scene that names one (§5)
 }
 ```
 
@@ -862,6 +864,8 @@ With the `test-clock` feature the hook server also counts per card; without it n
 - **Async runtime:** tokio, multi-threaded (Tauri's runtime in production; `#[tokio::test(flavor = "multi_thread")]` in tests).
 - **Relaunch** = drop the `AppCore` (after `app_quit`, or after `crash_for_test`) and call `AppCore::open` again with the same `data_dir`. In tests the new config passes a **clone of the same `TestClock`**, so time continues where it was (below).
 - **The app binary** builds `AppCoreConfig` from: `SWITCHYARD_DATA_DIR` (absolute path, optional; default the per-user app data dir), `relay_program` next to `current_exe()`, `parent_env = std::env::vars_os()`, `path_override = None`, `home_dir = platform::paths::home_dir()`, `managed_settings_dir = Some(platform::paths::managed_settings_dir())`, `ClockSource::System`. Nothing else in the core calls `platform::paths::home_dir()`. If `SWITCHYARD_TEST_MODE=1`, it uses `AgentPolicy::TestOnly { fake_cli: SWITCHYARD_FAKE_CLI }` and refuses to start (exit code 2, one line on stderr) unless both `SWITCHYARD_FAKE_CLI` (an existing file) and `SWITCHYARD_DATA_DIR` are set. Otherwise `AgentPolicy::Production`. No `SWITCHYARD_*` variable reaches a child (adapter.md §9).
+- **The start-up scene** (test mode only; issue #13, for the README screenshots). If `SWITCHYARD_TEST_MODE=1` and `SWITCHYARD_SCENE` names a JSON file `{ "start"?: CardId[], "openCard"?: CardId }` (unknown fields rejected), the app binary, once `AppCore` is open, calls `session_start { cardId, cols: 100, rows: 30 }` for each card of `start` in order, logging and skipping a failure, and returns `openCard` as `AppSnapshot.startupCard` from every `app_snapshot`. An unreadable or invalid scene refuses the start (exit code 2, one line on stderr). Outside test mode `SWITCHYARD_SCENE` is ignored and `startupCard` is always null. `AppCore::app_snapshot` itself always returns `startupCard: null`; the Tauri wrapper fills it.
+- **SIGTERM is a clean quit.** The app binary handles SIGTERM like the Dock's Quit: no question asked, every live session stopped as by a confirmed `app_quit` (`stopRequestedBy: appQuit`, within the 6 s), then exit code 0. A second SIGTERM during the stop is ignored. SIGINT and SIGHUP keep their default behaviour.
 - **Test clock** (`test-clock` Cargo feature of `switchyard-app`; the `switchyard` app package never enables it, so release builds cannot construct one):
 
 ```rust

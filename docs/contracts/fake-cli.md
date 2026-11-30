@@ -1,6 +1,6 @@
 # Contract: fake CLI, its scenario format and the end-to-end harness
 
-Status: draft for Gate 1, revision 3. Owner of the code: test-engineer (`core/crates/fake-cli`, `core/crates/e2e`, `fixtures/scenarios/`). Every automated test that needs an agent uses the fake. The real `claude` never runs in tests.
+Status: revision 4 (sidecar `promptScenarios`, issue #13, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: test-engineer (`core/crates/fake-cli`, `core/crates/e2e`, `fixtures/scenarios/`). Every automated test that needs an agent uses the fake. The real `claude` never runs in tests.
 
 ## 1. What the fake is
 
@@ -25,12 +25,13 @@ It behaves like the CLI as observed in the spike:
 - The end-to-end harness constructs `AppCore` with `AgentPolicy::TestOnly { fake_cli }` (`commands.md` §5) and sets `settings.claudePath` to the same path through `settings_update` before creating cards. The core refuses any other agent program and never looks `claude` up on a PATH.
 - The scenario is chosen by the launch, in this order:
   1. a positional prompt of the form `@scenario <name>` (the card's draft prompt in tests);
+  1b. a positional prompt equal to a key of the sidecar's `promptScenarios` map: the scenario it names (lets a card show a realistic prompt, for the README screenshots);
   2. on `--resume <id>`: the `resume` field remembered in the state file (from the scenario of the session's fresh launch); a resume prompt `@scenario <name>` overrides it;
   3. for the Generic adapter: the argv `["<absolute path of the fake>", "--generic", "--scenario", "<name>"]` (the card's `genericCommand`). Under `AgentPolicy::TestOnly` no PATH lookup happens, so the first element must be the absolute path given as `fake_cli` (`adapter.md` §7.2); a bare `switchyard-fake-cli` is refused with `agentUnavailable`.
   4. a fresh launch with no prompt runs the scenario `no-prompt`; the sidecar field `defaultScenario` overrides that name.
-- **Sidecar config:** `<fake executable path>.config.json`, `{"scenarioDir": "...", "version": "2.1.326", "fixturesDir": "...", "defaultScenario": "..."}`, every field optional, unknown fields rejected (exit 2), written by the harness. `fixturesDir` (default: the repository's `fixtures/`, resolved at compile time) is where `fixture` paths are resolved. `version` is the only source of the `--version` output, because the core's version probe runs `--version` with no prompt and no scenario. A test that needs another version (`untested-version`) **copies** the fake binary to its own temporary path (a copy, not a symlink: `current_exe()` resolves symlinks on Linux), writes a sidecar next to the copy, and points `fake_cli` and `claudePath` at the copy. Default `scenarioDir`: `fixtures/scenarios/` resolved at compile time from the crate's manifest directory.
+- **Sidecar config:** `<fake executable path>.config.json`, `{"scenarioDir": "...", "version": "2.1.326", "fixturesDir": "...", "defaultScenario": "...", "promptScenarios": {"<exact prompt>": "<scenario name>"}}`, every field optional, unknown fields rejected (exit 2), written by the harness. `fixturesDir` (default: the repository's `fixtures/`, resolved at compile time) is where `fixture` paths are resolved. `version` is the only source of the `--version` output, because the core's version probe runs `--version` with no prompt and no scenario. A test that needs another version (`untested-version`) **copies** the fake binary to its own temporary path (a copy, not a symlink: `current_exe()` resolves symlinks on Linux), writes a sidecar next to the copy, and points `fake_cli` and `claudePath` at the copy. Default `scenarioDir`: `fixtures/scenarios/` resolved at compile time from the crate's manifest directory.
 - Unknown scenario: print `fake-cli: unknown scenario <name>` on stdout and exit 1. An invalid scenario file also exits 1, with the reason on stderr.
-- A positional prompt that is not `@scenario <name>` exits 1.
+- A positional prompt that is neither `@scenario <name>` nor a key of `promptScenarios` exits 1.
 - `--resume <id>` with no `@scenario` prompt and no remembered `resume` field (no state file, or a `resume` of `null`) behaves as an unknown session: it prints the real CLI's message (O, spike report §6) `No conversation found with session ID: <id>` on stdout and exits 1, sending no hook.
 
 ## 3. Scenario file format: JSON
@@ -140,6 +141,8 @@ Step semantics:
 ## 5. Required scenarios
 
 Every row of `state-machine.md` §5.3 is covered by at least one scenario, or is listed as unit-test only below (state-machine unit tests cover each row too; these prove the end-to-end path). Files go in `fixtures/scenarios/`. A scenario named `x` with variants is one file per variant, `x-<variant>.json`.
+
+The `readme-*` scenarios (issue #13) script the README screenshots, not state-machine rows: their `rows` is empty, they are exempt from this table, and their `expect` lists still run in the end-to-end suite. `readme-running`, `readme-permission` and `readme-waiting` end in `hang` in running, needs permission and waiting for me; `readme-ended-1` and `readme-ended-2` end with a cost and exit 0.
 
 | Scenario | What it scripts | Rows |
 | --- | --- | --- |
