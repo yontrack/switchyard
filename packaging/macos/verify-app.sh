@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Assert that a Switchyard.app bundle is complete and correctly sealed. It never launches the app.
-# Usage: verify-app.sh APP EXPECTED_VERSION [EXPECTED_CDHASH]
+# Usage: [EXPECTED_BUNDLE_VERSION=0.2.0-rc.412] verify-app.sh APP EXPECTED_VERSION [EXPECTED_CDHASH]
 # Prints the CDHash of the bundle as "cdhash=<hex>" on its last line, so a later job can prove
 # that the app it installed is byte-for-byte the one that was built and signed.
 set -euo pipefail
@@ -18,6 +18,14 @@ plist="$app/Contents/Info.plist"
 short="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")"
 echo "CFBundleShortVersionString=$short"
 [ "$short" = "$expected" ] || { echo "verify-app: bundle version $short, expected $expected" >&2; exit 1; }
+# CFBundleVersion holds the full version the app was built as (0.2.0-rc.412); the About panel
+# shows it next to the base version. Checked when EXPECTED_BUNDLE_VERSION is set.
+long="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")"
+echo "CFBundleVersion=$long"
+if [ -n "${EXPECTED_BUNDLE_VERSION:-}" ] && [ "$long" != "$EXPECTED_BUNDLE_VERSION" ]; then
+  echo "verify-app: CFBundleVersion $long, expected $EXPECTED_BUNDLE_VERSION" >&2
+  exit 1
+fi
 arch="$(lipo -archs "$app/Contents/MacOS/switchyard")"
 echo "architectures=$arch"
 [ "$arch" = "arm64" ] || { echo "verify-app: expected arm64 only, got $arch" >&2; exit 1; }

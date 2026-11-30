@@ -1,0 +1,14 @@
+# cargo-nextest runs the Rust tests in CI only, because it writes JUnit XML, which Yontrack reads
+# to record the RUST and E2E validations with their test counts. Local development keeps plain
+# `cargo test`. Nextest does not run doctests: CI runs `cargo test --doc` separately.
+# Reference: https://nexte.st/docs/configuration/
+
+[profile.ci]
+# Report every failure, not just the first.
+fail-fast = false
+# Print the output of failing tests at the end, where it is easy to find in the CI log.
+failure-output = "immediate-final"
+
+[profile.ci.junit]
+# Relative to the target directory: target/nextest/ci/junit.xml
+path = "junit.xml"
