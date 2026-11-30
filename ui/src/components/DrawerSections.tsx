@@ -4,6 +4,7 @@ import { userMessage } from '../domain/errors';
 import type {
   CardDetail,
   CardDirectory,
+  CardIssue,
   CardNotice,
   CoreError,
   PermissionMode,
@@ -11,6 +12,7 @@ import type {
 import { NOTICE_TEXT } from '../domain/format';
 import { useApp, useCore } from '../state/AppProvider';
 import { ConfirmDialog } from './Dialog';
+import { issueRef } from './IssueChip';
 import { repositoryLabel } from '../domain/repositories';
 import { BoardSettingsDialog } from './BoardRepositories';
 import { RepositoryChecklist } from './CardRepositories';
@@ -558,6 +560,30 @@ function DraftPrompt({ card, onSaved }: { card: CardDetail; onSaved: () => void 
   );
 }
 
+/**
+ * The line a fresh launch puts above the draft prompt of an imported card (commands.md 4.12),
+ * shown read-only so that nothing sent to the agent is hidden.
+ */
+export function IssueContextLine({ issue }: { issue: CardIssue }) {
+  const labelId = useId();
+  return (
+    <div className="issue-context" role="note" aria-labelledby={labelId}>
+      <p className="issue-context__line">
+        <span id={labelId} className="field__label">
+          Added at start
+        </span>{' '}
+        <code>
+          Issue: {issueRef(issue)} — {issue.url}
+        </code>
+      </p>
+      <p className="muted">
+        This line is sent before the prompt when the session starts or restarts, so the agent can
+        read the issue. A resumed session does not get it again.
+      </p>
+    </div>
+  );
+}
+
 export function SetupSection({ card, onChanged }: { card: CardDetail; onChanged: () => void }) {
   const core = useCore();
   const modelId = useId();
@@ -588,6 +614,7 @@ export function SetupSection({ card, onChanged }: { card: CardDetail; onChanged:
       {promptEditable && card.directories.some((d) => d.role === 'additional') && (
         <p className="muted">{NOTICE_TEXT.additionalDirsHint}</p>
       )}
+      {promptEditable && card.issue !== null && <IssueContextLine issue={card.issue} />}
       {promptEditable && <DraftPrompt card={card} onSaved={onChanged} />}
       {!promptEditable && card.draftPrompt !== '' && (
         <p className="muted">The prompt was sent when the session started.</p>

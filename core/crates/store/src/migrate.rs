@@ -26,6 +26,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "board_repositories",
         sql: include_str!("../migrations/0002_board_repositories.sql"),
     },
+    Migration {
+        version: 3,
+        name: "card_issues",
+        sql: include_str!("../migrations/0003_card_issues.sql"),
+    },
 ];
 
 /// The highest version this build knows.

@@ -313,6 +313,15 @@ impl AppCore {
         if board.is_none_or(|b| b.archived_at.is_some()) {
             return Err(not_found("board"));
         }
+        // An issue is at most once per board, archived cards included (`commands.md` section
+        // 4.12); the store's unique index backs this check.
+        if let Some(card) = inner.db(|s| s.card_get(&req.card_id))?
+            && card.board_id != req.to_board_id
+            && let Some(issue) = &card.issue
+            && inner.db(|s| s.board_has_issue(&req.to_board_id, &issue.repo, issue.number))?
+        {
+            return Err(invalid("toBoardId", "issueAlreadyOnBoard"));
+        }
         let row = inner.db(|s| {
             s.card_move(
                 &req.card_id,

@@ -19,6 +19,7 @@ mod config;
 mod core;
 mod error;
 mod events;
+mod github;
 mod hub;
 mod inner;
 pub mod logging;
@@ -35,3 +36,4 @@ pub use core::{AppCore, AppDeps};
 #[cfg(feature = "test-clock")]
 pub use core::{DeliveryCounts, TestFault};
 pub use events::{CoreEvent, Dialogs, EventSink, FrameSink, FrameSinkClosed, SystemNotifier};
+pub use github::{GhRunner, GitHubError, GitHubIssueData, GitHubOps};

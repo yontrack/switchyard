@@ -1,0 +1,27 @@
+[
+  {
+    "name": "with labels, not on the board",
+    "value": {
+      "number": 14,
+      "title": "Importing issues as card",
+      "url": "https://github.com/yontrack/switchyard/issues/14",
+      "labels": [
+        "ready-for-agent",
+        "area: ui"
+      ],
+      "createdAt": 1764374400000,
+      "onBoard": false
+    }
+  },
+  {
+    "name": "no label, already on the board",
+    "value": {
+      "number": 3,
+      "title": "Fix 日本語 {{title}} braces",
+      "url": "https://github.com/yontrack/switchyard/issues/3",
+      "labels": [],
+      "createdAt": 1764374401500,
+      "onBoard": true
+    }
+  }
+]

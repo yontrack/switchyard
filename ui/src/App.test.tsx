@@ -58,7 +58,7 @@ describe('main window', () => {
   it('shows boards with counts, views with the Needs me count highlighted, and New board', async () => {
     await renderDemo();
     const nav = screen.getByRole('navigation', { name: 'Boards and views' });
-    expect(within(nav).getByRole('button', { name: /Platform/ })).toHaveTextContent('7');
+    expect(within(nav).getByRole('button', { name: /Platform/ })).toHaveTextContent('8');
     expect(within(nav).getByRole('button', { name: /Mobile app/ })).toHaveTextContent('4');
     const needsMe = within(nav).getByRole('button', { name: /Needs me/ });
     expect(needsMe).toHaveTextContent('4');

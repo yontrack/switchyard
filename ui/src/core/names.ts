@@ -71,6 +71,12 @@ export const COMMAND_NAMES = {
   costsTotals: 'costs_totals',
   settingsGet: 'settings_get',
   settingsUpdate: 'settings_update',
+  githubRepositoriesList: 'github_repositories_list',
+  githubLabelsList: 'github_labels_list',
+  githubIssuesList: 'github_issues_list',
+  issuesImportOptions: 'issues_import_options',
+  cardIssueOpen: 'card_issue_open',
+  issuesImport: 'issues_import',
 } as const satisfies Record<CommandMethod, string>;
 
 /** Commands that take no request: `invoke` is called without arguments. */

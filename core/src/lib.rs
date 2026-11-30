@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use switchyard_app::{
-    AppCore, AppCoreConfig, ClockSource, Dialogs, SystemNotifier, logging::RotatingLog,
+    AppCore, AppCoreConfig, ClockSource, Dialogs, GitHubOps, SystemNotifier, logging::RotatingLog,
 };
 use tauri::menu::{AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Manager, RunEvent, Runtime, WindowEvent};
@@ -59,6 +59,9 @@ pub struct Overrides {
     pub notifier: Option<Arc<dyn SystemNotifier>>,
     /// Instead of the dialog plugin (which would open a real folder picker).
     pub dialogs: Option<Arc<dyn Dialogs>>,
+    /// Instead of the `gh` runner (`commands.md` section 4.12). Under the test-mode policy, `None`
+    /// means GitHub is unavailable.
+    pub github: Option<Arc<dyn GitHubOps>>,
     /// Instead of `AppHandle::exit` (the mock runtime has no way to exit).
     pub exit: Option<Arc<dyn Fn(i32) + Send + Sync>>,
     /// Do not install the application menu. The mock runtime's loop runs off the main thread, and
@@ -117,6 +120,7 @@ fn build_config<R: Runtime>(
         dialogs: overrides
             .dialogs
             .unwrap_or_else(|| Arc::new(TauriDialogs(app.clone()))),
+        github: overrides.github,
     })
 }
 
@@ -422,6 +426,12 @@ pub fn build_app<R: Runtime>(
             commands::costs_totals,
             commands::settings_get,
             commands::settings_update,
+            commands::github_repositories_list,
+            commands::github_labels_list,
+            commands::github_issues_list,
+            commands::issues_import_options,
+            commands::card_issue_open,
+            commands::issues_import,
         ])
         .build(context)
 }

@@ -34,6 +34,7 @@ export function makeCard(overrides: Partial<CardSummary> = {}): CardSummary {
     sessionStartedAt: null,
     primaryPath: null,
     branchName: null,
+    issue: null,
     repositoryPaths: [],
     costUsd: null,
     hasSession: false,

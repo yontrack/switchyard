@@ -20,6 +20,12 @@ import typesSource from './types.ts?raw';
 import { MockCore, seedDemo } from './mock';
 import type * as T from './types';
 
+function first<V>(list: readonly V[]): V {
+  const item = list[0];
+  if (item === undefined) throw new Error('empty list');
+  return item;
+}
+
 // ---- a tiny exact schema language ----
 
 interface Schema<V> {
@@ -85,6 +91,12 @@ const num = make<number>((v, p) =>
 /** A JSON integer (counts, positions, epoch milliseconds, sequence numbers). */
 const int = make<number>((v, p) =>
   typeof v === 'number' && Number.isInteger(v) ? [] : [`${p}: expected integer, got ${show(v)}`],
+);
+/** A JSON integer that Rust holds unsigned (issue numbers, list limits): 0 or more. */
+const uint = make<number>((v, p) =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 0
+    ? []
+    : [`${p}: expected unsigned integer, got ${show(v)}`],
 );
 const id = make<string>((v, p) => {
   if (typeof v !== 'string') return [`${p}: expected id string, got ${show(v)}`];
@@ -228,6 +240,8 @@ const errorCode = enumOf<T.ErrorCode>({
   worktreeInUse: true,
   columnNotEmpty: true,
   promptTooLong: true,
+  githubUnavailable: true,
+  githubFailed: true,
   storage: true,
   internal: true,
 });
@@ -236,6 +250,12 @@ const confirmationKind = enumOf<T.ConfirmationKind>({
   removeWorktree: true,
   removeDirtyWorktree: true,
   quitWithLiveSessions: true,
+});
+const gitHubProblem = enumOf<T.GitHubProblem>({
+  ghNotFound: true,
+  notAuthenticated: true,
+  notGitHub: true,
+  failed: true,
 });
 const directoryMode = enumOf<T.DirectoryMode>({ inPlace: true, newWorktree: true });
 const directoryRole = enumOf<'primary' | 'additional'>({ primary: true, additional: true });
@@ -375,6 +395,11 @@ const errorDetails = union<T.ErrorDetails>({
   }),
   limit: obj<Variant<T.ErrorDetails, 'limit'>>({ kind: lit('limit'), limit: int, actual: int }),
   directory: obj<Variant<T.ErrorDetails, 'directory'>>({ kind: lit('directory'), directoryId: id }),
+  github: obj<Variant<T.ErrorDetails, 'github'>>({
+    kind: lit('github'),
+    problem: gitHubProblem,
+    stderrFirstLine: nullable(str),
+  }),
 });
 const costScope = union<T.CostScope>({
   board: obj<Variant<T.CostScope, 'board'>>({ kind: lit('board'), boardId: id }),
@@ -439,6 +464,8 @@ const column = obj<T.Column>({
   cardCount: int,
 });
 const tag = obj<T.Tag>({ id, name: str, color });
+const cardIssue = obj<T.CardIssue>({ repo: str, number: int, url: str });
+const issueToImport = obj<T.IssueToImport>({ number: uint, title: str, url: str });
 const modelInfo = obj<T.ModelInfo>({ id: str, displayName: nullable(str) });
 const cardSummaryShape = {
   id,
@@ -456,6 +483,7 @@ const cardSummaryShape = {
   sessionStartedAt: nullable(int),
   primaryPath: nullable(str),
   branchName: nullable(str),
+  issue: nullable(cardIssue),
   repositoryPaths: arr(str),
   costUsd: nullable(num),
   hasSession: bool,
@@ -913,7 +941,54 @@ const requests = {
   }),
   CostsTotalsRequest: obj<T.CostsTotalsRequest>({ scope: costScope }),
   SettingsUpdateRequest: obj<T.SettingsUpdateRequest>({ patch: settingsPatch }),
+  GithubRepositoriesListRequest: obj<T.GithubRepositoriesListRequest>({ boardId: id }),
+  GithubLabelsListRequest: obj<T.GithubLabelsListRequest>({ repositoryId: id }),
+  GithubIssuesListRequest: obj<T.GithubIssuesListRequest>({
+    repositoryId: id,
+    labels: opt(arr(str)),
+    search: opt(str),
+    limit: opt(uint),
+  }),
+  IssuesImportOptionsRequest: obj<T.IssuesImportOptionsRequest>({ boardId: id }),
+  CardIssueOpenRequest: obj<T.CardIssueOpenRequest>({ cardId: id }),
+  IssuesImportRequest: obj<T.IssuesImportRequest>({
+    boardId: id,
+    columnId: id,
+    repositoryId: id,
+    repo: str,
+    issues: arr(issueToImport),
+    template: str,
+  }),
 };
+
+// ---- GitHub issues imported as cards (commands.md 4.12) ----
+
+const gitHubRepository = obj<T.GitHubRepository>({
+  repositoryId: id,
+  repo: nullable(str),
+  problem: nullable(gitHubProblem),
+});
+const gitHubIssue = obj<T.GitHubIssue>({
+  number: int,
+  title: str,
+  url: str,
+  labels: arr(str),
+  createdAt: int,
+  onBoard: bool,
+});
+const gitHubIssuePage = obj<T.GitHubIssuePage>({
+  repo: str,
+  issues: arr(gitHubIssue),
+  hasMore: bool,
+});
+const issuesImportOptions = obj<T.IssuesImportOptions>({
+  templates: arr(str),
+  columnId: nullable(id),
+});
+const issuesImportResult = obj<T.IssuesImportResult>({
+  cards: arr(cardSummary),
+  skipped: arr(int),
+});
 
 // ---- registry: fixture file stem to schema ----
 
@@ -925,6 +1000,7 @@ const enumSchemas: Record<string, EnumInfo> = {
   StopRequester: stopRequester,
   SignalMode: signalMode,
   ErrorCode: errorCode,
+  GitHubProblem: gitHubProblem,
   ConfirmationKind: confirmationKind,
   DirectoryMode: directoryMode,
   DirectoryRole: directoryRole,
@@ -1001,6 +1077,13 @@ const structSchemas: Record<string, Checker> = {
   DataChange: dataChange,
   DataChangedEvent: dataChangedEvent,
   QuitRequestedEvent: quitRequestedEvent,
+  CardIssue: cardIssue,
+  IssueToImport: issueToImport,
+  GitHubRepository: gitHubRepository,
+  GitHubIssue: gitHubIssue,
+  GitHubIssuePage: gitHubIssuePage,
+  IssuesImportOptions: issuesImportOptions,
+  IssuesImportResult: issuesImportResult,
   ...(requests as Record<string, Checker>),
 };
 
@@ -1119,7 +1202,7 @@ describe('contract fixtures: coverage of unions and enums', () => {
     expect(new Set(errors.map((e) => e.code))).toEqual(new Set(errorCode.values));
     const kinds = errors.map((e) => (e.details as { kind: string } | null)?.kind).filter(Boolean);
     expect(new Set(kinds)).toEqual(new Set(errorDetails.kinds));
-    expect(errorDetails.kinds).toHaveLength(5);
+    expect(errorDetails.kinds).toHaveLength(6);
     for (const code of ['branchNotFound', 'worktreePathOccupied']) {
       const withDirectory = errors.filter(
         (e) => e.code === code && (e.details as { kind?: string } | null)?.kind === 'directory',
@@ -1133,6 +1216,25 @@ describe('contract fixtures: coverage of unions and enums', () => {
       .map((e) => e.details as { kind: string; confirmation?: string } | null)
       .filter((d) => d?.kind === 'confirmation');
     expect(confirmations.length).toBeGreaterThan(0);
+    for (const code of ['githubUnavailable', 'githubFailed']) {
+      const withGitHub = errors.filter(
+        (e) => e.code === code && (e.details as { kind?: string } | null)?.kind === 'github',
+      );
+      expect(withGitHub.length, `${code} needs a case with github details`).toBeGreaterThan(0);
+    }
+  });
+
+  it('CardSummary shows an imported card (issue set) and a card created by hand (issue null)', () => {
+    const cards = values('CardSummary');
+    expect(cards.some((c) => c.issue === null)).toBe(true);
+    expect(cards.some((c) => c.issue !== null)).toBe(true);
+  });
+
+  it('GitHubRepository shows a resolved repository and one that is not on GitHub', () => {
+    const repos = values('GitHubRepository') as unknown as T.GitHubRepository[];
+    expect(repos.some((r) => r.repo !== null && r.problem === null)).toBe(true);
+    expect(repos.some((r) => r.repo === null && r.problem !== null)).toBe(true);
+    for (const r of repos) expect(r.repo === null).toBe(r.problem !== null);
   });
 
   it('SessionStatus covers all 8 states, every stuck reason, tool in flight and exit summaries', () => {
@@ -1191,6 +1293,36 @@ describe('contract fixtures: the mocked core returns the same shapes', () => {
       }
       expect(problems(settings, await core.settingsGet())).toEqual([]);
       for (const v of await core.viewsList()) expect(problems(view, v)).toEqual([]);
+      // Issue #14: the GitHub commands of the seeded mock and an import.
+      const platform = first(snapshot.boards);
+      const repos = await core.githubRepositoriesList({ boardId: platform.id });
+      for (const r of repos) expect(problems(gitHubRepository, r)).toEqual([]);
+      const github = repos.find((r) => r.repo !== null);
+      expect(github).toBeDefined();
+      if (!github?.repo) return;
+      expect(
+        (await core.githubLabelsList({ repositoryId: github.repositoryId })).every(
+          (l) => typeof l === 'string',
+        ),
+      ).toBe(true);
+      const page = await core.githubIssuesList({ repositoryId: github.repositoryId, limit: 2 });
+      expect(problems(gitHubIssuePage, page)).toEqual([]);
+      const options = await core.issuesImportOptions({ boardId: platform.id });
+      expect(problems(issuesImportOptions, options)).toEqual([]);
+      const issue = page.issues.find((i) => !i.onBoard);
+      if (!issue || options.columnId === null) throw new Error('no issue to import');
+      const result = await core.issuesImport({
+        boardId: platform.id,
+        columnId: options.columnId,
+        repositoryId: github.repositoryId,
+        repo: github.repo,
+        issues: [{ number: issue.number, title: issue.title, url: issue.url }],
+        template: first(options.templates),
+      });
+      expect(problems(issuesImportResult, result)).toEqual([]);
+      expect(problems(cardDetail, await core.cardGet({ cardId: first(result.cards).id }))).toEqual(
+        [],
+      );
     } finally {
       strictIds = true;
     }

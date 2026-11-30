@@ -1,0 +1,26 @@
+[
+  {
+    "name": "resolved",
+    "value": {
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
+      "repo": "yontrack/switchyard",
+      "problem": null
+    }
+  },
+  {
+    "name": "not on GitHub",
+    "value": {
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000041",
+      "repo": null,
+      "problem": "notGitHub"
+    }
+  },
+  {
+    "name": "gh failed for this repository",
+    "value": {
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000041",
+      "repo": null,
+      "problem": "failed"
+    }
+  }
+]

@@ -50,6 +50,8 @@ pub(crate) struct Inner {
     pub hub: Hub,
     pub notifier: Arc<dyn SystemNotifier>,
     pub dialogs: Arc<dyn Dialogs>,
+    /// The `gh` calls of `commands.md` section 4.12.
+    pub github: Arc<dyn crate::github::GitHubOps>,
     pub claude: Arc<dyn AgentAdapter>,
     pub generic: Arc<dyn AgentAdapter>,
     pub worktrees: Arc<dyn WorktreeOps>,

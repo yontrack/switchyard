@@ -25,8 +25,27 @@ pub enum ErrorCode {
     WorktreeInUse,
     ColumnNotEmpty,
     PromptTooLong,
+    /// `gh` is missing or not logged in, or the repository is not on GitHub
+    /// (`commands.md` section 4.12); `details.kind = 'github'`.
+    GithubUnavailable,
+    /// `gh` returned any other error; `details.kind = 'github'`.
+    GithubFailed,
     Storage,
     Internal,
+}
+
+/// What went wrong with `gh` (`commands.md` sections 2 and 4.12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GitHubProblem {
+    /// No `gh` program on the PATH the core uses; `githubUnavailable`.
+    GhNotFound,
+    /// `gh auth status` fails; `githubUnavailable`.
+    NotAuthenticated,
+    /// The repository resolves to no GitHub repository; `githubUnavailable`.
+    NotGitHub,
+    /// Anything else `gh` reports; `githubFailed`.
+    Failed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +88,11 @@ pub enum ErrorDetails {
     /// the UI knows which one without probing.
     Directory {
         directory_id: String,
+    },
+    /// `githubUnavailable` and `githubFailed` (`commands.md` section 4.12).
+    Github {
+        problem: GitHubProblem,
+        stderr_first_line: Option<String>,
     },
 }
 
@@ -114,6 +138,14 @@ impl std::fmt::Debug for ErrorDetails {
             ErrorDetails::Directory { directory_id } => f
                 .debug_struct("Directory")
                 .field("directory_id", directory_id)
+                .finish(),
+            ErrorDetails::Github {
+                problem,
+                stderr_first_line,
+            } => f
+                .debug_struct("Github")
+                .field("problem", problem)
+                .field("stderr_first_line", stderr_first_line)
                 .finish(),
         }
     }
@@ -174,6 +206,26 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&e).unwrap(),
             serde_json::json!({"kind":"directory","directoryId":"d1"})
+        );
+    }
+
+    #[test]
+    fn github_details_wire_form() {
+        let e = ErrorDetails::Github {
+            problem: GitHubProblem::NotGitHub,
+            stderr_first_line: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&e).unwrap(),
+            serde_json::json!({"kind":"github","problem":"notGitHub","stderrFirstLine":null})
+        );
+        assert_eq!(
+            serde_json::to_value(ErrorCode::GithubUnavailable).unwrap(),
+            serde_json::json!("githubUnavailable")
+        );
+        assert_eq!(
+            serde_json::to_value(GitHubProblem::GhNotFound).unwrap(),
+            serde_json::json!("ghNotFound")
         );
     }
 

@@ -72,6 +72,14 @@
     "value": "promptTooLong"
   },
   {
+    "name": "githubUnavailable",
+    "value": "githubUnavailable"
+  },
+  {
+    "name": "githubFailed",
+    "value": "githubFailed"
+  },
+  {
     "name": "storage",
     "value": "storage"
   },

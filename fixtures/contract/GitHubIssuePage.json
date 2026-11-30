@@ -1,0 +1,29 @@
+[
+  {
+    "name": "a page with more",
+    "value": {
+      "repo": "yontrack/switchyard",
+      "issues": [
+        {
+          "number": 14,
+          "title": "Importing issues as card",
+          "url": "https://github.com/yontrack/switchyard/issues/14",
+          "labels": [
+            "ready-for-agent"
+          ],
+          "createdAt": 1764374400000,
+          "onBoard": false
+        }
+      ],
+      "hasMore": true
+    }
+  },
+  {
+    "name": "no open issue",
+    "value": {
+      "repo": "yontrack/switchyard",
+      "issues": [],
+      "hasMore": false
+    }
+  }
+]

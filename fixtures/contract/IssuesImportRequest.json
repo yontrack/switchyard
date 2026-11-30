@@ -1,0 +1,24 @@
+[
+  {
+    "name": "two issues",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
+      "repo": "yontrack/switchyard",
+      "issues": [
+        {
+          "number": 14,
+          "title": "Importing issues as card",
+          "url": "https://github.com/yontrack/switchyard/issues/14"
+        },
+        {
+          "number": 3,
+          "title": "Fix 日本語 tests",
+          "url": "https://github.com/yontrack/switchyard/issues/3"
+        }
+      ],
+      "template": "Work on issue #{{number}}: {{title}}\n\n{{url}}"
+    }
+  }
+]

@@ -437,3 +437,70 @@ request!(CostsTotalsRequest { scope: CostScope });
 request!(SettingsUpdateRequest {
     patch: SettingsPatch
 });
+
+// ---- 4.12 GitHub issues imported as cards ---------------------------------------------
+
+request!(GithubRepositoriesListRequest { board_id: BoardId });
+request!(GithubLabelsListRequest {
+    repository_id: RepositoryId
+});
+request!(
+    /// `limit` absent = 100; 1..=1000, checked by the core.
+    GithubIssuesListRequest {
+        repository_id: RepositoryId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        labels: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        search: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u32>,
+    }
+);
+request!(IssuesImportOptionsRequest { board_id: BoardId });
+request!(CardIssueOpenRequest { card_id: CardId });
+
+/// One issue of `IssuesImportRequest`.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct IssueToImport {
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+}
+
+impl fmt::Debug for IssueToImport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IssueToImport")
+            .field("number", &self.number)
+            .field("title_len", &self.title.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// `issues_import`. No tri-state field. The template is prompt text: `Debug` prints lengths.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct IssuesImportRequest {
+    pub board_id: BoardId,
+    pub column_id: ColumnId,
+    /// The board repository the issues come from.
+    pub repository_id: RepositoryId,
+    /// `owner/name` from `github_repositories_list`.
+    pub repo: String,
+    /// 1..=100, in the order the cards are created.
+    pub issues: Vec<IssueToImport>,
+    /// The prompt template (`commands.md` section 4.12).
+    pub template: String,
+}
+
+impl fmt::Debug for IssuesImportRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("IssuesImportRequest")
+            .field("board_id", &self.board_id)
+            .field("column_id", &self.column_id)
+            .field("repository_id", &self.repository_id)
+            .field("issues", &self.issues.len())
+            .field("template_len", &self.template.len())
+            .finish_non_exhaustive()
+    }
+}

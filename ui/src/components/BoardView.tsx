@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import {
   DndContext,
   DragOverlay,
@@ -43,6 +43,8 @@ import { BoardSettingsDialog } from './BoardRepositories';
 import { ConfirmDialog, PromptDialog } from './Dialog';
 import { CheckMenu, Menu } from './Menu';
 import { NewCardDialog } from './NewCardDialog';
+import { ImportIssuesDialog } from './ImportIssuesDialog';
+import { importBlocker } from '../domain/issues';
 import { TagChip } from './CardFace';
 import { TagManager } from './TagManager';
 import { ViewEditorDialog } from './ViewEditorDialog';
@@ -50,6 +52,7 @@ import { ViewEditorDialog } from './ViewEditorDialog';
 /** Enter opens the card; dnd-kit keeps Space to lift it (see the KeyboardSensor below). */
 function SortableCard({ card }: { card: CardSummary }) {
   const { state, actions } = useApp();
+  const core = useCore();
   const now = useNow();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: card.id,
@@ -81,6 +84,7 @@ function SortableCard({ card }: { card: CardSummary }) {
         now={now}
         selected={state.openCardId === card.id}
         dragging={isDragging}
+        onOpenIssue={() => void actions.guard(core.cardIssueOpen({ cardId: card.id }))}
       />
     </div>
   );
@@ -213,6 +217,8 @@ export function BoardView() {
   const [archiving, setArchiving] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const importReasonId = useId();
   const [savingView, setSavingView] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [overColumn, setOverColumn] = useState<string | null>(null);
@@ -286,6 +292,7 @@ export function BoardView() {
     label: r.split('/').filter(Boolean).pop() ?? r,
   }));
   const boardIndex = state.boards.findIndex((b) => b.id === board.id);
+  const blocker = importBlocker(columns.length, board.repositories.length);
 
   return (
     <main className="board" aria-label={`Board ${board.name}`} tabIndex={-1}>
@@ -338,6 +345,24 @@ export function BoardView() {
           <button type="button" className="btn" onClick={() => setSettingsOpen(true)}>
             Board settings
           </button>
+          {/* aria-disabled, not disabled: the button stays focusable so its reason can be read. */}
+          <button
+            type="button"
+            className="btn"
+            aria-disabled={blocker !== null}
+            aria-describedby={blocker !== null ? importReasonId : undefined}
+            title={blocker ?? undefined}
+            onClick={() => {
+              if (blocker === null) setImporting(true);
+            }}
+          >
+            Import issues
+          </button>
+          {blocker !== null && (
+            <span id={importReasonId} className="visually-hidden">
+              {blocker}
+            </span>
+          )}
           <button
             type="button"
             className="btn btn--primary"
@@ -470,6 +495,13 @@ export function BoardView() {
       )}
       {settingsOpen && (
         <BoardSettingsDialog boardId={board.id} onClose={() => setSettingsOpen(false)} />
+      )}
+      {importing && (
+        <ImportIssuesDialog
+          boardId={board.id}
+          columns={columns}
+          onClose={() => setImporting(false)}
+        />
       )}
       {tagsOpen && <TagManager onClose={() => setTagsOpen(false)} />}
       {newColumn && (

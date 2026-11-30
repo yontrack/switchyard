@@ -101,11 +101,32 @@ import type {
   WorktreeStatusRequest,
   CostScope,
   MachineEventType,
+  CardIssue,
+  CardIssueOpenRequest,
+  GitHubIssuePage,
+  GitHubProblem,
+  GitHubRepository,
+  GithubIssuesListRequest,
+  GithubLabelsListRequest,
+  GithubRepositoriesListRequest,
+  IssuesImportOptions,
+  IssuesImportOptionsRequest,
+  IssuesImportRequest,
+  IssuesImportResult,
 } from '../types';
 import { COMMAND_NAMES, type CommandMethod } from '../names';
 import { matchesFilter, viewOrderCompare } from './filter';
 import { SCRIPT_TEXT } from './script';
 import { branchFor } from './branch';
+import {
+  DEFAULT_ISSUE_TEMPLATE,
+  REPO_RE,
+  expandIssueTemplate,
+  importedCardTitle,
+  issueUrl,
+  pushTemplate,
+  type MockGitHubRepository,
+} from './github';
 
 export interface MockCoreOptions {
   /** Clock. Default `Date.now`. */
@@ -350,6 +371,10 @@ function validBranchName(name: string): boolean {
  * `branchNotFound` until `recreateBranch: true` is sent (`deleteBranch` does the same on demand).
  * A repository path containing '/occupied' has something else in the worktree's folder, so the
  * recreation answers `worktreePathOccupied` and changes nothing.
+ *
+ * GitHub (commands.md 4.12): `seedGitHub` says what gh answers in a repository folder; a folder
+ * without it is not on GitHub. `setGitHubUnavailable` and `setGitHubFailure` stand for gh missing,
+ * logged out or failing. `card_issue_open` records the URL in `openedUrls` instead of a browser.
  */
 export class MockCore implements CoreApi {
   private readonly nowFn: () => number;
@@ -390,6 +415,18 @@ export class MockCore implements CoreApi {
     { worktreeId: WorktreeId; kind: string; expires: number }
   >();
   private pickIndex = 0;
+  /** What gh answers per repository folder (issue #14); a folder not listed is not on GitHub. */
+  private readonly github = new Map<string, MockGitHubRepository>();
+  /** gh missing or not logged in: every GitHub call fails with githubUnavailable. */
+  private ghUnavailable: 'ghNotFound' | 'notAuthenticated' | null = null;
+  /** Any other gh error, for the label and issue lists. */
+  private ghFailure: string | null = null;
+  /** The template history (commands.md 4.12), global. */
+  private issueTemplates: string[] = [DEFAULT_ISSUE_TEMPLATE];
+  /** Each board's last import column. */
+  private readonly importColumns = new Map<BoardId, ColumnId>();
+  /** The URLs card_issue_open opened, in order (the real core calls Dialogs::open_url). */
+  readonly openedUrls: string[] = [];
 
   constructor(options: MockCoreOptions = {}) {
     this.nowFn = options.now ?? Date.now;
@@ -569,6 +606,21 @@ export class MockCore implements CoreApi {
     return clone(repo);
   }
 
+  /** What gh answers in the repository folder `path` (no validation, no event). */
+  seedGitHub(path: string, data: MockGitHubRepository): void {
+    this.github.set(path, clone(data));
+  }
+
+  /** Test hook: gh is missing or not logged in (null: it works again). */
+  setGitHubUnavailable(problem: 'ghNotFound' | 'notAuthenticated' | null): void {
+    this.ghUnavailable = problem;
+  }
+
+  /** Test hook: gh fails listing labels and issues with this first line of stderr (null: it works). */
+  setGitHubFailure(stderrFirstLine: string | null): void {
+    this.ghFailure = stderrFirstLine;
+  }
+
   seedTag(name: string, color: string): Tag {
     const tag: Tag = { id: this.newId(), name, color };
     this.tags.set(tag.id, tag);
@@ -596,6 +648,8 @@ export class MockCore implements CoreApi {
     noEvidence?: boolean;
     /** A failed or ended session whose exit says the CLI never started (`reachedSessionStart` false). */
     beforeStart?: boolean;
+    /** An imported card's issue (issue #14). */
+    issue?: CardIssue;
   }): CardDetail {
     const now = this.now();
     const state = init.state ?? 'draft';
@@ -612,6 +666,7 @@ export class MockCore implements CoreApi {
       repositoryIds: init.repositoryIds ?? [],
       usesBoardRepositories: init.directories === undefined,
       position: this.activeCardsIn(init.columnId).length,
+      issue: init.issue ?? null,
     });
     card.status = { ...card.status, state, since };
     if (state !== 'draft') {
@@ -763,6 +818,7 @@ export class MockCore implements CoreApi {
       sessionStartedAt: card.sessionStartedAt,
       primaryPath: card.primaryPath,
       branchName: card.branchName,
+      issue: card.issue ? { ...card.issue } : null,
       repositoryPaths: [...card.repositoryPaths],
       costUsd: card.costUsd,
       hasSession: card.hasSession,
@@ -817,6 +873,7 @@ export class MockCore implements CoreApi {
     agent?: CardDetail['agent'];
     genericCommand?: string[] | null;
     color?: string | null;
+    issue?: CardIssue | null;
   }): CardDetail {
     const now = this.now();
     const card: CardDetail = {
@@ -835,6 +892,7 @@ export class MockCore implements CoreApi {
       sessionStartedAt: null,
       primaryPath: null,
       branchName: null,
+      issue: init.issue ?? null,
       repositoryPaths: [],
       costUsd: null,
       hasSession: false,
@@ -1870,6 +1928,14 @@ export class MockCore implements CoreApi {
     const column = this.requireColumn(req.toColumnId);
     if (column.boardId !== board.id) invalid('toColumnId', 'notOnBoard');
     if (!Number.isInteger(req.toIndex) || req.toIndex < 0) invalid('toIndex', 'negative');
+    const issue = card.issue;
+    if (
+      issue !== null &&
+      card.boardId !== board.id &&
+      this.issueOnBoard(board.id, issue.repo, issue.number)
+    ) {
+      invalid('toBoardId', 'issueAlreadyOnBoard');
+    }
     const source = this.activeCardsIn(card.columnId).filter((c) => c.id !== card.id);
     source.forEach((c, i) => {
       c.position = i;
@@ -2616,5 +2682,165 @@ export class MockCore implements CoreApi {
     this.settings = next;
     this.changed([{ entity: 'settings', ids: ['settings'], op: 'upsert' }]);
     return clone(next);
+  }
+
+  // ---------------------------------------------------------------- 4.12 GitHub issues as cards
+
+  /** A card of the board, archived included, has this issue; `repo` compared case-insensitively. */
+  private issueOnBoard(boardId: BoardId, repo: string, number: number): boolean {
+    const key = repo.toLowerCase();
+    return [...this.cards.values()].some(
+      (c) =>
+        c.boardId === boardId &&
+        c.issue !== null &&
+        c.issue.number === number &&
+        c.issue.repo.toLowerCase() === key,
+    );
+  }
+
+  private githubError(
+    code: 'githubUnavailable' | 'githubFailed',
+    problem: GitHubProblem,
+    stderrFirstLine: string | null = null,
+  ): never {
+    fail(code, 'GitHub is not available', { kind: 'github', problem, stderrFirstLine });
+  }
+
+  private checkGh(): void {
+    if (this.ghUnavailable !== null) this.githubError('githubUnavailable', this.ghUnavailable);
+  }
+
+  /** `gh repo view` in the repository folder, then gh's own failures for the lists. */
+  private resolveGitHub(repositoryId: RepositoryId): MockGitHubRepository {
+    const repository = this.requireRepository(repositoryId);
+    this.checkGh();
+    const data = this.github.get(repository.path);
+    if (!data) this.githubError('githubUnavailable', 'notGitHub');
+    if (this.ghFailure !== null) this.githubError('githubFailed', 'failed', this.ghFailure);
+    return data;
+  }
+
+  async githubRepositoriesList(req: GithubRepositoriesListRequest): Promise<GitHubRepository[]> {
+    const board = this.requireBoard(req.boardId);
+    this.checkGh();
+    return this.reposOf(board.id).map((r) => {
+      const data = this.github.get(r.path);
+      return data
+        ? { repositoryId: r.id, repo: data.repo, problem: null }
+        : { repositoryId: r.id, repo: null, problem: 'notGitHub' };
+    });
+  }
+
+  async githubLabelsList(req: GithubLabelsListRequest): Promise<string[]> {
+    const data = this.resolveGitHub(req.repositoryId);
+    return [...data.labels].sort((a, b) =>
+      a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0,
+    );
+  }
+
+  async githubIssuesList(req: GithubIssuesListRequest): Promise<GitHubIssuePage> {
+    const limit = req.limit ?? 100;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) invalid('limit', 'range');
+    const repository = this.requireRepository(req.repositoryId);
+    const data = this.resolveGitHub(req.repositoryId);
+    const wanted = (req.labels ?? []).map((l) => l.toLowerCase());
+    const search = (req.search ?? '').trim().toLowerCase();
+    const matching = data.issues
+      .filter((i) => i.closed !== true && i.pullRequest !== true)
+      .filter((i) => {
+        const labels = (i.labels ?? []).map((l) => l.toLowerCase());
+        return wanted.every((l) => labels.includes(l));
+      })
+      .filter((i) => search === '' || i.title.toLowerCase().includes(search))
+      .sort((a, b) => b.createdAt - a.createdAt);
+    return {
+      repo: data.repo,
+      issues: matching.slice(0, limit).map((i) => ({
+        number: i.number,
+        title: i.title,
+        url: issueUrl(data.repo, i.number),
+        labels: [...(i.labels ?? [])],
+        createdAt: i.createdAt,
+        onBoard: this.issueOnBoard(repository.boardId, data.repo, i.number),
+      })),
+      hasMore: matching.length > limit,
+    };
+  }
+
+  private importColumnOf(boardId: BoardId): ColumnId | null {
+    const last = this.importColumns.get(boardId);
+    const column = last === undefined ? undefined : this.columns.get(last);
+    if (column && column.archivedAt === null && column.boardId === boardId) return column.id;
+    return this.columnsOf(boardId)[0]?.id ?? null;
+  }
+
+  async issuesImportOptions(req: IssuesImportOptionsRequest): Promise<IssuesImportOptions> {
+    const board = this.requireBoard(req.boardId);
+    return { templates: [...this.issueTemplates], columnId: this.importColumnOf(board.id) };
+  }
+
+  async cardIssueOpen(req: CardIssueOpenRequest): Promise<void> {
+    const card = this.requireCard(req.cardId);
+    if (card.issue === null) fail('invalidState', 'The card has no issue');
+    if (!card.issue.url.startsWith('https://')) fail('internal', 'The issue URL is not https');
+    this.openedUrls.push(card.issue.url);
+  }
+
+  async issuesImport(req: IssuesImportRequest): Promise<IssuesImportResult> {
+    const board = this.requireActiveBoard(req.boardId);
+    const column = this.requireColumn(req.columnId);
+    const repository = this.repositories.get(req.repositoryId);
+    if (!repository || repository.boardId !== board.id)
+      fail('notFound', 'Repository not on the board');
+    if (column.boardId !== board.id) invalid('columnId', 'notOnBoard');
+    if (column.archivedAt !== null) invalid('columnId', 'archived');
+    if (req.issues.length === 0) invalid('issues', 'empty');
+    if (req.issues.length > 100) invalid('issues', 'tooMany');
+    if (!REPO_RE.test(req.repo)) invalid('repo', 'format');
+    for (const issue of req.issues) {
+      if (!Number.isInteger(issue.number) || issue.number < 1) invalid('issues', 'number');
+      if (!issue.url.startsWith('https://')) invalid('issues', 'url');
+      if (issue.title.trim() === '') invalid('issues', 'title');
+    }
+    if (req.template.trim() === '') invalid('template', 'empty');
+    if (req.template.length > 10_000) invalid('template', 'tooLong');
+
+    const agent: AgentKind =
+      this.settings.defaultAgent === 'generic' ? 'claudeCode' : this.settings.defaultAgent;
+    const created: CardDetail[] = [];
+    const skipped: number[] = [];
+    for (const issue of req.issues) {
+      if (this.issueOnBoard(board.id, req.repo, issue.number)) {
+        skipped.push(issue.number);
+        continue;
+      }
+      const card = this.buildCard({
+        boardId: board.id,
+        columnId: column.id,
+        title: importedCardTitle(issue.number, issue.title),
+        model: this.settings.defaultModel,
+        permissionMode: this.settings.defaultPermissionMode,
+        draftPrompt: expandIssueTemplate(req.template, issue, req.repo),
+        tagIds: [],
+        directories: [],
+        repositoryIds: [repository.id],
+        usesBoardRepositories: true,
+        position: this.activeCardsIn(column.id).length,
+        agent,
+        issue: { repo: req.repo, number: issue.number, url: issue.url },
+      });
+      this.cards.set(card.id, card);
+      created.push(card);
+    }
+    this.issueTemplates = pushTemplate(this.issueTemplates, req.template);
+    this.importColumns.set(board.id, column.id);
+    board.updatedAt = this.now();
+    const changes: DataChange[] = [];
+    if (created.length > 0) {
+      changes.push({ entity: 'card', ids: created.map((c) => c.id), op: 'upsert' });
+    }
+    changes.push({ entity: 'board', ids: [board.id], op: 'upsert' });
+    this.changed(changes);
+    return { cards: created.map((c) => this.summary(c)), skipped };
   }
 }

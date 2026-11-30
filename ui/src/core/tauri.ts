@@ -88,6 +88,12 @@ export function createTauriCore(): CoreApi {
     costsTotals: (req) => call('costs_totals', req),
     settingsGet: () => call('settings_get'),
     settingsUpdate: (req) => call('settings_update', req),
+    githubRepositoriesList: (req) => call('github_repositories_list', req),
+    githubLabelsList: (req) => call('github_labels_list', req),
+    githubIssuesList: (req) => call('github_issues_list', req),
+    issuesImportOptions: (req) => call('issues_import_options', req),
+    cardIssueOpen: (req) => call('card_issue_open', req),
+    issuesImport: (req) => call('issues_import', req),
     on: async <K extends CoreEventName>(name: K, handler: (payload: CoreEventMap[K]) => void) => {
       return listen<CoreEventMap[K]>(name, (event) => handler(event.payload));
     },

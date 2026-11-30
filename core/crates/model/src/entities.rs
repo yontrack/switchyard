@@ -11,6 +11,7 @@ use std::ops::Deref;
 use serde::{Deserialize, Serialize};
 use switchyard_state::{CardNotice, EpochMs, ExitSummary, SessionStatus};
 
+use crate::error::GitHubProblem;
 use crate::ids::{
     BoardId, CardId, Color, ColumnId, DirectoryId, LaunchId, RepositoryId, SessionId, TagId, ViewId,
 };
@@ -150,6 +151,9 @@ pub struct CardSummary {
     /// The primary directory's branch (`commands.md` section 4.4 branch rule); `None` when it
     /// has none.
     pub branch_name: Option<String>,
+    /// The GitHub issue the card was imported from (`commands.md` section 4.12); `None` for
+    /// cards created by hand.
+    pub issue: Option<CardIssue>,
     /// Repository roots or directories of all card directories.
     pub repository_paths: Vec<String>,
     /// An API-equivalent estimate (`commands.md` section 4.10 rule), never a bill.
@@ -163,6 +167,16 @@ pub struct CardSummary {
     pub live_seq: u64,
     pub archived_at: Option<EpochMs>,
     pub updated_at: EpochMs,
+}
+
+/// Set by `issues_import` only, never changed afterwards (`commands.md` section 4.12).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardIssue {
+    /// `owner/name`, as gh returned it.
+    pub repo: String,
+    pub number: u64,
+    pub url: String,
 }
 
 /// `CardDetail extends CardSummary`: the summary's fields sit at the top level on the wire.
@@ -469,4 +483,63 @@ impl std::fmt::Debug for WorktreeRemoveConfirmation {
             .field("token", &"<redacted>")
             .finish()
     }
+}
+
+// ---- 4.12 GitHub issues imported as cards ---------------------------------------------
+
+/// One board repository resolved to GitHub (`github_repositories_list`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubRepository {
+    pub repository_id: RepositoryId,
+    /// `owner/name`; `None` when it does not resolve.
+    pub repo: Option<String>,
+    /// Non-null iff `repo` is null: `notGitHub` or `failed`.
+    pub problem: Option<GitHubProblem>,
+}
+
+/// `github_issues_list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubIssuePage {
+    /// `owner/name`.
+    pub repo: String,
+    /// Open issues only, never pull requests, newest first.
+    pub issues: Vec<GitHubIssue>,
+    /// More issues match than `limit`.
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubIssue {
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+    /// Label names.
+    pub labels: Vec<String>,
+    pub created_at: EpochMs,
+    /// A card of the repository's board, archived included, has this issue.
+    pub on_board: bool,
+}
+
+/// `issues_import_options`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssuesImportOptions {
+    /// The template history, most recent first; never empty.
+    pub templates: Vec<String>,
+    /// The last import column of the board if still active, else its first active column;
+    /// `None` with no column.
+    pub column_id: Option<ColumnId>,
+}
+
+/// `issues_import`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssuesImportResult {
+    /// Created, in request order.
+    pub cards: Vec<CardSummary>,
+    /// Issue numbers already on the board, in request order.
+    pub skipped: Vec<u64>,
 }

@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use switchyard_model::{AgentKind, CardPatch, ModelInfo, PermissionMode};
+use switchyard_model::{AgentKind, CardIssue, CardPatch, ModelInfo, PermissionMode};
 use switchyard_state::{EpochMs, SessionStatus};
 
 use crate::Store;
@@ -45,6 +45,9 @@ pub struct CardRow {
     /// The card follows its board's repositories (`commands.md` section 4.4); `false` for
     /// explicit directories.
     pub uses_board_repositories: bool,
+    /// The GitHub issue the card was imported from (`schema.md` section 3b); `None` for cards
+    /// created by hand.
+    pub issue: Option<CardIssue>,
 }
 
 // Written by hand: the title, the draft prompt and the generic command are user content.
@@ -113,7 +116,7 @@ const CARD_SELECT: &str = "SELECT k.id, k.board_id, k.column_id, k.position, k.t
      (SELECT s.model_id FROM sessions s WHERE s.id = k.current_session_id), \
      (SELECT s.model_display_name FROM sessions s WHERE s.id = k.current_session_id), \
      (SELECT MIN(l.spawned_at) FROM session_launches l WHERE l.session_id = k.current_session_id), \
-     k.uses_board_repositories \
+     k.uses_board_repositories, k.issue_repo, k.issue_number, k.issue_url \
      FROM cards k";
 
 fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
@@ -124,6 +127,9 @@ fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
     let status_json: String = row.get(11)?;
     let model_id: Option<String> = row.get(17)?;
     let model_name: Option<String> = row.get(18)?;
+    let issue_repo: Option<String> = row.get(21)?;
+    let issue_number: Option<i64> = row.get(22)?;
+    let issue_url: Option<String> = row.get(23)?;
     let build = || -> Result<CardRow> {
         Ok(CardRow {
             id: row.get(0)?,
@@ -152,6 +158,16 @@ fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
             }),
             session_started_at: row.get(19)?,
             uses_board_repositories: row.get(20)?,
+            issue: match (issue_repo, issue_number, issue_url) {
+                (Some(repo), Some(number), Some(url)) => Some(CardIssue {
+                    repo,
+                    number: u64::try_from(number)
+                        .map_err(|_| StoreError::Corrupt("issue number out of range".into()))?,
+                    url,
+                }),
+                (None, None, None) => None,
+                _ => return Err(StoreError::Corrupt("partial card issue".into())),
+            },
         })
     };
     Ok(build())
@@ -187,7 +203,7 @@ fn touch(conn: &Connection, id: &str, now: EpochMs) -> Result<()> {
 }
 
 /// The insert and the placement of a card, inside the caller's transaction.
-fn insert_card(tx: &rusqlite::Transaction<'_>, new: &NewCard) -> Result<CardRow> {
+pub(crate) fn insert_card(tx: &rusqlite::Transaction<'_>, new: &NewCard) -> Result<CardRow> {
     let column = load_column(tx, &new.column_id)?.ok_or(StoreError::NotFound("column"))?;
     if column.board_id != new.board_id {
         return Err(StoreError::Invalid("column is not on the board".into()));

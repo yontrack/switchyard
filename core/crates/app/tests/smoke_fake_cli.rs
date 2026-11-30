@@ -43,6 +43,9 @@ impl Dialogs for Quiet {
     fn pick_directory(&self, _: Option<&str>) -> Option<PathBuf> {
         None
     }
+    fn open_url(&self, _: &str) -> bool {
+        false
+    }
 }
 
 const NOT_BUILT: &str = "switchyard-fake-cli and switchyard-relay are not built; run \
@@ -127,6 +130,7 @@ async fn the_fake_cli_runs_through_the_real_adapter_and_relay() {
         events: events.clone(),
         notifier: Arc::new(Quiet),
         dialogs: Arc::new(Quiet),
+        github: None,
     })
     .await
     .unwrap();

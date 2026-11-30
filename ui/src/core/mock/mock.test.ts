@@ -407,7 +407,7 @@ describe('search and views', () => {
     const platform = boards[0];
     const total = await core.costsTotals({ scope: { kind: 'board', boardId: platform?.id ?? '' } });
     expect(total.usd).toBeCloseTo(1.82 + 0.42 + 0.9 + 3.1 + 0.61);
-    expect(total.cardCount).toBe(7);
+    expect(total.cardCount).toBe(8); // seven from the mockup, plus the card imported from an issue (#14)
     expect(total.cardsWithCost).toBe(5);
     const running = await core.costsTotals({
       scope: { kind: 'view', viewId: 'builtin:allRunning' },

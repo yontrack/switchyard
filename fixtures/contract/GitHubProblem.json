@@ -1,0 +1,18 @@
+[
+  {
+    "name": "ghNotFound",
+    "value": "ghNotFound"
+  },
+  {
+    "name": "notAuthenticated",
+    "value": "notAuthenticated"
+  },
+  {
+    "name": "notGitHub",
+    "value": "notGitHub"
+  },
+  {
+    "name": "failed",
+    "value": "failed"
+  }
+]

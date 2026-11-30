@@ -127,12 +127,15 @@ impl SystemNotifier for Recorder {
     }
 }
 
-/// Dialogs with a scripted answer.
+/// Dialogs with a scripted answer. No URL is ever opened.
 pub struct ScriptedDialogs(pub Option<PathBuf>);
 
 impl Dialogs for ScriptedDialogs {
     fn pick_directory(&self, _: Option<&str>) -> Option<PathBuf> {
         self.0.clone()
+    }
+    fn open_url(&self, _: &str) -> bool {
+        false
     }
 }
 

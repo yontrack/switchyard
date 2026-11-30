@@ -102,12 +102,22 @@ impl SystemNotifier for Recorder {
     }
 }
 
+/// The folder picker's answer (`.0`), the URLs asked to be opened (`.1`), and whether opening
+/// fails (`.2`). Nothing is ever opened.
 #[derive(Default)]
-pub struct ScriptedDialogs(pub Mutex<Option<PathBuf>>);
+pub struct ScriptedDialogs(
+    pub Mutex<Option<PathBuf>>,
+    pub Mutex<Vec<String>>,
+    pub Mutex<bool>,
+);
 
 impl Dialogs for ScriptedDialogs {
     fn pick_directory(&self, _title: Option<&str>) -> Option<PathBuf> {
         self.0.lock().unwrap().clone()
+    }
+    fn open_url(&self, url: &str) -> bool {
+        self.1.lock().unwrap().push(url.to_string());
+        !*self.2.lock().unwrap()
     }
 }
 
@@ -486,6 +496,8 @@ pub struct Harness {
     pub notifier: Arc<Recorder>,
     pub dialogs: Arc<ScriptedDialogs>,
     pub adapter: Arc<ScriptedAdapter>,
+    /// `None`: GitHub is unavailable (the test-mode policy).
+    pub github: Option<Arc<dyn switchyard_app::GitHubOps>>,
     pub core: Option<AppCore>,
 }
 
@@ -494,7 +506,16 @@ impl Harness {
         Self::with_script("sleep 60").await
     }
 
+    /// A harness whose core reaches GitHub through `github`.
+    pub async fn with_github(github: Arc<dyn switchyard_app::GitHubOps>) -> Harness {
+        Self::build("sleep 60", Some(github)).await
+    }
+
     pub async fn with_script(script: &str) -> Harness {
+        Self::build(script, None).await
+    }
+
+    async fn build(script: &str, github: Option<Arc<dyn switchyard_app::GitHubOps>>) -> Harness {
         assert_no_real_claude();
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("data");
@@ -512,6 +533,7 @@ impl Harness {
             notifier: Arc::default(),
             dialogs: Arc::default(),
             adapter: ScriptedAdapter::new(script),
+            github,
             core: None,
         };
         h.open().await;
@@ -535,6 +557,7 @@ impl Harness {
             events: self.events.clone(),
             notifier: self.notifier.clone(),
             dialogs: self.dialogs.clone(),
+            github: self.github.clone(),
         }
     }
 

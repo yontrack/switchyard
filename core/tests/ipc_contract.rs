@@ -108,6 +108,12 @@ fn check_result(cmd: &str, value: &Value) {
         "worktree_create" => roundtrips::<CardDirectory>(cmd, value),
         "costs_totals" => roundtrips::<CostTotal>(cmd, value),
         "settings_get" | "settings_update" => roundtrips::<Settings>(cmd, value),
+        "github_repositories_list" => roundtrips::<Vec<GitHubRepository>>(cmd, value),
+        "github_labels_list" => roundtrips::<Vec<String>>(cmd, value),
+        "github_issues_list" => roundtrips::<GitHubIssuePage>(cmd, value),
+        "issues_import_options" => roundtrips::<IssuesImportOptions>(cmd, value),
+        "issues_import" => roundtrips::<IssuesImportResult>(cmd, value),
+        "card_issue_open" => assert!(value.is_null(), "{cmd}: void is null"),
         other => panic!("no result type for {other}"),
     }
 }

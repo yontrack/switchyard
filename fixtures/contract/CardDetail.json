@@ -26,6 +26,11 @@
       "sessionStartedAt": null,
       "primaryPath": null,
       "branchName": null,
+      "issue": {
+        "repo": "yontrack/switchyard",
+        "number": 14,
+        "url": "https://github.com/yontrack/switchyard/issues/14"
+      },
       "repositoryPaths": [],
       "costUsd": null,
       "hasSession": false,
@@ -91,6 +96,7 @@
       "sessionStartedAt": 1764374400000,
       "primaryPath": "/Users/dev/repo",
       "branchName": null,
+      "issue": null,
       "repositoryPaths": [
         "/Users/dev/repo",
         "/Users/dev/other"
@@ -172,6 +178,7 @@
       "sessionStartedAt": null,
       "primaryPath": null,
       "branchName": null,
+      "issue": null,
       "repositoryPaths": [],
       "costUsd": null,
       "hasSession": false,
@@ -229,6 +236,7 @@
       "sessionStartedAt": 1764374400000,
       "primaryPath": "/Users/dev/repo",
       "branchName": null,
+      "issue": null,
       "repositoryPaths": [
         "/Users/dev/repo",
         "/Users/dev/other"
@@ -275,6 +283,7 @@
       "sessionStartedAt": null,
       "primaryPath": "/Users/dev/repo",
       "branchName": "sy/fix-the-login-bug",
+      "issue": null,
       "repositoryPaths": [
         "/Users/dev/repo",
         "/Users/dev/other"
@@ -346,6 +355,7 @@
       "sessionStartedAt": null,
       "primaryPath": null,
       "branchName": null,
+      "issue": null,
       "repositoryPaths": [],
       "costUsd": null,
       "hasSession": false,

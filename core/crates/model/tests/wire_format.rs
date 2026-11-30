@@ -33,7 +33,7 @@ fn summary_json() -> Value {
         "status": status_json(),
         "notices": [{"kind": "degradedMode"}],
         "sessionStartedAt": 1700000000500i64,
-        "primaryPath": "/work/repo", "branchName": "sy/fix-the-build", "repositoryPaths": ["/work/repo", "/work/other"],
+        "primaryPath": "/work/repo", "branchName": "sy/fix-the-build", "issue": null, "repositoryPaths": ["/work/repo", "/work/other"],
         "costUsd": 0.0105, "hasSession": true, "resumable": false, "restartable": false,
         "liveSeq": 12, "archivedAt": null, "updatedAt": 1700000002000i64
     })
@@ -70,6 +70,8 @@ fn error_codes_are_the_contract_strings() {
         (ErrorCode::WorktreeInUse, "worktreeInUse"),
         (ErrorCode::ColumnNotEmpty, "columnNotEmpty"),
         (ErrorCode::PromptTooLong, "promptTooLong"),
+        (ErrorCode::GithubUnavailable, "githubUnavailable"),
+        (ErrorCode::GithubFailed, "githubFailed"),
         (ErrorCode::Storage, "storage"),
         (ErrorCode::Internal, "internal"),
     ];
@@ -93,6 +95,13 @@ fn error_details_variants() {
     rt::<ErrorDetails>(json!({"kind": "git", "exitCode": 128, "stderrFirstLine": "fatal: x"}));
     rt::<ErrorDetails>(json!({"kind": "git", "exitCode": null, "stderrFirstLine": ""}));
     rt::<ErrorDetails>(json!({"kind": "limit", "limit": 30000, "actual": 31000}));
+    rt::<ErrorDetails>(json!({
+        "kind": "github", "problem": "notAuthenticated", "stderrFirstLine": "run gh auth login"
+    }));
+    rt::<ErrorDetails>(json!({"kind": "github", "problem": "ghNotFound", "stderrFirstLine": null}));
+    for p in ["ghNotFound", "notAuthenticated", "notGitHub", "failed"] {
+        rt::<GitHubProblem>(json!(p));
+    }
     let kinds = [
         "deleteCardWithSession",
         "removeWorktree",
@@ -485,6 +494,19 @@ fn every_request_round_trips_and_rejects_unknown_fields() {
         "cardId": "c", "toBoardId": "b", "toColumnId": "col", "toIndex": 0
     }));
     request::<CardArchiveRequest>(json!({"cardId": "c"}));
+    request::<GithubRepositoriesListRequest>(json!({"boardId": "b"}));
+    request::<GithubLabelsListRequest>(json!({"repositoryId": "r"}));
+    request::<GithubIssuesListRequest>(json!({"repositoryId": "r"}));
+    request::<GithubIssuesListRequest>(json!({
+        "repositoryId": "r", "labels": ["bug"], "search": "login", "limit": 200
+    }));
+    request::<IssuesImportOptionsRequest>(json!({"boardId": "b"}));
+    request::<CardIssueOpenRequest>(json!({"cardId": "c"}));
+    request::<IssuesImportRequest>(json!({
+        "boardId": "b", "columnId": "col", "repositoryId": "r", "repo": "o/r",
+        "issues": [{"number": 14, "title": "T", "url": "https://github.com/o/r/issues/14"}],
+        "template": "Work on issue #{{number}}: {{title}}"
+    }));
     request::<CardUnarchiveRequest>(json!({"cardId": "c"}));
     request::<CardUnarchiveRequest>(json!({"cardId": "c", "toColumnId": "col"}));
     request::<CardDeleteRequest>(json!({"cardId": "c", "confirmed": false}));
@@ -700,4 +722,41 @@ fn board_repository_types() {
         )
         .is_err()
     );
+}
+
+// ---- 4.12 GitHub issues imported as cards ------------------------------------------------
+
+#[test]
+fn github_issue_types() {
+    let mut summary = summary_json();
+    summary["issue"] =
+        json!({"repo": "o/r", "number": 14, "url": "https://github.com/o/r/issues/14"});
+    let card: CardSummary = rt(summary.clone());
+    assert_eq!(card.issue.as_ref().map(|i| i.number), Some(14));
+    rt::<GitHubRepository>(json!({"repositoryId": "r", "repo": "o/r", "problem": null}));
+    rt::<GitHubRepository>(json!({"repositoryId": "r", "repo": null, "problem": "notGitHub"}));
+    rt::<GitHubIssuePage>(json!({
+        "repo": "o/r", "hasMore": true, "issues": [{
+            "number": 1, "title": "T", "url": "https://github.com/o/r/issues/1",
+            "labels": ["bug"], "createdAt": 1700000000000i64, "onBoard": false
+        }]
+    }));
+    rt::<IssuesImportOptions>(json!({"templates": ["A"], "columnId": null}));
+    rt::<IssuesImportResult>(json!({"cards": [summary], "skipped": [2, 3]}));
+    // The issue body is not part of an import.
+    assert!(
+        serde_json::from_value::<IssueToImport>(json!({
+            "number": 1, "title": "T", "url": "u", "body": "b"
+        }))
+        .is_err()
+    );
+    // The template and the titles stay out of `Debug`.
+    let req: IssuesImportRequest = serde_json::from_value(json!({
+        "boardId": "b", "columnId": "c", "repositoryId": "r", "repo": "o/r",
+        "issues": [{"number": 1, "title": "secret title", "url": "u"}],
+        "template": "secret template"
+    }))
+    .unwrap();
+    let debug = format!("{req:?}");
+    assert!(!debug.contains("secret"), "{debug}");
 }

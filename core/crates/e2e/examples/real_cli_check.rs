@@ -288,6 +288,8 @@ impl Ctx {
             events,
             notifier,
             dialogs: Arc::new(ScriptedDialogs(None)),
+            // Never called by this check; the production runner would run the real `gh`.
+            github: None,
         };
         let core = AppCore::open(config)
             .await

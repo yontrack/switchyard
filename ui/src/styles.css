@@ -1304,3 +1304,129 @@ div.toast__main {
   font-size: 12px;
   border-bottom: 1px solid var(--line);
 }
+
+/* ---- GitHub issues imported as cards (issue #14) ---- */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.btn[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.card__issue,
+.drawer__issue {
+  margin: 4px 0 0;
+}
+.chip--issue {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text);
+  background: var(--bg-input);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 8px;
+}
+.chip--button {
+  cursor: pointer;
+}
+.chip--button:hover {
+  text-decoration: underline;
+}
+.chip--button:focus-visible {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 2px;
+}
+.issue-context {
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+}
+.issue-context p {
+  margin: 0;
+}
+.issue-context__line code {
+  overflow-wrap: anywhere;
+}
+.import-issues__filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.import-issues__filters .input--search {
+  flex: 1 1 200px;
+}
+.issue-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.issue-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.issue-row:last-child {
+  border-bottom: 0;
+}
+.issue-row__title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.issue-row__number {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.issue-row__labels {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.chip--label {
+  font-size: 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 6px;
+}
+/* Greyed out, but the text keeps a readable contrast (WCAG 1.4.3): the colour, not opacity. */
+.issue-row--on-board {
+  color: var(--text-dim);
+}
+.issue-row__note {
+  font-size: 12px;
+  font-style: italic;
+}
+.gh-problem {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.gh-problem p {
+  margin: 0 0 6px;
+}
+.import-issues__result {
+  margin: 0;
+  min-height: 1.2em;
+}

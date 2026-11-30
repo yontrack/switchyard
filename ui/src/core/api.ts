@@ -80,6 +80,16 @@ import type {
   WorktreeStatus,
   WorktreeStatusRequest,
   CardDirectory,
+  CardIssueOpenRequest,
+  GitHubIssuePage,
+  GitHubRepository,
+  GithubIssuesListRequest,
+  GithubLabelsListRequest,
+  GithubRepositoriesListRequest,
+  IssuesImportOptions,
+  IssuesImportOptionsRequest,
+  IssuesImportRequest,
+  IssuesImportResult,
 } from './types';
 
 export type Unsubscribe = () => void;
@@ -166,6 +176,13 @@ export interface CoreApi {
   // 4.11 Settings
   settingsGet(): Promise<Settings>;
   settingsUpdate(req: SettingsUpdateRequest): Promise<Settings>;
+  // 4.12 GitHub issues imported as cards
+  githubRepositoriesList(req: GithubRepositoriesListRequest): Promise<GitHubRepository[]>;
+  githubLabelsList(req: GithubLabelsListRequest): Promise<string[]>;
+  githubIssuesList(req: GithubIssuesListRequest): Promise<GitHubIssuePage>;
+  issuesImportOptions(req: IssuesImportOptionsRequest): Promise<IssuesImportOptions>;
+  cardIssueOpen(req: CardIssueOpenRequest): Promise<void>;
+  issuesImport(req: IssuesImportRequest): Promise<IssuesImportResult>;
   // Events. Resolves once the listener is registered (start-up protocol, events.md section 2).
   on<K extends CoreEventName>(
     name: K,

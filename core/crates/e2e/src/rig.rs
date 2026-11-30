@@ -131,6 +131,81 @@ impl Rig {
         rig
     }
 
+    /// A rig whose fake is a wrapper script that records every launch's argv (see
+    /// [`Rig::launch_argvs`]) and then runs the shared fake with the issue context line of
+    /// `commands.md` section 4.12 taken out of the prompt: the fake accepts only a prompt of the
+    /// form `@scenario <name>` (`fake-cli.md` section 2), and an imported card's fresh launch
+    /// puts `Issue: ...` and a blank line before it. The `--version` probe is not recorded.
+    pub async fn with_argv_recorder() -> Rig {
+        let mut rig = Rig::new(None).await;
+        if let Some(core) = rig.core.take() {
+            drop(core);
+        }
+        let root = rig.root();
+        let dir = root.join("fake-wrapper");
+        let log = root.join("argv");
+        std::fs::create_dir_all(&dir).expect("create dir");
+        std::fs::create_dir_all(&log).expect("create dir");
+        let wrapper = dir.join("switchyard-fake-cli");
+        let quote = |p: &Path| p.to_string_lossy().replace('\'', "'\\''");
+        let script = format!(
+            r#"#!/bin/bash
+log='{log}'
+if [ "$1" != "--version" ]; then
+  n=$(ls "$log" | wc -l | tr -d ' ')
+  : > "$log/$n.tmp"
+  for a in "$@"; do printf '%s\0' "$a" >> "$log/$n.tmp"; done
+  mv "$log/$n.tmp" "$log/$n"
+fi
+args=()
+for a in "$@"; do
+  case "$a" in
+    "Issue: "*)
+      rest="${{a#*$'\n\n'}}"
+      if [ "$rest" != "$a" ]; then args+=("$rest"); fi
+      ;;
+    *) args+=("$a") ;;
+  esac
+done
+exec '{real}' "${{args[@]}}"
+"#,
+            log = quote(&log),
+            real = quote(&rig.fake),
+        );
+        {
+            let _w = EXEC_LOCK.write().unwrap_or_else(|e| e.into_inner());
+            std::fs::write(&wrapper, script).expect("write the wrapper");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755))
+                    .expect("chmod the wrapper");
+            }
+        }
+        rig.fake = wrapper;
+        rig.open_core().await;
+        rig
+    }
+
+    /// The argv of every launch through the [`Rig::with_argv_recorder`] wrapper, oldest first.
+    pub fn launch_argvs(&self) -> Vec<Vec<String>> {
+        let log = self.root().join("argv");
+        let mut out = Vec::new();
+        for n in 0.. {
+            let Ok(bytes) = std::fs::read(log.join(n.to_string())) else {
+                break;
+            };
+            out.push(
+                bytes
+                    .split(|b| *b == 0)
+                    .filter(|a| !a.is_empty())
+                    .map(|a| String::from_utf8_lossy(a).into_owned())
+                    .collect(),
+            );
+        }
+        out
+    }
+
     pub fn root(&self) -> PathBuf {
         self.tmp.path().canonicalize().expect("canonical temp dir")
     }
@@ -159,6 +234,7 @@ impl Rig {
             events,
             notifier,
             dialogs: Arc::new(ScriptedDialogs(None)),
+            github: None,
         }
     }
 

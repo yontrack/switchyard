@@ -1,0 +1,26 @@
+[
+  {
+    "name": "gh not logged in",
+    "value": {
+      "kind": "github",
+      "problem": "notAuthenticated",
+      "stderrFirstLine": "To get started with GitHub CLI, please run:  gh auth login"
+    }
+  },
+  {
+    "name": "gh not found",
+    "value": {
+      "kind": "github",
+      "problem": "ghNotFound",
+      "stderrFirstLine": null
+    }
+  },
+  {
+    "name": "gh failed",
+    "value": {
+      "kind": "github",
+      "problem": "failed",
+      "stderrFirstLine": "HTTP 502: Bad Gateway (https://api.github.com/graphql)"
+    }
+  }
+]

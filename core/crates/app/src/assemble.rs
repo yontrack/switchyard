@@ -241,6 +241,7 @@ impl Inner {
             session_started_at: row.session_started_at,
             primary_path,
             branch_name,
+            issue: row.issue,
             repository_paths,
             cost_usd: g.costs.get(&row.id).map(|c| c.usd),
             has_session: row.has_session,

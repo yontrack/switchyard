@@ -78,6 +78,12 @@ pub const COMMANDS: &[&str] = &[
     "costs_totals",
     "settings_get",
     "settings_update",
+    "github_repositories_list",
+    "github_labels_list",
+    "github_issues_list",
+    "issues_import_options",
+    "card_issue_open",
+    "issues_import",
 ];
 
 /// A missing `req` is `None` (Tauri would otherwise answer with its own argument error string)
@@ -206,6 +212,13 @@ command!(worktree_remove, WorktreeRemoveRequest => ());
 command!(costs_totals, CostsTotalsRequest => CostTotal);
 command!(settings_get => Settings);
 command!(settings_update, SettingsUpdateRequest => Settings);
+// 4.12 GitHub issues imported as cards
+command!(github_repositories_list, GithubRepositoriesListRequest => Vec<GitHubRepository>);
+command!(github_labels_list, GithubLabelsListRequest => Vec<String>);
+command!(github_issues_list, GithubIssuesListRequest => GitHubIssuePage);
+command!(issues_import_options, IssuesImportOptionsRequest => IssuesImportOptions);
+command!(card_issue_open, CardIssueOpenRequest => ());
+command!(issues_import, IssuesImportRequest => IssuesImportResult);
 
 /// `terminal_attach`: the request plus the ordered `Channel` the frames go to
 /// (`commands.md` section 4.8). JS: `invoke('terminal_attach', { req, onFrame: channel })`.
@@ -253,7 +266,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), COMMANDS.len());
-        assert_eq!(COMMANDS.len(), 61);
+        assert_eq!(COMMANDS.len(), 67);
     }
 
     /// The same names are in the build script (which generates `allow-<command>` permissions)

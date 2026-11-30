@@ -11,6 +11,7 @@ use crate::{NewCard, Store};
 mod cards;
 mod costs;
 mod events;
+mod issues;
 mod ordering;
 mod repositories;
 mod schema;

@@ -374,7 +374,14 @@ impl Inner {
             .adapter(card.agent)
             .capabilities()
             .initial_prompt
-            .then(|| effective_prompt(&card.draft_prompt))
+            // A fresh launch of an imported card gives the agent its issue (`commands.md`
+            // section 4.12); a resume never does.
+            .then(|| {
+                effective_prompt(&crate::github::fresh_launch_prompt(
+                    card.issue.as_ref(),
+                    &card.draft_prompt,
+                ))
+            })
             .flatten();
         let plan = LaunchPlan {
             adapter: Arc::clone(self.adapter(card.agent)),

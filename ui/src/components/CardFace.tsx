@@ -8,6 +8,7 @@ import {
   silentFor,
 } from '../domain/format';
 import type { CardNotice, CardSummary, Tag } from '../core/types';
+import { IssueChip } from './IssueChip';
 import { StateBadge } from './StateBadge';
 
 export function TagChip({ tag }: { tag: Tag }) {
@@ -37,10 +38,20 @@ interface CardFaceProps {
   dragging?: boolean;
   /** Board name, for cards shown outside their board (views). */
   boardName?: string;
+  /** Opens the card's GitHub issue; without it the issue chip is plain text. */
+  onOpenIssue?: () => void;
 }
 
 /** The face of a card: title, state badge, agent, model, tags and elapsed time. */
-export function CardFace({ card, tags, now, selected, dragging, boardName }: CardFaceProps) {
+export function CardFace({
+  card,
+  tags,
+  now,
+  selected,
+  dragging,
+  boardName,
+  onOpenIssue,
+}: CardFaceProps) {
   const cardTags = card.tagIds
     .map((id) => tags.find((t) => t.id === id))
     .filter((t): t is Tag => t !== undefined);
@@ -65,6 +76,11 @@ export function CardFace({ card, tags, now, selected, dragging, boardName }: Car
       <div className="card__status">
         <StateBadge state={card.status.state} />
       </div>
+      {card.issue !== null && (
+        <p className="card__issue">
+          <IssueChip issue={card.issue} onOpen={onOpenIssue} />
+        </p>
+      )}
       {card.branchName !== null && (
         <p className="card__branch" title={`Branch ${card.branchName}`}>
           <span className="chip chip--branch">

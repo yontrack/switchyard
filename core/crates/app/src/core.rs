@@ -153,6 +153,7 @@ impl AppCore {
             events,
             notifier,
             dialogs,
+            github,
         } = config;
 
         // The data directory, the database file (0600 before the store opens it, errata 19)
@@ -214,6 +215,17 @@ impl AppCore {
             },
         };
 
+        // GitHub through `gh` (`commands.md` section 4.12). A test core never runs the real one.
+        let github: Arc<dyn crate::github::GitHubOps> = match github {
+            Some(ops) => ops,
+            None => match &agent_policy {
+                crate::config::AgentPolicy::Production => {
+                    Arc::new(crate::github::GhRunner::new(&parent_env, &path_env))
+                }
+                crate::config::AgentPolicy::TestOnly { .. } => Arc::new(crate::github::NoGitHub),
+            },
+        };
+
         // The emitter task: pops events in `seq` order and calls the sink outside the hub lock.
         let (event_tx, mut event_rx) = tokio::sync::mpsc::unbounded_channel::<CoreEvent>();
         let emitter = tokio::spawn(async move {
@@ -257,6 +269,7 @@ impl AppCore {
             hub,
             notifier,
             dialogs,
+            github,
             claude: deps.claude,
             generic: deps.generic,
             worktrees,

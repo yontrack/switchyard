@@ -32,6 +32,7 @@ import { openCard as selectOpenCard } from '../state/selectors';
 import { TagChip } from './CardFace';
 import { ColourInput } from './ColourInput';
 import { ConfirmDialog, Dialog, PromptDialog } from './Dialog';
+import { IssueChip } from './IssueChip';
 import {
   BranchHeader,
   findRestartBlock,
@@ -533,6 +534,14 @@ export function Drawer() {
         <div>
           <h2 className="drawer__title">{title}</h2>
           <StateBadge state={cardState} />
+          {card.issue !== null && (
+            <p className="drawer__issue">
+              <IssueChip
+                issue={card.issue}
+                onOpen={() => void actions.guard(core.cardIssueOpen({ cardId: id }))}
+              />
+            </p>
+          )}
         </div>
         <div className="drawer__buttons">
           <button type="button" className="btn btn--ghost" onClick={() => setRenaming(true)}>

@@ -212,6 +212,30 @@
     }
   },
   {
+    "name": "githubUnavailable",
+    "value": {
+      "code": "githubUnavailable",
+      "message": "gh is not logged in",
+      "details": {
+        "kind": "github",
+        "problem": "notAuthenticated",
+        "stderrFirstLine": "To get started with GitHub CLI, please run:  gh auth login"
+      }
+    }
+  },
+  {
+    "name": "githubFailed",
+    "value": {
+      "code": "githubFailed",
+      "message": "gh failed",
+      "details": {
+        "kind": "github",
+        "problem": "failed",
+        "stderrFirstLine": "HTTP 502: Bad Gateway"
+      }
+    }
+  },
+  {
     "name": "internal",
     "value": {
       "code": "internal",

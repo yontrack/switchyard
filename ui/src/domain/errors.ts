@@ -1,5 +1,5 @@
 import { toCoreError } from '../core/api';
-import type { CoreError, ErrorCode } from '../core/types';
+import type { CoreError, ErrorCode, GitHubProblem } from '../core/types';
 
 /**
  * One clear sentence per `ErrorCode` (commands.md section 2). The core's own message is shown
@@ -24,7 +24,19 @@ export const ERROR_TEXT: Record<Exclude<ErrorCode, 'internal'>, string> = {
   worktreeInUse: 'Stop the session that uses this worktree first.',
   columnNotEmpty: 'Move or archive the cards in this column first.',
   promptTooLong: 'The prompt is too long. Shorten it and try again.',
+  githubUnavailable: 'GitHub cannot be reached through the GitHub CLI (gh).',
+  githubFailed: 'The GitHub CLI (gh) reported an error.',
   storage: 'The data could not be saved. Try again.',
+};
+
+/** What to do about each gh problem (commands.md 4.12). */
+export const GITHUB_PROBLEM_TEXT: Record<GitHubProblem, string> = {
+  ghNotFound:
+    'The GitHub CLI (gh) was not found. Install the GitHub CLI from https://cli.github.com, then try again.',
+  notAuthenticated:
+    'The GitHub CLI (gh) is not logged in. Run gh auth login in a terminal, then try again.',
+  notGitHub: 'This repository is not on GitHub.',
+  failed: 'The GitHub CLI (gh) reported an error.',
 };
 
 export function userMessage(value: unknown): string {
@@ -34,11 +46,26 @@ export function userMessage(value: unknown): string {
   }
   const base = ERROR_TEXT[error.code] ?? 'Something went wrong.';
   const d = error.details;
+  if (
+    error.code === 'invalidArgument' &&
+    d?.kind === 'validation' &&
+    d.reason === 'issueAlreadyOnBoard'
+  ) {
+    return 'That board already has a card for this issue.';
+  }
   if (error.code === 'invalidArgument' && d?.kind === 'validation') {
     return `${base} Check the ${d.field} (${d.reason}).`;
   }
   if (error.code === 'gitFailed' && d?.kind === 'git' && d.stderrFirstLine.trim() !== '') {
     return `${base} ${d.stderrFirstLine.trim()}`;
+  }
+  if (
+    (error.code === 'githubUnavailable' || error.code === 'githubFailed') &&
+    d?.kind === 'github'
+  ) {
+    const line = d.stderrFirstLine?.trim() ?? '';
+    const text = GITHUB_PROBLEM_TEXT[d.problem];
+    return d.problem === 'failed' && line !== '' ? `${text} ${line}` : text;
   }
   if (error.code === 'promptTooLong' && d?.kind === 'limit') {
     return `The prompt is too long: ${d.actual.toLocaleString()} characters, the limit is ${d.limit.toLocaleString()}.`;

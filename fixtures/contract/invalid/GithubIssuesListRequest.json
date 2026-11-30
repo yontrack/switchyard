@@ -1,0 +1,25 @@
+[
+  {
+    "name": "negative limit",
+    "value": {
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
+      "limit": -1
+    },
+    "reason": "limit is a positive integer"
+  },
+  {
+    "name": "labels is a string",
+    "value": {
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
+      "labels": "bug"
+    },
+    "reason": "labels is a list of names"
+  },
+  {
+    "name": "snake_case name",
+    "value": {
+      "repository_id": "0190a0b0-0000-7000-8000-000000000040"
+    },
+    "reason": "field names are camelCase (commands.md section 1)"
+  }
+]

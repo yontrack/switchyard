@@ -1,0 +1,61 @@
+[
+  {
+    "name": "one created, one skipped",
+    "value": {
+      "cards": [
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000030",
+          "boardId": "0190a0b0-0000-7000-8000-000000000001",
+          "columnId": "0190a0b0-0000-7000-8000-000000000002",
+          "position": 4,
+          "title": "#14 Importing issues as card",
+          "color": null,
+          "tagIds": [],
+          "agent": "claudeCode",
+          "model": null,
+          "resolvedModel": null,
+          "status": {
+            "state": "draft",
+            "since": 1764374400000,
+            "toolInFlight": null,
+            "stuckReason": null,
+            "mode": "hooks",
+            "lastSignalAt": null,
+            "stopRequestedBy": null,
+            "exit": null
+          },
+          "notices": [],
+          "sessionStartedAt": null,
+          "primaryPath": null,
+          "branchName": "sy/14-importing-issues-as-card",
+          "issue": {
+            "repo": "yontrack/switchyard",
+            "number": 14,
+            "url": "https://github.com/yontrack/switchyard/issues/14"
+          },
+          "repositoryPaths": [],
+          "costUsd": null,
+          "hasSession": false,
+          "resumable": false,
+          "restartable": false,
+          "liveSeq": 0,
+          "archivedAt": null,
+          "updatedAt": 1764374401500
+        }
+      ],
+      "skipped": [
+        3
+      ]
+    }
+  },
+  {
+    "name": "everything already on the board",
+    "value": {
+      "cards": [],
+      "skipped": [
+        14,
+        3
+      ]
+    }
+  }
+]

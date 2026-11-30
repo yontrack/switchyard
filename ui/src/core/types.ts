@@ -58,6 +58,10 @@ export type ErrorCode =
   | 'worktreeInUse'
   | 'columnNotEmpty'
   | 'promptTooLong'
+  /** gh is missing or not logged in, or the repository is not on GitHub (commands.md 4.12). */
+  | 'githubUnavailable'
+  /** gh returned any other error (commands.md 4.12). */
+  | 'githubFailed'
   | 'storage'
   | 'internal';
 
@@ -77,7 +81,11 @@ export type ErrorDetails =
     }
   | { kind: 'git'; exitCode: number | null; stderrFirstLine: string }
   | { kind: 'limit'; limit: number; actual: number }
-  | { kind: 'directory'; directoryId: DirectoryId };
+  | { kind: 'directory'; directoryId: DirectoryId }
+  | { kind: 'github'; problem: GitHubProblem; stderrFirstLine: string | null };
+
+/** What went wrong with gh (commands.md section 2 and 4.12). */
+export type GitHubProblem = 'ghNotFound' | 'notAuthenticated' | 'notGitHub' | 'failed';
 
 export interface CoreError {
   code: ErrorCode;
@@ -188,6 +196,8 @@ export interface CardSummary {
   primaryPath: string | null;
   /** The primary directory's branch (commands.md 4.4 branch rule); null when it has none. */
   branchName: string | null;
+  /** The GitHub issue the card was imported from (commands.md 4.12); null for cards created by hand. */
+  issue: CardIssue | null;
   repositoryPaths: string[];
   costUsd: number | null;
   hasSession: boolean;
@@ -196,6 +206,14 @@ export interface CardSummary {
   liveSeq: number;
   archivedAt: EpochMs | null;
   updatedAt: EpochMs;
+}
+
+/** Set by issues_import only, never changed afterwards (commands.md 4.12). */
+export interface CardIssue {
+  /** 'owner/name', as gh returned it. */
+  repo: string;
+  number: number;
+  url: string;
 }
 
 export type DirectoryMode = 'inPlace' | 'newWorktree';
@@ -694,6 +712,80 @@ export interface CostsTotalsRequest {
 }
 export interface SettingsUpdateRequest {
   patch: SettingsPatch;
+}
+
+// ---- GitHub issues imported as cards (commands.md section 4.12) ----
+
+export interface GitHubRepository {
+  repositoryId: RepositoryId;
+  /** 'owner/name'; null when it does not resolve. */
+  repo: string | null;
+  /** Non-null iff repo is null: 'notGitHub' or 'failed'. */
+  problem: GitHubProblem | null;
+}
+export interface GitHubIssuePage {
+  /** 'owner/name'. */
+  repo: string;
+  /** Open issues only, never pull requests, newest first. */
+  issues: GitHubIssue[];
+  /** More issues match than `limit`. */
+  hasMore: boolean;
+}
+export interface GitHubIssue {
+  number: number;
+  title: string;
+  url: string;
+  labels: string[];
+  createdAt: EpochMs;
+  /** A card of the repository's board, archived included, has this issue. */
+  onBoard: boolean;
+}
+export interface IssuesImportOptions {
+  /** The template history, most recent first; never empty. */
+  templates: string[];
+  /** The last import column if still active, else the board's first active column; null with no column. */
+  columnId: ColumnId | null;
+}
+export interface IssueToImport {
+  number: number;
+  title: string;
+  url: string;
+}
+export interface IssuesImportRequest {
+  boardId: BoardId;
+  columnId: ColumnId;
+  /** The board repository the issues come from. */
+  repositoryId: RepositoryId;
+  /** 'owner/name' from github_repositories_list. */
+  repo: string;
+  /** 1..100, in the order the cards are created. */
+  issues: IssueToImport[];
+  template: string;
+}
+export interface IssuesImportResult {
+  /** Created, in request order. */
+  cards: CardSummary[];
+  /** Issue numbers already on the board, in request order. */
+  skipped: number[];
+}
+export interface GithubRepositoriesListRequest {
+  boardId: BoardId;
+}
+export interface GithubLabelsListRequest {
+  repositoryId: RepositoryId;
+}
+export interface GithubIssuesListRequest {
+  repositoryId: RepositoryId;
+  labels?: string[];
+  search?: string;
+  /** 1..1000, default 100. */
+  limit?: number;
+}
+export interface IssuesImportOptionsRequest {
+  boardId: BoardId;
+}
+export interface CardIssueOpenRequest {
+  cardId: CardId;
 }
 
 // ---- Events (events.md sections 3 and 4) ----

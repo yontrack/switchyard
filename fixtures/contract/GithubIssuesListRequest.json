@@ -1,0 +1,20 @@
+[
+  {
+    "name": "defaults",
+    "value": {
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000040"
+    }
+  },
+  {
+    "name": "labels, search and limit",
+    "value": {
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
+      "labels": [
+        "bug",
+        "help wanted"
+      ],
+      "search": "login",
+      "limit": 200
+    }
+  }
+]

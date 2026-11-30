@@ -1,10 +1,11 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { ALL_STATES, STATE_LABEL } from '../domain/format';
 import { makeCard, makeStatus } from '../test/factories';
 import type { CardNotice, Tag } from '../core/types';
 import { CardFace } from './CardFace';
-import { NoticeList } from './DrawerSections';
+import { IssueContextLine, NoticeList } from './DrawerSections';
+import { IssueChip } from './IssueChip';
 import { StateBadge } from './StateBadge';
 
 const MIN = 60_000;
@@ -142,5 +143,64 @@ describe('NoticeList', () => {
   it('renders nothing for an empty list', () => {
     const { container } = render(<NoticeList notices={[]} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('IssueChip (issue #14)', () => {
+  const issue = {
+    repo: 'demo/shop-web',
+    number: 14,
+    url: 'https://github.com/demo/shop-web/issues/14',
+  };
+
+  it('is a button named after the issue that opens it without reaching the card', () => {
+    const onOpen = vi.fn();
+    const onCard = vi.fn();
+    render(
+      <div onClick={onCard} onKeyDown={onCard} onPointerDown={onCard}>
+        <IssueChip issue={issue} onOpen={onOpen} />
+      </div>,
+    );
+    const chip = screen.getByRole('button', { name: 'Issue demo/shop-web#14, open on GitHub' });
+    expect(chip).toHaveTextContent('demo/shop-web#14');
+    expect(chip).toHaveAttribute('title', issue.url);
+    fireEvent.pointerDown(chip);
+    fireEvent.keyDown(chip, { key: 'Enter' });
+    fireEvent.click(chip);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onCard).not.toHaveBeenCalled();
+  });
+
+  it('is plain text without a handler (inside another button, or while dragged)', () => {
+    render(<IssueChip issue={issue} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByText('demo/shop-web#14')).toBeInTheDocument();
+  });
+
+  it('shows on the face of an imported card only', () => {
+    const onOpenIssue = vi.fn();
+    const { rerender } = render(
+      <CardFace card={makeCard({ issue })} tags={[]} now={0} onOpenIssue={onOpenIssue} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /demo\/shop-web#14/ }));
+    expect(onOpenIssue).toHaveBeenCalledTimes(1);
+    rerender(
+      <CardFace card={makeCard({ issue: null })} tags={[]} now={0} onOpenIssue={onOpenIssue} />,
+    );
+    expect(screen.queryByText(/#14/)).toBeNull();
+  });
+});
+
+describe('IssueContextLine (issue #14)', () => {
+  it('shows, read-only, the line sent above the prompt at start', () => {
+    render(
+      <IssueContextLine
+        issue={{ repo: 'demo/x', number: 3, url: 'https://github.com/demo/x/issues/3' }}
+      />,
+    );
+    const note = screen.getByRole('note', { name: 'Added at start' });
+    expect(note).toHaveTextContent('Issue: demo/x#3 — https://github.com/demo/x/issues/3');
+    expect(note).toHaveTextContent('sent before the prompt when the session starts');
+    expect(note.querySelector('textarea, input')).toBeNull();
   });
 });

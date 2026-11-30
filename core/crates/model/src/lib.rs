@@ -20,7 +20,7 @@ pub use entities::*;
 pub use requests::*;
 pub use settings::{NotificationSwitches, NotificationSwitchesPatch, Settings, SettingsPatch};
 
-pub use error::{ConfirmationKind, CoreError, ErrorCode, ErrorDetails};
+pub use error::{ConfirmationKind, CoreError, ErrorCode, ErrorDetails, GitHubProblem};
 pub use events::{
     CardNoticesEvent, CardStatusEvent, CauseSource, DataChange, DataChangeOp, DataChangedEvent,
     DataEntity, DetachReason, ExitOutcome, FocusCardEvent, FocusReason, NotificationEvent,

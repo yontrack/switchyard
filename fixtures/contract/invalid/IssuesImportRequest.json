@@ -1,0 +1,75 @@
+[
+  {
+    "name": "issues omitted",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
+      "repo": "yontrack/switchyard",
+      "template": "T"
+    },
+    "reason": "issues is required (commands.md section 4.12)"
+  },
+  {
+    "name": "unknown field",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
+      "repo": "yontrack/switchyard",
+      "issues": [],
+      "template": "T",
+      "labels": []
+    },
+    "reason": "requests reject unknown fields (commands.md section 1)"
+  },
+  {
+    "name": "unknown field in an issue",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
+      "repo": "yontrack/switchyard",
+      "issues": [
+        {
+          "number": 1,
+          "title": "T",
+          "url": "https://github.com/o/r/issues/1",
+          "body": "x"
+        }
+      ],
+      "template": "T"
+    },
+    "reason": "IssueToImport rejects unknown fields; the body is not imported"
+  },
+  {
+    "name": "negative issue number",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
+      "repo": "yontrack/switchyard",
+      "issues": [
+        {
+          "number": -1,
+          "title": "T",
+          "url": "https://github.com/o/r/issues/1"
+        }
+      ],
+      "template": "T"
+    },
+    "reason": "an issue number is a positive integer"
+  },
+  {
+    "name": "template null",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
+      "repo": "yontrack/switchyard",
+      "issues": [],
+      "template": null
+    },
+    "reason": "template is a required string"
+  }
+]

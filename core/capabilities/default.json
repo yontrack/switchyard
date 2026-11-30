@@ -67,6 +67,12 @@
     "allow-worktree-remove",
     "allow-costs-totals",
     "allow-settings-get",
-    "allow-settings-update"
+    "allow-settings-update",
+    "allow-github-repositories-list",
+    "allow-github-labels-list",
+    "allow-github-issues-list",
+    "allow-issues-import-options",
+    "allow-card-issue-open",
+    "allow-issues-import"
   ]
 }

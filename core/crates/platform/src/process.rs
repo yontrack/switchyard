@@ -421,8 +421,81 @@ fn terminate_unix(session: &PtySession, grace: Duration) -> Result<ExitInfo> {
     Ok(exit)
 }
 
+/// How long [`open_url`] waits for the opener to hand the URL over.
+const OPEN_URL_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Only `https://` URLs with no whitespace or control character are opened: never a file, a
+/// custom scheme or something the opener could read as an option.
+pub fn is_openable_url(url: &str) -> bool {
+    url.strip_prefix("https://")
+        .is_some_and(|rest| !rest.is_empty())
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+/// Opens an `https://` URL in the user's default browser (`commands.md` section 4.12,
+/// `Dialogs::open_url`). macOS: `/usr/bin/open <url>`, which returns once Launch Services has
+/// the URL. Other platforms are not built for version 1 and get `InvalidArgument`.
+pub fn open_url(url: &str) -> Result<()> {
+    if !is_openable_url(url) {
+        return Err(PlatformError::InvalidArgument("only https URLs are opened"));
+    }
+    open_url_with(Path::new("/usr/bin/open"), url)
+}
+
+#[cfg(target_os = "macos")]
+fn open_url_with(opener: &Path, url: &str) -> Result<()> {
+    let env: Vec<(OsString, OsString)> = ["HOME", "USER", "LANG", "TMPDIR"]
+        .iter()
+        .filter_map(|k| std::env::var_os(k).map(|v| (OsString::from(k), v)))
+        .collect();
+    let out = run_capture(opener, &[OsString::from(url)], &env, None, OPEN_URL_TIMEOUT)?;
+    if out.exit.success() {
+        Ok(())
+    } else {
+        Err(PlatformError::Io(std::io::Error::other(
+            "the opener failed",
+        )))
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn open_url_with(_opener: &Path, _url: &str) -> Result<()> {
+    Err(PlatformError::InvalidArgument(
+        "opening a URL is only implemented on macOS",
+    ))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_https_urls_are_opened() {
+        assert!(is_openable_url("https://github.com/o/r/issues/1"));
+        for bad in [
+            "",
+            "https://",
+            "http://github.com",
+            "file:///etc/passwd",
+            "-a Calculator",
+            "https://x y",
+            "https://x\n",
+        ] {
+            assert!(!is_openable_url(bad), "{bad}");
+            // Refused before anything runs.
+            assert!(matches!(
+                open_url(bad),
+                Err(PlatformError::InvalidArgument(_))
+            ));
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_failing_opener_is_an_error() {
+        // `/usr/bin/false` stands for the opener: nothing is opened.
+        assert!(open_url_with(Path::new("/usr/bin/false"), "https://example.invalid").is_err());
+        assert!(open_url_with(Path::new("/usr/bin/true"), "https://example.invalid").is_ok());
+    }
+
     use super::*;
 
     #[test]

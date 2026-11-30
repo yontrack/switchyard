@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeError } from '../core/api';
-import type { ErrorCode } from '../core/types';
+import type { ErrorCode, GitHubProblem } from '../core/types';
 import { ERROR_TEXT, userMessage } from './errors';
 
 // Every code of commands.md section 2. A new code in the contract has to be added here and in
@@ -24,6 +24,8 @@ const CODES: ErrorCode[] = [
   'worktreeInUse',
   'columnNotEmpty',
   'promptTooLong',
+  'githubUnavailable',
+  'githubFailed',
   'storage',
   'internal',
 ];
@@ -61,5 +63,29 @@ describe('userMessage (N8)', () => {
         makeError('gitFailed', 'x', { kind: 'git', exitCode: 128, stderrFirstLine: 'fatal: nope' }),
       ),
     ).toContain('fatal: nope');
+  });
+
+  it('explains each GitHub problem with what to do next (commands.md 4.12)', () => {
+    const gh = (
+      code: 'githubUnavailable' | 'githubFailed',
+      problem: GitHubProblem,
+      line: string | null = null,
+    ) => userMessage(makeError(code, 'x', { kind: 'github', problem, stderrFirstLine: line }));
+    expect(gh('githubUnavailable', 'ghNotFound')).toContain('Install the GitHub CLI');
+    expect(gh('githubUnavailable', 'notAuthenticated')).toContain('gh auth login');
+    expect(gh('githubUnavailable', 'notGitHub')).toContain('not on GitHub');
+    expect(gh('githubFailed', 'failed', 'HTTP 502: bad gateway')).toContain('HTTP 502');
+  });
+
+  it('says why a card cannot move to a board that already has its issue', () => {
+    expect(
+      userMessage(
+        makeError('invalidArgument', 'x', {
+          kind: 'validation',
+          field: 'toBoardId',
+          reason: 'issueAlreadyOnBoard',
+        }),
+      ),
+    ).toBe('That board already has a card for this issue.');
   });
 });

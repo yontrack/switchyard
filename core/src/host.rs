@@ -1,5 +1,5 @@
 //! The Tauri implementations of the core's callback traits: events, desktop notifications and
-//! the folder picker.
+//! the folder picker and the URL opener.
 
 use std::path::PathBuf;
 
@@ -48,5 +48,10 @@ impl<R: Runtime> Dialogs for TauriDialogs<R> {
         dialog
             .blocking_pick_folder()
             .and_then(|p| p.into_path().ok())
+    }
+
+    /// The platform module's opener (`open` on macOS), not a Tauri plugin.
+    fn open_url(&self, url: &str) -> bool {
+        switchyard_platform::process::open_url(url).is_ok()
     }
 }

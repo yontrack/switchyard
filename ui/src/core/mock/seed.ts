@@ -15,6 +15,57 @@ export function seedDemo(core: MockCore): void {
   // `directories` stand for cards created before board repositories existed.
   const webRepo = core.seedRepository(b, { path: shopWeb, displayName: 'Shop web', primary: true });
   core.seedRepository(b, { path: '/Users/demo/projects/shop-api' });
+  // GitHub issues (issue #14): shop-web and shop-api are on GitHub, design-notes is not. shop-api
+  // has more than one page of issues, for Load more.
+  core.seedRepository(b, { path: '/Users/demo/projects/design-notes' });
+  const day = 86_400_000;
+  const base = core.now() - 200 * day;
+  core.seedGitHub(shopWeb, {
+    repo: 'demo-org/shop-web',
+    labels: ['bug', 'enhancement', 'good first issue', 'ui', 'accessibility'],
+    issues: [
+      {
+        number: 12,
+        title: 'Checkout button overlaps the footer on small screens',
+        labels: ['bug', 'ui'],
+      },
+      {
+        number: 15,
+        title: 'Add a dark mode toggle to the settings page',
+        labels: ['enhancement', 'ui'],
+      },
+      {
+        number: 18,
+        title: 'Cart badge is not announced by screen readers',
+        labels: ['bug', 'accessibility', 'ui'],
+      },
+      { number: 21, title: 'Typo in the order confirmation email', labels: ['good first issue'] },
+      { number: 23, title: 'Remember the last payment method', labels: ['enhancement'] },
+      { number: 27, title: 'Product images load slowly on the home page', labels: ['bug'] },
+      {
+        number: 30,
+        title: 'Keyboard focus is lost after closing the cart',
+        labels: ['bug', 'accessibility'],
+      },
+      { number: 31, title: 'Old checkout flow', labels: ['bug'], closed: true },
+      { number: 33, title: 'Bump the UI library', pullRequest: true },
+      {
+        number: 34,
+        title: 'Show the delivery estimate on the product page',
+        labels: ['enhancement', 'ui'],
+      },
+    ].map((issue, i) => ({ ...issue, createdAt: base + i * 7 * day })),
+  });
+  core.seedGitHub('/Users/demo/projects/shop-api', {
+    repo: 'demo-org/shop-api',
+    labels: ['bug', 'performance', 'security'],
+    issues: Array.from({ length: 130 }, (_, i) => ({
+      number: 100 + i,
+      title: `API issue ${100 + i}: ${['rate limits', 'pagination', 'timeouts', 'auth tokens', 'caching'][i % 5] ?? ''}`,
+      labels: [['bug'], ['performance'], [], ['security', 'bug'], ['performance']][i % 5] ?? [],
+      createdAt: base + i * day,
+    })),
+  });
   const inPlace = [{ role: 'primary' as const, path: shopWeb, mode: 'inPlace' as const }];
 
   core.seedCard({
@@ -31,6 +82,20 @@ export function seedDemo(core: MockCore): void {
     title: 'Dark mode for settings',
     tagIds: [frontend.id],
     repositoryIds: [webRepo.id],
+  });
+  // A card imported from issue #12 of shop-web (issue #14).
+  core.seedCard({
+    boardId: b,
+    columnId: backlog.id,
+    title: '#12 Checkout button overlaps the footer on small screens',
+    draftPrompt: 'Work on issue #12: Checkout button overlaps the footer on small screens',
+    tagIds: [],
+    repositoryIds: [webRepo.id],
+    issue: {
+      repo: 'demo-org/shop-web',
+      number: 12,
+      url: 'https://github.com/demo-org/shop-web/issues/12',
+    },
   });
   core.seedCard({
     boardId: b,

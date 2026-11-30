@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use crate::clock::ClockSource;
 use crate::events::{Dialogs, EventSink, SystemNotifier};
+use crate::github::GitHubOps;
 
 pub struct AppCoreConfig {
     /// Always explicit.
@@ -23,6 +24,11 @@ pub struct AppCoreConfig {
     pub events: Arc<dyn EventSink>,
     pub notifier: Arc<dyn SystemNotifier>,
     pub dialogs: Arc<dyn Dialogs>,
+    /// `commands.md` section 4.12. `None`: the core's own `gh` runner under
+    /// [`AgentPolicy::Production`]; under [`AgentPolicy::TestOnly`], every GitHub call fails
+    /// with `githubUnavailable`/`ghNotFound`, so a test never runs the real `gh`. Tests pass a
+    /// fake.
+    pub github: Option<Arc<dyn GitHubOps>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

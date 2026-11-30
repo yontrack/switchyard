@@ -104,12 +104,15 @@ impl SystemNotifier for RecordingNotifier {
     }
 }
 
-/// Folder picker with a scripted answer.
+/// Folder picker with a scripted answer. No URL is ever opened.
 pub struct ScriptedDialogs(pub Option<PathBuf>);
 
 impl Dialogs for ScriptedDialogs {
     fn pick_directory(&self, _title: Option<&str>) -> Option<PathBuf> {
         self.0.clone()
+    }
+    fn open_url(&self, _url: &str) -> bool {
+        false
     }
 }
 
@@ -187,6 +190,8 @@ impl Harness {
             home_dir: Some(home.clone()),
             notifier: Some(notifier.clone()),
             dialogs: Some(Arc::new(ScriptedDialogs(None))),
+            // The test-mode policy: GitHub is unavailable, the real `gh` never runs.
+            github: None,
             no_menu: true,
             exit: Some({
                 let exit_tx = Mutex::new(exit_tx);

@@ -1,0 +1,18 @@
+[
+  {
+    "name": "an imported card's issue",
+    "value": {
+      "repo": "yontrack/switchyard",
+      "number": 14,
+      "url": "https://github.com/yontrack/switchyard/issues/14"
+    }
+  },
+  {
+    "name": "repository name with dots, dashes and underscores",
+    "value": {
+      "repo": "some-org/my_repo.js",
+      "number": 1,
+      "url": "https://github.com/some-org/my_repo.js/issues/1"
+    }
+  }
+]
