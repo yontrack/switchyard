@@ -30,7 +30,8 @@ These rules bind every agent, the orchestrator included.
 - **Keep it local and private.** The hook endpoint binds to loopback or a local socket and requires a per-launch token. Prompts and terminal content stay in the local database and out of the logs.
 - **Confirm destructive actions.** Deleting a card that has a session, or removing a worktree, always asks first. A worktree with uncommitted changes needs a second confirmation.
 - **Stay in your lane.** Edit only the files your brief says you own.
-- **Stay off the owner's desktop.** Never launch the Switchyard app or its binary on this machine, never capture the screen, and never drive the desktop. Killing a launched app leaves macOS "reopen windows" alerts for the owner. Tests that launch the real app run only when `SWITCHYARD_GUI_TESTS=1` is set, which only CI does. Verify start-up through the IPC tests and the CI build.
+- **Launch the app only in isolation.** An agent may launch Switchyard only as a debug build in test mode: `SWITCHYARD_TEST_MODE=1`, the fake CLI, and a fresh temporary `SWITCHYARD_DATA_DIR`. Never the real data directory, never the real `claude`. Capture only that app's own window (`screencapture -l`), never the whole screen, and never drive the desktop with synthetic clicks or keystrokes: set the scene with the seeder and the start-up scene instead. Quit it cleanly with SIGTERM to the PID you launched, never by killing it or by bundle identifier (the owner's app shares it), then delete the temporary directory. `scripts/screenshots.mjs` does all of this. Tests that launch the real app run only when `SWITCHYARD_GUI_TESTS=1` is set, which only CI does.
+- **Keep the user docs current.** A change to user-visible behaviour also updates the *Using Switchyard* section of `README.md`, and re-takes the affected screenshots with `node scripts/screenshots.mjs`. Reviewers check for it.
 
 ## Toolchain
 

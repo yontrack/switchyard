@@ -341,3 +341,17 @@ The owner settled the design in a grilling session (issue #16). UI only, no cont
 - **The reason Start is disabled stays as a line under the header**, as well as being the button's tooltip, so it is readable without hovering.
 - **The icons are drawn for this app** in one 24-unit, 1.8-stroke style, not copied from an icon set, so no licence notice is needed.
 - **`.btn:has(> .icon)` makes an icon button an inline flex box**; other buttons keep their layout. WebKit supports `:has` since Safari 15.4.
+
+## 2026-11-30: README help and screenshots (issue #13)
+
+The owner settled the design in a grilling session (issue #13). Contract revisions: `commands.md` 6, `fake-cli.md` 4.
+
+- **The "stay off the owner's desktop" rule is replaced** by "launch the app only in isolation" and a new "keep the user docs current" rule (CLAUDE.md), by the owner's decision: the docs and screenshots will be updated with every user-visible change, so agents must be able to take them.
+- **The scene is set without synthetic input**: a seeder writes the data headless, and a test-mode-only start-up scene (`SWITCHYARD_SCENE`) starts the live cards and names the card the UI opens (`AppSnapshot.startupCard`). Live cards must be started by the launched app, because a relaunch ends every live session.
+- **SIGTERM is a clean quit**, like the Dock's Quit, so the script can quit the app it launched by PID without leaving "reopen windows" alerts. Quitting by bundle identifier would reach the owner's own app, which shares it.
+- **The fake CLI maps realistic prompts to scenarios** (sidecar `promptScenarios`), so the cards show real-looking prompts instead of `@scenario <name>`.
+- **The readme scenarios report the model alias `opus`**, shown as "Opus", rather than `fake-model`. It is an alias, not a model ID, so fixtures still pin no real model ID.
+- **The screenshots are dark, not light** as the issue asked: the app has a dark theme only (`ui/src/index.css`).
+- **The launched app gets `HOME` and `TMPDIR` inside the temporary directory**, so the fake's state files and the web view's storage stay out of the owner's.
+- **The capture needs the Screen Recording permission** for the app that hosts the agent's session. The owner granted it on 2026-11-30 to the installed Switchyard. Because releases are signed ad hoc, macOS may ask again after an upgrade.
+- **The `readme-*` scenarios cover no state-machine rows** and are exempt from the required-scenario table (`fake-cli.md` §5), though their `expect` lists run in the end-to-end suite.

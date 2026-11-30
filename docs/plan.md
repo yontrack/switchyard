@@ -15,6 +15,8 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 - Issue #14, GitHub issues imported as cards: contract revision 5, migration 0003, core, UI, unit, integration and fake-CLI end-to-end tests (2026-11-30). Not yet checked by the owner in the app, nor against the real `gh` (only its error messages were captured by hand, gh 2.102.0).
 
+- Issue #13, README help and screenshots (2026-11-30): a *Using Switchyard* section with three screenshots taken by `scripts/screenshots.mjs` from an isolated test-mode app; contract revisions `commands.md` 6 (start-up scene, SIGTERM as a clean quit) and `fake-cli.md` 4 (`promptScenarios`); CLAUDE.md rules "Launch the app only in isolation" and "Keep the user docs current". SIGTERM was checked on the real debug binary (each shot quits it that way); not yet checked on a release build.
+
 ## In progress
 
 - Nothing.
