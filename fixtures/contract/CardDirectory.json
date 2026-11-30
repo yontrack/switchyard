@@ -1,6 +1,6 @@
 [
   {
-    "name": "primary in place",
+    "name": "explicit directory, primary in place (legacy)",
     "value": {
       "id": "0190a0b0-0000-7000-8000-000000000050",
       "role": "primary",
@@ -10,7 +10,8 @@
       "branchName": null,
       "baseRef": null,
       "worktree": null,
-      "effectivePath": "/Users/dev/repo"
+      "effectivePath": "/Users/dev/repo",
+      "boardRepositoryId": null
     }
   },
   {
@@ -34,7 +35,8 @@
         "removedAt": null,
         "exists": true
       },
-      "effectivePath": "/data/worktrees/repo-ab12cd/feature-x"
+      "effectivePath": "/data/worktrees/repo-ab12cd/feature-x",
+      "boardRepositoryId": null
     }
   },
   {
@@ -48,7 +50,63 @@
       "branchName": "feature-y",
       "baseRef": null,
       "worktree": null,
-      "effectivePath": "/Users/dev/other"
+      "effectivePath": "/Users/dev/other",
+      "boardRepositoryId": null
+    }
+  },
+  {
+    "name": "board repository, computed for a draft: its ID is the repository's",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000060",
+      "role": "primary",
+      "position": 0,
+      "path": "/Users/dev/repo",
+      "mode": "newWorktree",
+      "branchName": "sy/fix-the-login-bug",
+      "baseRef": null,
+      "worktree": null,
+      "effectivePath": "/Users/dev/repo",
+      "boardRepositoryId": "0190a0b0-0000-7000-8000-000000000060"
+    }
+  },
+  {
+    "name": "board repository, stored at start with a collision suffix, worktree created",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000053",
+      "role": "additional",
+      "position": 0,
+      "path": "/Users/dev/other",
+      "mode": "newWorktree",
+      "branchName": "feature/fix-the-login-bug-2",
+      "baseRef": "develop",
+      "worktree": {
+        "id": "0190a0b0-0000-7000-8000-000000000041",
+        "repoPath": "/Users/dev/other",
+        "path": "/data/worktrees/other-ab12cd/feature-fix-the-login-bug-2",
+        "branch": "feature/fix-the-login-bug-2",
+        "baseRef": "a1b2c3d",
+        "createdByCardId": "0190a0b0-0000-7000-8000-000000000010",
+        "createdAt": 1764374400000,
+        "removedAt": null,
+        "exists": true
+      },
+      "effectivePath": "/data/worktrees/other-ab12cd/feature-fix-the-login-bug-2",
+      "boardRepositoryId": "0190a0b0-0000-7000-8000-000000000061"
+    }
+  },
+  {
+    "name": "stored directory whose board repository was removed: the link is null",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000054",
+      "role": "additional",
+      "position": 1,
+      "path": "/Users/dev/gone",
+      "mode": "newWorktree",
+      "branchName": "sy/fix-the-login-bug",
+      "baseRef": null,
+      "worktree": null,
+      "effectivePath": "/Users/dev/gone",
+      "boardRepositoryId": null
     }
   }
 ]

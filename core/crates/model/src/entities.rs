@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use switchyard_state::{CardNotice, EpochMs, ExitSummary, SessionStatus};
 
 use crate::ids::{
-    BoardId, CardId, Color, ColumnId, DirectoryId, LaunchId, SessionId, TagId, ViewId,
+    BoardId, CardId, Color, ColumnId, DirectoryId, LaunchId, RepositoryId, SessionId, TagId, ViewId,
 };
 use crate::settings::Settings;
 use crate::types::{AdapterCapabilities, AgentKind, ModelInfo, PermissionMode, WorktreeInfo};
@@ -29,6 +29,70 @@ pub struct Board {
     pub updated_at: EpochMs,
     /// Non-archived cards.
     pub card_count: u32,
+    /// By position (`commands.md` section 4.2).
+    pub repositories: Vec<BoardRepository>,
+}
+
+/// A repository configured on a board (`commands.md` section 4.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardRepository {
+    pub id: RepositoryId,
+    pub board_id: BoardId,
+    /// Dense from 0 within the board.
+    pub position: u32,
+    /// The repository top level (`git rev-parse --show-toplevel`).
+    pub path: String,
+    /// `None`: the UI shows the folder name.
+    pub display_name: Option<String>,
+    /// `None`: the repository HEAD when the worktree is created.
+    pub base_ref: Option<String>,
+    /// Default `sy/`; may be empty.
+    pub branch_prefix: String,
+    /// At most one per board.
+    pub primary: bool,
+}
+
+/// An entry of `board_create.repositories` and `board_repository_add`. No tri-state field.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoardRepositoryInput {
+    /// Any folder inside a git repository; stored as its top level.
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_ref: Option<String>,
+    /// Absent = `sy/`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_prefix: Option<String>,
+    /// Absent = `false`; `true` moves the flag to this repository.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary: Option<bool>,
+}
+
+/// Tri-state per `commands.md` section 1 (absent = unchanged, `null` = clear, value = set).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoardRepositoryPatch {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::serde_helpers::double_option"
+    )]
+    pub display_name: Option<Option<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::serde_helpers::double_option"
+    )]
+    pub base_ref: Option<Option<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::serde_helpers::not_null::deserialize"
+    )]
+    pub branch_prefix: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +147,9 @@ pub struct CardSummary {
     pub session_started_at: Option<EpochMs>,
     /// The effective working directory.
     pub primary_path: Option<String>,
+    /// The primary directory's branch (`commands.md` section 4.4 branch rule); `None` when it
+    /// has none.
+    pub branch_name: Option<String>,
     /// Repository roots or directories of all card directories.
     pub repository_paths: Vec<String>,
     /// An API-equivalent estimate (`commands.md` section 4.10 rule), never a bill.
@@ -111,7 +178,10 @@ pub struct CardDetail {
     pub permission_mode: Option<PermissionMode>,
     /// The argv for the Generic adapter.
     pub generic_command: Option<Vec<String>>,
+    /// A draft that follows its board: computed from the board (`commands.md` section 4.4).
     pub directories: Vec<CardDirectory>,
+    /// `false`: explicit directories (cards created before revision 4).
+    pub uses_board_repositories: bool,
     pub created_at: EpochMs,
 }
 
@@ -174,6 +244,8 @@ pub struct CardDirectory {
     pub worktree: Option<WorktreeInfo>,
     /// The worktree path if created, else `path`.
     pub effective_path: String,
+    /// The board repository it comes from; `None` for explicit directories.
+    pub board_repository_id: Option<RepositoryId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

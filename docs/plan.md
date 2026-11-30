@@ -10,6 +10,7 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 - Phases 0 to 4, Gates 0 to 3.
 - Release 0.1.2: tag `v0.1.2` on 1bc6dc8, release run 46368664859 green on every job. The bottle is on GitHub Packages, the tap `yontrack/homebrew-switchyard` serves the 0.1.2 formula, and the release run installed it with brew from the bottle and launched it on clean macOS 15 and macOS 26 runners.
+- Issue #4, board repositories: contract revision 4, migration 0002, core, UI, unit and fake-CLI end-to-end tests (2026-11-30). Not yet checked in the built app or with the real CLI.
 
 ## In progress
 

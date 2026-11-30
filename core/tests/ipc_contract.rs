@@ -71,16 +71,24 @@ fn check_result(cmd: &str, value: &Value) {
         "dialog_pick_directory" => assert!(value.is_null() || value.is_string()),
         "boards_list" | "board_reorder" => roundtrips::<Vec<Board>>(cmd, value),
         "board_get" => roundtrips::<BoardView>(cmd, value),
-        "board_create" | "board_rename" | "board_archive" | "board_unarchive" => {
-            roundtrips::<Board>(cmd, value)
-        }
+        "board_create"
+        | "board_rename"
+        | "board_archive"
+        | "board_unarchive"
+        | "board_repository_add"
+        | "board_repository_update"
+        | "board_repository_remove"
+        | "board_repository_reorder"
+        | "board_repository_set_primary" => roundtrips::<Board>(cmd, value),
         "column_create" | "column_rename" | "column_archive" | "column_unarchive" => {
             roundtrips::<Column>(cmd, value)
         }
         "column_reorder" => roundtrips::<Vec<Column>>(cmd, value),
-        "card_get" | "card_create" | "card_update" | "card_set_directories" => {
-            roundtrips::<CardDetail>(cmd, value)
-        }
+        "card_get"
+        | "card_create"
+        | "card_update"
+        | "card_set_repositories"
+        | "card_set_directories" => roundtrips::<CardDetail>(cmd, value),
         "card_move" | "card_archive" | "card_unarchive" | "card_set_tags" | "card_set_color" => {
             roundtrips::<CardSummary>(cmd, value)
         }

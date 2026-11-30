@@ -196,7 +196,10 @@ impl Rig {
             .expect("settings_update claudePath");
         let board = self
             .core()
-            .board_create(BoardCreateRequest { name: "E2E".into() })
+            .board_create(BoardCreateRequest {
+                name: "E2E".into(),
+                repositories: None,
+            })
             .await
             .expect("board_create");
         let column = self
@@ -229,6 +232,7 @@ impl Rig {
                 generic_command: spec.generic_command,
                 color: None,
                 tag_ids: None,
+                repository_ids: None,
                 directories: Some(spec.directories),
             })
             .await

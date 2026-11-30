@@ -24,10 +24,13 @@ const STATE_TEXT: Record<TerminalClientState, string> = {
 export function TerminalView({
   cardId,
   label,
+  branch,
   onSize,
 }: {
   cardId: CardId;
   label: string;
+  /** The card's branch, shown in the header. */
+  branch?: string | null;
   /** Called with the fitted size on mount and whenever it changes. */
   onSize?: (cols: number, rows: number) => void;
 }) {
@@ -112,6 +115,11 @@ export function TerminalView({
 
   return (
     <div className="terminal">
+      {branch != null && (
+        <div className="terminal__header">
+          <span className="muted">Branch</span> <code>{branch}</code>
+        </div>
+      )}
       <div ref={host} className="terminal__host" role="group" aria-label={`Terminal of ${label}`} />
       <p className="terminal__status" aria-live="polite">
         {error ?? STATE_TEXT[clientState]}

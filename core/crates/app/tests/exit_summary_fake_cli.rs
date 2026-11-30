@@ -128,7 +128,10 @@ async fn exit_summary_says_whether_the_launch_reached_its_session_start() {
     .await
     .unwrap();
     let board = core
-        .board_create(BoardCreateRequest { name: "B".into() })
+        .board_create(BoardCreateRequest {
+            name: "B".into(),
+            repositories: None,
+        })
         .await
         .unwrap();
     let column = core
@@ -153,6 +156,7 @@ async fn exit_summary_says_whether_the_launch_reached_its_session_start() {
             generic_command: None,
             color: None,
             tag_ids: None,
+            repository_ids: None,
             directories: Some(vec![CardDirectoryInput {
                 role: DirectoryRole::Primary,
                 path: work.to_string_lossy().into_owned(),

@@ -14,6 +14,8 @@ export type ViewId = string;
 export type SessionId = string;
 export type LaunchId = string;
 export type WorktreeId = string;
+/** A board repository (commands.md section 4.2). */
+export type RepositoryId = string;
 export type DirectoryId = string;
 /** '#rrggbb', lowercase hex. */
 export type Color = string;
@@ -128,6 +130,25 @@ export interface Board {
   createdAt: EpochMs;
   updatedAt: EpochMs;
   cardCount: number;
+  /** By position (commands.md section 4.2). */
+  repositories: BoardRepository[];
+}
+
+export interface BoardRepository {
+  id: RepositoryId;
+  boardId: BoardId;
+  /** Dense from 0 within the board. */
+  position: number;
+  /** Repository top level (git rev-parse --show-toplevel). */
+  path: string;
+  /** null: the UI shows the folder name. */
+  displayName: string | null;
+  /** null: the repository HEAD when the worktree is created. */
+  baseRef: string | null;
+  /** Default 'sy/'; may be ''. */
+  branchPrefix: string;
+  /** At most one per board. */
+  primary: boolean;
 }
 
 export interface Column {
@@ -165,6 +186,8 @@ export interface CardSummary {
   notices: CardNotice[];
   sessionStartedAt: EpochMs | null;
   primaryPath: string | null;
+  /** The primary directory's branch (commands.md 4.4 branch rule); null when it has none. */
+  branchName: string | null;
   repositoryPaths: string[];
   costUsd: number | null;
   hasSession: boolean;
@@ -199,8 +222,11 @@ export interface CardDirectory {
   baseRef: string | null;
   worktree: WorktreeInfo | null;
   effectivePath: string;
+  /** The board repository it comes from; null for explicit directories (commands.md 4.4). */
+  boardRepositoryId: RepositoryId | null;
 }
 
+/** Explicit directories: legacy, not offered by the UI (commands.md 4.4). */
 export interface CardDirectoryInput {
   role: 'primary' | 'additional';
   path: string;
@@ -213,7 +239,10 @@ export interface CardDetail extends CardSummary {
   draftPrompt: string;
   permissionMode: PermissionMode | null;
   genericCommand: string[] | null;
+  /** Board-selection draft: computed from the board (commands.md 4.4). */
   directories: CardDirectory[];
+  /** false: explicit directories (cards created before revision 4). */
+  usesBoardRepositories: boolean;
   createdAt: EpochMs;
 }
 
@@ -393,6 +422,9 @@ export interface CardCreateRequest {
   genericCommand?: string[];
   color?: Color;
   tagIds?: TagId[];
+  /** Default: the board's primary repository, if any. */
+  repositoryIds?: RepositoryId[];
+  /** Legacy explicit directories, not offered by the UI; with it, repositoryIds must be absent. */
   directories?: CardDirectoryInput[];
 }
 
@@ -451,8 +483,43 @@ export interface BoardGetRequest {
   boardId: BoardId;
   includeArchived?: boolean;
 }
+export interface BoardRepositoryInput {
+  /** Any folder inside a git repository; stored as its top level. */
+  path: string;
+  displayName?: string;
+  baseRef?: string;
+  branchPrefix?: string;
+  /** Default false; true moves the flag to this repository. */
+  primary?: boolean;
+}
+export interface BoardRepositoryPatch {
+  displayName?: string | null;
+  baseRef?: string | null;
+  branchPrefix?: string;
+}
 export interface BoardCreateRequest {
   name: string;
+  repositories?: BoardRepositoryInput[];
+}
+export interface BoardRepositoryAddRequest {
+  boardId: BoardId;
+  repository: BoardRepositoryInput;
+}
+export interface BoardRepositoryUpdateRequest {
+  repositoryId: RepositoryId;
+  patch: BoardRepositoryPatch;
+}
+export interface BoardRepositoryRemoveRequest {
+  repositoryId: RepositoryId;
+}
+export interface BoardRepositoryReorderRequest {
+  repositoryId: RepositoryId;
+  toIndex: number;
+}
+export interface BoardRepositorySetPrimaryRequest {
+  boardId: BoardId;
+  /** null: no primary. */
+  repositoryId: RepositoryId | null;
 }
 export interface BoardRenameRequest {
   boardId: BoardId;
@@ -494,6 +561,11 @@ export interface CardUpdateRequest {
   cardId: CardId;
   patch: CardPatch;
 }
+export interface CardSetRepositoriesRequest {
+  cardId: CardId;
+  repositoryIds: RepositoryId[];
+}
+/** Legacy, not offered by the UI. */
 export interface CardSetDirectoriesRequest {
   cardId: CardId;
   directories: CardDirectoryInput[];

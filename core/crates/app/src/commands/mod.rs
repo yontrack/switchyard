@@ -3,6 +3,7 @@
 
 mod cards;
 pub(crate) mod common;
+mod repositories;
 mod sessions;
 mod structure;
 mod workspace;

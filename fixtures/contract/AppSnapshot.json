@@ -39,7 +39,39 @@
           "archivedAt": null,
           "createdAt": 1764374400000,
           "updatedAt": 1764374401500,
-          "cardCount": 3
+          "cardCount": 3,
+          "repositories": [
+            {
+              "id": "0190a0b0-0000-7000-8000-000000000060",
+              "boardId": "0190a0b0-0000-7000-8000-000000000001",
+              "position": 0,
+              "path": "/Users/dev/repo",
+              "displayName": null,
+              "baseRef": null,
+              "branchPrefix": "sy/",
+              "primary": true
+            },
+            {
+              "id": "0190a0b0-0000-7000-8000-000000000061",
+              "boardId": "0190a0b0-0000-7000-8000-000000000001",
+              "position": 1,
+              "path": "/Users/dev/other",
+              "displayName": "Other 📦",
+              "baseRef": "develop",
+              "branchPrefix": "feature/",
+              "primary": false
+            },
+            {
+              "id": "0190a0b0-0000-7000-8000-000000000062",
+              "boardId": "0190a0b0-0000-7000-8000-000000000001",
+              "position": 2,
+              "path": "/Users/dev/tools",
+              "displayName": null,
+              "baseRef": "main",
+              "branchPrefix": "",
+              "primary": false
+            }
+          ]
         }
       ],
       "views": [

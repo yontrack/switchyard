@@ -1,0 +1,25 @@
+[
+  {
+    "name": "path omitted",
+    "value": {
+      "displayName": "x"
+    },
+    "reason": "path is required"
+  },
+  {
+    "name": "unknown field",
+    "value": {
+      "path": "/Users/dev/repo",
+      "bogus": 1
+    },
+    "reason": "requests reject unknown fields (commands.md section 1)"
+  },
+  {
+    "name": "primary is a boolean",
+    "value": {
+      "path": "/Users/dev/repo",
+      "primary": "yes"
+    },
+    "reason": "primary is a boolean (commands.md section 4.2)"
+  }
+]

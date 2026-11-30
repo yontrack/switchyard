@@ -1,0 +1,28 @@
+[
+  {
+    "name": "path only",
+    "value": {
+      "path": "/Users/dev/repo"
+    }
+  },
+  {
+    "name": "every field",
+    "value": {
+      "path": "/Users/dev/repo/src",
+      "displayName": "Repo",
+      "baseRef": "develop",
+      "branchPrefix": "feature/",
+      "primary": true
+    }
+  },
+  {
+    "name": "empty strings are values: empty name and ref mean none, empty prefix is allowed",
+    "value": {
+      "path": "/Users/dev/repo",
+      "displayName": "",
+      "baseRef": "",
+      "branchPrefix": "",
+      "primary": false
+    }
+  }
+]

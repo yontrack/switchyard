@@ -315,6 +315,8 @@ fn deleting_a_card_removes_its_history_but_keeps_worktrees() {
                 mode: DirectoryMode::NewWorktree,
                 branch_name: Some("br".into()),
                 base_ref: None,
+                board_repository_id: None,
+                worktree_id: None,
             }],
         )
         .unwrap();
@@ -426,6 +428,8 @@ fn directories_are_numbered_and_primary_comes_first() {
         mode: DirectoryMode::InPlace,
         branch_name: None,
         base_ref: None,
+        board_repository_id: None,
+        worktree_id: None,
     };
     let rows = store
         .card_directories_replace(
@@ -473,6 +477,8 @@ fn directories_are_numbered_and_primary_comes_first() {
         mode: DirectoryMode::NewWorktree,
         branch_name: None,
         base_ref: None,
+        board_repository_id: None,
+        worktree_id: None,
     };
     assert!(matches!(
         store.card_directories_replace("k1", &[bad]),
@@ -515,6 +521,8 @@ fn card_create_full_is_all_or_nothing() {
         mode: DirectoryMode::InPlace,
         branch_name: None,
         base_ref: None,
+        board_repository_id: None,
+        worktree_id: None,
     };
     let card = store
         .card_create_full(&new, &["t1".to_string()], &[dir])

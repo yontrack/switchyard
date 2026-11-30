@@ -20,6 +20,7 @@
 //! 5. [`WorktreeOps::status`], [`WorktreeOps::list`], [`WorktreeOps::branch_exists`] and
 //!    [`WorktreeOps::remove`] for the rest of section 4.9.
 
+mod branch_name;
 mod git;
 mod parse;
 mod recreate;
@@ -27,6 +28,7 @@ mod slug;
 
 use std::path::{Path, PathBuf};
 
+pub use branch_name::{card_branch_name, card_slug};
 pub use git::GitWorktreeOps;
 pub use recreate::{RecreateWorktree, Recreated, recreate};
 pub use slug::{branch_slug, repo_slug, worktree_path};

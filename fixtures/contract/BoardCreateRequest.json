@@ -4,5 +4,37 @@
     "value": {
       "name": "Sprint 🚀"
     }
+  },
+  {
+    "name": "with repositories",
+    "value": {
+      "name": "Monorepo",
+      "repositories": [
+        {
+          "path": "/Users/dev/repo",
+          "primary": true
+        },
+        {
+          "path": "/Users/dev/repo/packages/app",
+          "displayName": "App",
+          "baseRef": "develop",
+          "branchPrefix": "feature/"
+        },
+        {
+          "path": "/Users/dev/tools",
+          "displayName": "",
+          "baseRef": "",
+          "branchPrefix": "",
+          "primary": false
+        }
+      ]
+    }
+  },
+  {
+    "name": "empty repositories",
+    "value": {
+      "name": "Empty",
+      "repositories": []
+    }
   }
 ]

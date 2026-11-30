@@ -33,7 +33,7 @@ fn summary_json() -> Value {
         "status": status_json(),
         "notices": [{"kind": "degradedMode"}],
         "sessionStartedAt": 1700000000500i64,
-        "primaryPath": "/work/repo", "repositoryPaths": ["/work/repo", "/work/other"],
+        "primaryPath": "/work/repo", "branchName": "sy/fix-the-build", "repositoryPaths": ["/work/repo", "/work/other"],
         "costUsd": 0.0105, "hasSession": true, "resumable": false, "restartable": false,
         "liveSeq": 12, "archivedAt": null, "updatedAt": 1700000002000i64
     })
@@ -112,11 +112,13 @@ fn error_details_variants() {
 fn board_column_tag() {
     rt::<Board>(json!({
         "id": "b1", "name": "Main", "position": 2, "archivedAt": null,
-        "createdAt": 1, "updatedAt": 2, "cardCount": 5
+        "createdAt": 1, "updatedAt": 2, "cardCount": 5,
+        "repositories": [{"id": "r1", "boardId": "b1", "position": 0, "path": "/work/repo",
+            "displayName": null, "baseRef": "develop", "branchPrefix": "sy/", "primary": true}]
     }));
     rt::<Board>(json!({
         "id": "b1", "name": "Old", "position": 0, "archivedAt": 99,
-        "createdAt": 1, "updatedAt": 2, "cardCount": 0
+        "createdAt": 1, "updatedAt": 2, "cardCount": 0, "repositories": []
     }));
     rt::<Column>(json!({
         "id": "col1", "boardId": "b1", "name": "Doing", "position": 1, "archivedAt": null,
@@ -132,7 +134,7 @@ fn card_summary_and_board_view() {
     rt::<BoardView>(json!({
         "seq": 41,
         "board": {"id": "b1", "name": "Main", "position": 0, "archivedAt": null,
-                  "createdAt": 1, "updatedAt": 2, "cardCount": 1},
+                  "createdAt": 1, "updatedAt": 2, "cardCount": 1, "repositories": []},
         "columns": [{"id": "col1", "boardId": "b1", "name": "Doing", "position": 0,
                      "archivedAt": null, "cardCount": 1}],
         "cards": [summary_json()]
@@ -148,12 +150,14 @@ fn card_detail_is_the_summary_plus_its_own_fields_at_one_level() {
         "directories": [{
             "id": "d1", "role": "primary", "position": 0, "path": "/work/repo",
             "mode": "newWorktree", "branchName": "switchyard/x", "baseRef": null,
-            "worktree": worktree_json(), "effectivePath": "/data/worktrees/repo-abcd1234/fix"
+            "worktree": worktree_json(), "effectivePath": "/data/worktrees/repo-abcd1234/fix",
+            "boardRepositoryId": "r1"
         }, {
             "id": "d2", "role": "additional", "position": 0, "path": "/work/other",
             "mode": "inPlace", "branchName": null, "baseRef": null,
-            "worktree": null, "effectivePath": "/work/other"
+            "worktree": null, "effectivePath": "/work/other", "boardRepositoryId": null
         }],
+        "usesBoardRepositories": true,
         "createdAt": 1700000000000i64
     });
     literal
@@ -596,6 +600,7 @@ fn requests_with_prompt_or_terminal_text_never_print_it() {
         color: None,
         tag_ids: None,
         directories: None,
+        repository_ids: None,
     };
     let patch = CardPatch {
         title: Some("TITLE-TEXT".into()),
@@ -648,7 +653,8 @@ fn debug_output_never_shows_prompts_or_terminal_content() {
     literal.as_object_mut().unwrap().extend(
         json!({
             "draftPrompt": marker, "permissionMode": null,
-            "genericCommand": [marker], "directories": [], "createdAt": 1
+            "genericCommand": [marker], "directories": [], "usesBoardRepositories": false,
+            "createdAt": 1
         })
         .as_object()
         .unwrap()
@@ -670,4 +676,28 @@ fn debug_output_never_shows_prompts_or_terminal_content() {
         let text = format!("{frame:?}");
         assert!(!text.contains(&marker), "{text}");
     }
+}
+
+#[test]
+fn board_repository_types() {
+    let patch: BoardRepositoryPatch = rt(json!({"displayName": null, "baseRef": "x"}));
+    assert_eq!(patch.display_name, Some(None));
+    assert_eq!(patch.base_ref, Some(Some("x".into())));
+    assert_eq!(patch.branch_prefix, None);
+    // The prefix is never null.
+    assert!(serde_json::from_value::<BoardRepositoryPatch>(json!({"branchPrefix": null})).is_err());
+    rt::<BoardRepositoryInput>(json!({"path": "/p", "primary": true, "branchPrefix": ""}));
+    rt::<BoardRepositorySetPrimaryRequest>(json!({"boardId": "b", "repositoryId": null}));
+    assert!(
+        serde_json::from_value::<BoardRepositorySetPrimaryRequest>(json!({"boardId": "b"}))
+            .is_err()
+    );
+    rt::<BoardCreateRequest>(json!({"name": "n", "repositories": [{"path": "/p"}]}));
+    rt::<CardSetRepositoriesRequest>(json!({"cardId": "c", "repositoryIds": ["r1"]}));
+    assert!(
+        serde_json::from_value::<CardSetRepositoriesRequest>(
+            json!({"cardId": "c", "repositoryIds": [], "x": 1})
+        )
+        .is_err()
+    );
 }

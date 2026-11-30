@@ -145,7 +145,10 @@ async fn the_fake_cli_runs_through_the_real_adapter_and_relay() {
     assert!(agent.available && agent.version.as_deref() == Some("2.1.326") && agent.version_tested);
 
     let board = core
-        .board_create(BoardCreateRequest { name: "B".into() })
+        .board_create(BoardCreateRequest {
+            name: "B".into(),
+            repositories: None,
+        })
         .await
         .unwrap();
     let column = core
@@ -176,6 +179,7 @@ async fn the_fake_cli_runs_through_the_real_adapter_and_relay() {
                 branch_name: None,
                 base_ref: None,
             }]),
+            repository_ids: None,
         })
         .await
         .unwrap();

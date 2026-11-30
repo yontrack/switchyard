@@ -314,6 +314,7 @@ async fn a_generic_session_ending_leaves_an_empty_working_directory_alone() {
                 branch_name: None,
                 base_ref: None,
             }]),
+            repository_ids: None,
         })
         .await
         .unwrap();

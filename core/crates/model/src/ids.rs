@@ -12,5 +12,7 @@ pub type SessionId = String;
 pub type LaunchId = String;
 pub type WorktreeId = String;
 pub type DirectoryId = String;
+/// A board repository (`commands.md` section 4.2).
+pub type RepositoryId = String;
 /// `#rrggbb`, lowercase hex.
 pub type Color = String;

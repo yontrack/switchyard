@@ -10,7 +10,7 @@
     }
   },
   {
-    "name": "every optional field",
+    "name": "every optional field (repositoryIds)",
     "value": {
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
       "columnId": "0190a0b0-0000-7000-8000-000000000002",
@@ -24,19 +24,9 @@
       "tagIds": [
         "0190a0b0-0000-7000-8000-000000000020"
       ],
-      "directories": [
-        {
-          "role": "primary",
-          "path": "/Users/dev/repo",
-          "mode": "inPlace"
-        },
-        {
-          "role": "additional",
-          "path": "/Users/dev/other",
-          "mode": "newWorktree",
-          "branchName": "x",
-          "baseRef": "main"
-        }
+      "repositoryIds": [
+        "0190a0b0-0000-7000-8000-000000000060",
+        "0190a0b0-0000-7000-8000-000000000061"
       ]
     }
   },
@@ -64,8 +54,43 @@
       "model": "sonnet",
       "permissionMode": "bypassPermissions",
       "tagIds": [],
-      "directories": [],
-      "genericCommand": []
+      "genericCommand": [],
+      "repositoryIds": []
+    }
+  },
+  {
+    "name": "legacy explicit directories",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "title": "Legacy",
+      "model": null,
+      "permissionMode": null,
+      "directories": [
+        {
+          "role": "primary",
+          "path": "/Users/dev/repo",
+          "mode": "inPlace"
+        },
+        {
+          "role": "additional",
+          "path": "/Users/dev/other",
+          "mode": "newWorktree",
+          "branchName": "x",
+          "baseRef": "main"
+        }
+      ]
+    }
+  },
+  {
+    "name": "legacy empty directories",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "title": "Legacy",
+      "model": null,
+      "permissionMode": null,
+      "directories": []
     }
   }
 ]

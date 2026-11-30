@@ -1,7 +1,7 @@
 //! Repositories and worktrees (`commands.md` section 4.9): creating, recreating at the same
 //! path, the confirmation-token removal protocol, status, listing.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use switchyard_model::{
     WorktreeInfo, WorktreeListRequest, WorktreeRemoveRequest, WorktreeStatus,
 };
 use switchyard_platform::paths::canonical_for_compare;
-use switchyard_store::{DirectoryRow, NewWorktree, WorktreeQuery, WorktreeRow};
+use switchyard_store::{DirectoryRow, NewDirectory, NewWorktree, WorktreeQuery, WorktreeRow};
 use switchyard_worktree::{
     CreateWorktree, RecreateWorktree, WorktreeError, recreate, worktree_path,
 };
@@ -71,6 +71,68 @@ impl Inner {
                 Some(_) => {}
             }
         }
+        Ok(())
+    }
+
+    /// `session_start` step 3 for a card that follows its board: stores its computed directories
+    /// (`commands.md` section 4.4). Per repository whose worktree does not exist yet, the
+    /// branch gets `-2`, `-3`, ... while a branch of that name exists in the repository; the
+    /// final name is stored on the directory. Rows that already hold a worktree are kept as
+    /// they are, with their ID. The rows stored before are replaced.
+    pub(crate) fn materialise_board_directories(
+        &self,
+        card: &switchyard_store::CardRow,
+    ) -> Result<(), CoreError> {
+        let dirs = self.card_directory_rows(card)?;
+        let mut rows = Vec::with_capacity(dirs.len());
+        // Branches given out by this start, per repository root: one repository listed twice
+        // on a board must not get the same branch twice (its second worktree would fail).
+        let mut assigned: HashSet<(PathBuf, String)> = HashSet::new();
+        for dir in dirs {
+            let mut branch = dir.branch_name.clone();
+            let mut id = dir.id.clone();
+            if dir.worktree_id.is_none() {
+                let info = self
+                    .worktrees
+                    .inspect(Path::new(&dir.path))
+                    .map_err(from_worktree)?;
+                let root = info
+                    .main_root
+                    .or(info.git_root)
+                    .ok_or_else(|| from_worktree(WorktreeError::NotARepository))?;
+                let base = dir
+                    .branch_name
+                    .clone()
+                    .ok_or_else(|| invalid("branchName", "a directory needs a branch name"))?;
+                let root = canonical_for_compare(&root).unwrap_or(root);
+                let mut candidate = base.clone();
+                let mut suffix = 2u32;
+                while assigned.contains(&(root.clone(), candidate.clone()))
+                    || self
+                        .worktrees
+                        .branch_exists(&root, &candidate)
+                        .map_err(from_worktree)?
+                {
+                    candidate = format!("{base}-{suffix}");
+                    suffix += 1;
+                }
+                assigned.insert((root, candidate.clone()));
+                branch = Some(candidate);
+                // The computed ID is the board repository's: stored rows get their own.
+                id = crate::inner::new_id();
+            }
+            rows.push(NewDirectory {
+                id,
+                role: dir.role,
+                path: dir.path,
+                mode: dir.mode,
+                branch_name: branch,
+                base_ref: dir.base_ref,
+                board_repository_id: dir.board_repository_id,
+                worktree_id: dir.worktree_id,
+            });
+        }
+        self.db(|s| s.card_directories_replace(&card.id, &rows))?;
         Ok(())
     }
 

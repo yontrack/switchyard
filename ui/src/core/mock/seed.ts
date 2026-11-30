@@ -11,6 +11,10 @@ export function seedDemo(core: MockCore): void {
   if (!backlog || !progress || !review || !done) return;
   const b = platform.board.id;
   const shopWeb = '/Users/demo/projects/shop-web';
+  // Board repositories (issue #4): shop-web is the primary. The cards below that carry explicit
+  // `directories` stand for cards created before board repositories existed.
+  const webRepo = core.seedRepository(b, { path: shopWeb, displayName: 'Shop web', primary: true });
+  core.seedRepository(b, { path: '/Users/demo/projects/shop-api' });
   const inPlace = [{ role: 'primary' as const, path: shopWeb, mode: 'inPlace' as const }];
 
   core.seedCard({
@@ -26,6 +30,7 @@ export function seedDemo(core: MockCore): void {
     columnId: backlog.id,
     title: 'Dark mode for settings',
     tagIds: [frontend.id],
+    repositoryIds: [webRepo.id],
   });
   core.seedCard({
     boardId: b,

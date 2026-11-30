@@ -39,6 +39,8 @@ fn card_using_worktree() -> (TempDir, Store) {
                     mode: DirectoryMode::NewWorktree,
                     branch_name: Some("branch-w1".into()),
                     base_ref: None,
+                    board_repository_id: None,
+                    worktree_id: None,
                 },
                 NewDirectory {
                     id: "d2".into(),
@@ -47,6 +49,8 @@ fn card_using_worktree() -> (TempDir, Store) {
                     mode: DirectoryMode::InPlace,
                     branch_name: None,
                     base_ref: None,
+                    board_repository_id: None,
+                    worktree_id: None,
                 },
             ],
         )

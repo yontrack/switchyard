@@ -21,6 +21,11 @@ pub struct NewDirectory {
     /// Required for `newWorktree`, forbidden for `inPlace` (CHECK).
     pub branch_name: Option<String>,
     pub base_ref: Option<String>,
+    /// The board repository it comes from (`None` for explicit directories).
+    pub board_repository_id: Option<String>,
+    /// Kept across a rewrite of a board-following card's directories (a worktree created by a
+    /// failed start).
+    pub worktree_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,10 +40,11 @@ pub struct DirectoryRow {
     pub base_ref: Option<String>,
     /// Set once the worktree is created; never rewritten by a recreation.
     pub worktree_id: Option<String>,
+    pub board_repository_id: Option<String>,
 }
 
 const DIR_SELECT: &str = "SELECT id, card_id, role, position, path, mode, branch_name, base_ref, \
-     worktree_id FROM card_directories";
+     worktree_id, board_repository_id FROM card_directories";
 
 /// Primary first, then the additional ones in order.
 const DIR_ORDER: &str = "ORDER BY CASE role WHEN 'primary' THEN 0 ELSE 1 END, position, id";
@@ -58,6 +64,7 @@ fn directory_from_row(row: &Row<'_>) -> rusqlite::Result<Result<DirectoryRow>> {
             branch_name: row.get(6)?,
             base_ref: row.get(7)?,
             worktree_id: row.get(8)?,
+            board_repository_id: row.get(9)?,
         })
     };
     Ok(build())
@@ -92,7 +99,8 @@ pub(crate) fn replace_directories(
         };
         tx.execute(
             "INSERT INTO card_directories (id, card_id, role, position, path, mode, \
-             branch_name, base_ref, worktree_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL)",
+             branch_name, base_ref, worktree_id, board_repository_id) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 dir.id,
                 card_id,
@@ -102,6 +110,8 @@ pub(crate) fn replace_directories(
                 enum_str(&dir.mode),
                 dir.branch_name,
                 dir.base_ref,
+                dir.worktree_id,
+                dir.board_repository_id,
             ],
         )?;
     }
@@ -120,6 +130,27 @@ impl Store {
     ) -> Result<Vec<DirectoryRow>> {
         let tx = self.conn.transaction()?;
         let rows = replace_directories(&tx, card_id, directories)?;
+        tx.commit()?;
+        Ok(rows)
+    }
+
+    /// [`Store::card_directories_replace`] for a card that uses explicit directories from now on
+    /// (`commands.md` section 4.4): it stops following its board and its selection is dropped.
+    pub fn card_set_explicit_directories(
+        &mut self,
+        card_id: &str,
+        directories: &[NewDirectory],
+    ) -> Result<Vec<DirectoryRow>> {
+        let tx = self.conn.transaction()?;
+        let rows = replace_directories(&tx, card_id, directories)?;
+        tx.execute(
+            "UPDATE cards SET uses_board_repositories = 0 WHERE id = ?1",
+            params![card_id],
+        )?;
+        tx.execute(
+            "DELETE FROM card_repositories WHERE card_id = ?1",
+            params![card_id],
+        )?;
         tx.commit()?;
         Ok(rows)
     }

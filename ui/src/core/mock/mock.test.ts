@@ -1111,3 +1111,339 @@ describe('asynchrony of the real core', () => {
     expect([...seqs].sort((a, b) => a - b)).toEqual(seqs);
   });
 });
+
+describe('board repositories and cards that follow their board (commands.md 4.2 and 4.4, revision 4)', () => {
+  const WEB = '/Users/demo/projects/shop-web';
+  const API = '/Users/demo/projects/shop-api';
+
+  async function boardWith(core: MockCore, repositories: { path: string; primary?: boolean }[]) {
+    const board = await core.boardCreate({ name: 'Repos', repositories });
+    const column = await core.columnCreate({ boardId: board.id, name: 'Todo' });
+    return { board, column };
+  }
+  const draft = (boardId: string, columnId: string, extra: Partial<CardCreateRequest> = {}) => ({
+    boardId,
+    columnId,
+    title: 'Fix the flaky test',
+    model: null,
+    permissionMode: null,
+    ...extra,
+  });
+
+  it('creates a board with its repositories in one call and validates them first', async () => {
+    const core = new MockCore();
+    const board = await core.boardCreate({
+      name: 'B',
+      repositories: [
+        { path: WEB, displayName: '  Web  ', primary: true },
+        { path: API, branchPrefix: 'feat/', baseRef: ' origin/main ' },
+      ],
+    });
+    expect(
+      board.repositories.map((r) => [r.position, r.displayName, r.branchPrefix, r.baseRef]),
+    ).toEqual([
+      [0, 'Web', 'sy/', null],
+      [1, null, 'feat/', 'origin/main'],
+    ]);
+    expect(board.repositories.map((r) => r.primary)).toEqual([true, false]);
+    expect((await core.boardsList({})).at(0)?.repositories).toHaveLength(2);
+
+    const before = (await core.boardsList({})).length;
+    expect(
+      (await rejection(core.boardCreate({ name: 'X', repositories: [{ path: '/plain/x' }] }))).code,
+    ).toBe('notAGitRepository');
+    expect(
+      (await rejection(core.boardCreate({ name: 'X', repositories: [{ path: '/missing/x' }] })))
+        .code,
+    ).toBe('directoryNotFound');
+    expect(
+      (
+        await rejection(
+          core.boardCreate({
+            name: 'X',
+            repositories: [
+              { path: WEB, primary: true },
+              { path: API, primary: true },
+            ],
+          }),
+        )
+      ).code,
+    ).toBe('invalidArgument');
+    expect((await core.boardsList({})).length).toBe(before);
+  });
+
+  it('adds, updates, reorders, sets the primary and removes, answering the whole board', async () => {
+    const core = new MockCore();
+    const { board } = await boardWith(core, [{ path: WEB, primary: true }]);
+    const added = await core.boardRepositoryAdd({ boardId: board.id, repository: { path: API } });
+    expect(added.repositories.map((r) => r.position)).toEqual([0, 1]);
+    const [web, api] = added.repositories;
+    if (!web || !api) throw new Error('missing');
+    expect(
+      (
+        await rejection(
+          core.boardRepositoryAdd({ boardId: board.id, repository: { path: '/plain/x' } }),
+        )
+      ).code,
+    ).toBe('notAGitRepository');
+    expect(
+      (
+        await rejection(
+          core.boardRepositoryAdd({
+            boardId: board.id,
+            repository: { path: WEB, branchPrefix: 'a b/' },
+          }),
+        )
+      ).details,
+    ).toMatchObject({ field: 'branchPrefix' });
+
+    const updated = await core.boardRepositoryUpdate({
+      repositoryId: api.id,
+      patch: { displayName: 'API', baseRef: 'develop', branchPrefix: '' },
+    });
+    expect(updated.repositories[1]).toMatchObject({
+      displayName: 'API',
+      baseRef: 'develop',
+      branchPrefix: '',
+    });
+    const cleared = await core.boardRepositoryUpdate({
+      repositoryId: api.id,
+      patch: { displayName: null, baseRef: null },
+    });
+    expect(cleared.repositories[1]).toMatchObject({
+      displayName: null,
+      baseRef: null,
+      branchPrefix: '',
+    });
+
+    const reordered = await core.boardRepositoryReorder({ repositoryId: api.id, toIndex: 0 });
+    expect(reordered.repositories.map((r) => [r.id, r.position])).toEqual([
+      [api.id, 0],
+      [web.id, 1],
+    ]);
+
+    const moved = await core.boardRepositorySetPrimary({ boardId: board.id, repositoryId: api.id });
+    expect(moved.repositories.map((r) => r.primary)).toEqual([true, false]);
+    const none = await core.boardRepositorySetPrimary({ boardId: board.id, repositoryId: null });
+    expect(none.repositories.some((r) => r.primary)).toBe(false);
+    const other = await core.boardCreate({ name: 'Other', repositories: [{ path: WEB }] });
+    const foreign = other.repositories[0];
+    if (!foreign) throw new Error('missing');
+    expect(
+      (
+        await rejection(
+          core.boardRepositorySetPrimary({ boardId: board.id, repositoryId: foreign.id }),
+        )
+      ).code,
+    ).toBe('notFound');
+
+    const removed = await core.boardRepositoryRemove({ repositoryId: api.id });
+    expect(removed.repositories.map((r) => [r.id, r.position])).toEqual([[web.id, 0]]);
+    expect((await rejection(core.boardRepositoryRemove({ repositoryId: api.id }))).code).toBe(
+      'notFound',
+    );
+  });
+
+  it('preselects the primary on a new card and computes its directories (rule 8, branch rule)', async () => {
+    const core = new MockCore();
+    const { board, column } = await boardWith(core, [{ path: WEB }, { path: API, primary: true }]);
+    const [web, api] = board.repositories;
+    if (!web || !api) throw new Error('missing');
+    const card = await core.cardCreate(draft(board.id, column.id));
+    expect(card.usesBoardRepositories).toBe(true);
+    expect(
+      card.directories.map((d) => [d.role, d.boardRepositoryId, d.branchName, d.mode, d.path]),
+    ).toEqual([['primary', api.id, 'sy/fix-the-flaky-test', 'newWorktree', API]]);
+    expect(card.branchName).toBe('sy/fix-the-flaky-test');
+    expect(card.primaryPath).toBe(API);
+
+    // The board primary is the session directory when checked; otherwise the first in board order.
+    const both = await core.cardSetRepositories({
+      cardId: card.id,
+      repositoryIds: [web.id, api.id],
+    });
+    expect(both.directories.map((d) => [d.role, d.boardRepositoryId])).toEqual([
+      ['primary', api.id],
+      ['additional', web.id],
+    ]);
+    const onlyWeb = await core.cardSetRepositories({ cardId: card.id, repositoryIds: [web.id] });
+    expect(onlyWeb.directories.map((d) => [d.role, d.boardRepositoryId])).toEqual([
+      ['primary', web.id],
+    ]);
+    const noPrimaryBoard = await core.boardRepositorySetPrimary({
+      boardId: board.id,
+      repositoryId: null,
+    });
+    expect(noPrimaryBoard.repositories.some((r) => r.primary)).toBe(false);
+    const empty = await core.cardSetRepositories({ cardId: card.id, repositoryIds: [] });
+    expect(empty.directories).toEqual([]);
+    expect(empty.primaryPath).toBeNull();
+    expect(empty.branchName).toBeNull();
+
+    // An explicit empty selection stays empty; absent means the primary, when there is one.
+    const unchecked = await core.cardCreate(draft(board.id, column.id, { repositoryIds: [] }));
+    expect(unchecked.directories).toEqual([]);
+    const noDefault = await core.cardCreate(draft(board.id, column.id));
+    expect(noDefault.directories).toEqual([]);
+    const unknown = await rejection(
+      core.cardCreate(draft(board.id, column.id, { repositoryIds: ['nope'] })),
+    );
+    expect(unknown.code).toBe('notFound');
+    const mixed = await rejection(
+      core.cardCreate(
+        draft(board.id, column.id, { repositoryIds: [web.id], directories: inPlace }),
+      ),
+    );
+    expect(mixed.code).toBe('invalidArgument');
+  });
+
+  it('follows the title, the settings and the removal of repositories while a draft (rule 18)', async () => {
+    const core = new MockCore();
+    const { board, column } = await boardWith(core, [{ path: WEB, primary: true }, { path: API }]);
+    const [web, api] = board.repositories;
+    if (!web || !api) throw new Error('missing');
+    const card = await core.cardCreate(
+      draft(board.id, column.id, { repositoryIds: [web.id, api.id] }),
+    );
+    const events = await record(core, 'sy:data-changed');
+
+    await core.cardUpdate({ cardId: card.id, patch: { title: 'Brand new title' } });
+    expect((await core.cardGet({ cardId: card.id })).branchName).toBe('sy/brand-new-title');
+    await core.boardRepositoryUpdate({
+      repositoryId: web.id,
+      patch: { branchPrefix: 'wip/', baseRef: 'develop' },
+    });
+    const edited = await core.cardGet({ cardId: card.id });
+    expect(edited.directories[0]).toMatchObject({
+      branchName: 'wip/brand-new-title',
+      baseRef: 'develop',
+    });
+    expect(edited.directories[1]).toMatchObject({ branchName: 'sy/brand-new-title' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events.at(-1)?.changes).toEqual([
+      { entity: 'board', ids: [board.id], op: 'upsert' },
+      { entity: 'card', ids: [card.id], op: 'upsert' },
+    ]);
+
+    await core.boardRepositoryRemove({ repositoryId: web.id });
+    const after = await core.cardGet({ cardId: card.id });
+    expect(after.directories.map((d) => d.boardRepositoryId)).toEqual([api.id]);
+    expect(after.directories[0]?.role).toBe('primary');
+  });
+
+  it('transliterates the slug, cuts it on a dash and falls back to the card id (branch rule)', async () => {
+    const core = new MockCore();
+    const { board, column } = await boardWith(core, [{ path: WEB, primary: true }]);
+    const title = async (t: string) =>
+      (await core.cardCreate(draft(board.id, column.id, { title: t }))).branchName;
+    expect(await title("Café déjà vu: l'été!")).toBe('sy/cafe-deja-vu-l-ete');
+    expect(await title('  --Hello__World--  ')).toBe('sy/hello-world');
+    expect(await title(`${'abcdefghi '.repeat(8)}`)).toBe(
+      'sy/abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi',
+    );
+    expect(await title('x'.repeat(80))).toBe(`sy/${'x'.repeat(50)}`);
+    const empty = await core.cardCreate(draft(board.id, column.id, { title: '!!!' }));
+    expect(empty.branchName).toBe(`sy/card-${empty.id.slice(0, 8)}`);
+  });
+
+  it('resets the selection to the new board primary when a draft moves to another board', async () => {
+    const core = new MockCore();
+    const a = await boardWith(core, [{ path: WEB, primary: true }]);
+    const b = await boardWith(core, [{ path: API }, { path: WEB, primary: true }]);
+    const card = await core.cardCreate(draft(a.board.id, a.column.id));
+    await core.cardMove({
+      cardId: card.id,
+      toBoardId: b.board.id,
+      toColumnId: b.column.id,
+      toIndex: 0,
+    });
+    const moved = await core.cardGet({ cardId: card.id });
+    expect(moved.directories.map((d) => d.boardRepositoryId)).toEqual([
+      b.board.repositories[1]?.id,
+    ]);
+    const c = await boardWith(core, [{ path: API }]);
+    await core.cardMove({
+      cardId: card.id,
+      toBoardId: c.board.id,
+      toColumnId: c.column.id,
+      toIndex: 0,
+    });
+    expect((await core.cardGet({ cardId: card.id })).directories).toEqual([]);
+  });
+
+  it('stores the directories at start with a free branch (-2, -3) and locks them', async () => {
+    const core = new MockCore();
+    const { board, column } = await boardWith(core, [{ path: WEB, primary: true }]);
+    const first = await core.cardCreate(draft(board.id, column.id));
+    const second = await core.cardCreate(draft(board.id, column.id));
+    await core.sessionStart({ cardId: first.id, cols: 80, rows: 24 });
+    await core.sessionStart({ cardId: second.id, cols: 80, rows: 24 });
+    const a = await core.cardGet({ cardId: first.id });
+    const b = await core.cardGet({ cardId: second.id });
+    expect(a.branchName).toBe('sy/fix-the-flaky-test');
+    expect(b.branchName).toBe('sy/fix-the-flaky-test-2');
+    expect(b.directories[0]?.worktree?.branch).toBe('sy/fix-the-flaky-test-2');
+    // Locked: a title change no longer moves the branch, and the selection cannot change.
+    await core.cardUpdate({ cardId: first.id, patch: { title: 'Something else' } });
+    expect((await core.cardGet({ cardId: first.id })).branchName).toBe('sy/fix-the-flaky-test');
+    expect(
+      (await rejection(core.cardSetRepositories({ cardId: first.id, repositoryIds: [] }))).code,
+    ).toBe('invalidState');
+    // Removing the repository is never blocked by a started card; the link goes.
+    await core.boardRepositoryRemove({ repositoryId: board.repositories[0]?.id ?? '' });
+    const kept = await core.cardGet({ cardId: first.id });
+    expect(kept.directories[0]).toMatchObject({ boardRepositoryId: null, path: WEB });
+  });
+
+  it('starts only with a repository selected (noPrimaryDirectory)', async () => {
+    const core = new MockCore();
+    const empty = await boardWith(core, []);
+    const card = await core.cardCreate(draft(empty.board.id, empty.column.id));
+    const err = await rejection(core.sessionStart({ cardId: card.id, cols: 80, rows: 24 }));
+    expect(err.details).toMatchObject({
+      kind: 'validation',
+      field: 'directories',
+      reason: 'noPrimaryDirectory',
+    });
+  });
+
+  it('keeps cards created before revision 4 on their stored directories until "use board repositories"', async () => {
+    const core = new MockCore();
+    const { board, column } = await boardWith(core, [{ path: API, primary: true }]);
+    const legacy = await core.cardCreate(draft(board.id, column.id, { directories: inPlace }));
+    expect(legacy.usesBoardRepositories).toBe(false);
+    expect(legacy.directories[0]).toMatchObject({
+      boardRepositoryId: null,
+      path: REPO,
+      mode: 'inPlace',
+    });
+    expect(legacy.branchName).toBeNull();
+    // Board changes do not reach it.
+    await core.boardRepositoryRemove({ repositoryId: board.repositories[0]?.id ?? '' });
+    expect((await core.cardGet({ cardId: legacy.id })).directories[0]?.path).toBe(REPO);
+    const added = await core.boardRepositoryAdd({
+      boardId: board.id,
+      repository: { path: API, primary: true },
+    });
+    const switched = await core.cardSetRepositories({
+      cardId: legacy.id,
+      repositoryIds: [added.repositories[0]?.id ?? ''],
+    });
+    expect(switched.usesBoardRepositories).toBe(true);
+    expect(switched.directories.map((d) => d.path)).toEqual([API]);
+    // card_set_directories (legacy) switches it back to explicit directories.
+    const back = await core.cardSetDirectories({ cardId: legacy.id, directories: inPlace });
+    expect(back.usesBoardRepositories).toBe(false);
+    expect(back.directories[0]?.boardRepositoryId).toBeNull();
+  });
+
+  it('seeds a demo board with repositories and a card created before this change', async () => {
+    const core = new MockCore({ seed: seedDemo });
+    const [platform] = await core.boardsList({});
+    expect(platform?.repositories.filter((r) => r.primary)).toHaveLength(1);
+    const cards = await core.cardsSearch({ filter: {} });
+    const details = await Promise.all(cards.map((c) => core.cardGet({ cardId: c.id })));
+    expect(details.some((d) => !d.usesBoardRepositories && d.directories.length > 0)).toBe(true);
+    expect(details.some((d) => d.usesBoardRepositories && d.directories.length > 0)).toBe(true);
+  });
+});

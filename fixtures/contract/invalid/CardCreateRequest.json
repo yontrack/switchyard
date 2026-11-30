@@ -30,5 +30,17 @@
       "model": null
     },
     "reason": "permissionMode is required, null meaningful"
+  },
+  {
+    "name": "repositoryIds is a list of strings",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "title": "x",
+      "model": null,
+      "permissionMode": null,
+      "repositoryIds": "0190a0b0-0000-7000-8000-000000000060"
+    },
+    "reason": "repositoryIds is an array (commands.md section 4.4)"
   }
 ]

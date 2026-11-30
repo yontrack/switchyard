@@ -298,6 +298,7 @@ impl Ctx {
                 .core()
                 .board_create(BoardCreateRequest {
                     name: "RealCheck".into(),
+                    repositories: None,
                 })
                 .await
                 .map_err(|e| format!("board_create: {e:?}"))?;
@@ -392,6 +393,7 @@ impl Ctx {
                 color: None,
                 tag_ids: None,
                 directories: Some(directories),
+                repository_ids: None,
             })
             .await
             .map_err(|e| format!("card_create: {e:?}"))?;

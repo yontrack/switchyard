@@ -26,6 +26,7 @@ fn card_req(board: &Board, column: &Column, title: &str) -> CardCreateRequest {
         color: None,
         tag_ids: None,
         directories: None,
+        repository_ids: None,
     }
 }
 
@@ -36,39 +37,53 @@ async fn boards_crud_reorder_archive() {
     let a = core
         .board_create(BoardCreateRequest {
             name: "  A  ".into(),
+            repositories: None,
         })
         .await
         .unwrap();
     assert_eq!(a.name, "A");
     assert_eq!(a.position, 0);
     let b = core
-        .board_create(BoardCreateRequest { name: "B".into() })
+        .board_create(BoardCreateRequest {
+            name: "B".into(),
+            repositories: None,
+        })
         .await
         .unwrap();
     let c = core
-        .board_create(BoardCreateRequest { name: "C".into() })
+        .board_create(BoardCreateRequest {
+            name: "C".into(),
+            repositories: None,
+        })
         .await
         .unwrap();
     assert_eq!(
         code(
-            core.board_create(BoardCreateRequest { name: "   ".into() })
-                .await
+            core.board_create(BoardCreateRequest {
+                name: "   ".into(),
+                repositories: None
+            })
+            .await
         ),
         ErrorCode::InvalidArgument
     );
     assert_eq!(
         code(
             core.board_create(BoardCreateRequest {
-                name: "x".repeat(201)
+                name: "x".repeat(201),
+                repositories: None
             })
             .await
         ),
         ErrorCode::InvalidArgument
     );
     // Duplicates are allowed.
-    core.board_create(BoardCreateRequest { name: "A".into() })
-        .await
-        .unwrap();
+    core.board_create(BoardCreateRequest {
+        name: "A".into(),
+        repositories: None,
+    })
+    .await
+    .unwrap();
 
     let renamed = core
         .board_rename(BoardRenameRequest {
@@ -191,7 +206,10 @@ async fn columns_crud_reorder_archive() {
     let h = Harness::new().await;
     let core = h.core();
     let board = core
-        .board_create(BoardCreateRequest { name: "B".into() })
+        .board_create(BoardCreateRequest {
+            name: "B".into(),
+            repositories: None,
+        })
         .await
         .unwrap();
     let mk = |name: &str, to: Option<u32>| ColumnCreateRequest {
@@ -313,6 +331,7 @@ async fn card_create_validation_and_defaults() {
     let other = core
         .board_create(BoardCreateRequest {
             name: "Other".into(),
+            repositories: None,
         })
         .await
         .unwrap();
@@ -661,6 +680,7 @@ async fn reorder_and_move_invariants_through_the_api() {
     let other = core
         .board_create(BoardCreateRequest {
             name: "Other".into(),
+            repositories: None,
         })
         .await
         .unwrap();
@@ -1601,7 +1621,10 @@ async fn test_mode_never_resolves_or_runs_claude_from_the_path() {
         .unwrap();
     assert!(!claude_info.available && claude_info.program_path.is_none());
     let board = core
-        .board_create(BoardCreateRequest { name: "B".into() })
+        .board_create(BoardCreateRequest {
+            name: "B".into(),
+            repositories: None,
+        })
         .await
         .unwrap();
     let column = core

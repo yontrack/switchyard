@@ -65,6 +65,13 @@ export function CardFace({ card, tags, now, selected, dragging, boardName }: Car
       <div className="card__status">
         <StateBadge state={card.status.state} />
       </div>
+      {card.branchName !== null && (
+        <p className="card__branch" title={`Branch ${card.branchName}`}>
+          <span className="chip chip--branch">
+            <span aria-hidden="true">⎇</span> <span>{card.branchName}</span>
+          </span>
+        </p>
+      )}
       {notice && <p className="card__notice">{notice}</p>}
       {card.status.state === 'draft' && card.agent === 'claudeCode' && model === null && (
         <p className="card__meta">Prompt in progress</p>

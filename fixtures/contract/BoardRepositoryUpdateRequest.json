@@ -1,0 +1,28 @@
+[
+  {
+    "name": "set the prefix",
+    "value": {
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000060",
+      "patch": {
+        "branchPrefix": "feature/"
+      }
+    }
+  },
+  {
+    "name": "clear the base ref",
+    "value": {
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000060",
+      "patch": {
+        "baseRef": null,
+        "displayName": "Repo"
+      }
+    }
+  },
+  {
+    "name": "empty patch",
+    "value": {
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000060",
+      "patch": {}
+    }
+  }
+]

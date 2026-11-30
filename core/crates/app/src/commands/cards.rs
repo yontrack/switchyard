@@ -5,9 +5,9 @@ use std::path::Path;
 use switchyard_model::{
     AgentKind, CardArchiveRequest, CardCreateRequest, CardDeleteRequest, CardDetail,
     CardDirectoryInput, CardGetRequest, CardMoveRequest, CardPatch, CardSetColorRequest,
-    CardSetDirectoriesRequest, CardSetTagsRequest, CardSummary, CardUnarchiveRequest,
-    CardUpdateRequest, CardsSearchRequest, ConfirmationKind, CoreError, DataChangeOp, DataEntity,
-    DirectoryMode, DirectoryRole, ErrorCode, ErrorDetails,
+    CardSetDirectoriesRequest, CardSetRepositoriesRequest, CardSetTagsRequest, CardSummary,
+    CardUnarchiveRequest, CardUpdateRequest, CardsSearchRequest, ConfirmationKind, CoreError,
+    DataChangeOp, DataEntity, DirectoryMode, DirectoryRole, ErrorCode, ErrorDetails,
 };
 use switchyard_state::{SessionMachine, SessionState};
 use switchyard_store::{CardRow, NewCard, NewDirectory};
@@ -92,6 +92,8 @@ impl Inner {
                 mode: input.mode,
                 branch_name: input.branch_name.clone(),
                 base_ref: input.base_ref.clone(),
+                board_repository_id: None,
+                worktree_id: None,
             });
         }
         Ok(rows)
@@ -133,7 +135,7 @@ impl AppCore {
         // Board and column.
         let (board, column) =
             inner.db(|s| Ok((s.board_get(&req.board_id)?, s.column_get(&req.column_id)?)))?;
-        board
+        let board = board
             .filter(|b| b.archived_at.is_none())
             .ok_or_else(|| not_found("board"))?;
         let column = column
@@ -148,33 +150,50 @@ impl AppCore {
                 return Err(not_found("tag"));
             }
         }
-        let directories =
-            inner.validate_directories(req.directories.as_deref().unwrap_or_default())?;
+        if req.directories.is_some() && req.repository_ids.is_some() {
+            return Err(invalid(
+                "repositoryIds",
+                "cannot be combined with explicit directories",
+            ));
+        }
+        // Explicit directories are the legacy path; otherwise the card follows its board and
+        // starts with the board's primary repository checked.
+        let directories = match &req.directories {
+            Some(inputs) => Some(inner.validate_directories(inputs)?),
+            None => None,
+        };
+        let repository_ids: Vec<String> = match &req.repository_ids {
+            Some(ids) => ids.clone(),
+            None => board
+                .repositories
+                .iter()
+                .filter(|r| r.primary)
+                .map(|r| r.id.clone())
+                .collect(),
+        };
 
         let now = inner.now();
         let id = new_id();
         let machine = SessionMachine::new_draft(now, machine_config(&settings));
         // One transaction: the card, its tags and its directories exist together or not at all.
-        let card = inner.db(|s| {
-            s.card_create_full(
-                &NewCard {
-                    id: id.clone(),
-                    board_id: req.board_id.clone(),
-                    column_id: req.column_id.clone(),
-                    to_index: req.to_index,
-                    title,
-                    draft_prompt: req.draft_prompt.clone().unwrap_or_default(),
-                    color: req.color.clone(),
-                    agent,
-                    model: req.model.clone(),
-                    permission_mode: req.permission_mode,
-                    generic_command,
-                    status: machine.status(),
-                    now,
-                },
-                &tag_ids,
-                &directories,
-            )
+        let new = NewCard {
+            id: id.clone(),
+            board_id: req.board_id.clone(),
+            column_id: req.column_id.clone(),
+            to_index: req.to_index,
+            title,
+            draft_prompt: req.draft_prompt.clone().unwrap_or_default(),
+            color: req.color.clone(),
+            agent,
+            model: req.model.clone(),
+            permission_mode: req.permission_mode,
+            generic_command,
+            status: machine.status(),
+            now,
+        };
+        let card = inner.db(|s| match &directories {
+            Some(directories) => s.card_create_full(&new, &tag_ids, directories),
+            None => s.card_create_following(&new, &tag_ids, &repository_ids),
         })?;
         inner.hub.insert(&id, Live::new(machine.status()));
         lock(&inner.machines).insert(id.clone(), machine);
@@ -239,6 +258,29 @@ impl AppCore {
         inner.detail_of(&card.id)
     }
 
+    /// `card_set_repositories`: until the card has a session. The card follows its board from
+    /// now on; explicit directories it had are discarded.
+    pub async fn card_set_repositories(
+        &self,
+        req: CardSetRepositoriesRequest,
+    ) -> Result<CardDetail, CoreError> {
+        let inner = &self.inner;
+        let card = inner.active_card(&req.card_id)?;
+        if card.has_session {
+            return Err(err(
+                ErrorCode::InvalidState,
+                "the repositories are locked once the card has a session",
+            ));
+        }
+        inner.db(|s| s.card_set_repositories(&card.id, &req.repository_ids, inner.now()))?;
+        inner.data_changed(vec![change(
+            DataEntity::Card,
+            &[&card.id],
+            DataChangeOp::Upsert,
+        )]);
+        inner.detail_of(&card.id)
+    }
+
     /// `card_set_directories`: until the card has a session.
     pub async fn card_set_directories(
         &self,
@@ -253,7 +295,7 @@ impl AppCore {
             ));
         }
         let rows = inner.validate_directories(&req.directories)?;
-        inner.db(|s| s.card_directories_replace(&card.id, &rows))?;
+        inner.db(|s| s.card_set_explicit_directories(&card.id, &rows))?;
         inner.data_changed(vec![change(
             DataEntity::Card,
             &[&card.id],

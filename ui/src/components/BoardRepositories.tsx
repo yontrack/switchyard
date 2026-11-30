@@ -1,0 +1,466 @@
+import { useId, useState, type CSSProperties, type FormEvent } from 'react';
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import type {
+  Board,
+  BoardId,
+  BoardRepository,
+  BoardRepositoryInput,
+  BoardRepositoryPatch,
+  RepositoryId,
+} from '../core/types';
+import { userMessage } from '../domain/errors';
+import { repositoryLabel, reorderTarget } from '../domain/repositories';
+import { useApp, useCore } from '../state/AppProvider';
+import { Dialog } from './Dialog';
+
+/** What the repository list shows for one entry. */
+export type RepositoryRow = Pick<
+  BoardRepository,
+  'id' | 'path' | 'displayName' | 'baseRef' | 'branchPrefix' | 'primary'
+>;
+
+/**
+ * What the list does with the user's edits. Each method resolves to an error message or null.
+ * Board settings runs them against the core; the board creation dialog keeps them in memory.
+ */
+export interface RepositoryController {
+  add(path: string): Promise<string | null>;
+  update(id: RepositoryId, patch: BoardRepositoryPatch): Promise<string | null>;
+  remove(id: RepositoryId): Promise<string | null>;
+  reorder(id: RepositoryId, toIndex: number): Promise<string | null>;
+  setPrimary(id: RepositoryId | null): Promise<string | null>;
+}
+
+function RepositoryItem({
+  repo,
+  index,
+  count,
+  controller,
+  onError,
+}: {
+  repo: RepositoryRow;
+  index: number;
+  count: number;
+  controller: RepositoryController;
+  onError: (message: string | null) => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: repo.id,
+  });
+  const style: CSSProperties = { transform: CSS.Transform.toString(transform), transition };
+  const label = repositoryLabel(repo);
+  const [editing, setEditing] = useState(false);
+  const [displayName, setDisplayName] = useState(repo.displayName ?? '');
+  const [baseRef, setBaseRef] = useState(repo.baseRef ?? '');
+  const [prefix, setPrefix] = useState(repo.branchPrefix);
+  const ids = { name: useId(), ref: useId(), prefix: useId() };
+
+  async function run(action: Promise<string | null>) {
+    onError(await action);
+  }
+  async function save() {
+    const message = await controller.update(repo.id, {
+      displayName: displayName.trim() === '' ? null : displayName.trim(),
+      baseRef: baseRef.trim() === '' ? null : baseRef.trim(),
+      branchPrefix: prefix,
+    });
+    onError(message);
+    if (message === null) setEditing(false);
+  }
+
+  return (
+    <li
+      ref={setNodeRef}
+      style={style}
+      className={isDragging ? 'brepo brepo--dragging' : 'brepo'}
+      aria-label={`Repository ${label}`}
+    >
+      <div className="brepo__row">
+        <button
+          type="button"
+          className="btn btn--icon brepo__handle"
+          aria-label={`Drag ${label} to reorder`}
+          {...attributes}
+          {...listeners}
+        >
+          ⠿
+        </button>
+        <button
+          type="button"
+          className={repo.primary ? 'btn btn--icon brepo__star brepo__star--on' : 'btn btn--icon'}
+          aria-pressed={repo.primary}
+          aria-label={`Primary repository ${label}`}
+          title={repo.primary ? 'Primary: preselected on new cards' : 'Make this the primary'}
+          onClick={() => void run(controller.setPrimary(repo.primary ? null : repo.id))}
+        >
+          {repo.primary ? '★' : '☆'}
+        </button>
+        <div className="brepo__name">
+          <span className="brepo__label">{label}</span>
+          <span className="brepo__path muted" title={repo.path}>
+            {repo.path}
+          </span>
+        </div>
+        <button
+          type="button"
+          className="btn btn--ghost"
+          aria-label={`Move ${label} up`}
+          disabled={index === 0}
+          onClick={() => void run(controller.reorder(repo.id, index - 1))}
+        >
+          ↑
+        </button>
+        <button
+          type="button"
+          className="btn btn--ghost"
+          aria-label={`Move ${label} down`}
+          disabled={index >= count - 1}
+          onClick={() => void run(controller.reorder(repo.id, index + 1))}
+        >
+          ↓
+        </button>
+        <button
+          type="button"
+          className="btn btn--ghost"
+          aria-expanded={editing}
+          aria-label={`Edit ${label}`}
+          onClick={() => setEditing((e) => !e)}
+        >
+          Edit
+        </button>
+        <button
+          type="button"
+          className="btn btn--ghost"
+          aria-label={`Remove ${label}`}
+          onClick={() => void run(controller.remove(repo.id))}
+        >
+          Remove
+        </button>
+      </div>
+      <p className="brepo__meta muted">
+        Branch prefix <code>{repo.branchPrefix}</code>
+        {' · '}
+        Base {repo.baseRef ? <code>{repo.baseRef}</code> : 'the repository HEAD'}
+      </p>
+      {editing && (
+        <div className="brepo__form form">
+          <label htmlFor={ids.name} className="field__label">
+            Display name (empty: the folder name)
+          </label>
+          <input
+            id={ids.name}
+            className="input"
+            value={displayName}
+            maxLength={200}
+            onChange={(e) => setDisplayName(e.target.value)}
+          />
+          <label htmlFor={ids.ref} className="field__label">
+            Base ref (empty: the repository HEAD)
+          </label>
+          <input
+            id={ids.ref}
+            className="input"
+            value={baseRef}
+            onChange={(e) => setBaseRef(e.target.value)}
+            placeholder="e.g. origin/main"
+          />
+          <label htmlFor={ids.prefix} className="field__label">
+            Branch prefix
+          </label>
+          <input
+            id={ids.prefix}
+            className="input"
+            value={prefix}
+            onChange={(e) => setPrefix(e.target.value)}
+          />
+          <div className="dialog__actions">
+            <button type="button" className="btn" onClick={() => setEditing(false)}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn--primary" onClick={() => void save()}>
+              Save settings
+            </button>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** The ordered list of a board's repositories, with add, edit, remove, reorder and the primary star. */
+export function RepositoryList({
+  repositories,
+  controller,
+}: {
+  repositories: readonly RepositoryRow[];
+  controller: RepositoryController;
+}) {
+  const core = useCore();
+  const [error, setError] = useState<string | null>(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+  const ids = repositories.map((r) => r.id);
+
+  async function add() {
+    setError(null);
+    try {
+      const picked = await core.dialogPickDirectory({ title: 'Choose a git repository' });
+      if (picked === null) return;
+      setError(await controller.add(picked));
+    } catch (e) {
+      setError(userMessage(e));
+    }
+  }
+
+  function onDragEnd(event: DragEndEvent) {
+    const { active, over } = event;
+    if (!over) return;
+    const toIndex = reorderTarget(ids, String(active.id), String(over.id));
+    if (toIndex === null) return;
+    void controller.reorder(String(active.id), toIndex).then(setError);
+  }
+
+  return (
+    <div className="brepos">
+      {repositories.length === 0 ? (
+        <p className="muted">This board has no repositories.</p>
+      ) : (
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+            <ul className="brepos__list" aria-label="Repositories">
+              {repositories.map((repo, index) => (
+                <RepositoryItem
+                  key={repo.id}
+                  repo={repo}
+                  index={index}
+                  count={repositories.length}
+                  controller={controller}
+                  onError={setError}
+                />
+              ))}
+            </ul>
+          </SortableContext>
+        </DndContext>
+      )}
+      <div className="brepos__actions">
+        <button type="button" className="btn" onClick={() => void add()}>
+          Add repository
+        </button>
+        <span className="muted">
+          Every card that uses a repository works in a new worktree on its own branch.
+        </span>
+      </div>
+      {error && (
+        <p role="alert" className="form__error">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Board settings: the repositories of one board, every change applied at once. */
+export function BoardSettingsDialog({
+  boardId,
+  onClose,
+}: {
+  boardId: BoardId;
+  onClose: () => void;
+}) {
+  const core = useCore();
+  const { state, actions } = useApp();
+  const [local, setLocal] = useState<Board | null>(null);
+  const known = state.boards.find((b) => b.id === boardId) ?? null;
+  // The result of the last command is the freshest; the app state catches up after a refresh.
+  const board = local !== null && local.updatedAt >= (known?.updatedAt ?? 0) ? local : known;
+
+  async function apply(command: Promise<Board>): Promise<string | null> {
+    try {
+      setLocal(await command);
+      await actions.refresh();
+      return null;
+    } catch (e) {
+      return userMessage(e);
+    }
+  }
+  const controller: RepositoryController = {
+    add: (path) => apply(core.boardRepositoryAdd({ boardId, repository: { path } })),
+    update: (repositoryId, patch) => apply(core.boardRepositoryUpdate({ repositoryId, patch })),
+    remove: (repositoryId) => apply(core.boardRepositoryRemove({ repositoryId })),
+    reorder: (repositoryId, toIndex) =>
+      apply(core.boardRepositoryReorder({ repositoryId, toIndex })),
+    setPrimary: (repositoryId) => apply(core.boardRepositorySetPrimary({ boardId, repositoryId })),
+  };
+
+  return (
+    <Dialog
+      title={board ? `Board settings: ${board.name}` : 'Board settings'}
+      onClose={onClose}
+      wide
+    >
+      <div className="dialog__body form">
+        <h3 className="dialog__subtitle">Repositories</h3>
+        <RepositoryList repositories={board?.repositories ?? []} controller={controller} />
+      </div>
+      <div className="dialog__actions">
+        <button type="button" className="btn btn--primary" onClick={onClose} data-autofocus>
+          Done
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
+let localCounter = 0;
+
+/** The in-memory list of the board creation dialog, and what it sends as `repositories`. */
+export function useDraftRepositories(): {
+  rows: RepositoryRow[];
+  controller: RepositoryController;
+  inputs: () => BoardRepositoryInput[];
+} {
+  const [rows, setRows] = useState<RepositoryRow[]>([]);
+  const controller: RepositoryController = {
+    add: async (path) => {
+      localCounter += 1;
+      setRows((rs) => [
+        ...rs,
+        {
+          id: `draft-${localCounter}`,
+          path,
+          displayName: null,
+          baseRef: null,
+          branchPrefix: 'sy/',
+          primary: false,
+        },
+      ]);
+      return null;
+    },
+    update: async (id, patch) => {
+      setRows((rs) =>
+        rs.map((r) =>
+          r.id === id
+            ? {
+                ...r,
+                ...(patch.displayName !== undefined ? { displayName: patch.displayName } : {}),
+                ...(patch.baseRef !== undefined ? { baseRef: patch.baseRef } : {}),
+                ...(patch.branchPrefix !== undefined ? { branchPrefix: patch.branchPrefix } : {}),
+              }
+            : r,
+        ),
+      );
+      return null;
+    },
+    remove: async (id) => {
+      setRows((rs) => rs.filter((r) => r.id !== id));
+      return null;
+    },
+    reorder: async (id, toIndex) => {
+      setRows((rs) => {
+        const moved = rs.find((r) => r.id === id);
+        if (!moved) return rs;
+        const rest = rs.filter((r) => r.id !== id);
+        rest.splice(Math.min(toIndex, rest.length), 0, moved);
+        return rest;
+      });
+      return null;
+    },
+    setPrimary: async (id) => {
+      setRows((rs) => rs.map((r) => ({ ...r, primary: r.id === id })));
+      return null;
+    },
+  };
+  const inputs = (): BoardRepositoryInput[] =>
+    rows.map((r) => ({
+      path: r.path,
+      ...(r.displayName !== null ? { displayName: r.displayName } : {}),
+      ...(r.baseRef !== null ? { baseRef: r.baseRef } : {}),
+      branchPrefix: r.branchPrefix,
+      primary: r.primary,
+    }));
+  return { rows, controller, inputs };
+}
+
+/** New board: a name and, optionally, its repositories. */
+export function NewBoardDialog({ onClose }: { onClose: () => void }) {
+  const core = useCore();
+  const { actions } = useApp();
+  const nameId = useId();
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const draft = useDraftRepositories();
+  const valid = name.trim().length > 0 && [...name.trim()].length <= 200;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!valid || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const repositories = draft.inputs();
+      const board = await core.boardCreate({
+        name: name.trim(),
+        ...(repositories.length > 0 ? { repositories } : {}),
+      });
+      await actions.refresh();
+      actions.selectBoard(board.id);
+      onClose();
+    } catch (e) {
+      setError(userMessage(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog title="New board" onClose={onClose} wide>
+      <form onSubmit={(e) => void submit(e)}>
+        <div className="dialog__body form">
+          <label htmlFor={nameId} className="field__label">
+            Board name
+          </label>
+          <input
+            id={nameId}
+            className="input"
+            value={name}
+            maxLength={200}
+            onChange={(e) => setName(e.target.value)}
+            data-autofocus
+          />
+          <h3 className="dialog__subtitle">Repositories</h3>
+          <RepositoryList repositories={draft.rows} controller={draft.controller} />
+          {error && (
+            <p role="alert" className="form__error">
+              {error}
+            </p>
+          )}
+        </div>
+        <div className="dialog__actions">
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn--primary" disabled={!valid || busy}>
+            Create board
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

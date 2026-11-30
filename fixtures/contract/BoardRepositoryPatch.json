@@ -1,0 +1,34 @@
+[
+  {
+    "name": "empty patch: every field absent",
+    "value": {}
+  },
+  {
+    "name": "values for every field",
+    "value": {
+      "displayName": "Repo",
+      "baseRef": "develop",
+      "branchPrefix": "feature/"
+    }
+  },
+  {
+    "name": "clear the nullable fields with null",
+    "value": {
+      "displayName": null,
+      "baseRef": null
+    }
+  },
+  {
+    "name": "tri-state: name set, base ref cleared, prefix absent",
+    "value": {
+      "displayName": "Repo",
+      "baseRef": null
+    }
+  },
+  {
+    "name": "empty prefix is a value",
+    "value": {
+      "branchPrefix": ""
+    }
+  }
+]

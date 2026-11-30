@@ -42,6 +42,9 @@ pub struct CardRow {
     pub resolved_model: Option<ModelInfo>,
     /// The first launch of the current session: `sessionStartedAt`.
     pub session_started_at: Option<EpochMs>,
+    /// The card follows its board's repositories (`commands.md` section 4.4); `false` for
+    /// explicit directories.
+    pub uses_board_repositories: bool,
 }
 
 // Written by hand: the title, the draft prompt and the generic command are user content.
@@ -109,7 +112,8 @@ const CARD_SELECT: &str = "SELECT k.id, k.board_id, k.column_id, k.position, k.t
      EXISTS (SELECT 1 FROM sessions s WHERE s.card_id = k.id), \
      (SELECT s.model_id FROM sessions s WHERE s.id = k.current_session_id), \
      (SELECT s.model_display_name FROM sessions s WHERE s.id = k.current_session_id), \
-     (SELECT MIN(l.spawned_at) FROM session_launches l WHERE l.session_id = k.current_session_id) \
+     (SELECT MIN(l.spawned_at) FROM session_launches l WHERE l.session_id = k.current_session_id), \
+     k.uses_board_repositories \
      FROM cards k";
 
 fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
@@ -147,6 +151,7 @@ fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
                 display_name: model_name,
             }),
             session_started_at: row.get(19)?,
+            uses_board_repositories: row.get(20)?,
         })
     };
     Ok(build())
@@ -279,6 +284,30 @@ impl Store {
         Ok(card)
     }
 
+    /// [`Store::card_create`] with its tags and its selection of board repositories, which
+    /// makes the card follow its board, in one transaction. Every repository must be on the
+    /// card's board (`NotFound("repository")`).
+    pub fn card_create_following(
+        &mut self,
+        new: &NewCard,
+        tag_ids: &[String],
+        repository_ids: &[String],
+    ) -> Result<CardRow> {
+        let tx = self.conn.transaction()?;
+        insert_card(&tx, new)?;
+        if !tag_ids.is_empty() {
+            set_card_tags(&tx, &new.id, tag_ids, new.now)?;
+        }
+        tx.execute(
+            "UPDATE cards SET uses_board_repositories = 1 WHERE id = ?1",
+            params![new.id],
+        )?;
+        crate::board_repositories::write_selection(&tx, &new.id, &new.board_id, repository_ids)?;
+        let card = require_card(&tx, &new.id)?;
+        tx.commit()?;
+        Ok(card)
+    }
+
     pub fn card_get(&self, id: &str) -> Result<Option<CardRow>> {
         load_card(&self.conn, id)
     }
@@ -405,6 +434,11 @@ impl Store {
             id,
             Some(to_index),
         )?;
+        // A card that follows its board and has no session takes the new board's primary
+        // repository: the old selection names repositories of another board.
+        if card.board_id != to_board_id && card.uses_board_repositories && !card.has_session {
+            crate::board_repositories::reset_selection_to_primary(&tx, id, to_board_id)?;
+        }
         if card.column_id != to_column_id {
             renumber(
                 &tx,

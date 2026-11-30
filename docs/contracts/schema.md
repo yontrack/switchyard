@@ -1,6 +1,6 @@
 # Contract: SQLite schema
 
-Status: draft for Gate 1, revision 3. Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
+Status: revision 4 (board repositories, issue #4, 2026-11-30). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
 
 ## 1. Location, connection and migrations
 
@@ -218,6 +218,44 @@ CREATE TABLE settings (
 `cards.current_session_id` references `sessions`, which is created later in the same file. SQLite resolves foreign keys at use, so the order is valid; keep it.
 
 Missing `settings` rows mean the default from `commands.md` §3.
+
+## 3a. Migration 0002: board repositories
+
+Issue #4. Schema only, no data migration: existing boards start with no repositories, and existing cards keep their stored directories (`uses_board_repositories = 0`).
+
+```sql
+-- 0002_board_repositories.sql
+CREATE TABLE board_repositories (
+  id            TEXT PRIMARY KEY,
+  board_id      TEXT NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+  position      INTEGER NOT NULL,
+  path          TEXT NOT NULL,                  -- repository top level
+  display_name  TEXT,
+  base_ref      TEXT,
+  branch_prefix TEXT NOT NULL DEFAULT 'sy/',
+  is_primary    INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0,1)),
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+) STRICT;
+CREATE INDEX board_repositories_board ON board_repositories(board_id, position);
+CREATE UNIQUE INDEX board_repositories_primary ON board_repositories(board_id) WHERE is_primary = 1;
+
+CREATE TABLE card_repositories (                -- which board repositories a card that follows its board uses
+  card_id             TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  board_repository_id TEXT NOT NULL REFERENCES board_repositories(id) ON DELETE CASCADE,
+  PRIMARY KEY (card_id, board_repository_id)
+) STRICT;
+CREATE INDEX card_repositories_repository ON card_repositories(board_repository_id);
+
+ALTER TABLE cards ADD COLUMN uses_board_repositories INTEGER NOT NULL DEFAULT 0
+  CHECK (uses_board_repositories IN (0,1));
+ALTER TABLE card_directories ADD COLUMN board_repository_id TEXT
+  REFERENCES board_repositories(id) ON DELETE SET NULL;
+```
+
+- Removing a board repository deletes it: its `card_repositories` rows go with it (the repository is unchecked on draft cards), and stored `card_directories` keep their path with `board_repository_id` set to null.
+- `board_repositories.position` follows the ordering rule of §4, per board.
+- `card_directories` of a card with `uses_board_repositories = 1` are written at `session_start` step 3 (`commands.md` §4.7), never by the UI.
 
 ## 4. Ordering, archive and delete semantics
 

@@ -33,6 +33,7 @@ import { TagChip } from './CardFace';
 import { ColourInput } from './ColourInput';
 import { ConfirmDialog, Dialog, PromptDialog } from './Dialog';
 import {
+  BranchHeader,
   findRestartBlock,
   NoticeList,
   occupiedMessage,
@@ -358,9 +359,6 @@ export function Drawer() {
   const [renaming, setRenaming] = useState(false);
   const [branchPrompt, setBranchPrompt] = useState<CardDirectory | null>(null);
   const [deleting, setDeleting] = useState(false);
-  // "Set working directory" opens the setup section and puts the cursor on the path field.
-  const [setupForced, setSetupForced] = useState<string | null>(null);
-  const [focusPath, setFocusPath] = useState(0);
   const [moving, setMoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -390,13 +388,6 @@ export function Drawer() {
   }
   const showTerminal =
     card !== null && (live || (track.had && (cardState === 'ended' || cardState === 'failed')));
-
-  useEffect(() => {
-    if (focusPath === 0) return;
-    drawerRef.current
-      ?.querySelector<HTMLInputElement>('input[aria-label="Primary directory path"]')
-      ?.focus();
-  }, [focusPath]);
 
   if (!summary || !card) return null;
 
@@ -445,7 +436,7 @@ export function Drawer() {
         err.code === 'sessionActive'
           ? 'Stop the session first.'
           : err.details?.kind === 'validation' && err.details.reason === 'noPrimaryDirectory'
-            ? 'Add a primary directory before starting.'
+            ? 'Select a repository before starting.'
             : userMessage(err),
       );
     } finally {
@@ -495,12 +486,19 @@ export function Drawer() {
     }
   }
   const detailCard = detail;
-  function chooseDirectory() {
-    setSetupForced(id);
-    setFocusPath((n) => n + 1);
-  }
   const primaryMissing =
     detailCard !== null && !detailCard.directories.some((d) => d.role === 'primary');
+  const boardHasNoRepositories =
+    (state.boards.find((b) => b.id === card.boardId)?.repositories.length ?? 0) === 0;
+  // Why Start is disabled (issue #4, decision 9).
+  const startBlock: string | null =
+    detailCard === null || !primaryMissing
+      ? null
+      : detailCard.usesBoardRepositories && boardHasNoRepositories
+        ? 'This board has no repositories.'
+        : detailCard.usesBoardRepositories
+          ? 'Select a repository to start.'
+          : 'Add a primary directory to start.';
   const model = modelLabel(card);
   const cost = card.costUsd;
   const setupOpenByDefault = !live && !(cardState === 'ended' || cardState === 'failed');
@@ -572,6 +570,7 @@ export function Drawer() {
       </div>
 
       <div className={showTerminal ? 'drawer__info drawer__info--compact' : 'drawer__info'}>
+        {detailCard && <BranchHeader card={detailCard} />}
         <NoticeList notices={card.notices} onGoToTerminal={goToTerminal} />
         {notStarted && (
           <div role="status" className="notice notice--failedBeforeStart">
@@ -593,8 +592,8 @@ export function Drawer() {
         )}
         {detailCard && (
           <RepositoriesSection
-            card={detailCard}
-            onChooseDirectory={chooseDirectory}
+            // The live summary knows about a session before the detail is read again.
+            card={{ ...detailCard, hasSession: card.hasSession }}
             onChanged={() => {
               reload();
               void actions.refresh();
@@ -608,19 +607,10 @@ export function Drawer() {
               type="button"
               className="btn btn--primary"
               disabled={busy || detailCard === null || primaryMissing}
-              aria-describedby={primaryMissing ? 'start-needs-directory' : undefined}
               onClick={() => void run(() => launch('start'))}
             >
               Start
             </button>
-          )}
-          {primaryMissing && cardState === 'draft' && (
-            <span id="start-needs-directory" className="session-actions__hint">
-              Choose a working directory first.{' '}
-              <button type="button" className="btn btn--ghost" onClick={chooseDirectory}>
-                Choose directory
-              </button>
-            </span>
           )}
           {(cardState === 'ended' || cardState === 'failed') && card.resumable && (
             <button
@@ -683,6 +673,7 @@ export function Drawer() {
             Delete
           </button>
         </div>
+        {startBlock !== null && cardState === 'draft' && <p className="muted">{startBlock}</p>}
         {error && (
           <p role="alert" className="form__error">
             {error}
@@ -690,7 +681,7 @@ export function Drawer() {
         )}
 
         {detailCard && (
-          <details className="fold" open={setupOpenByDefault || setupForced === id}>
+          <details className="fold" open={setupOpenByDefault}>
             <summary>Prompt and setup</summary>
             <SetupSection
               card={detailCard}
@@ -714,7 +705,13 @@ export function Drawer() {
       </div>
 
       {showTerminal ? (
-        <TerminalView key={`${id}:${track.n}`} cardId={id} label={title} onSize={onTermSize} />
+        <TerminalView
+          key={`${id}:${track.n}`}
+          cardId={id}
+          label={title}
+          branch={card.branchName}
+          onSize={onTermSize}
+        />
       ) : (
         <div className="terminal terminal--empty" ref={emptyPane}>
           <p className="muted">

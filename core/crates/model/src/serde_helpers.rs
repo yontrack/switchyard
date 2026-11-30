@@ -39,3 +39,16 @@ pub mod required_option {
         Option::<T>::deserialize(deserializer)
     }
 }
+
+/// Optional, non-nullable fields in a patch (`?: T`, never `null`): absent is `None`, `null`
+/// is an error. Rust: `#[serde(default, deserialize_with = "crate::serde_helpers::not_null::deserialize")]`.
+pub mod not_null {
+    use serde::{Deserialize, Deserializer};
+
+    pub fn deserialize<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<T>, D::Error> {
+        // Reached only when the key is present.
+        T::deserialize(deserializer).map(Some)
+    }
+}

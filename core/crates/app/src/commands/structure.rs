@@ -55,9 +55,14 @@ impl AppCore {
     pub async fn board_create(&self, req: BoardCreateRequest) -> Result<Board, CoreError> {
         let name = clean_name(&req.name, "name", NAME_MAX)?;
         let id = new_id();
-        let board = self
-            .inner
-            .db(|s| s.board_create(&id, &name, self.inner.now()))?;
+        // All repositories are validated before anything is created.
+        let repositories = match req.repositories {
+            Some(inputs) if !inputs.is_empty() => self.inner.validate_repositories(inputs).await?,
+            _ => Vec::new(),
+        };
+        let board = self.inner.db(|s| {
+            s.board_create_with_repositories(&id, &name, &repositories, self.inner.now())
+        })?;
         self.inner.data_changed(vec![change(
             DataEntity::Board,
             &[&id],

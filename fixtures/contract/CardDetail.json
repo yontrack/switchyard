@@ -1,6 +1,6 @@
 [
   {
-    "name": "draft: empty prompt, no directories",
+    "name": "draft: empty prompt, no directories, explicit (legacy)",
     "value": {
       "id": "0190a0b0-0000-7000-8000-000000000010",
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
@@ -25,6 +25,7 @@
       "notices": [],
       "sessionStartedAt": null,
       "primaryPath": null,
+      "branchName": null,
       "repositoryPaths": [],
       "costUsd": null,
       "hasSession": false,
@@ -37,6 +38,7 @@
       "permissionMode": null,
       "genericCommand": null,
       "directories": [],
+      "usesBoardRepositories": false,
       "createdAt": 1764374400000
     }
   },
@@ -88,6 +90,7 @@
       ],
       "sessionStartedAt": 1764374400000,
       "primaryPath": "/Users/dev/repo",
+      "branchName": null,
       "repositoryPaths": [
         "/Users/dev/repo",
         "/Users/dev/other"
@@ -112,7 +115,8 @@
           "branchName": null,
           "baseRef": null,
           "worktree": null,
-          "effectivePath": "/Users/dev/repo"
+          "effectivePath": "/Users/dev/repo",
+          "boardRepositoryId": null
         },
         {
           "id": "0190a0b0-0000-7000-8000-000000000051",
@@ -133,9 +137,11 @@
             "removedAt": null,
             "exists": true
           },
-          "effectivePath": "/data/worktrees/repo-ab12cd/feature-x"
+          "effectivePath": "/data/worktrees/repo-ab12cd/feature-x",
+          "boardRepositoryId": null
         }
       ],
+      "usesBoardRepositories": false,
       "createdAt": 1764374400000
     }
   },
@@ -165,6 +171,7 @@
       "notices": [],
       "sessionStartedAt": null,
       "primaryPath": null,
+      "branchName": null,
       "repositoryPaths": [],
       "costUsd": null,
       "hasSession": false,
@@ -181,6 +188,7 @@
         "echo hi"
       ],
       "directories": [],
+      "usesBoardRepositories": false,
       "createdAt": 1764374400000
     }
   },
@@ -220,6 +228,7 @@
       "notices": [],
       "sessionStartedAt": 1764374400000,
       "primaryPath": "/Users/dev/repo",
+      "branchName": null,
       "repositoryPaths": [
         "/Users/dev/repo",
         "/Users/dev/other"
@@ -235,6 +244,121 @@
       "permissionMode": "bypassPermissions",
       "genericCommand": null,
       "directories": [],
+      "usesBoardRepositories": false,
+      "createdAt": 1764374400000
+    }
+  },
+  {
+    "name": "draft that follows its board: computed directories, primary first",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000012",
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "position": 0,
+      "title": "Fix the login bug",
+      "color": null,
+      "tagIds": [],
+      "agent": "claudeCode",
+      "model": null,
+      "resolvedModel": null,
+      "status": {
+        "state": "draft",
+        "since": 1764374400000,
+        "toolInFlight": null,
+        "stuckReason": null,
+        "mode": "hooks",
+        "lastSignalAt": null,
+        "stopRequestedBy": null,
+        "exit": null
+      },
+      "notices": [],
+      "sessionStartedAt": null,
+      "primaryPath": "/Users/dev/repo",
+      "branchName": "sy/fix-the-login-bug",
+      "repositoryPaths": [
+        "/Users/dev/repo",
+        "/Users/dev/other"
+      ],
+      "costUsd": null,
+      "hasSession": false,
+      "resumable": false,
+      "restartable": false,
+      "liveSeq": 0,
+      "archivedAt": null,
+      "updatedAt": 1764374401500,
+      "draftPrompt": "",
+      "permissionMode": null,
+      "genericCommand": null,
+      "directories": [
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000060",
+          "role": "primary",
+          "position": 0,
+          "path": "/Users/dev/repo",
+          "mode": "newWorktree",
+          "branchName": "sy/fix-the-login-bug",
+          "baseRef": null,
+          "worktree": null,
+          "effectivePath": "/Users/dev/repo",
+          "boardRepositoryId": "0190a0b0-0000-7000-8000-000000000060"
+        },
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000061",
+          "role": "additional",
+          "position": 0,
+          "path": "/Users/dev/other",
+          "mode": "newWorktree",
+          "branchName": "feature/fix-the-login-bug",
+          "baseRef": "develop",
+          "worktree": null,
+          "effectivePath": "/Users/dev/other",
+          "boardRepositoryId": "0190a0b0-0000-7000-8000-000000000061"
+        }
+      ],
+      "usesBoardRepositories": true,
+      "createdAt": 1764374400000
+    }
+  },
+  {
+    "name": "draft that follows its board with nothing checked",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000013",
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "position": 0,
+      "title": "Fix the login bug",
+      "color": null,
+      "tagIds": [],
+      "agent": "claudeCode",
+      "model": null,
+      "resolvedModel": null,
+      "status": {
+        "state": "draft",
+        "since": 1764374400000,
+        "toolInFlight": null,
+        "stuckReason": null,
+        "mode": "hooks",
+        "lastSignalAt": null,
+        "stopRequestedBy": null,
+        "exit": null
+      },
+      "notices": [],
+      "sessionStartedAt": null,
+      "primaryPath": null,
+      "branchName": null,
+      "repositoryPaths": [],
+      "costUsd": null,
+      "hasSession": false,
+      "resumable": false,
+      "restartable": false,
+      "liveSeq": 0,
+      "archivedAt": null,
+      "updatedAt": 1764374401500,
+      "draftPrompt": "",
+      "permissionMode": null,
+      "genericCommand": null,
+      "directories": [],
+      "usesBoardRepositories": true,
       "createdAt": 1764374400000
     }
   }

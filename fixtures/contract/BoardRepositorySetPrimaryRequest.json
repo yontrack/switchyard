@@ -1,0 +1,16 @@
+[
+  {
+    "name": "move the flag",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000061"
+    }
+  },
+  {
+    "name": "clear the flag: repositoryId is required and null",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "repositoryId": null
+    }
+  }
+]

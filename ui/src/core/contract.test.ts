@@ -410,6 +410,16 @@ const sessionStatus = obj<T.SessionStatus>({
   stopRequestedBy: nullable(stopRequester),
   exit: nullable(exitSummary),
 });
+const boardRepository = obj<T.BoardRepository>({
+  id,
+  boardId: id,
+  position: int,
+  path: str,
+  displayName: nullable(str),
+  baseRef: nullable(str),
+  branchPrefix: str,
+  primary: bool,
+});
 const board = obj<T.Board>({
   id,
   name: str,
@@ -418,6 +428,7 @@ const board = obj<T.Board>({
   createdAt: int,
   updatedAt: int,
   cardCount: int,
+  repositories: arr(boardRepository),
 });
 const column = obj<T.Column>({
   id,
@@ -444,6 +455,7 @@ const cardSummaryShape = {
   notices: arr(cardNotice),
   sessionStartedAt: nullable(int),
   primaryPath: nullable(str),
+  branchName: nullable(str),
   repositoryPaths: arr(str),
   costUsd: nullable(num),
   hasSession: bool,
@@ -475,6 +487,7 @@ const cardDirectory = obj<T.CardDirectory>({
   baseRef: nullable(str),
   worktree: nullable(worktreeInfo),
   effectivePath: str,
+  boardRepositoryId: nullable(id),
 });
 const cardDirectoryInput = obj<T.CardDirectoryInput>({
   role: directoryRole,
@@ -489,6 +502,7 @@ const cardDetail = obj<T.CardDetail>({
   permissionMode: nullable(permissionMode),
   genericCommand: nullable(arr(str)),
   directories: arr(cardDirectory),
+  usesBoardRepositories: bool,
   createdAt: int,
 });
 const worktreeStatus = obj<T.WorktreeStatus>({
@@ -647,6 +661,18 @@ const cardPatch = obj<T.CardPatch>({
   model: opt(nullable(str)),
   permissionMode: opt(nullable(permissionMode)),
 });
+const boardRepositoryInput = obj<T.BoardRepositoryInput>({
+  path: str,
+  displayName: opt(str),
+  baseRef: opt(str),
+  branchPrefix: opt(str),
+  primary: opt(bool),
+});
+const boardRepositoryPatch = obj<T.BoardRepositoryPatch>({
+  displayName: opt(nullable(str)),
+  baseRef: opt(nullable(str)),
+  branchPrefix: opt(str),
+});
 const appSnapshot = obj<T.AppSnapshot>({
   seq: int,
   boards: arr(board),
@@ -770,7 +796,27 @@ const requests = {
   DialogPickDirectoryRequest: obj<T.DialogPickDirectoryRequest>({ title: opt(str) }),
   BoardsListRequest: obj<T.BoardsListRequest>({ includeArchived: opt(bool) }),
   BoardGetRequest: obj<T.BoardGetRequest>({ boardId: id, includeArchived: opt(bool) }),
-  BoardCreateRequest: obj<T.BoardCreateRequest>({ name: str }),
+  BoardCreateRequest: obj<T.BoardCreateRequest>({
+    name: str,
+    repositories: opt(arr(boardRepositoryInput)),
+  }),
+  BoardRepositoryAddRequest: obj<T.BoardRepositoryAddRequest>({
+    boardId: id,
+    repository: boardRepositoryInput,
+  }),
+  BoardRepositoryUpdateRequest: obj<T.BoardRepositoryUpdateRequest>({
+    repositoryId: id,
+    patch: boardRepositoryPatch,
+  }),
+  BoardRepositoryRemoveRequest: obj<T.BoardRepositoryRemoveRequest>({ repositoryId: id }),
+  BoardRepositoryReorderRequest: obj<T.BoardRepositoryReorderRequest>({
+    repositoryId: id,
+    toIndex: int,
+  }),
+  BoardRepositorySetPrimaryRequest: obj<T.BoardRepositorySetPrimaryRequest>({
+    boardId: id,
+    repositoryId: nullable(id),
+  }),
   BoardRenameRequest: obj<T.BoardRenameRequest>({ boardId: id, name: str }),
   BoardReorderRequest: obj<T.BoardReorderRequest>({ boardId: id, toIndex: int }),
   BoardArchiveRequest: obj<T.BoardArchiveRequest>({ boardId: id }),
@@ -793,9 +839,14 @@ const requests = {
     genericCommand: opt(arr(str)),
     color: opt(color),
     tagIds: opt(arr(id)),
+    repositoryIds: opt(arr(id)),
     directories: opt(arr(cardDirectoryInput)),
   }),
   CardUpdateRequest: obj<T.CardUpdateRequest>({ cardId: id, patch: cardPatch }),
+  CardSetRepositoriesRequest: obj<T.CardSetRepositoriesRequest>({
+    cardId: id,
+    repositoryIds: arr(id),
+  }),
   CardSetDirectoriesRequest: obj<T.CardSetDirectoriesRequest>({
     cardId: id,
     directories: arr(cardDirectoryInput),
@@ -905,6 +956,9 @@ const structSchemas: Record<string, Checker> = {
   ExitSummary: exitSummary,
   SessionStatus: sessionStatus,
   Board: board,
+  BoardRepository: boardRepository,
+  BoardRepositoryInput: boardRepositoryInput,
+  BoardRepositoryPatch: boardRepositoryPatch,
   Column: column,
   Tag: tag,
   ModelInfo: modelInfo,

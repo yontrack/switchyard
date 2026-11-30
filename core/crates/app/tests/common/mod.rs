@@ -571,6 +571,7 @@ impl Harness {
             .core()
             .board_create(BoardCreateRequest {
                 name: "Board".into(),
+                repositories: None,
             })
             .await
             .unwrap();
@@ -612,6 +613,7 @@ impl Harness {
                 generic_command: None,
                 color: None,
                 tag_ids: None,
+                repository_ids: None,
                 directories: Some(vec![CardDirectoryInput {
                     role: DirectoryRole::Primary,
                     path: dir.to_string_lossy().into_owned(),

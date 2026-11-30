@@ -12,6 +12,7 @@
 //! in-memory terminal model; `worktree.rs` is worktree creation, recreation and removal.
 
 mod assemble;
+mod board_dirs;
 mod clock;
 mod commands;
 mod config;

@@ -1,0 +1,18 @@
+[
+  {
+    "name": "repositoryId omitted",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001"
+    },
+    "reason": "repositoryId is required, null meaningful (commands.md section 4.2)"
+  },
+  {
+    "name": "unknown field",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "repositoryId": null,
+      "bogus": 1
+    },
+    "reason": "requests reject unknown fields (commands.md section 1)"
+  }
+]

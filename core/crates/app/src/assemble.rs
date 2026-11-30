@@ -9,14 +9,15 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use switchyard_model::{
-    AgentKind, CardDetail, CardDirectory, CardSummary, CoreError, DirectoryRole, ExitOutcome,
-    LaunchRecordKind, WorktreeInfo,
+    AgentKind, BoardRepository, CardDetail, CardDirectory, CardSummary, CoreError, DirectoryRole,
+    ExitOutcome, LaunchRecordKind, WorktreeInfo,
 };
 use switchyard_state::{SessionState, SessionStatus};
 use switchyard_store::{CardRow, DirectoryRow, Store, WorktreeRow};
 
 use std::sync::Arc;
 
+use crate::board_dirs::resolve_following;
 use crate::hub::Live;
 use crate::inner::{Inner, lock};
 
@@ -28,7 +29,8 @@ pub(crate) struct ReadCtx {
     pub live: HashMap<String, Live>,
 }
 
-/// Everything the database says about a set of cards, read under one store lock.
+/// Everything the database says about a set of cards, read under one store lock. `dirs` holds
+/// the computed directories of the cards that follow their board and have no session.
 struct Gathered {
     tags: HashMap<String, Vec<String>>,
     dirs: HashMap<String, Vec<DirectoryRow>>,
@@ -77,6 +79,12 @@ pub(crate) fn resume_flags(
     Ok((true, refused))
 }
 
+/// A card whose directories are computed from its board: it follows the board and has no
+/// session yet (`commands.md` section 4.4).
+pub(crate) fn follows_board(row: &CardRow) -> bool {
+    row.uses_board_repositories && !row.has_session
+}
+
 pub(crate) fn effective_path(
     dir: &DirectoryRow,
     worktrees: &HashMap<String, WorktreeRow>,
@@ -104,6 +112,11 @@ impl Inner {
         for dir in all.values().flatten() {
             if dir.worktree_id.is_none() {
                 let _ = self.repository_of(&dir.path);
+            }
+        }
+        if let Ok(boards) = self.db(|s| s.boards_list(true)) {
+            for repo in boards.iter().flat_map(|b| &b.repositories) {
+                let _ = self.repository_of(&repo.path);
             }
         }
     }
@@ -153,9 +166,33 @@ impl Inner {
                     .map_or(row.status.state, |l| l.status.state);
                 flags.insert(row.id.clone(), resume_flags(s, row, state)?);
             }
+            let mut dirs = s.all_card_directories()?;
+            if rows.iter().any(follows_board) {
+                let boards: HashMap<String, Vec<BoardRepository>> = s
+                    .boards_list(true)?
+                    .into_iter()
+                    .map(|b| (b.id, b.repositories))
+                    .collect();
+                let selections = s.all_card_repository_ids()?;
+                for row in rows.iter().filter(|r| follows_board(r)) {
+                    let stored = dirs.remove(&row.id).unwrap_or_default();
+                    let repositories = boards.get(&row.board_id).map(Vec::as_slice);
+                    let selected = selections.get(&row.id).map(Vec::as_slice);
+                    dirs.insert(
+                        row.id.clone(),
+                        resolve_following(
+                            &row.id,
+                            &row.title,
+                            repositories.unwrap_or_default(),
+                            selected.unwrap_or_default(),
+                            &stored,
+                        ),
+                    );
+                }
+            }
             Ok(Gathered {
                 tags: s.all_card_tag_ids()?,
-                dirs: s.all_card_directories()?,
+                dirs,
                 costs: s.all_card_costs()?,
                 worktrees,
                 flags,
@@ -180,10 +217,9 @@ impl Inner {
         let live = ctx.live.get(&row.id);
         let status: SessionStatus = live.map_or_else(|| row.status.clone(), |l| l.status.clone());
         let notices = live.map(Live::merged_notices).unwrap_or_default();
-        let primary_path = dirs
-            .iter()
-            .find(|d| d.role == DirectoryRole::Primary)
-            .map(|d| effective_path(d, &g.worktrees));
+        let primary = dirs.iter().find(|d| d.role == DirectoryRole::Primary);
+        let primary_path = primary.map(|d| effective_path(d, &g.worktrees));
+        let branch_name = primary.and_then(|d| d.branch_name.clone());
         let mut repository_paths: Vec<String> = Vec::new();
         for dir in dirs {
             let repo = match dir.worktree_id.as_ref().and_then(|id| g.worktrees.get(id)) {
@@ -204,6 +240,7 @@ impl Inner {
             notices,
             session_started_at: row.session_started_at,
             primary_path,
+            branch_name,
             repository_paths,
             cost_usd: g.costs.get(&row.id).map(|c| c.usd),
             has_session: row.has_session,
@@ -234,6 +271,7 @@ impl Inner {
         let permission_mode = row.permission_mode;
         let generic_command = row.generic_command.clone();
         let created_at = row.created_at;
+        let uses_board_repositories = row.uses_board_repositories;
         let card_id = row.id.clone();
         let gathered = self.gather(std::slice::from_ref(&row), ctx)?;
         let summary = self.summary_from(ctx, &gathered, row);
@@ -251,25 +289,42 @@ impl Inner {
             permission_mode,
             generic_command,
             directories,
+            uses_board_repositories,
             created_at,
         })
     }
 
     /// The directories of a card as DTOs, read fresh.
     pub fn directories_of(&self, card_id: &str) -> Result<Vec<CardDirectory>, CoreError> {
+        let card = self
+            .db(|s| s.card_get(card_id))?
+            .ok_or_else(|| crate::error::not_found("card"))?;
+        let dirs = self.card_directory_rows(&card)?;
+        let worktrees = self.worktree_map()?;
+        Ok(dirs.iter().map(|d| directory_dto(d, &worktrees)).collect())
+    }
+
+    /// The directories a card has now: computed from its board for a draft that follows it
+    /// (stored rows that hold a worktree are kept, `commands.md` section 4.4), else the
+    /// stored ones. Primary first.
+    pub fn card_directory_rows(&self, card: &CardRow) -> Result<Vec<DirectoryRow>, CoreError> {
         self.db(|s| {
-            let worktrees: HashMap<String, WorktreeRow> = s
-                .worktrees_list(switchyard_store::WorktreeQuery {
-                    include_removed: true,
-                    ..Default::default()
-                })?
-                .into_iter()
-                .map(|w| (w.id.clone(), w))
-                .collect();
-            Ok(s.card_directories(card_id)?
-                .iter()
-                .map(|d| directory_dto(d, &worktrees))
-                .collect())
+            let stored = s.card_directories(&card.id)?;
+            if !follows_board(card) {
+                return Ok(stored);
+            }
+            let repositories = s
+                .board_get(&card.board_id)?
+                .map(|b| b.repositories)
+                .unwrap_or_default();
+            let selected = s.card_repository_ids(&card.id)?;
+            Ok(resolve_following(
+                &card.id,
+                &card.title,
+                &repositories,
+                &selected,
+                &stored,
+            ))
         })
     }
 }
@@ -292,6 +347,7 @@ pub(crate) fn directory_dto(
         branch_name: dir.branch_name.clone(),
         base_ref: dir.base_ref.clone(),
         effective_path: effective_path(dir, worktrees),
+        board_repository_id: dir.board_repository_id.clone(),
         worktree,
     }
 }

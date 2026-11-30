@@ -4,7 +4,7 @@
 //! Every request is `camelCase` and rejects unknown fields. `?: T` is
 //! `#[serde(default, skip_serializing_if = "Option::is_none")] Option<T>`; `: T | null`
 //! (required, `null` meaningful) uses `required_option`; the tri-state fields exist only in
-//! `CardPatch` and `SettingsPatch` and use `double_option`.
+//! `CardPatch`, `SettingsPatch` and `BoardRepositoryPatch` and use `double_option`.
 //!
 //! Indices, sizes and counts are `u32`: a negative or oversized value from the UI fails to
 //! deserialise, which the Tauri wrapper reports as `invalidArgument` (`commands.md` section 1,
@@ -18,9 +18,12 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::entities::{
-    CardDirectoryInput, CardFilter, CostScope, ViewDisplay, WorktreeRemoveConfirmation,
+    BoardRepositoryInput, BoardRepositoryPatch, CardDirectoryInput, CardFilter, CostScope,
+    ViewDisplay, WorktreeRemoveConfirmation,
 };
-use crate::ids::{BoardId, CardId, Color, ColumnId, DirectoryId, TagId, ViewId, WorktreeId};
+use crate::ids::{
+    BoardId, CardId, Color, ColumnId, DirectoryId, RepositoryId, TagId, ViewId, WorktreeId,
+};
 use crate::settings::SettingsPatch;
 use crate::types::{AgentKind, PermissionMode};
 
@@ -66,7 +69,11 @@ request!(
         include_archived: Option<bool>,
     }
 );
-request!(BoardCreateRequest { name: String });
+request!(BoardCreateRequest {
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    repositories: Option<Vec<BoardRepositoryInput>>,
+});
 request!(BoardRenameRequest {
     board_id: BoardId,
     name: String
@@ -77,6 +84,29 @@ request!(BoardReorderRequest {
 });
 request!(BoardArchiveRequest { board_id: BoardId });
 request!(BoardUnarchiveRequest { board_id: BoardId });
+request!(BoardRepositoryAddRequest {
+    board_id: BoardId,
+    repository: BoardRepositoryInput,
+});
+request!(BoardRepositoryUpdateRequest {
+    repository_id: RepositoryId,
+    patch: BoardRepositoryPatch,
+});
+request!(BoardRepositoryRemoveRequest {
+    repository_id: RepositoryId
+});
+request!(BoardRepositoryReorderRequest {
+    repository_id: RepositoryId,
+    to_index: u32,
+});
+/// `repository_id` is required and nullable: `null` clears the primary flag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoardRepositorySetPrimaryRequest {
+    pub board_id: BoardId,
+    #[serde(deserialize_with = "crate::serde_helpers::required_option::deserialize")]
+    pub repository_id: Option<RepositoryId>,
+}
 
 // ---- 4.3 Columns -----------------------------------------------------------------------
 
@@ -136,7 +166,11 @@ pub struct CardCreateRequest {
     pub color: Option<Color>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag_ids: Option<Vec<TagId>>,
-    /// At most one `primary`.
+    /// Default: the board's primary repository, if any. Every ID must be on `board_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository_ids: Option<Vec<RepositoryId>>,
+    /// Legacy explicit directories, at most one `primary`; with it `repository_ids` must be
+    /// absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub directories: Option<Vec<CardDirectoryInput>>,
 }
@@ -207,6 +241,10 @@ impl fmt::Debug for CardPatch {
 request!(CardUpdateRequest {
     card_id: CardId,
     patch: CardPatch
+});
+request!(CardSetRepositoriesRequest {
+    card_id: CardId,
+    repository_ids: Vec<RepositoryId>,
 });
 request!(CardSetDirectoriesRequest {
     card_id: CardId,

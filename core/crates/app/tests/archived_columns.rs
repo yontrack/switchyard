@@ -27,6 +27,7 @@ fn card_req(board: &Board, column: &Column, title: &str) -> CardCreateRequest {
         generic_command: None,
         color: None,
         tag_ids: None,
+        repository_ids: None,
         directories: None,
     }
 }

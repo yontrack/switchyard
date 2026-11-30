@@ -15,11 +15,18 @@ pub struct Migration {
 
 /// Every migration, in order, numbered from 1 without gaps. Files are never edited once on
 /// `main`; a change is a new file added here.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "init",
-    sql: include_str!("../migrations/0001_init.sql"),
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "init",
+        sql: include_str!("../migrations/0001_init.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "board_repositories",
+        sql: include_str!("../migrations/0002_board_repositories.sql"),
+    },
+];
 
 /// The highest version this build knows.
 pub const LATEST_VERSION: i64 = MIGRATIONS[MIGRATIONS.len() - 1].version;

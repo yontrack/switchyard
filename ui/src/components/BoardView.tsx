@@ -39,6 +39,7 @@ import {
   visibleColumns,
 } from '../state/selectors';
 import { CardFace } from './CardFace';
+import { BoardSettingsDialog } from './BoardRepositories';
 import { ConfirmDialog, PromptDialog } from './Dialog';
 import { CheckMenu, Menu } from './Menu';
 import { NewCardDialog } from './NewCardDialog';
@@ -211,6 +212,7 @@ export function BoardView() {
   const [renaming, setRenaming] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [savingView, setSavingView] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [overColumn, setOverColumn] = useState<string | null>(null);
@@ -333,6 +335,9 @@ export function BoardView() {
               { label: 'Archive board', danger: true, onSelect: () => setArchiving(true) },
             ]}
           />
+          <button type="button" className="btn" onClick={() => setSettingsOpen(true)}>
+            Board settings
+          </button>
           <button
             type="button"
             className="btn btn--primary"
@@ -412,8 +417,8 @@ export function BoardView() {
         <section className="board__welcome" aria-label="First steps">
           <h2>This board has no cards yet</h2>
           <p className="muted">
-            Press New card, name it, choose the folder the agent works in, write the prompt, then
-            press Start on the card.
+            Add the board's repositories in Board settings. Then press New card, name it, check its
+            repositories, write the prompt, and press Start on the card.
           </p>
         </section>
       )}
@@ -462,6 +467,9 @@ export function BoardView() {
           initial={draftFromView('', 'list', toViewFilter(filter, board.id))}
           onClose={() => setSavingView(false)}
         />
+      )}
+      {settingsOpen && (
+        <BoardSettingsDialog boardId={board.id} onClose={() => setSettingsOpen(false)} />
       )}
       {tagsOpen && <TagManager onClose={() => setTagsOpen(false)} />}
       {newColumn && (

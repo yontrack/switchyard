@@ -9,7 +9,7 @@ use crate::{LATEST_VERSION, MIGRATIONS, StoreError};
 fn migration_from_empty_reaches_the_latest_version_with_no_dangling_foreign_keys() {
     let (_dir, store) = open_temp();
     assert_eq!(store.schema_version().unwrap(), LATEST_VERSION);
-    assert_eq!(LATEST_VERSION, 1);
+    assert_eq!(LATEST_VERSION, 2);
     assert_eq!(store.foreign_key_violations().unwrap(), 0);
     let mut stmt = store
         .conn
@@ -23,8 +23,10 @@ fn migration_from_empty_reaches_the_latest_version_with_no_dangling_foreign_keys
     assert_eq!(
         tables,
         [
+            "board_repositories",
             "boards",
             "card_directories",
+            "card_repositories",
             "card_tags",
             "cards",
             "columns",
@@ -56,7 +58,7 @@ fn every_table_is_strict() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 14);
+    assert_eq!(checked, 16);
 }
 
 #[test]
@@ -80,6 +82,53 @@ fn migration_0001_is_the_ddl_of_the_contract() {
         + "```sql\n".len();
     let end = start + contract[start..].find("```").expect("end of DDL block");
     assert_eq!(MIGRATIONS[0].sql, &contract[start..end]);
+}
+
+/// Migration 0002 is the contract's DDL, byte for byte.
+#[test]
+fn migration_0002_is_the_ddl_of_the_contract() {
+    let contract = include_str!("../../../../../docs/contracts/schema.md");
+    let start = contract
+        .find("```sql\n-- 0002_board_repositories.sql")
+        .expect("contract DDL")
+        + "```sql\n".len();
+    let end = start + contract[start..].find("```").expect("end of DDL block");
+    assert_eq!(MIGRATIONS[1].sql, &contract[start..end]);
+}
+
+/// A database at version 1 with a card and its directories migrates and keeps them; the card
+/// does not follow its board.
+#[test]
+fn a_version_1_database_migrates_and_keeps_its_cards_and_directories() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db.sqlite3");
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(MIGRATIONS[0].sql).unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        let status = serde_json::to_string(&status(SessionState::Draft, 0)).unwrap();
+        conn.execute_batch(&format!(
+            "INSERT INTO boards (id, name, position, created_at, updated_at) VALUES ('b1','B',0,0,0);
+             INSERT INTO columns (id, board_id, name, position, created_at, updated_at) VALUES ('c1','b1','C',0,0,0);
+             INSERT INTO cards (id, board_id, column_id, position, title, agent, state_since, status_json, created_at, updated_at)
+               VALUES ('k1','b1','c1',0,'T','claudeCode',0,'{status}',0,0);
+             INSERT INTO card_directories (id, card_id, role, position, path, mode)
+               VALUES ('d1','k1','primary',0,'/p','inPlace'), ('d2','k1','additional',0,'/q','inPlace');"
+        ))
+        .unwrap();
+    }
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.schema_version().unwrap(), 2);
+    assert_eq!(store.foreign_key_violations().unwrap(), 0);
+    let card = store.card_get("k1").unwrap().unwrap();
+    assert!(!card.uses_board_repositories);
+    let dirs = store.card_directories("k1").unwrap();
+    assert_eq!(dirs.len(), 2);
+    assert_eq!(dirs[0].path, "/p");
+    assert!(dirs.iter().all(|d| d.board_repository_id.is_none()));
+    let boards = store.boards_list(false).unwrap();
+    assert_eq!(boards.len(), 1);
+    assert!(boards[0].repositories.is_empty());
 }
 
 #[test]

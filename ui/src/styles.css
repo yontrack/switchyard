@@ -1085,3 +1085,156 @@ div.toast__main {
 [aria-invalid='true'] {
   border-color: var(--danger);
 }
+
+/* ---- board repositories (issue #4) ---- */
+.dialog__subtitle {
+  margin: 12px 0 4px;
+  font-size: 14px;
+}
+.brepos {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.brepos__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.brepos__actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.brepo {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+  background: var(--surface, transparent);
+}
+.brepo--dragging {
+  opacity: 0.6;
+}
+.brepo__row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.brepo__handle {
+  cursor: grab;
+  touch-action: none;
+}
+.brepo__star--on {
+  color: #f5c542;
+}
+.brepo__name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.brepo__label {
+  font-weight: 600;
+}
+.brepo__path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.brepo__meta {
+  margin: 2px 0 0 4px;
+  font-size: 12px;
+}
+.brepo__form {
+  margin-top: 8px;
+}
+.repo-select {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.repo-select__legend {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.repo-select__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.repo-select__item {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.repo-select__badge {
+  font-size: 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 6px;
+}
+.repo-select__path {
+  font-size: 12px;
+}
+.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent, #818cf8);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+.branch-header {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.branch-header__line {
+  margin: 2px 0;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.branch-header__label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+.branch-header__path {
+  overflow-wrap: anywhere;
+}
+.card__branch {
+  margin: 4px 0 0;
+}
+.chip--branch {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0 8px;
+  color: var(--text-dim);
+}
+.terminal__header {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+}

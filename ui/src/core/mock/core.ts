@@ -12,6 +12,13 @@ import type {
   BoardGetRequest,
   BoardId,
   BoardRenameRequest,
+  BoardRepository,
+  BoardRepositoryAddRequest,
+  BoardRepositoryInput,
+  BoardRepositoryRemoveRequest,
+  BoardRepositoryReorderRequest,
+  BoardRepositorySetPrimaryRequest,
+  BoardRepositoryUpdateRequest,
   BoardReorderRequest,
   BoardUnarchiveRequest,
   BoardView,
@@ -29,6 +36,7 @@ import type {
   CardNotice,
   CardSetColorRequest,
   CardSetDirectoriesRequest,
+  CardSetRepositoriesRequest,
   CardSetTagsRequest,
   CardSummary,
   CardUnarchiveRequest,
@@ -51,6 +59,7 @@ import type {
   DirectoryInspectRequest,
   ErrorCode,
   ExitSummary,
+  RepositoryId,
   NotificationKind,
   SessionHistoryRequest,
   SessionId,
@@ -96,6 +105,7 @@ import type {
 import { COMMAND_NAMES, type CommandMethod } from '../names';
 import { matchesFilter, viewOrderCompare } from './filter';
 import { SCRIPT_TEXT } from './script';
+import { branchFor } from './branch';
 
 export interface MockCoreOptions {
   /** Clock. Default `Date.now`. */
@@ -359,6 +369,11 @@ export class MockCore implements CoreApi {
   private readonly boards = new Map<BoardId, Board>();
   private readonly columns = new Map<ColumnId, Column>();
   private readonly cards = new Map<CardId, CardDetail>();
+  private readonly repositories = new Map<RepositoryId, BoardRepository>();
+  /** The board repositories a card that follows its board has checked. */
+  private readonly selections = new Map<CardId, RepositoryId[]>();
+  /** Cards whose computed directories were stored at session start (commands.md 4.7 step 3). */
+  private readonly storedDirectories = new Set<CardId>();
   private readonly tags = new Map<string, Tag>();
   private readonly customViews = new Map<ViewId, View>();
   private settings: Settings = clone(DEFAULT_SETTINGS);
@@ -515,6 +530,7 @@ export class MockCore implements CoreApi {
       createdAt: now,
       updatedAt: now,
       cardCount: 0,
+      repositories: [],
     };
     this.boards.set(board.id, board);
     const columns = columnNames.map((n, i): Column => {
@@ -530,6 +546,27 @@ export class MockCore implements CoreApi {
       return column;
     });
     return { board: this.boardOut(board), columns };
+  }
+
+  /** Seed a board repository (no validation, no event). */
+  seedRepository(
+    boardId: BoardId,
+    init: Partial<Omit<BoardRepository, 'id' | 'boardId' | 'position'>> & { path: string },
+  ): BoardRepository {
+    const position = this.reposOf(boardId).length;
+    const repo: BoardRepository = {
+      id: this.newId(),
+      boardId,
+      position,
+      path: init.path,
+      displayName: init.displayName ?? null,
+      baseRef: init.baseRef ?? null,
+      branchPrefix: init.branchPrefix ?? 'sy/',
+      primary: init.primary ?? false,
+    };
+    if (repo.primary) this.reposOf(boardId).forEach((r) => (r.primary = false));
+    this.repositories.set(repo.id, repo);
+    return clone(repo);
   }
 
   seedTag(name: string, color: string): Tag {
@@ -548,7 +585,10 @@ export class MockCore implements CoreApi {
     minutesAgo?: number;
     costUsd?: number | null;
     draftPrompt?: string;
+    /** Explicit (legacy) directories: the card does not follow its board. */
     directories?: CardDirectoryInput[];
+    /** Board repositories the card follows its board with. */
+    repositoryIds?: RepositoryId[];
     live?: boolean;
     notices?: CardNotice[];
     worktreeDirty?: number;
@@ -569,6 +609,8 @@ export class MockCore implements CoreApi {
       draftPrompt: init.draftPrompt ?? '',
       tagIds: init.tagIds ?? [],
       directories: init.directories ?? [],
+      repositoryIds: init.repositoryIds ?? [],
+      usesBoardRepositories: init.directories === undefined,
       position: this.activeCardsIn(init.columnId).length,
     });
     card.status = { ...card.status, state, since };
@@ -672,7 +714,12 @@ export class MockCore implements CoreApi {
     const cardCount = [...this.cards.values()].filter(
       (c) => c.boardId === board.id && c.archivedAt === null,
     ).length;
-    return { ...clone(board), cardCount };
+    return { ...clone(board), cardCount, repositories: clone(this.reposOf(board.id)) };
+  }
+  private reposOf(boardId: BoardId): BoardRepository[] {
+    return [...this.repositories.values()]
+      .filter((r) => r.boardId === boardId)
+      .sort((a, b) => a.position - b.position);
   }
   private columnOut(column: Column): Column {
     return { ...clone(column), cardCount: this.activeCardsIn(column.id).length };
@@ -699,6 +746,7 @@ export class MockCore implements CoreApi {
   }
 
   private summary(card: CardDetail): CardSummary {
+    this.syncFollowing(card);
     return {
       id: card.id,
       boardId: card.boardId,
@@ -714,6 +762,7 @@ export class MockCore implements CoreApi {
       notices: clone(card.notices),
       sessionStartedAt: card.sessionStartedAt,
       primaryPath: card.primaryPath,
+      branchName: card.branchName,
       repositoryPaths: [...card.repositoryPaths],
       costUsd: card.costUsd,
       hasSession: card.hasSession,
@@ -725,12 +774,14 @@ export class MockCore implements CoreApi {
     };
   }
   private detail(card: CardDetail): CardDetail {
+    this.syncFollowing(card);
     return {
       ...this.summary(card),
       draftPrompt: card.draftPrompt,
       permissionMode: card.permissionMode,
       genericCommand: card.genericCommand ? [...card.genericCommand] : null,
       directories: clone(card.directories),
+      usesBoardRepositories: card.usesBoardRepositories,
       createdAt: card.createdAt,
     };
   }
@@ -760,6 +811,8 @@ export class MockCore implements CoreApi {
     draftPrompt: string;
     tagIds: string[];
     directories: CardDirectoryInput[];
+    repositoryIds: RepositoryId[];
+    usesBoardRepositories: boolean;
     position: number;
     agent?: CardDetail['agent'];
     genericCommand?: string[] | null;
@@ -781,6 +834,7 @@ export class MockCore implements CoreApi {
       notices: [],
       sessionStartedAt: null,
       primaryPath: null,
+      branchName: null,
       repositoryPaths: [],
       costUsd: null,
       hasSession: false,
@@ -793,9 +847,15 @@ export class MockCore implements CoreApi {
       permissionMode: init.permissionMode,
       genericCommand: init.genericCommand ?? null,
       directories: [],
+      usesBoardRepositories: init.usesBoardRepositories,
       createdAt: now,
     };
-    this.applyDirectories(card, init.directories);
+    if (init.usesBoardRepositories) {
+      this.selections.set(card.id, [...init.repositoryIds]);
+      this.syncFollowing(card);
+    } else {
+      this.applyDirectories(card, init.directories);
+    }
     return card;
   }
 
@@ -847,15 +907,72 @@ export class MockCore implements CoreApi {
         baseRef: input.mode === 'newWorktree' ? (input.baseRef ?? null) : null,
         worktree: null,
         effectivePath: input.path,
+        boardRepositoryId: null,
       };
       return dir;
     });
     this.refreshPaths(card);
   }
 
+  /**
+   * commands.md 4.4 "Board selection": a draft that follows its board has its directories computed
+   * at each read. Once stored at session start, or once it has a session, they are frozen.
+   */
+  private syncFollowing(card: CardDetail): void {
+    if (!card.usesBoardRepositories || card.hasSession || this.storedDirectories.has(card.id)) {
+      return;
+    }
+    const selected = new Set(this.selections.get(card.id) ?? []);
+    const repos = this.reposOf(card.boardId).filter((r) => selected.has(r.id));
+    // The selection loses removed repositories (rule 18).
+    this.selections.set(
+      card.id,
+      repos.map((r) => r.id),
+    );
+    const primary = repos.find((r) => r.primary) ?? repos[0];
+    const ordered = primary ? [primary, ...repos.filter((r) => r.id !== primary.id)] : [];
+    card.directories = ordered.map((repo, i): CardDirectory => ({
+      id: repo.id,
+      role: repo === primary ? 'primary' : 'additional',
+      position: repo === primary ? 0 : i - 1,
+      path: repo.path,
+      mode: 'newWorktree',
+      branchName: branchFor(repo.branchPrefix, card.title, card.id),
+      baseRef: repo.baseRef,
+      worktree: null,
+      effectivePath: repo.path,
+      boardRepositoryId: repo.id,
+    }));
+    this.refreshPaths(card);
+  }
+
+  /** commands.md 4.7 step 3: store the computed directories with each branch made free (-2, -3, ...). */
+  private storeFollowingDirectories(card: CardDetail): void {
+    if (!card.usesBoardRepositories || card.hasSession || this.storedDirectories.has(card.id)) {
+      return;
+    }
+    this.syncFollowing(card);
+    for (const dir of card.directories) {
+      const taken = (name: string): boolean =>
+        ['main', 'master'].includes(name) ||
+        [...this.worktrees.values()].some(
+          (w) =>
+            w.info.repoPath === dir.path && w.info.branch === name && w.info.removedAt === null,
+        );
+      const base = dir.branchName ?? '';
+      let name = base;
+      for (let n = 2; taken(name); n += 1) name = `${base}-${n}`;
+      dir.branchName = name;
+      dir.id = this.newId();
+    }
+    this.storedDirectories.add(card.id);
+    this.refreshPaths(card);
+  }
+
   private refreshPaths(card: CardDetail): void {
     const primary = card.directories.find((d) => d.role === 'primary');
     card.primaryPath = primary ? primary.effectivePath : null;
+    card.branchName = primary ? (primary.branchName ?? primary.worktree?.branch ?? null) : null;
     card.repositoryPaths = card.directories.map((d) => this.inspect(d.path).gitRoot ?? d.path);
   }
 
@@ -1350,8 +1467,89 @@ export class MockCore implements CoreApi {
     };
   }
 
+  /** Validates a repository input (commands.md 4.2) and returns its stored fields. */
+  private checkRepositoryInput(input: BoardRepositoryInput): {
+    path: string;
+    displayName: string | null;
+    baseRef: string | null;
+    branchPrefix: string;
+    primary: boolean;
+  } {
+    if (input.path.trim() === '') invalid('path', 'empty');
+    const info = this.inspect(input.path);
+    if (!info.exists || !info.isDirectory) fail('directoryNotFound', 'Directory not found');
+    if (!info.gitRoot) fail('notAGitRepository', 'Not a git repository');
+    const displayName = (input.displayName ?? '').trim();
+    if ([...displayName].length > 200) invalid('displayName', 'tooLong');
+    const branchPrefix = input.branchPrefix ?? 'sy/';
+    if (!validBranchName(`${branchPrefix}x`)) invalid('branchPrefix', 'invalidRef');
+    return {
+      path: info.gitRoot,
+      displayName: displayName === '' ? null : displayName,
+      baseRef: (input.baseRef ?? '').trim() === '' ? null : (input.baseRef ?? '').trim(),
+      branchPrefix,
+      primary: input.primary === true,
+    };
+  }
+
+  private requireRepository(id: RepositoryId): BoardRepository {
+    const repo = this.repositories.get(id);
+    if (!repo) fail('notFound', 'Repository not found');
+    return repo;
+  }
+
+  private renumberRepositories(boardId: BoardId): void {
+    this.reposOf(boardId).forEach((r, i) => {
+      r.position = i;
+    });
+  }
+
+  /** Rule 18: draft cards that follow the board see the change at their next read. */
+  private repositoriesChanged(boardId: BoardId): Board {
+    const board = this.requireBoard(boardId);
+    board.updatedAt = this.now();
+    const followers = [...this.cards.values()]
+      .filter(
+        (c) =>
+          c.boardId === boardId &&
+          c.usesBoardRepositories &&
+          !c.hasSession &&
+          !this.storedDirectories.has(c.id),
+      )
+      .map((c) => c.id);
+    for (const id of followers) {
+      const card = this.cards.get(id);
+      if (card) this.syncFollowing(card);
+    }
+    this.changed([
+      { entity: 'board', ids: [boardId], op: 'upsert' },
+      ...(followers.length > 0
+        ? [{ entity: 'card' as const, ids: followers, op: 'upsert' as const }]
+        : []),
+    ]);
+    return this.boardOut(board);
+  }
+
+  private insertRepository(
+    boardId: BoardId,
+    fields: ReturnType<MockCore['checkRepositoryInput']>,
+  ): BoardRepository {
+    if (fields.primary) this.reposOf(boardId).forEach((r) => (r.primary = false));
+    const repo: BoardRepository = {
+      id: this.newId(),
+      boardId,
+      position: this.reposOf(boardId).length,
+      ...fields,
+    };
+    this.repositories.set(repo.id, repo);
+    return repo;
+  }
+
   async boardCreate(req: BoardCreateRequest): Promise<Board> {
     const name = cleanName(req.name, 200);
+    const inputs = req.repositories ?? [];
+    const checked = inputs.map((i) => this.checkRepositoryInput(i));
+    if (checked.filter((c) => c.primary).length > 1) invalid('repositories', 'onePrimary');
     const now = this.now();
     const board: Board = {
       id: this.newId(),
@@ -1361,10 +1559,79 @@ export class MockCore implements CoreApi {
       createdAt: now,
       updatedAt: now,
       cardCount: 0,
+      repositories: [],
     };
     this.boards.set(board.id, board);
+    for (const fields of checked) this.insertRepository(board.id, fields);
     this.changed([{ entity: 'board', ids: [board.id], op: 'upsert' }]);
     return this.boardOut(board);
+  }
+
+  async boardRepositoryAdd(req: BoardRepositoryAddRequest): Promise<Board> {
+    const board = this.requireBoard(req.boardId);
+    this.insertRepository(board.id, this.checkRepositoryInput(req.repository));
+    return this.repositoriesChanged(board.id);
+  }
+
+  async boardRepositoryUpdate(req: BoardRepositoryUpdateRequest): Promise<Board> {
+    const repo = this.requireRepository(req.repositoryId);
+    const patch = req.patch;
+    if (patch.displayName !== undefined && patch.displayName !== null) {
+      if ([...patch.displayName.trim()].length > 200) invalid('displayName', 'tooLong');
+    }
+    if (patch.branchPrefix !== undefined && !validBranchName(`${patch.branchPrefix}x`)) {
+      invalid('branchPrefix', 'invalidRef');
+    }
+    if (patch.displayName !== undefined) {
+      const name = (patch.displayName ?? '').trim();
+      repo.displayName = name === '' ? null : name;
+    }
+    if (patch.baseRef !== undefined) {
+      const ref = (patch.baseRef ?? '').trim();
+      repo.baseRef = ref === '' ? null : ref;
+    }
+    if (patch.branchPrefix !== undefined) repo.branchPrefix = patch.branchPrefix;
+    return this.repositoriesChanged(repo.boardId);
+  }
+
+  async boardRepositoryRemove(req: BoardRepositoryRemoveRequest): Promise<Board> {
+    const repo = this.requireRepository(req.repositoryId);
+    this.repositories.delete(repo.id);
+    this.renumberRepositories(repo.boardId);
+    for (const [cardId, ids] of this.selections) {
+      this.selections.set(
+        cardId,
+        ids.filter((id) => id !== repo.id),
+      );
+    }
+    // A card that has a session keeps what it launched with; only the link goes (rule 18).
+    for (const card of this.cards.values()) {
+      for (const dir of card.directories) {
+        if (dir.boardRepositoryId === repo.id) dir.boardRepositoryId = null;
+      }
+    }
+    return this.repositoriesChanged(repo.boardId);
+  }
+
+  async boardRepositoryReorder(req: BoardRepositoryReorderRequest): Promise<Board> {
+    const repo = this.requireRepository(req.repositoryId);
+    if (!Number.isInteger(req.toIndex) || req.toIndex < 0) invalid('toIndex', 'negative');
+    const list = this.reposOf(repo.boardId).filter((r) => r.id !== repo.id);
+    list.splice(Math.min(req.toIndex, list.length), 0, repo);
+    list.forEach((r, i) => {
+      r.position = i;
+    });
+    return this.repositoriesChanged(repo.boardId);
+  }
+
+  async boardRepositorySetPrimary(req: BoardRepositorySetPrimaryRequest): Promise<Board> {
+    const board = this.requireBoard(req.boardId);
+    if (req.repositoryId !== null) {
+      const repo = this.requireRepository(req.repositoryId);
+      if (repo.boardId !== board.id) fail('notFound', 'The repository is not on the board');
+    }
+    for (const r of this.reposOf(board.id)) r.primary = r.id === req.repositoryId;
+    return this.repositoriesChanged(board.id);
   }
 
   async boardRename(req: BoardRenameRequest): Promise<Board> {
@@ -1491,6 +1758,16 @@ export class MockCore implements CoreApi {
     if (agent === 'generic' && (!req.genericCommand || req.genericCommand.length === 0)) {
       invalid('genericCommand', 'required');
     }
+    if (req.directories !== undefined && req.repositoryIds !== undefined) {
+      invalid('repositoryIds', 'withDirectories');
+    }
+    const boardRepos = this.reposOf(board.id);
+    const repositoryIds =
+      req.repositoryIds ??
+      (boardRepos.find((r) => r.primary) ? [boardRepos.find((r) => r.primary)?.id ?? ''] : []);
+    for (const id of repositoryIds) {
+      if (!boardRepos.some((r) => r.id === id)) fail('notFound', 'Repository not on the board');
+    }
     const directories = req.directories ?? [];
     this.validateDirectories(directories);
     const tagIds = req.tagIds ?? [];
@@ -1509,6 +1786,8 @@ export class MockCore implements CoreApi {
       draftPrompt: req.draftPrompt ?? '',
       tagIds: tagIds.filter((t) => this.tags.has(t)),
       directories,
+      repositoryIds,
+      usesBoardRepositories: req.directories === undefined,
       position: index,
       agent,
       genericCommand: agent === 'generic' ? (req.genericCommand ?? null) : null,
@@ -1557,10 +1836,28 @@ export class MockCore implements CoreApi {
     return this.detail(card);
   }
 
+  async cardSetRepositories(req: CardSetRepositoriesRequest): Promise<CardDetail> {
+    const card = this.requireCard(req.cardId);
+    if (card.hasSession) fail('invalidState', 'Directories are locked once the card has a session');
+    const boardRepos = this.reposOf(card.boardId);
+    for (const id of req.repositoryIds) {
+      if (!boardRepos.some((r) => r.id === id)) fail('notFound', 'Repository not on the board');
+    }
+    card.usesBoardRepositories = true;
+    this.storedDirectories.delete(card.id);
+    this.selections.set(card.id, [...new Set(req.repositoryIds)]);
+    this.syncFollowing(card);
+    this.touch(card);
+    this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
+    return this.detail(card);
+  }
+
   async cardSetDirectories(req: CardSetDirectoriesRequest): Promise<CardDetail> {
     const card = this.requireCard(req.cardId);
     if (card.hasSession) fail('invalidState', 'Directories are locked once the card has a session');
     this.validateDirectories(req.directories);
+    card.usesBoardRepositories = false;
+    this.selections.delete(card.id);
     this.applyDirectories(card, req.directories);
     this.touch(card);
     this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
@@ -1579,8 +1876,16 @@ export class MockCore implements CoreApi {
     });
     const dest = column.id === card.columnId ? source : this.activeCardsIn(column.id);
     dest.splice(Math.min(req.toIndex, dest.length), 0, card);
+    const boardChanged = card.boardId !== board.id;
     card.boardId = board.id;
     card.columnId = column.id;
+    if (boardChanged && card.usesBoardRepositories && !card.hasSession) {
+      // commands.md 4.4: the selection becomes the new board's primary repository, if any.
+      const primary = this.reposOf(board.id).find((r) => r.primary);
+      this.selections.set(card.id, primary ? [primary.id] : []);
+      this.storedDirectories.delete(card.id);
+      this.syncFollowing(card);
+    }
     dest.forEach((c, i) => {
       c.position = i;
     });
@@ -1627,6 +1932,8 @@ export class MockCore implements CoreApi {
     if (card.hasSession && !req.confirmed)
       confirmation('deleteCardWithSession', { cardIds: [card.id] });
     this.cards.delete(card.id);
+    this.selections.delete(card.id);
+    this.storedDirectories.delete(card.id);
     this.sessions.delete(card.id);
     this.metadata.delete(card.id);
     for (const w of this.worktrees.values()) {
@@ -1929,6 +2236,7 @@ export class MockCore implements CoreApi {
   }
 
   private checkLaunchable(card: CardDetail): void {
+    this.syncFollowing(card);
     if (card.agent === 'generic' && (!card.genericCommand || card.genericCommand.length === 0)) {
       invalid('genericCommand', 'required');
     }
@@ -1953,6 +2261,7 @@ export class MockCore implements CoreApi {
       fail('invalidState', 'The card cannot be started now');
     }
     this.checkLaunchable(card);
+    this.storeFollowingDirectories(card);
     this.ensureWorktrees(card);
     return this.launch(card, req.cols, req.rows, true);
   }

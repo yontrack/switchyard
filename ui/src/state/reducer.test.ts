@@ -12,6 +12,7 @@ const board: Board = {
   createdAt: 0,
   updatedAt: 0,
   cardCount: 0,
+  repositories: [],
 };
 
 function run(state: AppState, ...actions: Action[]): AppState {

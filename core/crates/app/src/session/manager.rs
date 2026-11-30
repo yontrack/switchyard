@@ -26,6 +26,8 @@ use tokio::sync::{oneshot, watch};
 use super::io::{OutputBudget, PtyWriter, pump_output};
 use super::task::{TaskInit, run};
 use super::{SessionHandle, SessionMsg};
+use crate::assemble::follows_board;
+use crate::commands::common::valid_branch_name;
 use crate::config::AgentPolicy;
 use crate::error::{err, internal, invalid, not_found};
 use crate::inner::{CachedProbe, Inner, ProbeKey, lock, machine_config, new_id, random_hex};
@@ -287,9 +289,17 @@ impl Inner {
         {
             return Err(invalid("genericCommand", "a generic card needs a command"));
         }
-        let dirs = self.db(|s| s.card_directories(&card.id))?;
+        // A draft that follows its board has its directories computed from it.
+        let dirs = self.card_directory_rows(&card)?;
         if !dirs.iter().any(|d| d.role == DirectoryRole::Primary) {
             return Err(invalid("directories", "noPrimaryDirectory"));
+        }
+        if follows_board(&card) {
+            for branch in dirs.iter().filter_map(|d| d.branch_name.as_deref()) {
+                if !valid_branch_name(branch) {
+                    return Err(invalid("branchName", "not a valid git branch name"));
+                }
+            }
         }
         self.check_directories_exist(&dirs)?;
         // (2) probe, before anything is created.
@@ -305,12 +315,18 @@ impl Inner {
                 "the agent program was not found",
             ));
         }
-        // (3) pending worktrees: created, or recreated at their old path.
+        // (3) the directories of a card that follows its board are stored with their branches
+        // made free, then pending worktrees are created, or recreated at their old path.
         let this = Arc::clone(self);
-        let card_id = card.id.clone();
-        tokio::task::spawn_blocking(move || this.ensure_worktrees_for_start(&card_id))
-            .await
-            .map_err(|_| crate::error::internal("worktree task failed"))??;
+        let card_for_dirs = card.clone();
+        tokio::task::spawn_blocking(move || {
+            if follows_board(&card_for_dirs) {
+                this.materialise_board_directories(&card_for_dirs)?;
+            }
+            this.ensure_worktrees_for_start(&card_for_dirs.id)
+        })
+        .await
+        .map_err(|_| crate::error::internal("worktree task failed"))??;
         // (4) the launch request, from a fresh read of the directories.
         let dirs = self.db(|s| s.card_directories(&card.id))?;
         let worktrees = self.worktree_map()?;

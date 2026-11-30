@@ -424,6 +424,7 @@ async fn the_launch_guard_and_error_codes() {
             color: None,
             tag_ids: None,
             directories: None,
+            repository_ids: None,
         })
         .await
         .unwrap();

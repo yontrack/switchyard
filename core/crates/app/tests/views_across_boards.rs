@@ -45,7 +45,10 @@ async fn count_and_highlight(h: &Harness, view_id: &str) -> (u32, bool) {
 async fn board_named(h: &Harness, name: &str) -> (Board, Column) {
     let board = h
         .core()
-        .board_create(BoardCreateRequest { name: name.into() })
+        .board_create(BoardCreateRequest {
+            name: name.into(),
+            repositories: None,
+        })
         .await
         .unwrap();
     let column = h

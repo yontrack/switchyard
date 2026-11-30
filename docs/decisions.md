@@ -241,3 +241,14 @@ Response:
 - The owner revoked `TAP_PUSH_TOKEN` and stored a new one.
 - Version 0.1.2 was tagged on 1bc6dc8 after green CI and security runs, with the CodeQL Rust analysis completed on that commit. Release run 46368664859 passed every job, including the push to the tap through the credential helper and the brew install and launch on macOS 15 and 26.
 - The 0.1.1 bottle stays on GitHub Packages, unreferenced. Deleting a package version is the owner's call; it harms nothing where it is.
+
+## 2026-11-30: board repositories (issue #4), contract revision 4
+
+The grilling session of 2026-11-29 fixed the behaviour (issue #4, decisions 1 to 20). Contract revision 4 (`commands.md` §3, §4.2, §4.4, §4.7; `schema.md` §3a) records it. Choices made while writing it:
+
+- **The explicit directory input stays, as a legacy path.** `card_create` with `directories` and `card_set_directories` are kept and marked legacy, and the UI no longer offers them. Cards created before this change need the same core path to start, and the end-to-end scenarios and the real-CLI check run in place in plain folders, which a board repository refuses. Rewriting them on git worktrees would change what 49 scenarios test. `card_set_repositories` is the new card-side command and also implements "Use board repositories".
+- **A draft that follows its board stores only its selection** (`card_repositories`). Its directories are computed at each read, so a change to the board's repositories, or to the title, reaches it with no propagation step. They are stored at `session_start` step 3, with the branch collisions resolved, and are frozen from then on.
+- **A stored path is the repository's top level.** A folder picked inside a repository is replaced by `git rev-parse --show-toplevel`, so the session's working directory is the worktree root, as for any other worktree.
+- **A card moved to another board** that still follows its board and has no session gets the new board's primary repository as its selection. The old selection names repositories of another board and would otherwise be silently empty.
+- **The board repository commands return the whole `Board`**, and `Board` carries its repositories, so the UI never holds a board without them.
+- **Branch name length:** the slug is cut at the last `-` within the first 51 characters, so a cut never ends inside a word unless one word is longer than 50 characters.

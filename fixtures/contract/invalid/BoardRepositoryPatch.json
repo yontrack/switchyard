@@ -1,0 +1,16 @@
+[
+  {
+    "name": "unknown field",
+    "value": {
+      "path": "/elsewhere"
+    },
+    "reason": "a repository's path cannot change: the patch has displayName, baseRef and branchPrefix only (commands.md section 4.2)"
+  },
+  {
+    "name": "branchPrefix is not nullable",
+    "value": {
+      "branchPrefix": null
+    },
+    "reason": "branchPrefix is a plain optional field, never null (commands.md section 4.2)"
+  }
+]

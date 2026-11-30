@@ -27,6 +27,11 @@ pub const COMMANDS: &[&str] = &[
     "board_reorder",
     "board_archive",
     "board_unarchive",
+    "board_repository_add",
+    "board_repository_update",
+    "board_repository_remove",
+    "board_repository_reorder",
+    "board_repository_set_primary",
     "column_create",
     "column_rename",
     "column_reorder",
@@ -35,6 +40,7 @@ pub const COMMANDS: &[&str] = &[
     "card_get",
     "card_create",
     "card_update",
+    "card_set_repositories",
     "card_set_directories",
     "card_move",
     "card_archive",
@@ -142,6 +148,11 @@ command!(board_rename, BoardRenameRequest => Board);
 command!(board_reorder, BoardReorderRequest => Vec<Board>);
 command!(board_archive, BoardArchiveRequest => Board);
 command!(board_unarchive, BoardUnarchiveRequest => Board);
+command!(board_repository_add, BoardRepositoryAddRequest => Board);
+command!(board_repository_update, BoardRepositoryUpdateRequest => Board);
+command!(board_repository_remove, BoardRepositoryRemoveRequest => Board);
+command!(board_repository_reorder, BoardRepositoryReorderRequest => Board);
+command!(board_repository_set_primary, BoardRepositorySetPrimaryRequest => Board);
 // 4.3 Columns
 command!(column_create, ColumnCreateRequest => Column);
 command!(column_rename, ColumnRenameRequest => Column);
@@ -152,6 +163,7 @@ command!(column_unarchive, ColumnUnarchiveRequest => Column);
 command!(card_get, CardGetRequest => CardDetail);
 command!(card_create, CardCreateRequest => CardDetail);
 command!(card_update, CardUpdateRequest => CardDetail);
+command!(card_set_repositories, CardSetRepositoriesRequest => CardDetail);
 command!(card_set_directories, CardSetDirectoriesRequest => CardDetail);
 command!(card_move, CardMoveRequest => CardSummary);
 command!(card_archive, CardArchiveRequest => CardSummary);
@@ -241,7 +253,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), COMMANDS.len());
-        assert_eq!(COMMANDS.len(), 55);
+        assert_eq!(COMMANDS.len(), 61);
     }
 
     /// The same names are in the build script (which generates `allow-<command>` permissions)

@@ -26,16 +26,37 @@ fn board_from_row(row: &Row<'_>) -> rusqlite::Result<Result<Board>> {
             created_at: row.get(4)?,
             updated_at: row.get(5)?,
             card_count: to_u32(count)?,
+            repositories: Vec::new(),
         })
     };
     Ok(build())
 }
 
+/// Fills `repositories` of every board with one query.
+fn attach_repositories(conn: &Connection, boards: &mut [Board]) -> Result<()> {
+    if boards.is_empty() {
+        return Ok(());
+    }
+    let mut all = crate::board_repositories::all_repositories(conn)?;
+    for board in boards {
+        board.repositories = all.remove(&board.id).unwrap_or_default();
+    }
+    Ok(())
+}
+
 pub(crate) fn load_board(conn: &Connection, id: &str) -> Result<Option<Board>> {
     let sql = format!("{BOARD_SELECT} WHERE b.id = ?1");
-    conn.query_row(&sql, params![id], board_from_row)
+    let board = conn
+        .query_row(&sql, params![id], board_from_row)
         .optional()?
-        .transpose()
+        .transpose()?;
+    match board {
+        Some(mut board) => {
+            board.repositories = crate::board_repositories::repositories_of(conn, id)?;
+            Ok(Some(board))
+        }
+        None => Ok(None),
+    }
 }
 
 fn require_board(conn: &Connection, id: &str) -> Result<Board> {
@@ -46,7 +67,9 @@ fn active_boards(conn: &Connection) -> Result<Vec<Board>> {
     let sql = format!("{BOARD_SELECT} WHERE b.archived_at IS NULL ORDER BY b.position, b.id");
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map([], board_from_row)?;
-    rows.map(|r| r?).collect()
+    let mut boards = rows.map(|r| r?).collect::<Result<Vec<Board>>>()?;
+    attach_repositories(conn, &mut boards)?;
+    Ok(boards)
 }
 
 impl Store {
@@ -80,9 +103,12 @@ impl Store {
                 format!("{BOARD_SELECT} WHERE b.archived_at IS NOT NULL ORDER BY b.position, b.id");
             let mut stmt = self.conn.prepare(&sql)?;
             let rows = stmt.query_map([], board_from_row)?;
+            let mut archived = Vec::new();
             for row in rows {
-                boards.push(row??);
+                archived.push(row??);
             }
+            attach_repositories(&self.conn, &mut archived)?;
+            boards.extend(archived);
         }
         Ok(boards)
     }

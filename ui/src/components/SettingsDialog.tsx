@@ -141,7 +141,8 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
       <form onSubmit={submit}>
         <div className="dialog__body form settings">
           <p className="muted">
-            Repositories are chosen per card, when you create it or in its Repositories section.
+            Repositories are set per board, in Board settings. Each card checks which of them it
+            uses.
           </p>
           <section aria-label="Agents">
             <h3 className="archived__heading">Detected agents</h3>

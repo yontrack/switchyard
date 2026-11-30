@@ -1,0 +1,41 @@
+[
+  {
+    "name": "primary with defaults",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000060",
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "position": 0,
+      "path": "/Users/dev/repo",
+      "displayName": null,
+      "baseRef": null,
+      "branchPrefix": "sy/",
+      "primary": true
+    }
+  },
+  {
+    "name": "display name, base ref and a prefix, not primary",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000061",
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "position": 1,
+      "path": "/Users/dev/other",
+      "displayName": "Other 📦",
+      "baseRef": "develop",
+      "branchPrefix": "feature/",
+      "primary": false
+    }
+  },
+  {
+    "name": "empty prefix",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000062",
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "position": 2,
+      "path": "/Users/dev/tools",
+      "displayName": null,
+      "baseRef": "main",
+      "branchPrefix": "",
+      "primary": false
+    }
+  }
+]

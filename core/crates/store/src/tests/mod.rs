@@ -12,6 +12,7 @@ mod cards;
 mod costs;
 mod events;
 mod ordering;
+mod repositories;
 mod schema;
 mod sessions;
 mod settings;

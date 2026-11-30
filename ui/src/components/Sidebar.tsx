@@ -4,7 +4,7 @@ import { customViews } from '../domain/views';
 import type { Selection } from '../state/reducer';
 import { useApp } from '../state/AppProvider';
 import { ArchivedDialog } from './ArchivedDialog';
-import { PromptDialog } from './Dialog';
+import { NewBoardDialog } from './BoardRepositories';
 import { SettingsDialog } from './SettingsDialog';
 
 function ViewList({
@@ -108,18 +108,7 @@ export function Sidebar() {
       </button>
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
       {archivedOpen && <ArchivedDialog onClose={() => setArchivedOpen(false)} />}
-      {creating && (
-        <PromptDialog
-          title="New board"
-          label="Board name"
-          submitLabel="Create board"
-          onCancel={() => setCreating(false)}
-          onSubmit={(name) => {
-            setCreating(false);
-            void actions.createBoard(name);
-          }}
-        />
-      )}
+      {creating && <NewBoardDialog onClose={() => setCreating(false)} />}
     </nav>
   );
 }

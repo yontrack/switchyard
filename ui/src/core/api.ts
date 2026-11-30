@@ -7,6 +7,11 @@ import type {
   BoardCreateRequest,
   BoardGetRequest,
   BoardRenameRequest,
+  BoardRepositoryAddRequest,
+  BoardRepositoryRemoveRequest,
+  BoardRepositoryReorderRequest,
+  BoardRepositorySetPrimaryRequest,
+  BoardRepositoryUpdateRequest,
   BoardReorderRequest,
   BoardUnarchiveRequest,
   BoardView,
@@ -19,6 +24,7 @@ import type {
   CardMoveRequest,
   CardSetColorRequest,
   CardSetDirectoriesRequest,
+  CardSetRepositoriesRequest,
   CardSetTagsRequest,
   CardSummary,
   CardUnarchiveRequest,
@@ -96,6 +102,11 @@ export interface CoreApi {
   boardReorder(req: BoardReorderRequest): Promise<Board[]>;
   boardArchive(req: BoardArchiveRequest): Promise<Board>;
   boardUnarchive(req: BoardUnarchiveRequest): Promise<Board>;
+  boardRepositoryAdd(req: BoardRepositoryAddRequest): Promise<Board>;
+  boardRepositoryUpdate(req: BoardRepositoryUpdateRequest): Promise<Board>;
+  boardRepositoryRemove(req: BoardRepositoryRemoveRequest): Promise<Board>;
+  boardRepositoryReorder(req: BoardRepositoryReorderRequest): Promise<Board>;
+  boardRepositorySetPrimary(req: BoardRepositorySetPrimaryRequest): Promise<Board>;
   // 4.3 Columns
   columnCreate(req: ColumnCreateRequest): Promise<Column>;
   columnRename(req: ColumnRenameRequest): Promise<Column>;
@@ -106,6 +117,8 @@ export interface CoreApi {
   cardGet(req: CardGetRequest): Promise<CardDetail>;
   cardCreate(req: CardCreateRequest): Promise<CardDetail>;
   cardUpdate(req: CardUpdateRequest): Promise<CardDetail>;
+  cardSetRepositories(req: CardSetRepositoriesRequest): Promise<CardDetail>;
+  /** Legacy: the UI no longer edits directories with it. */
   cardSetDirectories(req: CardSetDirectoriesRequest): Promise<CardDetail>;
   cardMove(req: CardMoveRequest): Promise<CardSummary>;
   cardArchive(req: CardArchiveRequest): Promise<CardSummary>;

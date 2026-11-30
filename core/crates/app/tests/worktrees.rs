@@ -50,6 +50,7 @@ async fn fixture(branch: &str) -> Fixture {
                 branch_name: Some(branch.into()),
                 base_ref: None,
             }]),
+            repository_ids: None,
         })
         .await
         .unwrap();
@@ -263,6 +264,7 @@ async fn two_cards_on_one_repository_get_separate_worktrees() {
                 branch_name: Some("two".into()),
                 base_ref: None,
             }]),
+            repository_ids: None,
         })
         .await
         .unwrap();

@@ -16,6 +16,7 @@ pub(crate) enum Scope<'a> {
     Columns { board_id: &'a str },
     Cards { column_id: &'a str },
     Views,
+    BoardRepositories { board_id: &'a str },
 }
 
 impl Scope<'_> {
@@ -33,6 +34,9 @@ impl Scope<'_> {
                  ORDER BY position, id"
             }
             Scope::Views => "SELECT id FROM views ORDER BY position, id",
+            Scope::BoardRepositories { .. } => {
+                "SELECT id FROM board_repositories WHERE board_id = ?1 ORDER BY position, id"
+            }
         }
     }
 
@@ -46,6 +50,9 @@ impl Scope<'_> {
                 "UPDATE cards SET position = ?1 WHERE id = ?2 AND position <> ?1"
             }
             Scope::Views => "UPDATE views SET position = ?1 WHERE id = ?2 AND position <> ?1",
+            Scope::BoardRepositories { .. } => {
+                "UPDATE board_repositories SET position = ?1 WHERE id = ?2 AND position <> ?1"
+            }
         }
     }
 
@@ -54,6 +61,7 @@ impl Scope<'_> {
             Scope::Boards | Scope::Views => None,
             Scope::Columns { board_id } => Some(board_id),
             Scope::Cards { column_id } => Some(column_id),
+            Scope::BoardRepositories { board_id } => Some(board_id),
         }
     }
 }

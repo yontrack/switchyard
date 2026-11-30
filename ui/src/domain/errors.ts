@@ -16,7 +16,7 @@ export const ERROR_TEXT: Record<Exclude<ErrorCode, 'internal'>, string> = {
   agentUnavailable: 'The agent program was not found. Check that it is installed.',
   spawnFailed: 'The session could not be started.',
   directoryNotFound: 'A directory does not exist.',
-  notAGitRepository: 'A worktree needs a directory inside a git repository.',
+  notAGitRepository: 'That folder is not inside a git repository. Choose a git repository.',
   gitFailed: 'Git reported an error.',
   branchExists: 'That branch already exists. Choose another branch name.',
   branchNotFound: 'The branch of this worktree no longer exists.',

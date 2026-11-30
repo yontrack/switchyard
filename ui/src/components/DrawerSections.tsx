@@ -11,14 +11,9 @@ import type {
 import { NOTICE_TEXT } from '../domain/format';
 import { useApp, useCore } from '../state/AppProvider';
 import { ConfirmDialog } from './Dialog';
-import {
-  DirectoryRows,
-  rowsBlocked,
-  rowsFromCard,
-  rowsToInputs,
-  useInspections,
-  type DirRow,
-} from './DirectoriesEditor';
+import { repositoryLabel } from '../domain/repositories';
+import { BoardSettingsDialog } from './BoardRepositories';
+import { RepositoryChecklist } from './CardRepositories';
 import { MODEL_SUGGESTIONS, PERMISSION_MODES } from './NewCardDialog';
 
 // ---------------------------------------------------------------- notices
@@ -304,110 +299,188 @@ function WorktreeRow({
   );
 }
 
-export function RepositoriesSection({
-  card,
-  onChanged,
-  onChooseDirectory,
-}: {
-  card: CardDetail;
-  onChanged: () => void;
-  /** Takes the user to the directories editor (a draft with nothing to show yet). */
-  onChooseDirectory: () => void;
-}) {
-  if (card.directories.length === 0) {
-    return (
-      <div className="repos repos--empty">
-        <p className="muted">No working directory yet. The agent needs a folder to work in.</p>
-        {!card.hasSession && (
-          <button type="button" className="btn btn--primary" onClick={onChooseDirectory}>
-            Set working directory
-          </button>
-        )}
-      </div>
-    );
-  }
-  return (
-    <ul className="repos" aria-label="Repositories">
-      {card.directories.map((dir) => (
-        <li key={dir.id} className="repo">
-          <div className="repo__head">
-            <span className="repo__role">{dir.role === 'primary' ? 'Primary' : 'Additional'}</span>
-            <span className="repo__path" title={dir.effectivePath}>
-              {dir.path}
-            </span>
-            <span className="muted">
-              {dir.mode === 'newWorktree' ? 'new worktree' : 'in place'}
-            </span>
-          </div>
-          <WorktreeRow dir={dir} cardId={card.id} onChanged={onChanged} />
-        </li>
-      ))}
-      {card.hasSession && (
-        <li className="muted repos__locked">
-          Directories are locked once the session has started.
-        </li>
-      )}
-    </ul>
-  );
-}
+/** The branch and the worktree path at the top of the drawer, above the prompt (issue #4, decision 16). */
+export function BranchHeader({ card }: { card: CardDetail }) {
+  const [copied, setCopied] = useState<boolean | null>(null);
+  const primary = card.directories.find((d) => d.role === 'primary') ?? null;
+  if (card.branchName === null && primary === null) return null;
+  const path = primary?.effectivePath ?? null;
+  const created = primary?.worktree != null && primary.worktree.removedAt === null;
 
-// ---------------------------------------------------------------- setup: prompt, model, mode, directories
-
-function DirectoriesEditor({ card, onSaved }: { card: CardDetail; onSaved: () => void }) {
-  const core = useCore();
-  const [rows, setRows] = useState<DirRow[]>(() => rowsFromCard(card));
-  const infos = useInspections(rows);
-  const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
-
-  async function save() {
-    setError(null);
+  async function copy() {
+    if (path === null) return;
     try {
-      await core.cardSetDirectories({ cardId: card.id, directories: rowsToInputs(rows) });
-      setSaved(true);
-      onSaved();
-    } catch (e) {
-      const err = toCoreError(e);
-      setError(
-        err.code === 'directoryNotFound'
-          ? 'A directory does not exist.'
-          : err.code === 'notAGitRepository'
-            ? 'A worktree needs a directory inside a git repository.'
-            : userMessage(err),
-      );
+      if (!navigator.clipboard) throw new Error('no clipboard');
+      await navigator.clipboard.writeText(path);
+      setCopied(true);
+    } catch {
+      setCopied(false);
     }
   }
 
   return (
-    <fieldset className="dirs">
-      <legend>Directories</legend>
-      <DirectoryRows
-        rows={rows}
-        infos={infos}
-        onChange={(next) => {
-          setSaved(false);
-          setRows(next);
-        }}
-      />
-      <div className="dirs__actions">
-        <button
-          type="button"
-          className="btn btn--primary"
-          disabled={rowsBlocked(rows, infos)}
-          onClick={() => void save()}
-        >
-          Save directories
-        </button>
-        {saved && <span className="muted">Saved</span>}
-      </div>
-      {error && (
-        <p role="alert" className="form__error">
-          {error}
+    <div className="branch-header" role="group" aria-label="Branch and worktree">
+      {card.branchName !== null && (
+        <p className="branch-header__line">
+          <span className="branch-header__label">Branch</span> <code>{card.branchName}</code>
         </p>
       )}
-    </fieldset>
+      {path !== null && (
+        <p className="branch-header__line">
+          <span className="branch-header__label">
+            {created ? 'Worktree' : primary?.mode === 'inPlace' ? 'Directory' : 'Repository'}
+          </span>{' '}
+          <code className="branch-header__path" title={path}>
+            {path}
+          </code>
+          <button
+            type="button"
+            className="btn btn--ghost"
+            aria-label="Copy path"
+            onClick={() => void copy()}
+          >
+            Copy path
+          </button>
+          {copied === true && <span className="muted"> Copied</span>}
+          {copied === false && <span className="muted"> The path could not be copied</span>}
+          {!created && primary?.mode === 'newWorktree' && (
+            <span className="muted"> The worktree is created when the card starts.</span>
+          )}
+        </p>
+      )}
+    </div>
   );
 }
+
+/**
+ * The card's directories. A draft that follows its board shows a checkbox per board repository.
+ * A card created before board repositories shows its stored directories read-only, with "Use board
+ * repositories". Once the card has a session its directories are locked (commands.md 4.4).
+ */
+export function RepositoriesSection({
+  card,
+  onChanged,
+}: {
+  card: CardDetail;
+  onChanged: () => void;
+}) {
+  const core = useCore();
+  const { state } = useApp();
+  const board = state.boards.find((b) => b.id === card.boardId);
+  const repositories = board?.repositories ?? [];
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const editable = !card.hasSession;
+  const checked = new Set(
+    card.directories.flatMap((d) => (d.boardRepositoryId !== null ? [d.boardRepositoryId] : [])),
+  );
+
+  async function setSelection(repositoryIds: string[]) {
+    setError(null);
+    try {
+      await core.cardSetRepositories({ cardId: card.id, repositoryIds });
+      onChanged();
+    } catch (e) {
+      setError(userMessage(e));
+    }
+  }
+
+  const settings = settingsOpen && (
+    <BoardSettingsDialog boardId={card.boardId} onClose={() => setSettingsOpen(false)} />
+  );
+  const errorLine = error && (
+    <p role="alert" className="form__error">
+      {error}
+    </p>
+  );
+
+  if (editable && card.usesBoardRepositories) {
+    return (
+      <div className="repo-section">
+        <RepositoryChecklist
+          repositories={repositories}
+          checked={checked}
+          branchName={card.branchName}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onToggle={(id) =>
+            void setSelection(
+              repositories
+                .filter((r) => (r.id === id ? !checked.has(r.id) : checked.has(r.id)))
+                .map((r) => r.id),
+            )
+          }
+        />
+        {errorLine}
+        {settings}
+      </div>
+    );
+  }
+
+  const primaryRepository = repositories.find((r) => r.primary);
+  return (
+    <div className="repo-section">
+      {card.directories.length === 0 ? (
+        <p className="muted">No working directory.</p>
+      ) : (
+        <ul className="repos" aria-label="Repositories">
+          {card.directories.map((dir) => (
+            <li key={dir.id} className="repo">
+              <div className="repo__head">
+                <span className="repo__role">
+                  {dir.role === 'primary' ? 'Primary' : 'Additional'}
+                </span>
+                <span className="repo__path" title={dir.effectivePath}>
+                  {dir.path}
+                </span>
+                <span className="muted">
+                  {dir.mode === 'newWorktree' ? 'new worktree' : 'in place'}
+                </span>
+              </div>
+              <WorktreeRow dir={dir} cardId={card.id} onChanged={onChanged} />
+            </li>
+          ))}
+        </ul>
+      )}
+      {editable && !card.usesBoardRepositories && (
+        <div className="repo-section__legacy">
+          <p className="muted">
+            These directories were set before boards had repositories. They are kept as they are.
+          </p>
+          <button type="button" className="btn" onClick={() => setConfirming(true)}>
+            Use board repositories
+          </button>
+        </div>
+      )}
+      {errorLine}
+      {confirming && (
+        <ConfirmDialog
+          title="Use board repositories"
+          danger={false}
+          message={
+            <>
+              This card will stop using its own directories and use the repositories of its board
+              instead
+              {primaryRepository
+                ? `, starting with ${repositoryLabel(primaryRepository)}`
+                : ', with none selected'}
+              . The directories now stored on the card are discarded.
+            </>
+          }
+          confirmLabel="Use board repositories"
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            void setSelection(primaryRepository ? [primaryRepository.id] : []);
+          }}
+        />
+      )}
+      {settings}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- setup: prompt, model, mode
 
 function DraftPrompt({ card, onSaved }: { card: CardDetail; onSaved: () => void }) {
   const core = useCore();
@@ -610,7 +683,6 @@ export function SetupSection({ card, onChanged }: { card: CardDetail; onChanged:
           {error}
         </p>
       )}
-      {!card.hasSession && <DirectoriesEditor card={card} onSaved={onChanged} />}
     </div>
   );
 }

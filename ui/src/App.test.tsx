@@ -90,7 +90,11 @@ describe('main window', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create card' }));
     const drawer = await screen.findByRole('complementary', { name: 'Card Brand new work' });
     expect(within(drawer).getAllByText('Draft').length).toBeGreaterThan(0);
-    expect(within(drawer).getByRole('button', { name: 'Start' })).toBeDisabled(); // no primary directory yet
+    // The Platform board has a primary repository, which a new card preselects (issue #4).
+    await waitFor(() =>
+      expect(within(drawer).getByRole('button', { name: 'Start' })).toBeEnabled(),
+    );
+    expect(drawer).toHaveTextContent('sy/brand-new-work');
   });
 
   it('filters cards by search text through the core', async () => {
