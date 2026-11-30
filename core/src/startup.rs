@@ -3,7 +3,9 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use serde::Deserialize;
 use switchyard_app::AgentPolicy;
+use switchyard_model::CardId;
 
 /// What the environment chooses.
 #[derive(Debug, PartialEq, Eq)]
@@ -11,13 +13,33 @@ pub struct Startup {
     /// `SWITCHYARD_DATA_DIR`, if set; otherwise the per-user directory.
     pub data_dir: Option<PathBuf>,
     pub policy: AgentPolicy,
+    /// The test-mode start-up scene (`SWITCHYARD_SCENE`); empty otherwise.
+    pub scene: Scene,
+}
+
+/// The start-up scene (`commands.md` section 5): which cards to start once the core is open, and
+/// which card the UI opens. Test mode only.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Scene {
+    #[serde(default)]
+    pub start: Vec<CardId>,
+    #[serde(default)]
+    pub open_card: Option<CardId>,
+}
+
+fn read_scene(path: &std::ffi::OsStr) -> Result<Scene, StartupRefused> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|_| StartupRefused("SWITCHYARD_SCENE cannot be read"))?;
+    serde_json::from_str(&text).map_err(|_| StartupRefused("SWITCHYARD_SCENE is not a valid scene"))
 }
 
 /// Why the app refuses to start. Exit code 2 with one line on stderr.
 #[derive(Debug, PartialEq, Eq)]
 pub struct StartupRefused(pub &'static str);
 
-/// Reads `SWITCHYARD_DATA_DIR`, `SWITCHYARD_TEST_MODE` and `SWITCHYARD_FAKE_CLI`. In test mode
+/// Reads `SWITCHYARD_DATA_DIR`, `SWITCHYARD_TEST_MODE`, `SWITCHYARD_FAKE_CLI` and, in test mode
+/// only, `SWITCHYARD_SCENE`. In test mode
 /// (`SWITCHYARD_TEST_MODE=1`) both `SWITCHYARD_FAKE_CLI` (an existing file) and
 /// `SWITCHYARD_DATA_DIR` are required, so a test run can neither launch the real CLI nor touch
 /// the real data directory. Otherwise the policy is `Production`.
@@ -37,6 +59,7 @@ pub fn startup_from_env(get: impl Fn(&str) -> Option<OsString>) -> Result<Startu
         return Ok(Startup {
             data_dir,
             policy: AgentPolicy::Production,
+            scene: Scene::default(),
         });
     }
     let fake = get("SWITCHYARD_FAKE_CLI")
@@ -48,9 +71,14 @@ pub fn startup_from_env(get: impl Fn(&str) -> Option<OsString>) -> Result<Startu
     if data_dir.is_none() {
         return Err(StartupRefused("test mode needs SWITCHYARD_DATA_DIR"));
     }
+    let scene = match get("SWITCHYARD_SCENE").filter(|v| !v.is_empty()) {
+        Some(path) => read_scene(&path)?,
+        None => Scene::default(),
+    };
     Ok(Startup {
         data_dir,
         policy: AgentPolicy::TestOnly { fake_cli: fake },
+        scene,
     })
 }
 
@@ -85,7 +113,8 @@ mod tests {
             s,
             Startup {
                 data_dir: None,
-                policy: AgentPolicy::Production
+                policy: AgentPolicy::Production,
+                scene: Scene::default(),
             }
         );
         let abs = if cfg!(windows) { "C:\\data" } else { "/data" };
@@ -141,6 +170,58 @@ mod tests {
         // Anything but "1" is not test mode.
         let off = startup_from_env(env(&[("SWITCHYARD_TEST_MODE", "0")])).unwrap();
         assert_eq!(off.policy, AgentPolicy::Production);
+    }
+
+    #[test]
+    fn the_scene_is_read_in_test_mode_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("fake");
+        std::fs::write(&fake, "x").unwrap();
+        let fake = fake.to_str().unwrap();
+        let data = dir.path().to_str().unwrap();
+        let write = |name: &str, text: &str| {
+            let p = dir.path().join(name);
+            std::fs::write(&p, text).unwrap();
+            p.to_str().unwrap().to_string()
+        };
+        let test = |scene: Option<&str>| {
+            let mut pairs = vec![
+                ("SWITCHYARD_TEST_MODE", "1"),
+                ("SWITCHYARD_DATA_DIR", data),
+                ("SWITCHYARD_FAKE_CLI", fake),
+            ];
+            if let Some(s) = scene {
+                pairs.push(("SWITCHYARD_SCENE", s));
+            }
+            startup_from_env(env(&pairs))
+        };
+        // Absent: empty scene.
+        assert_eq!(test(None).unwrap().scene, Scene::default());
+        // Valid, whole and partial.
+        let full = write("full.json", r#"{"start":["c1","c2"],"openCard":"c2"}"#);
+        assert_eq!(
+            test(Some(&full)).unwrap().scene,
+            Scene {
+                start: vec!["c1".into(), "c2".into()],
+                open_card: Some("c2".into())
+            }
+        );
+        let empty = write("empty.json", "{}");
+        assert_eq!(test(Some(&empty)).unwrap().scene, Scene::default());
+        // Refused: invalid JSON, unknown field, wrong type, unreadable file.
+        for (name, text) in [
+            ("bad.json", "{not json"),
+            ("unknown.json", r#"{"start":[],"open":"c1"}"#),
+            ("type.json", r#"{"start":"c1"}"#),
+        ] {
+            let path = write(name, text);
+            assert!(test(Some(&path)).is_err(), "{name}");
+        }
+        assert!(test(Some("/nonexistent/scene.json")).is_err());
+        // Ignored outside test mode, even a broken one.
+        let bad = write("bad2.json", "{not json");
+        let s = startup_from_env(env(&[("SWITCHYARD_SCENE", &bad)])).unwrap();
+        assert_eq!(s.scene, Scene::default());
     }
 
     #[test]

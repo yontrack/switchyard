@@ -159,6 +159,51 @@ fn ask_to_quit<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
+/// The start-up scene's `start` list (`commands.md` section 5): once the core is open, starts each
+/// card in order at 100 x 30. A failure is logged (the error code only, never content) and the
+/// next card is started.
+fn spawn_scene_start<R: Runtime>(app: &AppHandle<R>, scene: startup::Scene) {
+    if scene.start.is_empty() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let core = app.state::<AppCore>();
+        for card_id in scene.start {
+            let req = switchyard_model::SessionStartRequest {
+                card_id,
+                cols: 100,
+                rows: 30,
+            };
+            if let Err(e) = core.session_start(req).await {
+                tracing::warn!(code = ?e.code, "the start-up scene could not start a card");
+            }
+        }
+    });
+}
+
+/// SIGTERM is a clean quit (`commands.md` section 5): the same as the Dock's Quit, with no
+/// question. `AppExit::exit(0)` ends the run loop, and `RunEvent::Exit` ([`on_exit`]) stops every
+/// live session. A second SIGTERM while that runs is received and dropped.
+fn spawn_sigterm_listener<R: Runtime>(app: &AppHandle<R>) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut term = match switchyard_platform::signals::Terminate::register() {
+            Ok(term) => term,
+            Err(e) => {
+                tracing::warn!(error = %e, "SIGTERM is not handled");
+                return;
+            }
+        };
+        term.recv().await;
+        tracing::info!("SIGTERM received, quitting");
+        app.state::<AppExit>().exit(0);
+        loop {
+            term.recv().await;
+        }
+    });
+}
+
 /// Brings the window back if it is minimised or hidden, so the dialog can be seen.
 fn show_main_window<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
@@ -318,6 +363,7 @@ pub fn build_app<R: Runtime>(
             let gate = Arc::new(QuitGate::default());
             app.manage(gate.clone());
             app.manage(AppExit { exit, gate });
+            let scene = startup.scene.clone();
             let test_mode = matches!(
                 startup.policy,
                 switchyard_app::AgentPolicy::TestOnly { .. });
@@ -348,6 +394,9 @@ pub fn build_app<R: Runtime>(
                 )),
             };
             app.manage(core);
+            app.manage(scene.clone());
+            spawn_scene_start(app.handle(), scene);
+            spawn_sigterm_listener(app.handle());
             tracing::info!("switchyard started");
             if test_mode {
                 tracing::info!(

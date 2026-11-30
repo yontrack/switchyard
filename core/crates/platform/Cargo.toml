@@ -15,6 +15,8 @@ portable-pty = "0.9.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+# SIGTERM as a clean quit (`signals.rs`). MIT.
+tokio = { workspace = true, features = ["signal", "rt", "macros", "time"] }
 
 [target.'cfg(windows)'.dependencies]
 # Job object for process-tree termination. Compile-only: not run (adapter.md section 9, rule 6).

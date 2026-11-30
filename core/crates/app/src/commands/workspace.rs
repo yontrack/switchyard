@@ -177,6 +177,7 @@ impl AppCore {
             tags,
             settings,
             agents: inner.agents().await,
+            startup_card: None,
         })
     }
 

@@ -37,3 +37,6 @@ base64.workspace = true
 # The mock runtime, `mock_builder` and `get_ipc_response` for the IPC tests (`core/tests`).
 tauri = { version = "2.13", features = ["test"] }
 tempfile = "3.27.0"
+[target.'cfg(unix)'.dev-dependencies]
+# `raise(SIGTERM)` in `tests/ipc_signal.rs`.
+libc = "0.2"

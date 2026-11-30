@@ -428,6 +428,9 @@ pub struct AppSnapshot {
     pub tags: Vec<Tag>,
     pub settings: Settings,
     pub agents: Vec<AgentInfo>,
+    /// The card the UI opens once the snapshot is applied. `AppCore` always answers `None`; the
+    /// app binary fills it from the test-mode start-up scene (`commands.md` section 5).
+    pub startup_card: Option<CardId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -119,7 +119,16 @@ macro_rules! command {
 }
 
 // 4.1 App
-command!(app_snapshot => AppSnapshot);
+/// `app_snapshot`: the core's snapshot, with `startupCard` from the start-up scene (test mode).
+#[tauri::command]
+pub async fn app_snapshot(
+    core: State<'_, AppCore>,
+    scene: State<'_, crate::startup::Scene>,
+) -> Result<AppSnapshot, CoreError> {
+    let mut snapshot = core.app_snapshot().await?;
+    snapshot.startup_card.clone_from(&scene.open_card);
+    Ok(snapshot)
+}
 
 /// `app_quit`: the core stops every session, then this wrapper exits the process
 /// (`commands.md` section 4.1).

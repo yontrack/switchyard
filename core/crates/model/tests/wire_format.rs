@@ -347,7 +347,19 @@ fn totals_scopes_snapshot_and_small_results() {
             "defaultAgent": "generic", "defaultModel": "haiku", "defaultPermissionMode": null,
             "claudePath": "/c"
         },
-        "agents": []
+        "agents": [], "startupCard": null
+    }));
+    rt::<AppSnapshot>(json!({
+        "seq": 7, "boards": [], "views": [], "tags": [],
+        "settings": {
+            "stuckSilenceMinutes": 5, "toolTimeoutMinutes": 15, "toolFailureThreshold": 5,
+            "startupNoticeSeconds": 10, "degradedAfterSeconds": 60,
+            "notifications": {"needsPermission": true, "waitingForMe": true, "stuck": true,
+                              "failed": true, "answerPrompt": true},
+            "defaultAgent": "generic", "defaultModel": "haiku", "defaultPermissionMode": null,
+            "claudePath": "/c"
+        },
+        "agents": [], "startupCard": "c1"
     }));
     rt::<SessionStartResult>(json!({
         "sessionId": "s1", "launchId": "l1",

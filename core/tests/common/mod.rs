@@ -157,6 +157,11 @@ impl Harness {
     /// its mock event loop (`App::run`, the production run-event handler) runs on its own thread,
     /// because the mock `App` is not `Send`; this thread talks to it through IPC only.
     pub fn new() -> Harness {
+        Harness::with_scene(Default::default())
+    }
+
+    /// As [`Harness::new`], with a start-up scene (`SWITCHYARD_SCENE`, already parsed).
+    pub fn with_scene(scene: switchyard_lib::startup::Scene) -> Harness {
         let guard = ONE_APP_AT_A_TIME
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -205,6 +210,7 @@ impl Harness {
             policy: AgentPolicy::TestOnly {
                 fake_cli: fake.clone(),
             },
+            scene,
         };
         let stop_flag = stop.clone();
         let event_loop = std::thread::Builder::new()

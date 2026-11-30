@@ -24,7 +24,8 @@
         "defaultPermissionMode": null,
         "claudePath": null
       },
-      "agents": []
+      "agents": [],
+      "startupCard": null
     }
   },
   {
@@ -138,7 +139,8 @@
             "transcript": true
           }
         }
-      ]
+      ],
+      "startupCard": null
     }
   }
 ]
