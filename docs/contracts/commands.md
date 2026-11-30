@@ -1,6 +1,6 @@
 # Contract: UI-to-core command API
 
-Status: revision 4 (board repositories, issue #4, 2026-11-30). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
+Status: revision 5 (GitHub issues imported as cards, issue #14, 2026-11-30; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
 
 ## 1. Conventions
 
@@ -70,6 +70,8 @@ type ErrorCode =
   | 'worktreeInUse'          // the worktree belongs to a card with a live process
   | 'columnNotEmpty'         // archiving a column that still holds active cards
   | 'promptTooLong'          // the draft prompt exceeds the platform's command-line limit
+  | 'githubUnavailable'      // gh is missing or not logged in, or the repository is not on GitHub; details.kind = 'github' (§4.12)
+  | 'githubFailed'           // gh returned any other error; details.kind = 'github' (§4.12)
   | 'storage'                // SQLite error
   | 'internal';              // anything else; a bug
 
@@ -79,7 +81,14 @@ type ErrorDetails =
       cardIds: CardId[] | null; changedFiles: number | null; worktreePath: string | null;
       token: string | null }    // worktree removal only (§4.9); null otherwise
   | { kind: 'git'; exitCode: number | null; stderrFirstLine: string }
-  | { kind: 'limit'; limit: number; actual: number };
+  | { kind: 'limit'; limit: number; actual: number }
+  | { kind: 'github'; problem: GitHubProblem; stderrFirstLine: string | null };
+
+type GitHubProblem =
+  | 'ghNotFound'             // no gh program on the PATH the core uses (§4.12); githubUnavailable
+  | 'notAuthenticated'       // gh auth status fails; githubUnavailable
+  | 'notGitHub'              // the repository resolves to no GitHub repository; githubUnavailable
+  | 'failed';                // anything else gh reports; githubFailed
 
 type ConfirmationKind =
   | 'deleteCardWithSession'
@@ -184,6 +193,7 @@ interface CardSummary {                                // everything the card fa
   sessionStartedAt: EpochMs | null;                    // first launch of the current session
   primaryPath: string | null;                          // effective working directory
   branchName: string | null;                           // the primary directory's branch (§4.4 branch rule); null when it has none
+  issue: CardIssue | null;                             // the GitHub issue the card was imported from (§4.12); null for cards created by hand
   repositoryPaths: string[];                           // repo roots or dirs of all card directories
   costUsd: number | null;                              // API-equivalent estimate (section 4.10 rule)
   hasSession: boolean;
@@ -192,6 +202,12 @@ interface CardSummary {                                // everything the card fa
   liveSeq: number;                                     // seq of the last sy:card-status or sy:card-notices for this card in this app run; 0 if none (events.md §2)
   archivedAt: EpochMs | null;
   updatedAt: EpochMs;
+}
+
+interface CardIssue {                                  // set by issues_import only, never changed afterwards (§4.12)
+  repo: string;                                        // 'owner/name', as gh returned it
+  number: number;
+  url: string;
 }
 
 type DirectoryMode = 'inPlace' | 'newWorktree';
@@ -440,7 +456,7 @@ A change to a board's repositories applies to its **draft cards that follow the 
 | `card_update` | `{ cardId, patch: CardPatch }` | `CardDetail` | `notFound`, `invalidArgument` (also: the card would be `generic` with no non-empty command), `invalidState`, `sessionActive` |
 | `card_set_repositories` | `{ cardId, repositoryIds: RepositoryId[] }` | `CardDetail` (the card follows its board from now on) | `notFound` (also: a repository is not on the card's board), `invalidState` (card has a session) |
 | `card_set_directories` | `{ cardId, directories: CardDirectoryInput[] }` (legacy, not offered by the UI) | `CardDetail` (the card uses explicit directories) | `invalidState` (card has a session), `invalidArgument`, `directoryNotFound`, `notAGitRepository` |
-| `card_move` | `{ cardId, toBoardId, toColumnId, toIndex }` | `CardSummary` | `notFound`, `invalidArgument` |
+| `card_move` | `{ cardId, toBoardId, toColumnId, toIndex }` | `CardSummary` | `notFound`, `invalidArgument` (also `field: 'toBoardId'`, `reason: 'issueAlreadyOnBoard'`: the card has an issue that a card of the destination board, archived included, already has, §4.12) |
 | `card_archive` | `{ cardId }` | `CardSummary` | `notFound`, `sessionActive` |
 | `card_unarchive` | `{ cardId, toColumnId?: ColumnId }` (default: its column if active, else the board's first) | `CardSummary` | `notFound`, `invalidState` (the card's board is archived: restore the board first) |
 | `card_delete` | `{ cardId, confirmed: boolean }` | `void` | `notFound`, `sessionActive`, `confirmationRequired` (`deleteCardWithSession`) when the card has any session and `confirmed` is false |
@@ -648,6 +664,83 @@ The JSON keys are the `NotificationKind` values, so `Record<NotificationKind, bo
 
 New timer values apply to timers started after the change (`state-machine.md` §3).
 
+### 4.12 GitHub issues imported as cards
+
+Issue #14, decided in a grilling session on 2026-11-30.
+
+| Command | Request | Result | Errors |
+| --- | --- | --- | --- |
+| `github_repositories_list` | `{ boardId }` | `GitHubRepository[]` (one per board repository, in board order) | `notFound`, `githubUnavailable` (`ghNotFound` or `notAuthenticated` only: a repository that is not on GitHub is reported in its row) |
+| `github_labels_list` | `{ repositoryId }` | `string[]` (label names, sorted case-insensitively) | `notFound`, `githubUnavailable`, `githubFailed` |
+| `github_issues_list` | `{ repositoryId, labels?: string[], search?: string, limit?: number }` | `GitHubIssuePage` | `notFound`, `invalidArgument` (`limit` outside 1..1000), `githubUnavailable`, `githubFailed` |
+| `issues_import_options` | `{ boardId }` | `IssuesImportOptions` | `notFound` |
+| `card_issue_open` | `{ cardId }` | `void` (the card's issue URL is opened in the default browser through `Dialogs::open_url`, §5) | `notFound`, `invalidState` (the card has no issue), `internal` (the URL is not `https://`) |
+| `issues_import` | `IssuesImportRequest` | `IssuesImportResult` | `notFound` (board, column, or repository not on the board), `invalidArgument` (`columnId` not on `boardId`, archived column, empty `issues`, more than 100 issues, an invalid `repo`, number or URL, a template empty after trim or longer than 10 000 characters, an issue title empty after trim) |
+
+```ts
+interface GitHubRepository {
+  repositoryId: RepositoryId;
+  repo: string | null;                 // 'owner/name'; null when it does not resolve
+  problem: GitHubProblem | null;       // non-null iff repo is null: 'notGitHub' or 'failed'
+}
+
+interface GitHubIssuePage {
+  repo: string;                        // 'owner/name'
+  issues: GitHubIssue[];               // open issues only, never pull requests, newest first
+  hasMore: boolean;                    // more issues match than `limit`
+}
+
+interface GitHubIssue {
+  number: number; title: string; url: string;
+  labels: string[];                    // label names
+  createdAt: EpochMs;
+  onBoard: boolean;                    // a card of the repository's board, archived included, has this issue (rule below)
+}
+
+interface IssuesImportOptions {
+  templates: string[];                 // the template history, most recent first; never empty (the default when nothing was used yet)
+  columnId: ColumnId | null;           // the last column used for an import on this board if still active, else the board's first active column; null with no column
+}
+
+interface IssuesImportRequest {        // no tri-state field (§1)
+  boardId: BoardId; columnId: ColumnId;
+  repositoryId: RepositoryId;          // the board repository the issues come from
+  repo: string;                        // 'owner/name' from github_repositories_list
+  issues: IssueToImport[];             // 1..100, in the order the cards are created
+  template: string;                    // the prompt template (rule below)
+}
+interface IssueToImport { number: number; title: string; url: string }
+
+interface IssuesImportResult {
+  cards: CardSummary[];                // created, in request order
+  skipped: number[];                   // issue numbers already on the board, in request order
+}
+```
+
+**Reaching GitHub.** Every GitHub call runs the user's `gh` program through `GitHubOps` (§5). Switchyard never reads, stores or passes a token. `gh` is looked up on the same PATH as the agents (`AppCoreConfig.path_override`, else the login PATH), and runs with an allowlisted environment: `PATH`, `HOME`, `USER`, `LANG`, `XDG_CONFIG_HOME`, `GH_CONFIG_DIR`, `GH_HOST`, the system proxy variables, `GH_PROMPT_DISABLED=1`, `NO_COLOR=1`, `GH_NO_UPDATE_NOTIFIER=1`. Mapping: program not found → `githubUnavailable`/`ghNotFound`; stderr asking to run `gh auth login` → `githubUnavailable`/`notAuthenticated`; any other failure → `githubFailed`/`failed`, with the first line of stderr. A call is killed after 30 s (`githubFailed`). Commands used (gh 2.102.0):
+
+- resolve: `gh repo view --json nameWithOwner` in the repository's `path`; a failure that is neither of the two above is `notGitHub`.
+- labels: `gh label list --repo <repo> --json name --limit 1000`.
+- issues: `gh issue list --repo <repo> --state open --json number,title,url,labels,createdAt --limit <limit + 1>`, one `--label <name>` per label (gh requires all of them), and with a non-blank `search`, `--search "<search> in:title sort:created-desc"`. `limit` defaults to 100. The UI's **Load more** calls again with a larger `limit`; `hasMore` is true when gh returned `limit + 1` issues, and the extra one is dropped.
+
+**Already on the board.** An issue is on a board when a card of that board, archived included, has a `CardIssue` with the same `number` and the same `repo` compared case-insensitively. A deleted card frees its issue. A card created by hand has no issue, whatever its title. A repository renamed or transferred on GitHub counts as another one.
+
+**Import.** `issues_import` creates, for every issue of the request not already on the board, one draft card, in one transaction, appended to the bottom of `columnId` in request order:
+
+- `title` = `#<number> <issue title trimmed>`, cut to 500 characters;
+- `draftPrompt` = the template expanded for the issue;
+- `repositoryIds` = `[repositoryId]` only (the card follows its board, §4.4);
+- `agent` = `settings.defaultAgent`, or `claudeCode` when that is `generic` (an imported card has no command); `model` and `permissionMode` = `settings.defaultModel` and `settings.defaultPermissionMode`; no colour, no tags;
+- `issue` = `{ repo, number, url }`, stored once and never changed: editing the title, moving or archiving the card keeps it, and nothing is ever written to GitHub.
+
+An issue already on the board (also one listed twice in the request) is skipped and its number returned in `skipped`; the others are still created. The store's unique index (schema.md §3b) backs this rule. When nothing is created the result is `{ cards: [], skipped }`, not an error. The template is then recorded in the history, and `columnId` as this board's last import column, even when every issue was skipped. One `sy:data-changed` carries the `card` upserts and the `board` upsert.
+
+**Template.** The placeholders are `{{number}}`, `{{title}}` (the issue title, not the card title), `{{url}}` and `{{repo}}`, replaced everywhere they appear, in one pass (a value that contains `{{…}}` is not expanded again). Any other `{{…}}` is left as it is. There is no `{{body}}`: the agent fetches the issue itself from the link below.
+
+**History.** Global, not per board: the last 20 distinct templates (compared exactly), most recent first. Using a template moves it to the front. Before any import it is `['Work on issue #{{number}}: {{title}}']`.
+
+**Issue context at launch.** A fresh launch (`session_start` of a draft, or a restart, §4.7) of a card whose `issue` is set passes the prompt `Issue: <repo>#<number> — <url>` followed by a blank line and the draft prompt; with an empty draft prompt, only the issue line. `session_resume` never adds it: the conversation already has it. The stored draft prompt does not change, and `promptTooLong` is checked on the passed prompt. Agents without `initialPrompt` get nothing, as today.
+
 ## 5. The core API without Tauri (`switchyard-app`)
 
 The behaviour of every command lives in the crate `switchyard-app` (core-engineer), which does not depend on `tauri`. The Tauri package `switchyard` (`core/`) only wraps it: each `#[tauri::command]` deserialises `req`, calls the `AppCore` method of the same name, and returns its result. End-to-end tests (`fake-cli.md` §7) construct an `AppCore` directly. UI tests run separately against the mocked core (`README.md` §5); nothing here involves a webview.
@@ -669,7 +762,22 @@ pub struct AppCoreConfig {
     pub events: Arc<dyn EventSink>,
     pub notifier: Arc<dyn SystemNotifier>,
     pub dialogs: Arc<dyn Dialogs>,
+    pub github: Option<Arc<dyn GitHubOps>>, // §4.12. None: the core's own gh runner under AgentPolicy::Production;
+                                           // under AgentPolicy::TestOnly, None means every GitHub call fails with
+                                           // githubUnavailable/ghNotFound, so a test never runs the real gh. Tests pass a fake.
 }
+
+/// The gh calls of §4.12; blocking, the core runs them on the blocking pool.
+pub trait GitHubOps: Send + Sync + 'static {
+    /// `nameWithOwner` of the repository at `repo_path`.
+    fn resolve_repository(&self, repo_path: &Path) -> Result<String, GitHubError>;
+    fn list_labels(&self, repo: &str) -> Result<Vec<String>, GitHubError>;
+    /// At most `limit` issues as gh returns them (the core asks for limit + 1).
+    fn list_issues(&self, repo: &str, labels: &[String], search: Option<&str>, limit: u32)
+        -> Result<Vec<GitHubIssueData>, GitHubError>;
+}
+pub struct GitHubIssueData { pub number: u64, pub title: String, pub url: String, pub labels: Vec<String>, pub created_at: EpochMs }
+pub struct GitHubError { pub problem: GitHubProblem, pub stderr_first_line: Option<String> }
 
 pub enum AgentPolicy {
     /// claudePath or `claude` on the PATH; Generic commands resolved on the PATH.
@@ -706,8 +814,11 @@ pub struct FrameSinkClosed;
 pub trait SystemNotifier: Send + Sync + 'static {  // Tauri: the notification plugin; tests: a recorder
     fn show(&self, title: &str, body: &str) -> bool; // false if the OS refused
 }
-pub trait Dialogs: Send + Sync + 'static {         // dialog_pick_directory; tests: scripted answers
+pub trait Dialogs: Send + Sync + 'static {         // dialog_pick_directory, card_issue_open; tests: scripted answers
     fn pick_directory(&self, title: Option<&str>) -> Option<PathBuf>;
+    /// card_issue_open (§4.12). App: the platform module (`open` on macOS), no Tauri plugin; tests: a recorder.
+    /// false if it could not be opened (the command then returns `internal`).
+    fn open_url(&self, url: &str) -> bool;
 }
 
 impl AppCore {

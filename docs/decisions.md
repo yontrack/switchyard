@@ -304,3 +304,15 @@ Choices made while implementing it:
 - **A manual dispatch is always a dry run**: the `id` input stays `manual`; only Yontrack sets another one. No other input can make a manual run publish.
 - **`scripts/release-check.mjs` is removed.** `scripts/release.mjs resolve` replaces it; GOLD's `dependsOn: SILVER`, checked again by `resolve`, replaces its green-CI and CodeQL checks.
 - **Not verified before the first run** (no Yontrack token is available outside CI): that the server accepts `security-findings` (it needs Yontrack 6.0), the exact JSON shape of `yontrack build search --output json`, and the GOLD dispatch, which needs a `github.com` GitHub configuration on the server allowed to dispatch workflows on `yontrack/switchyard` (the owner says it is in place).
+
+## 2026-11-30: GitHub issues imported as cards (issue #14)
+
+The owner settled the design in a grilling session (issue #14). Contract revision 5 (`commands.md` §4.12, `schema.md` §3b). Choices made while writing the contract:
+
+- **GitHub only through the user's `gh`**, with an allowlisted environment and a 30 s limit per call. Switchyard never reads a token, which keeps the "never handle credentials" rule. `GitHubOps` is injected in `AppCoreConfig`; under the test-mode policy, no injection means GitHub is unavailable, so tests never run the real `gh`.
+- **The issue context is added on a restart too**, not only on the first start. The issue says "first start only, a resumed or restarted session doesn't get it again", but the reason given in the session was that a *resumed* conversation already has it; a restart begins a new conversation that has not seen it. Resumes never get it.
+- **An imported card is a Claude Code card when the default agent is Generic**: a generic card needs a command, which an import has no way to ask for.
+- **`card_move` refuses to bring an issue to a board that already has it** (`invalidArgument`, `issueAlreadyOnBoard`), so the rule "at most once per board, archived included" holds on every path, backed by a unique index.
+- **The issue link opens through `Dialogs::open_url`**, with the platform's `open`, rather than a new Tauri plugin: one dependency less, and tests record the call instead of opening a browser.
+- **Load more** asks gh for a larger `limit` rather than a page offset: `gh issue list` has no offset, and the lists are small.
+- **No `CHANGELOG.md`** entry, although the issue's work list asks for one: the file was removed with issue #1, and the commit message is the change log line.

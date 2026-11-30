@@ -1,6 +1,6 @@
 # Contract: SQLite schema
 
-Status: revision 4 (board repositories, issue #4, 2026-11-30). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
+Status: revision 5 (GitHub issues imported as cards, issue #14, 2026-11-30; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
 
 ## 1. Location, connection and migrations
 
@@ -256,6 +256,26 @@ ALTER TABLE card_directories ADD COLUMN board_repository_id TEXT
 - Removing a board repository deletes it: its `card_repositories` rows go with it (the repository is unchecked on draft cards), and stored `card_directories` keep their path with `board_repository_id` set to null.
 - `board_repositories.position` follows the ordering rule of §4, per board.
 - `card_directories` of a card with `uses_board_repositories = 1` are written at `session_start` step 3 (`commands.md` §4.7), never by the UI.
+
+## 3b. Migration 0003: GitHub issues
+
+Issue #14 (`commands.md` §4.12). Schema only, no data migration: existing cards have no issue.
+
+```sql
+-- 0003_card_issues.sql
+ALTER TABLE cards ADD COLUMN issue_repo TEXT;          -- 'owner/name' as gh returned it
+ALTER TABLE cards ADD COLUMN issue_number INTEGER CHECK (issue_number IS NULL OR issue_number > 0);
+ALTER TABLE cards ADD COLUMN issue_url TEXT;
+CREATE UNIQUE INDEX cards_issue ON cards(board_id, lower(issue_repo), issue_number)
+  WHERE issue_number IS NOT NULL;
+
+ALTER TABLE boards ADD COLUMN import_column_id TEXT REFERENCES columns(id) ON DELETE SET NULL;
+```
+
+- The three `issue_*` columns are all null or all set; the store writes them only in `issues_import`, together.
+- `cards_issue` covers archived cards too, so an issue is at most once per board, whatever the cards' state (the "already on the board" rule). `card_move` to a board that has the issue fails on it, and the core maps that to `invalidArgument` (`reason: 'issueAlreadyOnBoard'`) after checking first.
+- `boards.import_column_id` is the board's last import column; an archived column there is ignored on read.
+- The template history is the `settings` row with key `issueImportTemplates`, `value_json` a JSON array of strings. It is the one key that is not a `Settings` field, and `settings_get` ignores it.
 
 ## 4. Ordering, archive and delete semantics
 
