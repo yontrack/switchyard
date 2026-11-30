@@ -252,3 +252,9 @@ The grilling session of 2026-11-29 fixed the behaviour (issue #4, decisions 1 to
 - **A card moved to another board** that still follows its board and has no session gets the new board's primary repository as its selection. The old selection names repositories of another board and would otherwise be silently empty.
 - **The board repository commands return the whole `Board`**, and `Board` carries its repositories, so the UI never holds a board without them.
 - **Branch name length:** the slug is cut at the last `-` within the first 51 characters, so a cut never ends inside a word unless one word is longer than 50 characters.
+
+## 2026-11-30: 0.1.3 released
+
+- The owner asked for issue #4 to be pushed to `main` and released as 0.1.3.
+- Version 0.1.3 was tagged on f900206 after green CI (46385965932) and security (46385965934) runs and a local dry run of `scripts/release-check.mjs`. Release run 46387967552 passed every job, including the brew install and launch on macOS 15 and 26.
+- Known gaps at release: board repositories have not been tried in the built app or with the real CLI. Two end-to-end scenarios of the issue (title change, board with no repositories) are covered by app-level tests only. The review's code smells (the primary rule written in four places, a duplicated `require_board`) are left for a later cleanup.

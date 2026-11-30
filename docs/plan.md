@@ -4,13 +4,13 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## Current phase
 
-**Releasing 0.1.3 (2026-11-30), approved by the owner: board repositories (issue #4).** Version 0.1.2 is released. It is the first installable version: `brew install yontrack/switchyard/switchyard`. Tags `v0.1.0` and `v0.1.1` exist but never became installable (see `docs/decisions.md`).
+**Version 0.1.3 is released (2026-11-30): board repositories (issue #4).** Install or upgrade with `brew install yontrack/switchyard/switchyard` or `brew upgrade`. It is the first installable version: `brew install yontrack/switchyard/switchyard`. Tags `v0.1.0` and `v0.1.1` exist but never became installable (see `docs/decisions.md`).
 
 ## Done
 
 - Phases 0 to 4, Gates 0 to 3.
 - Release 0.1.2: tag `v0.1.2` on 1bc6dc8, release run 46368664859 green on every job. The bottle is on GitHub Packages, the tap `yontrack/homebrew-switchyard` serves the 0.1.2 formula, and the release run installed it with brew from the bottle and launched it on clean macOS 15 and macOS 26 runners.
-- Issue #4, board repositories: contract revision 4, migration 0002, core, UI, unit and fake-CLI end-to-end tests (2026-11-30). Not yet checked in the built app or with the real CLI.
+- Issue #4, board repositories: contract revision 4, migration 0002, core, UI, unit and fake-CLI end-to-end tests (2026-11-30). Released in 0.1.3 (tag `v0.1.3` on f900206, release run 46387967552 green on every job). Not yet checked by the owner in the app or with the real CLI.
 
 ## In progress
 
