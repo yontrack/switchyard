@@ -1091,67 +1091,133 @@ div.toast__main {
   margin: 12px 0 4px;
   font-size: 14px;
 }
+.dialog__hint {
+  margin: 0 0 8px;
+  font-size: 12px;
+}
 .brepos {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
+.brepos__empty {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  text-align: center;
+}
 .brepos__list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
 }
 .brepos__actions {
   display: flex;
-  gap: 10px;
-  align-items: center;
-  flex-wrap: wrap;
 }
 .brepo {
-  border: 1px solid var(--line);
+  padding: 10px 8px 10px 4px;
+  background: var(--bg-drawer);
+}
+.brepo:first-child {
+  border-radius: 8px 8px 0 0;
+}
+.brepo:last-child {
+  border-radius: 0 0 8px 8px;
+}
+.brepo:only-child {
   border-radius: 8px;
-  padding: 6px 8px;
-  background: var(--surface, transparent);
+}
+.brepo + .brepo {
+  border-top: 1px solid var(--line);
 }
 .brepo--dragging {
-  opacity: 0.6;
+  position: relative;
+  z-index: 1;
+  opacity: 0.8;
 }
 .brepo__row {
   display: flex;
-  gap: 4px;
+  gap: 6px;
   align-items: center;
 }
 .brepo__handle {
+  align-self: stretch;
+  width: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
   cursor: grab;
   touch-action: none;
+  opacity: 0.5;
 }
-.brepo__star--on {
-  color: #f5c542;
+.brepo:hover .brepo__handle,
+.brepo__handle:focus-visible {
+  opacity: 1;
 }
-.brepo__name {
+.brepo__main {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 2px;
+}
+.brepo__title {
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }
 .brepo__label {
   font-weight: 600;
 }
+.brepo__default {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: #c7d2fe;
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+/* Start-side ellipsis: the folder name at the end of the path is the part that matters. */
 .brepo__path {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  direction: rtl;
+  text-align: left;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
 }
-.brepo__meta {
-  margin: 2px 0 0 4px;
-  font-size: 12px;
+.brepo__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.brepo__chip {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: var(--text-dim);
+  background: var(--bg-card);
+}
+.brepo__chip code {
+  color: var(--text);
+}
+.brepo__menu .btn {
+  font-size: 18px;
+  line-height: 1;
+  padding: 4px 8px;
+}
+.menu--up .menu__list {
+  bottom: 100%;
+  margin: 0 0 4px;
 }
 .brepo__form {
-  margin-top: 8px;
+  margin: 10px 0 0 26px;
 }
 .repo-select {
   margin: 8px 0;

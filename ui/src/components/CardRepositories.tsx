@@ -57,9 +57,12 @@ export function RepositoryChecklist({
                 <span>{label}</span>
               </label>
               {repo.primary && (
-                <span className="muted" title="The board's primary repository">
+                <span
+                  className="muted"
+                  title="The board's default repository, preselected on new cards"
+                >
                   {' '}
-                  ★ board primary
+                  ★ board default
                 </span>
               )}
               {primary?.id === repo.id && (

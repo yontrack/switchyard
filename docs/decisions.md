@@ -265,3 +265,12 @@ The grilling session of 2026-11-29 fixed the behaviour (issue #4, decisions 1 to
 - **Hard-coded in the UI** (`ui/src/terminal/keys.ts`), although it is Claude-specific. Claude is the only agent; the sequence moves behind the agent adapter when a second one arrives. No contract change.
 - **Only Shift+Enter** is remapped. Option+Enter and Cmd+Enter keep xterm's behaviour.
 - **Manual check (2026-11-30):** the owner confirmed in a local dev build that Shift+Enter inserts a newline and Enter still submits, with the real CLI.
+
+## 2026-11-30: board settings repository list redesigned
+
+The owner found the repository rows hard to read and chose proposal A of three (compact rows with one menu per row, over a list beside a detail panel and a table edited in place).
+
+- **The UI says "default", the code and contracts keep "primary".** A star with a tooltip did not say what it meant. "Default", with "Preselected on new cards" as its tooltip, names what the user sees happen. The contracts are unchanged.
+- **Move up and move down live in the row menu**, as the keyboard way to reorder; the drag handle keeps dnd-kit's keyboard sensor too. A board with one repository shows no move actions.
+- **The last of several rows opens its menu upward**, so the menu stays inside the dialog instead of making it scroll.
+- **The path is cut at its start with CSS** (`direction: rtl` around an isolated `<bdi>`), and the full path is in the tooltip. The UI has no home directory to shorten it to `~`.

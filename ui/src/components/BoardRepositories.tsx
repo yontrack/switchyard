@@ -27,6 +27,7 @@ import { userMessage } from '../domain/errors';
 import { repositoryLabel, reorderTarget } from '../domain/repositories';
 import { useApp, useCore } from '../state/AppProvider';
 import { Dialog } from './Dialog';
+import { Menu } from './Menu';
 
 /** What the repository list shows for one entry. */
 export type RepositoryRow = Pick<
@@ -45,6 +46,9 @@ export interface RepositoryController {
   reorder(id: RepositoryId, toIndex: number): Promise<string | null>;
   setPrimary(id: RepositoryId | null): Promise<string | null>;
 }
+
+const REPOSITORIES_HINT =
+  'Each card picks some of these, and works in a new worktree of each on its own branch. The default is preselected on new cards.';
 
 function RepositoryItem({
   repo,
@@ -93,70 +97,73 @@ function RepositoryItem({
       <div className="brepo__row">
         <button
           type="button"
-          className="btn btn--icon brepo__handle"
+          className="brepo__handle"
           aria-label={`Drag ${label} to reorder`}
+          title="Drag to reorder"
           {...attributes}
           {...listeners}
         >
           ⠿
         </button>
-        <button
-          type="button"
-          className={repo.primary ? 'btn btn--icon brepo__star brepo__star--on' : 'btn btn--icon'}
-          aria-pressed={repo.primary}
-          aria-label={`Primary repository ${label}`}
-          title={repo.primary ? 'Primary: preselected on new cards' : 'Make this the primary'}
-          onClick={() => void run(controller.setPrimary(repo.primary ? null : repo.id))}
-        >
-          {repo.primary ? '★' : '☆'}
-        </button>
-        <div className="brepo__name">
-          <span className="brepo__label">{label}</span>
+        <div className="brepo__main">
+          <div className="brepo__title">
+            <span className="brepo__label">{label}</span>
+            {repo.primary && (
+              <span className="brepo__default" title="Preselected on new cards">
+                Default
+              </span>
+            )}
+          </div>
           <span className="brepo__path muted" title={repo.path}>
-            {repo.path}
+            <bdi>{repo.path}</bdi>
           </span>
+          <div className="brepo__chips">
+            <span className="brepo__chip" title="Prefix of the branch each card creates">
+              Branches <code>{repo.branchPrefix}…</code>
+            </span>
+            <span className="brepo__chip" title="Where each new branch starts">
+              From <code>{repo.baseRef ?? 'HEAD'}</code>
+            </span>
+          </div>
         </div>
-        <button
-          type="button"
-          className="btn btn--ghost"
-          aria-label={`Move ${label} up`}
-          disabled={index === 0}
-          onClick={() => void run(controller.reorder(repo.id, index - 1))}
-        >
-          ↑
-        </button>
-        <button
-          type="button"
-          className="btn btn--ghost"
-          aria-label={`Move ${label} down`}
-          disabled={index >= count - 1}
-          onClick={() => void run(controller.reorder(repo.id, index + 1))}
-        >
-          ↓
-        </button>
-        <button
-          type="button"
-          className="btn btn--ghost"
-          aria-expanded={editing}
-          aria-label={`Edit ${label}`}
-          onClick={() => setEditing((e) => !e)}
-        >
-          Edit
-        </button>
-        <button
-          type="button"
-          className="btn btn--ghost"
-          aria-label={`Remove ${label}`}
-          onClick={() => void run(controller.remove(repo.id))}
-        >
-          Remove
-        </button>
+        <Menu
+          label={`Actions for ${label}`}
+          // The last of several rows opens its menu upward, so it stays inside the dialog.
+          className={count > 1 && index === count - 1 ? 'brepo__menu menu--up' : 'brepo__menu'}
+          trigger="⋯"
+          items={[
+            { label: 'Edit…', onSelect: () => setEditing(true) },
+            repo.primary
+              ? {
+                  label: 'Unset as default',
+                  onSelect: () => void run(controller.setPrimary(null)),
+                }
+              : {
+                  label: 'Make default',
+                  onSelect: () => void run(controller.setPrimary(repo.id)),
+                },
+            ...(count > 1
+              ? [
+                  {
+                    label: 'Move up',
+                    disabled: index === 0,
+                    onSelect: () => void run(controller.reorder(repo.id, index - 1)),
+                  },
+                  {
+                    label: 'Move down',
+                    disabled: index >= count - 1,
+                    onSelect: () => void run(controller.reorder(repo.id, index + 1)),
+                  },
+                ]
+              : []),
+            {
+              label: 'Remove',
+              danger: true,
+              onSelect: () => void run(controller.remove(repo.id)),
+            },
+          ]}
+        />
       </div>
-      <p className="brepo__meta muted">
-        Branch prefix <code>{repo.branchPrefix}</code>
-        {' · '}
-        Base {repo.baseRef ? <code>{repo.baseRef}</code> : 'the repository HEAD'}
-      </p>
       {editing && (
         <div className="brepo__form form">
           <label htmlFor={ids.name} className="field__label">
@@ -170,7 +177,7 @@ function RepositoryItem({
             onChange={(e) => setDisplayName(e.target.value)}
           />
           <label htmlFor={ids.ref} className="field__label">
-            Base ref (empty: the repository HEAD)
+            New branches start from (empty: the repository HEAD)
           </label>
           <input
             id={ids.ref}
@@ -240,7 +247,7 @@ export function RepositoryList({
   return (
     <div className="brepos">
       {repositories.length === 0 ? (
-        <p className="muted">This board has no repositories.</p>
+        <p className="brepos__empty muted">This board has no repositories.</p>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
@@ -261,11 +268,9 @@ export function RepositoryList({
       )}
       <div className="brepos__actions">
         <button type="button" className="btn" onClick={() => void add()}>
+          <span aria-hidden="true">+ </span>
           Add repository
         </button>
-        <span className="muted">
-          Every card that uses a repository works in a new worktree on its own branch.
-        </span>
       </div>
       {error && (
         <p role="alert" className="form__error">
@@ -317,6 +322,7 @@ export function BoardSettingsDialog({
     >
       <div className="dialog__body form">
         <h3 className="dialog__subtitle">Repositories</h3>
+        <p className="dialog__hint muted">{REPOSITORIES_HINT}</p>
         <RepositoryList repositories={board?.repositories ?? []} controller={controller} />
       </div>
       <div className="dialog__actions">
@@ -445,6 +451,7 @@ export function NewBoardDialog({ onClose }: { onClose: () => void }) {
             data-autofocus
           />
           <h3 className="dialog__subtitle">Repositories</h3>
+          <p className="dialog__hint muted">{REPOSITORIES_HINT}</p>
           <RepositoryList repositories={draft.rows} controller={draft.controller} />
           {error && (
             <p role="alert" className="form__error">

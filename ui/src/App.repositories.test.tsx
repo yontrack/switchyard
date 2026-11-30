@@ -83,6 +83,12 @@ async function openBoardSettings(): Promise<HTMLElement> {
   return screen.findByRole('dialog', { name: /Board settings/ });
 }
 
+/** Opens a repository row's menu and picks an action. */
+async function pick(dialog: HTMLElement, repository: string, action: string): Promise<void> {
+  fireEvent.click(await within(dialog).findByRole('button', { name: `Actions for ${repository}` }));
+  fireEvent.click(within(dialog).getByRole('menuitem', { name: action }));
+}
+
 async function newCardDialog(): Promise<HTMLElement> {
   fireEvent.click(screen.getByRole('button', { name: 'New card' }));
   return screen.findByRole('dialog', { name: 'New card' });
@@ -96,8 +102,9 @@ describe('Board settings', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add repository' }));
     const item = await within(dialog).findByRole('listitem', { name: 'Repository shop-web' });
     expect(within(item).getByText(WEB)).toBeInTheDocument();
-    expect(item).toHaveTextContent('Branch prefix sy/');
-    expect(item).toHaveTextContent('Base the repository HEAD');
+    expect(item).toHaveTextContent('Branches sy/…');
+    expect(item).toHaveTextContent('From HEAD');
+    expect(item).not.toHaveTextContent('Default');
     expect((await workBoard(core)).repositories.map((r) => r.path)).toEqual([WEB]);
   });
 
@@ -115,11 +122,11 @@ describe('Board settings', () => {
   it('edits the display name, the base ref and the branch prefix', async () => {
     const core = await renderBoard([WEB]);
     const dialog = await openBoardSettings();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit shop-web' }));
+    await pick(dialog, 'shop-web', 'Edit…');
     fireEvent.change(within(dialog).getByLabelText(/Display name/), {
       target: { value: 'Storefront' },
     });
-    fireEvent.change(within(dialog).getByLabelText(/Base ref/), {
+    fireEvent.change(within(dialog).getByLabelText(/New branches start from/), {
       target: { value: 'origin/main' },
     });
     fireEvent.change(within(dialog).getByLabelText('Branch prefix'), {
@@ -127,8 +134,8 @@ describe('Board settings', () => {
     });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save settings' }));
     const item = await within(dialog).findByRole('listitem', { name: 'Repository Storefront' });
-    expect(item).toHaveTextContent('Branch prefix feat/');
-    expect(item).toHaveTextContent('Base origin/main');
+    expect(item).toHaveTextContent('Branches feat/…');
+    expect(item).toHaveTextContent('From origin/main');
     expect(first((await workBoard(core)).repositories)).toMatchObject({
       displayName: 'Storefront',
       baseRef: 'origin/main',
@@ -139,34 +146,37 @@ describe('Board settings', () => {
   it('refuses an invalid branch prefix and keeps the form open', async () => {
     await renderBoard([WEB]);
     const dialog = await openBoardSettings();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Edit shop-web' }));
+    await pick(dialog, 'shop-web', 'Edit…');
     fireEvent.change(within(dialog).getByLabelText('Branch prefix'), { target: { value: 'a b/' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save settings' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('branchPrefix');
     expect(within(dialog).getByLabelText('Branch prefix')).toBeInTheDocument();
   });
 
-  it('moves the primary star, and a board may have none', async () => {
+  it('moves the default from the row menu, and a board may have none', async () => {
     const core = await renderBoard([WEB, API]);
     const dialog = await openBoardSettings();
-    const web = within(dialog).getByRole('button', { name: 'Primary repository shop-web' });
-    const api = within(dialog).getByRole('button', { name: 'Primary repository shop-api' });
-    expect(web).toHaveAttribute('aria-pressed', 'true');
-    expect(api).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(api);
-    await waitFor(() => expect(api).toHaveAttribute('aria-pressed', 'true'));
-    expect(web).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(api);
-    await waitFor(() => expect(api).toHaveAttribute('aria-pressed', 'false'));
+    const row = (name: string) =>
+      within(dialog).getByRole('listitem', { name: `Repository ${name}` });
+    expect(row('shop-web')).toHaveTextContent('Default');
+    expect(row('shop-api')).not.toHaveTextContent('Default');
+    await pick(dialog, 'shop-api', 'Make default');
+    await waitFor(() => expect(row('shop-api')).toHaveTextContent('Default'));
+    expect(row('shop-web')).not.toHaveTextContent('Default');
+    await pick(dialog, 'shop-api', 'Unset as default');
+    await waitFor(() => expect(row('shop-api')).not.toHaveTextContent('Default'));
     expect((await workBoard(core)).repositories.some((r) => r.primary)).toBe(false);
   });
 
-  it('reorders with the move buttons (the keyboard-accessible way)', async () => {
+  it('reorders from the row menu (the keyboard-accessible way)', async () => {
     const core = await renderBoard([WEB, API]);
     const dialog = await openBoardSettings();
-    expect(within(dialog).getByRole('button', { name: 'Move shop-web up' })).toBeDisabled();
-    expect(within(dialog).getByRole('button', { name: 'Move shop-api down' })).toBeDisabled();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Move shop-api up' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Actions for shop-web' }));
+    expect(within(dialog).getByRole('menuitem', { name: 'Move up' })).toBeDisabled();
+    fireEvent.keyDown(within(dialog).getByRole('menu'), { key: 'Escape' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Actions for shop-api' }));
+    expect(within(dialog).getByRole('menuitem', { name: 'Move down' })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('menuitem', { name: 'Move up' }));
     await waitFor(async () =>
       expect((await workBoard(core)).repositories.map((r) => r.path)).toEqual([API, WEB]),
     );
@@ -181,10 +191,18 @@ describe('Board settings', () => {
     ).toBeInTheDocument();
   });
 
+  it('offers no move actions when there is only one repository', async () => {
+    await renderBoard([WEB]);
+    const dialog = await openBoardSettings();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Actions for shop-web' }));
+    expect(within(dialog).queryByRole('menuitem', { name: 'Move up' })).toBeNull();
+    expect(within(dialog).queryByRole('menuitem', { name: 'Move down' })).toBeNull();
+  });
+
   it('removes a repository', async () => {
     const core = await renderBoard([WEB, API]);
     const dialog = await openBoardSettings();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove shop-web' }));
+    await pick(dialog, 'shop-web', 'Remove');
     await waitFor(() =>
       expect(within(dialog).queryByRole('listitem', { name: 'Repository shop-web' })).toBeNull(),
     );
@@ -199,14 +217,13 @@ describe('board creation dialog', () => {
     const dialog = await screen.findByRole('dialog', { name: 'New board' });
     fireEvent.change(within(dialog).getByLabelText('Board name'), { target: { value: 'Shop' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add repository' }));
-    fireEvent.click(await within(dialog).findByRole('button', { name: 'Edit shop-web' }));
+    await within(dialog).findByRole('listitem', { name: 'Repository shop-web' });
+    await pick(dialog, 'shop-web', 'Edit…');
     fireEvent.change(within(dialog).getByLabelText('Branch prefix'), {
       target: { value: 'feat/' },
     });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save settings' }));
-    fireEvent.click(
-      await within(dialog).findByRole('button', { name: 'Primary repository shop-web' }),
-    );
+    await pick(dialog, 'shop-web', 'Make default');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add repository' }));
     await within(dialog).findByRole('listitem', { name: 'Repository shop-api' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create board' }));
