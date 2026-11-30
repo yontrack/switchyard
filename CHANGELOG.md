@@ -4,6 +4,8 @@ All notable changes to Switchyard are recorded here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-11-30
+
 ### Changed
 
 - Board settings and the new board dialog show repositories as a compact list. Each row has a drag handle, the name with a "Default" badge, the path cut at its start so the folder name stays visible, and the branch prefix and starting point as tags. Edit, make default, move up, move down and remove sit in one ⋯ menu per row, in place of the star, the arrows and the text buttons. The explanation of worktrees moves under the Repositories heading. The base ref field is now labelled "New branches start from". In the UI, the board's primary repository is called its default, on the card dialog too.

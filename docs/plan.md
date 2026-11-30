@@ -4,7 +4,7 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## Current phase
 
-**Version 0.1.3 is released (2026-11-30): board repositories (issue #4).** Install or upgrade with `brew install yontrack/switchyard/switchyard` or `brew upgrade`. It is the first installable version: `brew install yontrack/switchyard/switchyard`. Tags `v0.1.0` and `v0.1.1` exist but never became installable (see `docs/decisions.md`).
+**Version 0.1.4 is being released (2026-11-30): Shift+Enter newline in the terminal (issue #7) and the compact board repository list.** Version 0.1.3 (2026-11-30) added board repositories (issue #4). Install or upgrade with `brew install yontrack/switchyard/switchyard` or `brew upgrade`. It is the first installable version: `brew install yontrack/switchyard/switchyard`. Tags `v0.1.0` and `v0.1.1` exist but never became installable (see `docs/decisions.md`).
 
 ## Done
 
