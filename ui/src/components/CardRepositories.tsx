@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import type { BoardRepository, RepositoryId } from '../core/types';
 import { primaryOfSelection, repositoryLabel } from '../domain/repositories';
+import { Icon } from './icons';
 
 /**
  * The card's directory section (issue #4, decisions 6 to 9): a checkbox per repository of the
@@ -31,7 +32,13 @@ export function RepositoryChecklist({
         </h3>
         <p className="muted">
           This board has no repositories.{' '}
-          <button type="button" className="link" onClick={onOpenSettings}>
+          <button
+            type="button"
+            className="link"
+            title="Open the board settings to add a repository"
+            onClick={onOpenSettings}
+          >
+            <Icon name="settings" />
             Open board settings
           </button>{' '}
           to add one.

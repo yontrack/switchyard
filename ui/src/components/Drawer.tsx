@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type CSSProperties,
@@ -32,6 +33,7 @@ import { openCard as selectOpenCard } from '../state/selectors';
 import { TagChip } from './CardFace';
 import { ColourInput } from './ColourInput';
 import { ConfirmDialog, Dialog, PromptDialog } from './Dialog';
+import { Icon } from './icons';
 import { IssueChip } from './IssueChip';
 import {
   BranchHeader,
@@ -46,6 +48,8 @@ import { StateBadge } from './StateBadge';
 import { TerminalView } from './TerminalView';
 import { estimateTerminalSize, FALLBACK_SIZE, type TerminalSize } from '../terminal/size';
 
+/** The tooltip of a button disabled while another action of the drawer runs. */
+const BUSY_REASON = 'Wait for the current action to finish';
 const MIN_WIDTH = 380;
 const maxWidth = () => Math.max(MIN_WIDTH, window.innerWidth - 320);
 
@@ -263,7 +267,9 @@ function TagsAndColour({ card, onChanged }: { card: CardDetail; onChanged: () =>
               void actions.refresh();
             })
           }
+          title={card.color === null ? 'The card has no colour' : 'Remove the card colour'}
         >
+          <Icon name="noColour" />
           No colour
         </button>
       </div>
@@ -389,6 +395,13 @@ export function Drawer() {
   }
   const showTerminal =
     card !== null && (live || (track.had && (cardState === 'ended' || cardState === 'failed')));
+  // Terminal first (issue #16): the details are hidden while a terminal is shown, and shown when
+  // there is none. A flip by the user lasts until another card opens or the terminal comes or goes.
+  // The launch counter is in the key, so a flip does not come back with a later terminal.
+  const detailsKey = `${card?.id ?? ''}:${showTerminal}:${track.n}`;
+  const [detailsOverride, setDetailsOverride] = useState({ key: '', shown: false });
+  const detailsShown = detailsOverride.key === detailsKey ? detailsOverride.shown : !showTerminal;
+  const detailsId = useId();
 
   if (!summary || !card) return null;
 
@@ -505,6 +518,18 @@ export function Drawer() {
   const setupOpenByDefault = !live && !(cardState === 'ended' || cardState === 'failed');
   const style: CSSProperties | undefined = expanded ? undefined : { width };
   const title = card.title;
+  const restartButton = (
+    <button
+      type="button"
+      className="btn btn--primary"
+      disabled={busy}
+      title={busy ? BUSY_REASON : 'Start a new session for this card'}
+      onClick={() => void run(() => startOrAsk(detail))}
+    >
+      <Icon name="restart" />
+      Restart session
+    </button>
+  );
 
   return (
     <aside
@@ -544,61 +569,138 @@ export function Drawer() {
           )}
         </div>
         <div className="drawer__buttons">
-          <button type="button" className="btn btn--ghost" onClick={() => setRenaming(true)}>
+          {cardState === 'draft' && (
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={busy || detailCard === null || primaryMissing}
+              title={
+                busy
+                  ? BUSY_REASON
+                  : detailCard === null
+                    ? 'Loading the card'
+                    : (startBlock ?? 'Start the session')
+              }
+              onClick={() => void run(() => launch('start'))}
+            >
+              <Icon name="play" />
+              Start
+            </button>
+          )}
+          {(cardState === 'ended' || cardState === 'failed') && card.resumable && (
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={busy}
+              title={busy ? BUSY_REASON : 'Resume the session where it stopped'}
+              onClick={() => void run(() => launch('resume'))}
+            >
+              <Icon name="resume" />
+              Resume session
+            </button>
+          )}
+          {(cardState === 'ended' || cardState === 'failed') &&
+            !card.resumable &&
+            card.restartable &&
+            !notStarted &&
+            restartButton}
+          {live && (
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              title={busy ? BUSY_REASON : 'Stop the session'}
+              onClick={() => void run(() => core.sessionStop({ cardId: id }))}
+            >
+              <Icon name="stop" />
+              Stop
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn--ghost"
+            aria-pressed={detailsShown}
+            aria-controls={detailsId}
+            title={detailsShown ? 'Hide the card details' : 'Show the card details'}
+            onClick={() => setDetailsOverride({ key: detailsKey, shown: !detailsShown })}
+          >
+            <Icon name="info" />
+            Details
+          </button>
+          <button
+            type="button"
+            className="btn btn--ghost"
+            title="Rename the card"
+            onClick={() => setRenaming(true)}
+          >
+            <Icon name="pencil" />
             Rename
           </button>
           <button
             type="button"
             className="btn btn--ghost"
             aria-pressed={expanded}
+            title={expanded ? 'Restore the drawer' : 'Expand to the full window'}
             onClick={() => setExpanded((e) => !e)}
           >
+            <Icon name={expanded ? 'restore' : 'expand'} />
             {expanded ? 'Restore' : 'Expand'}
           </button>
           <button
             type="button"
             className="btn btn--icon"
             aria-label="Close card"
+            title="Close the card"
             onClick={() => {
               actions.openCard(null);
               restoreFocus(id);
             }}
           >
-            ✕
+            <Icon name="close" />
           </button>
         </div>
       </header>
 
-      <div className="tiles">
-        <Tile label="Model" value={model ?? 'CLI default'} />
-        <Tile
-          label="Started"
-          value={card.sessionStartedAt ? formatStarted(card.sessionStartedAt, now) : 'Not started'}
-        />
-        <Tile label={COST_LABEL} value={cost !== null ? formatCost(cost) : 'None yet'} />
-      </div>
+      {(card.notices.length > 0 ||
+        notStarted ||
+        error !== null ||
+        (startBlock !== null && cardState === 'draft')) && (
+        <div className="drawer__status">
+          <NoticeList notices={card.notices} onGoToTerminal={goToTerminal} />
+          {notStarted && (
+            <div role="status" className="notice notice--failedBeforeStart">
+              {NOTICE_TEXT.failedBeforeStart}
+              {detail && <> {restartButton}</>}
+            </div>
+          )}
+          {startBlock !== null && cardState === 'draft' && <p className="muted">{startBlock}</p>}
+          {error && (
+            <p role="alert" className="form__error">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
 
-      <div className={showTerminal ? 'drawer__info drawer__info--compact' : 'drawer__info'}>
+      <div
+        id={detailsId}
+        role="region"
+        aria-label="Card details"
+        hidden={!detailsShown}
+        className={showTerminal ? 'drawer__info drawer__info--compact' : 'drawer__info'}
+      >
+        <div className="tiles">
+          <Tile label="Model" value={model ?? 'CLI default'} />
+          <Tile
+            label="Started"
+            value={
+              card.sessionStartedAt ? formatStarted(card.sessionStartedAt, now) : 'Not started'
+            }
+          />
+          <Tile label={COST_LABEL} value={cost !== null ? formatCost(cost) : 'None yet'} />
+        </div>
+
         {detailCard && <BranchHeader card={detailCard} />}
-        <NoticeList notices={card.notices} onGoToTerminal={goToTerminal} />
-        {notStarted && (
-          <div role="status" className="notice notice--failedBeforeStart">
-            {NOTICE_TEXT.failedBeforeStart}
-            {detail && (
-              <>
-                {' '}
-                <button
-                  type="button"
-                  className="btn btn--primary"
-                  disabled={busy}
-                  onClick={() => void run(() => startOrAsk(detail))}
-                >
-                  Restart session
-                </button>
-              </>
-            )}
-          </div>
-        )}
         {detailCard && (
           <RepositoriesSection
             // The live summary knows about a session before the detail is read again.
@@ -611,56 +713,20 @@ export function Drawer() {
         )}
 
         <div className="session-actions">
-          {cardState === 'draft' && (
-            <button
-              type="button"
-              className="btn btn--primary"
-              disabled={busy || detailCard === null || primaryMissing}
-              onClick={() => void run(() => launch('start'))}
-            >
-              Start
-            </button>
-          )}
-          {(cardState === 'ended' || cardState === 'failed') && card.resumable && (
-            <button
-              type="button"
-              className="btn btn--primary"
-              disabled={busy}
-              onClick={() => void run(() => launch('resume'))}
-            >
-              Resume session
-            </button>
-          )}
-          {(cardState === 'ended' || cardState === 'failed') &&
-            !card.resumable &&
-            card.restartable && (
-              <button
-                type="button"
-                className="btn btn--primary"
-                disabled={busy}
-                onClick={() => void run(() => startOrAsk(detail))}
-              >
-                Restart session
-              </button>
-            )}
-          {live && (
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onClick={() => void run(() => core.sessionStop({ cardId: id }))}
-            >
-              Stop
-            </button>
-          )}
-          <button type="button" className="btn" onClick={() => setMoving(true)}>
+          <button
+            type="button"
+            className="btn"
+            title="Move the card to another board"
+            onClick={() => setMoving(true)}
+          >
+            <Icon name="move" />
             Move to board
           </button>
           <button
             type="button"
             className="btn"
             disabled={live}
-            title={live ? 'Stop the session first' : undefined}
+            title={live ? 'Stop the session first' : 'Archive the card'}
             onClick={() =>
               void run(() =>
                 core.cardArchive({ cardId: id }).then(() => {
@@ -670,24 +736,20 @@ export function Drawer() {
               )
             }
           >
+            <Icon name="archive" />
             Archive
           </button>
           <button
             type="button"
             className="btn btn--danger"
             disabled={live}
-            title={live ? 'Stop the session first' : undefined}
+            title={live ? 'Stop the session first' : 'Delete the card'}
             onClick={() => setDeleting(true)}
           >
+            <Icon name="trash" />
             Delete
           </button>
         </div>
-        {startBlock !== null && cardState === 'draft' && <p className="muted">{startBlock}</p>}
-        {error && (
-          <p role="alert" className="form__error">
-            {error}
-          </p>
-        )}
 
         {detailCard && (
           <details className="fold" open={setupOpenByDefault}>

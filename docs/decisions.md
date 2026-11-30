@@ -330,3 +330,14 @@ Choices made while implementing it:
 - **`open_url`** is `switchyard_platform::process::open_url`: `https://` only, checked in the platform and the app, `/usr/bin/open` with a minimal environment and a 10 s limit.
 - **The import dialog stays open after an import** and reports "N imported, M already on this board" in a live region, so the user can read it and import more.
 - **The Import issues button uses `aria-disabled`** with its reason as tooltip and description, and stays focusable, so a keyboard or screen reader user learns why it is unavailable.
+
+## 2026-11-30: terminal first in the card drawer, icons on its buttons (issue #16)
+
+The owner settled the design in a grilling session (issue #16). UI only, no contract change. Choices made while implementing it:
+
+- **The details stay mounted and are hidden with the `hidden` attribute**, not unmounted, so an open fold, an unsaved setup edit and the scroll position survive a flip of the Details switch.
+- **The flip is keyed on the card and on whether a terminal is shown**, the same derive-in-render pattern as the terminal counter, so it resets on another card or when the terminal comes or goes, with no effect.
+- **The header's Restart session is left out when the "failed before start" notice shows**, because the notice carries its own Restart button and two would sit on screen.
+- **The reason Start is disabled stays as a line under the header**, as well as being the button's tooltip, so it is readable without hovering.
+- **The icons are drawn for this app** in one 24-unit, 1.8-stroke style, not copied from an icon set, so no licence notice is needed.
+- **`.btn:has(> .icon)` makes an icon button an inline flex box**; other buttons keep their layout. WebKit supports `:has` since Safari 15.4.

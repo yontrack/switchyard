@@ -142,6 +142,8 @@ describe('card drawer', () => {
     expect(
       within(drawer).getByRole('heading', { name: 'Fix flaky checkout test' }),
     ).toBeInTheDocument();
+    // With a terminal, the details are behind the switch (issue #16).
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Details' }));
     expect(within(drawer).getAllByText('Needs permission').length).toBeGreaterThan(0);
     expect(within(drawer).getAllByText('Model').length).toBeGreaterThan(0);
     expect(within(drawer).getByText('Started')).toBeInTheDocument();

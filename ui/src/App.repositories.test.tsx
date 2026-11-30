@@ -353,6 +353,8 @@ describe('card repository selection', () => {
     await waitFor(() =>
       expect(within(drawer).getByRole('button', { name: 'Stop' })).toBeInTheDocument(),
     );
+    // With a terminal, the details are behind the switch (issue #16).
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Details' }));
     expect(within(drawer).queryByRole('checkbox')).toBeNull();
     expect(await within(drawer).findByRole('list', { name: 'Repositories' })).toHaveTextContent(
       WEB,
@@ -472,6 +474,7 @@ describe('where the branch is visible', () => {
     const terminal = await within(drawer).findByRole('group', { name: 'Terminal of Run me' });
     const header = terminal.parentElement?.querySelector('.terminal__header');
     expect(header).toHaveTextContent('sy/run-me');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Details' }));
     const info = await within(drawer).findByRole('group', { name: 'Branch and worktree' });
     await waitFor(() => expect(info).toHaveTextContent('Worktree'));
     expect(info).toHaveTextContent('/mock-data/worktrees/shop-web/');

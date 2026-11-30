@@ -15,6 +15,7 @@ import { ConfirmDialog } from './Dialog';
 import { issueRef } from './IssueChip';
 import { repositoryLabel } from '../domain/repositories';
 import { BoardSettingsDialog } from './BoardRepositories';
+import { Icon } from './icons';
 import { RepositoryChecklist } from './CardRepositories';
 import { MODEL_SUGGESTIONS, PERMISSION_MODES } from './NewCardDialog';
 
@@ -56,7 +57,13 @@ export function NoticeList({
           {n.kind === 'answerPromptInTerminal' && onGoToTerminal && (
             <>
               {' '}
-              <button type="button" className="btn" onClick={onGoToTerminal}>
+              <button
+                type="button"
+                className="btn"
+                title="Focus the terminal to answer there"
+                onClick={onGoToTerminal}
+              >
+                <Icon name="terminal" />
                 Go to terminal
               </button>
             </>
@@ -241,7 +248,13 @@ function WorktreeRow({
           <span>
             Worktree <code>{worktree.branch}</code> <span className="muted">{worktree.path}</span>
           </span>
-          <button type="button" className="btn btn--ghost" onClick={() => void remove()}>
+          <button
+            type="button"
+            className="btn btn--ghost"
+            title="Remove the worktree from disk; the branch is kept"
+            onClick={() => void remove()}
+          >
+            <Icon name="folderMinus" />
             Remove worktree
           </button>
         </>
@@ -251,7 +264,13 @@ function WorktreeRow({
           <span className="muted">
             Worktree removed. The branch <code>{worktree.branch}</code> is kept.
           </span>
-          <button type="button" className="btn btn--ghost" onClick={() => void recreate()}>
+          <button
+            type="button"
+            className="btn btn--ghost"
+            title="Create the worktree again on its branch"
+            onClick={() => void recreate()}
+          >
+            <Icon name="folderPlus" />
             Recreate worktree
           </button>
         </>
@@ -339,8 +358,10 @@ export function BranchHeader({ card }: { card: CardDetail }) {
             type="button"
             className="btn btn--ghost"
             aria-label="Copy path"
+            title="Copy the path to the clipboard"
             onClick={() => void copy()}
           >
+            <Icon name="copy" />
             Copy path
           </button>
           {copied === true && <span className="muted"> Copied</span>}
@@ -449,7 +470,13 @@ export function RepositoriesSection({
           <p className="muted">
             These directories were set before boards had repositories. They are kept as they are.
           </p>
-          <button type="button" className="btn" onClick={() => setConfirming(true)}>
+          <button
+            type="button"
+            className="btn"
+            title="Stop using these directories and follow the board repositories"
+            onClick={() => setConfirming(true)}
+          >
+            <Icon name="repositories" />
             Use board repositories
           </button>
         </div>
