@@ -1,0 +1,188 @@
+{
+  "name": "readme-ended-2",
+  "description": "README screenshot: a finished card. Reads, edits, runs the tests, Stop, SessionEnd, cost, exit 0 without waiting for `/exit`, so the card ends with a cost.",
+  "rows": [],
+  "model": {
+    "id": "opus",
+    "displayName": "Opus"
+  },
+  "steps": [
+    {
+      "do": "output",
+      "text": "\u001b[2J\u001b[H\r\n╭──────────────────────────────────────────────────────────────╮\r\n│ \u001b[36m✻\u001b[39m \u001b[1mWelcome to Claude Code\u001b[22m                                     │\r\n│                                                              │\r\n│ \u001b[2m/help for help, /status for your current setup\u001b[22m               │\r\n│ \u001b[2mcwd: ~/storefront\u001b[22m                                            │\r\n╰──────────────────────────────────────────────────────────────╯\r\n\r\n> Fix the broken links in the footer\r\n\r\n"
+    },
+    {
+      "id": "started",
+      "do": "hook",
+      "afterMs": 40,
+      "event": "SessionStart"
+    },
+    {
+      "id": "prompted",
+      "do": "hook",
+      "afterMs": 30,
+      "event": "UserPromptSubmit",
+      "fields": {
+        "prompt": "Fix the broken links in the footer"
+      }
+    },
+    {
+      "do": "output",
+      "afterMs": 120,
+      "text": "\u001b[32m●\u001b[39m I'll look at the footer component and the routes it links to.\r\n"
+    },
+    {
+      "do": "output",
+      "afterMs": 150,
+      "text": "\u001b[32m●\u001b[39m \u001b[1mRead\u001b[22m(src/components/Footer.tsx)\r\n"
+    },
+    {
+      "do": "hook",
+      "afterMs": 20,
+      "event": "PreToolUse",
+      "fields": {
+        "tool_name": "Read",
+        "tool_use_id": "toolu_fake_r",
+        "tool_input": {
+          "file_path": "src/components/Footer.tsx"
+        }
+      }
+    },
+    {
+      "do": "output",
+      "afterMs": 120,
+      "text": "  \u001b[2m⎿  Read 96 lines\u001b[22m\r\n"
+    },
+    {
+      "do": "hook",
+      "afterMs": 20,
+      "event": "PostToolUse",
+      "fields": {
+        "tool_name": "Read",
+        "tool_use_id": "toolu_fake_r",
+        "tool_input": {
+          "file_path": "src/components/Footer.tsx"
+        },
+        "tool_response": "ok"
+      }
+    },
+    {
+      "do": "output",
+      "afterMs": 150,
+      "text": "\u001b[32m●\u001b[39m \u001b[1mUpdate\u001b[22m(src/components/Footer.tsx)\r\n"
+    },
+    {
+      "do": "output",
+      "afterMs": 150,
+      "text": "  \u001b[2m⎿  Updated src/components/Footer.tsx with 12 additions and 4 removals\u001b[22m\r\n"
+    },
+    {
+      "do": "output",
+      "afterMs": 150,
+      "text": "\u001b[32m●\u001b[39m \u001b[1mBash\u001b[22m(npm run check-links)\r\n"
+    },
+    {
+      "do": "hook",
+      "afterMs": 20,
+      "event": "PreToolUse",
+      "fields": {
+        "tool_name": "Bash",
+        "tool_use_id": "toolu_fake_t",
+        "tool_input": {
+          "command": "npm run check-links"
+        }
+      }
+    },
+    {
+      "do": "output",
+      "afterMs": 300,
+      "text": "  \u001b[2m⎿  12 links checked, 0 broken\u001b[22m\r\n"
+    },
+    {
+      "do": "hook",
+      "afterMs": 20,
+      "event": "PostToolUse",
+      "fields": {
+        "tool_name": "Bash",
+        "tool_use_id": "toolu_fake_t",
+        "tool_input": {
+          "command": "npm run check-links"
+        },
+        "tool_response": "ok"
+      }
+    },
+    {
+      "do": "hook",
+      "afterMs": 5,
+      "event": "PostToolBatch",
+      "fields": {
+        "tool_calls": [
+          {
+            "tool_name": "Bash",
+            "tool_use_id": "toolu_fake_t",
+            "tool_response": "ok"
+          }
+        ]
+      }
+    },
+    {
+      "do": "output",
+      "afterMs": 200,
+      "text": "\u001b[32m●\u001b[39m The footer now links to /returns and /contact, which exist. The link check passes.\r\n"
+    },
+    {
+      "do": "cost",
+      "usd": 0.1736,
+      "tokens": {
+        "input": 1180,
+        "output": 2450,
+        "cacheRead": 21030,
+        "cacheCreation": 4210
+      }
+    },
+    {
+      "id": "status",
+      "do": "statusLine",
+      "afterMs": 30
+    },
+    {
+      "id": "stopped",
+      "do": "hook",
+      "afterMs": 40,
+      "event": "Stop",
+      "fields": {
+        "stop_hook_active": false,
+        "last_assistant_message": "The footer now links to /returns and /contact, which exist. The link check passes."
+      }
+    },
+    {
+      "id": "ended",
+      "do": "hook",
+      "afterMs": 20,
+      "event": "SessionEnd",
+      "fields": {
+        "reason": "prompt_input_exit"
+      }
+    },
+    {
+      "do": "costState",
+      "afterMs": 20
+    },
+    {
+      "do": "exit",
+      "afterMs": 50,
+      "code": 0
+    }
+  ],
+  "expect": [
+    {
+      "afterStep": "stopped",
+      "state": "waitingForMe"
+    },
+    {
+      "state": "ended",
+      "resumable": true,
+      "restartable": false
+    }
+  ]
+}

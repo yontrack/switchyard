@@ -134,6 +134,9 @@ pub struct Config {
     pub fixtures_dir: Option<PathBuf>,
     /// Extension: scenario for a fresh launch without a prompt. Default `no-prompt`.
     pub default_scenario: Option<String>,
+    /// Extension: exact positional prompt to scenario name (fake-cli.md section 2, rule 1b).
+    #[serde(default)]
+    pub prompt_scenarios: std::collections::HashMap<String, String>,
 }
 
 impl Config {
@@ -1054,6 +1057,7 @@ pub fn run(argv: Vec<String>) -> i32 {
     let from_prompt = match &launch.prompt {
         Some(p) => match parse_scenario_prompt(p) {
             Some(n) => Some(n),
+            None if cfg.prompt_scenarios.contains_key(p) => cfg.prompt_scenarios.get(p).cloned(),
             None => {
                 eprintln!("fake-cli: no scenario selected: the prompt must be `@scenario <name>`");
                 return EXIT_UNKNOWN_SCENARIO;

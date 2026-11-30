@@ -1515,3 +1515,62 @@ mod pty {
         env.assert_home_untouched();
     }
 }
+
+// ---- sidecar promptScenarios (fake-cli.md section 2, rule 1b) ----------------------------
+
+fn add_prompt_scenarios(env: &TestEnv, map: Value) {
+    let mut sidecar = env.fake.clone().into_os_string();
+    sidecar.push(".config.json");
+    let path = std::path::PathBuf::from(sidecar);
+    let mut cfg: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    cfg["promptScenarios"] = map;
+    std::fs::write(&path, cfg.to_string()).unwrap();
+}
+
+#[test]
+fn a_prompt_listed_in_prompt_scenarios_selects_that_scenario() {
+    let env = custom_env();
+    mini(
+        &env,
+        "mapped",
+        json!([{ "do": "output", "text": "mapped-ran\r\n" }]),
+    );
+    mini(
+        &env,
+        "tagged",
+        json!([{ "do": "output", "text": "tagged-ran\r\n" }]),
+    );
+    add_prompt_scenarios(&env, json!({ "Add a wishlist page": "mapped" }));
+    let mut o = LaunchOpts::fresh("ignored");
+    o.prompt = Some("Add a wishlist page".into());
+    let r = run(&env, None, &o);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    assert!(r.output.contains("mapped-ran"));
+    // `@scenario` still wins when the prompt is not a key, and unknown prompts still exit 1.
+    let o = LaunchOpts::fresh("tagged");
+    assert!(run(&env, None, &o).output.contains("tagged-ran"));
+    let out = env
+        .command()
+        .args(["--session-id", "abc", "Some other prompt"])
+        .stdin(Stdio::null())
+        .output_safe()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+}
+
+#[test]
+fn a_prompt_scenarios_key_naming_an_unknown_scenario_exits_1() {
+    let env = custom_env();
+    add_prompt_scenarios(&env, json!({ "Do it": "missing" }));
+    let out = env
+        .command()
+        .args(["--session-id", "abc", "Do it"])
+        .stdin(Stdio::null())
+        .output_safe()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        "fake-cli: unknown scenario missing"
+    );
+}

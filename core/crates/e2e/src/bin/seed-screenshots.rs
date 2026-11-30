@@ -1,0 +1,485 @@
+//! Seeds one isolated data directory for the README screenshots (issue #13), headless: sample
+//! git repositories, a copy of the fake CLI whose sidecar maps realistic prompts to the
+//! `readme-*` scenarios, two boards with cards in several states, and the start-up scene the
+//! app reads (`commands.md` section 5). Only the fake CLI runs; the real `claude` never does and
+//! nothing is written outside `--out`.
+//!
+//! ```text
+//! seed-screenshots --out <empty dir> --shot <board|terminal|permission> \
+//!     --fake-cli <switchyard-fake-cli> --relay <switchyard-relay>
+//! ```
+//!
+//! It prints `SWITCHYARD_DATA_DIR=`, `SWITCHYARD_FAKE_CLI=` and `SWITCHYARD_SCENE=` lines, plus
+//! `HOME=` and `TMPDIR=` lines the launched app needs so that its children stay inside `--out`.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+use switchyard_app::{AgentPolicy, AppCore, AppCoreConfig, ClockSource, EventSink, SystemNotifier};
+use switchyard_e2e::events::{Collector, Recorder, ScriptedDialogs};
+use switchyard_e2e::rig::TEST_PATH;
+use switchyard_model::*;
+
+/// A realistic prompt and the scenario the fake runs for it.
+struct Job {
+    title: &'static str,
+    prompt: &'static str,
+    scenario: Option<&'static str>,
+    tag: Option<&'static str>,
+}
+
+const RUNNING: Job = Job {
+    title: "Fix the cart total rounding",
+    prompt: "Fix the rounding error in the cart total",
+    scenario: Some("readme-running"),
+    tag: Some("bug"),
+};
+const PERMISSION: Job = Job {
+    title: "Upgrade the date library",
+    prompt: "Upgrade the date library to the latest version",
+    scenario: Some("readme-permission"),
+    tag: Some("chore"),
+};
+const WAITING: Job = Job {
+    title: "Test the coupon rules",
+    prompt: "Write unit tests for the coupon rules",
+    scenario: Some("readme-waiting"),
+    tag: Some("tests"),
+};
+const ENDED_1: Job = Job {
+    title: "Speed up the product search",
+    prompt: "Speed up the product search",
+    scenario: Some("readme-ended-1"),
+    tag: Some("performance"),
+};
+const ENDED_2: Job = Job {
+    title: "Fix the footer links",
+    prompt: "Fix the broken links in the footer",
+    scenario: Some("readme-ended-2"),
+    tag: Some("bug"),
+};
+const DRAFTS: [Job; 3] = [
+    Job {
+        title: "Add a wishlist page",
+        prompt: "Add a wishlist page. Reuse the product card and keep the items in local storage.",
+        scenario: None,
+        tag: Some("feature"),
+    },
+    Job {
+        title: "Dark mode toggle",
+        prompt: "Add a dark mode toggle to the header and remember the choice.",
+        scenario: None,
+        tag: Some("feature"),
+    },
+    Job {
+        title: "Order confirmation email",
+        prompt: "Send an order confirmation email once the payment succeeds.",
+        scenario: None,
+        tag: None,
+    },
+];
+
+fn usage() -> ExitCode {
+    eprintln!(
+        "usage: seed-screenshots --out <empty dir> --shot <board|terminal|permission> \
+         --fake-cli <path> --relay <path>"
+    );
+    ExitCode::from(2)
+}
+
+#[tokio::main(flavor = "multi_thread", worker_threads = 4)]
+async fn main() -> ExitCode {
+    let mut out = None;
+    let mut shot = None;
+    let mut fake = None;
+    let mut relay = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(flag) = args.next() {
+        let Some(value) = args.next() else {
+            return usage();
+        };
+        match flag.as_str() {
+            "--out" => out = Some(PathBuf::from(value)),
+            "--shot" => shot = Some(value),
+            "--fake-cli" => fake = Some(PathBuf::from(value)),
+            "--relay" => relay = Some(PathBuf::from(value)),
+            _ => return usage(),
+        }
+    }
+    let (Some(out), Some(shot), Some(fake), Some(relay)) = (out, shot, fake, relay) else {
+        return usage();
+    };
+    if !["board", "terminal", "permission"].contains(&shot.as_str()) {
+        return usage();
+    }
+    match seed(&out, &shot, &fake, &relay).await {
+        Ok(lines) => {
+            for line in lines {
+                println!("{line}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("seed-screenshots: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn git(dir: &Path, home: &Path, args: &[&str]) -> Result<(), String> {
+    let out = std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=Sample",
+            "-c",
+            "user.email=sample@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env_clear()
+        .env("PATH", TEST_PATH)
+        .env("HOME", home)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .map_err(|e| format!("run git: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ))
+    }
+}
+
+/// A sample repository with a few files and one commit.
+fn sample_repo(
+    root: &Path,
+    home: &Path,
+    name: &str,
+    files: &[(&str, &str)],
+) -> Result<PathBuf, String> {
+    let dir = root.join(name);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    git(&dir, home, &["init", "-q", "-b", "main"])?;
+    for (path, text) in files {
+        let file = dir.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(file, text).map_err(|e| e.to_string())?;
+    }
+    git(&dir, home, &["add", "."])?;
+    git(&dir, home, &["commit", "-q", "-m", "Initial commit"])?;
+    Ok(dir)
+}
+
+fn repo_input(path: &Path, name: &str) -> BoardRepositoryInput {
+    BoardRepositoryInput {
+        path: path.to_string_lossy().into_owned(),
+        display_name: Some(name.to_owned()),
+        base_ref: None,
+        branch_prefix: None,
+        primary: Some(true),
+    }
+}
+
+async fn wait_ended(core: &AppCore, card_id: &str) -> Result<CardDetail, String> {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let card = core
+            .card_get(CardGetRequest {
+                card_id: card_id.to_owned(),
+            })
+            .await
+            .map_err(|e| format!("card_get: {e:?}"))?;
+        let state = serde_json::to_value(card.status.state).unwrap_or_default();
+        if state == "ended" && card.cost_usd.is_some() {
+            return Ok(card);
+        }
+        if Instant::now() > deadline {
+            return Err(format!(
+                "card {card_id} did not end with a cost (state {state})"
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn seed(
+    out: &Path,
+    shot: &str,
+    fake_src: &Path,
+    relay: &Path,
+) -> Result<Vec<String>, String> {
+    if out.exists()
+        && std::fs::read_dir(out)
+            .map_err(|e| e.to_string())?
+            .next()
+            .is_some()
+    {
+        return Err(format!("{} is not empty", out.display()));
+    }
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let out = out.canonicalize().map_err(|e| e.to_string())?;
+    let (data, home, tmp, bin, repos) = (
+        out.join("data"),
+        out.join("home"),
+        out.join("tmp"),
+        out.join("bin"),
+        out.join("repos"),
+    );
+    for d in [&home, &tmp, &bin, &repos] {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+
+    // The fake and its sidecar (fake-cli.md section 2).
+    let scenario_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../fixtures/scenarios")
+        .canonicalize()
+        .map_err(|e| format!("fixtures/scenarios: {e}"))?;
+    let fake = bin.join(format!(
+        "switchyard-fake-cli{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    std::fs::copy(fake_src, &fake).map_err(|e| format!("copy the fake: {e}"))?;
+    let jobs = [&RUNNING, &PERMISSION, &WAITING, &ENDED_1, &ENDED_2];
+    let prompt_scenarios: serde_json::Map<String, serde_json::Value> = jobs
+        .iter()
+        .filter_map(|j| Some((j.prompt.to_owned(), json!(j.scenario?))))
+        .collect();
+    let mut sidecar = fake.clone().into_os_string();
+    sidecar.push(".config.json");
+    std::fs::write(
+        sidecar,
+        json!({ "scenarioDir": scenario_dir, "promptScenarios": prompt_scenarios }).to_string(),
+    )
+    .map_err(|e| e.to_string())?;
+
+    // Sample repositories.
+    let storefront = sample_repo(
+        &repos,
+        &home,
+        "storefront",
+        &[
+            ("README.md", "# Storefront\n\nA small sample shop.\n"),
+            (
+                "package.json",
+                "{ \"name\": \"storefront\", \"version\": \"1.0.0\" }\n",
+            ),
+            (
+                "src/cart/total.ts",
+                "export const total = (prices: number[]) => prices.reduce((a, b) => a + b, 0);\n",
+            ),
+            (
+                "src/search/index.ts",
+                "export const search = (q: string) => [q];\n",
+            ),
+        ],
+    )?;
+    let docs = sample_repo(
+        &repos,
+        &home,
+        "docs-site",
+        &[
+            ("README.md", "# Docs site\n\nSample documentation.\n"),
+            ("docs/index.md", "# Welcome\n"),
+        ],
+    )?;
+
+    let events: Arc<dyn EventSink> = Arc::new(Collector::default());
+    let notifier: Arc<dyn SystemNotifier> = Arc::new(Recorder::default());
+    let core = AppCore::open(AppCoreConfig {
+        data_dir: data.clone(),
+        relay_program: relay.to_path_buf(),
+        parent_env: vec![
+            (OsString::from("HOME"), home.clone().into_os_string()),
+            (OsString::from("TMPDIR"), tmp.clone().into_os_string()),
+        ],
+        path_override: Some(OsString::from(TEST_PATH)),
+        home_dir: home.clone(),
+        managed_settings_dir: None,
+        agent_policy: AgentPolicy::TestOnly {
+            fake_cli: fake.clone(),
+        },
+        clock: ClockSource::System,
+        events,
+        notifier,
+        dialogs: Arc::new(ScriptedDialogs(None)),
+        github: None,
+    })
+    .await
+    .map_err(|e| format!("AppCore::open: {e:?}"))?;
+
+    let api = |what: &'static str| move |e: CoreError| format!("{what}: {e:?}");
+    core.settings_update(SettingsUpdateRequest {
+        patch: SettingsPatch {
+            claude_path: Some(Some(fake.to_string_lossy().into_owned())),
+            ..Default::default()
+        },
+    })
+    .await
+    .map_err(api("settings_update"))?;
+
+    // The main board first, so the app selects it.
+    let board = core
+        .board_create(BoardCreateRequest {
+            name: "Storefront".into(),
+            repositories: Some(vec![repo_input(&storefront, "storefront")]),
+        })
+        .await
+        .map_err(api("board_create"))?;
+    let docs_board = core
+        .board_create(BoardCreateRequest {
+            name: "Docs site".into(),
+            repositories: Some(vec![repo_input(&docs, "docs-site")]),
+        })
+        .await
+        .map_err(api("board_create"))?;
+    let mut tags = std::collections::HashMap::new();
+    for (name, color) in [
+        ("bug", "#d1495b"),
+        ("feature", "#2e86ab"),
+        ("chore", "#8d99ae"),
+        ("tests", "#6a994e"),
+        ("performance", "#e09f3e"),
+    ] {
+        let tag = core
+            .tag_create(TagCreateRequest {
+                name: name.into(),
+                color: color.into(),
+            })
+            .await
+            .map_err(api("tag_create"))?;
+        tags.insert(name, tag.id);
+    }
+    let mut columns = Vec::new();
+    for name in ["Backlog", "In progress", "Done"] {
+        columns.push(
+            core.column_create(ColumnCreateRequest {
+                board_id: board.id.clone(),
+                name: name.into(),
+                to_index: None,
+            })
+            .await
+            .map_err(api("column_create"))?
+            .id,
+        );
+    }
+    let docs_column = core
+        .column_create(ColumnCreateRequest {
+            board_id: docs_board.id.clone(),
+            name: "To do".into(),
+            to_index: None,
+        })
+        .await
+        .map_err(api("column_create"))?
+        .id;
+
+    let make = |board: &Board, column: &str, job: &Job| {
+        let repo = board.repositories.iter().map(|r| r.id.clone()).collect();
+        CardCreateRequest {
+            board_id: board.id.clone(),
+            column_id: column.to_owned(),
+            title: job.title.into(),
+            model: None,
+            permission_mode: None,
+            to_index: None,
+            draft_prompt: Some(job.prompt.into()),
+            agent: None,
+            generic_command: None,
+            color: None,
+            tag_ids: job.tag.map(|t| vec![tags[t].clone()]),
+            repository_ids: Some(repo),
+            directories: None,
+        }
+    };
+    let create = |column: &str, job: &Job| core.card_create(make(&board, column, job));
+    let mut ids = Vec::new();
+    for job in &DRAFTS {
+        create(&columns[0], job).await.map_err(api("card_create"))?;
+    }
+    let running = create(&columns[1], &RUNNING)
+        .await
+        .map_err(api("card_create"))?;
+    let permission = create(&columns[1], &PERMISSION)
+        .await
+        .map_err(api("card_create"))?;
+    let waiting = create(&columns[1], &WAITING)
+        .await
+        .map_err(api("card_create"))?;
+    let ended = [
+        create(&columns[2], &ENDED_1)
+            .await
+            .map_err(api("card_create"))?,
+        create(&columns[2], &ENDED_2)
+            .await
+            .map_err(api("card_create"))?,
+    ];
+    core.card_create(make(
+        &docs_board,
+        &docs_column,
+        &Job {
+            title: "Document the release process",
+            prompt: "Document the release process in docs/release.md.",
+            scenario: None,
+            tag: None,
+        },
+    ))
+    .await
+    .map_err(api("card_create"))?;
+    for (label, card) in [
+        ("running", &running),
+        ("permission", &permission),
+        ("waiting", &waiting),
+        ("ended-1", &ended[0]),
+        ("ended-2", &ended[1]),
+    ] {
+        ids.push(format!("# card {label}: {} {}", card.id, card.title));
+    }
+
+    // The ending cards run to completion, headless.
+    for card in &ended {
+        core.session_start(SessionStartRequest {
+            card_id: card.id.clone(),
+            cols: 100,
+            rows: 30,
+        })
+        .await
+        .map_err(api("session_start"))?;
+    }
+    for card in &ended {
+        wait_ended(&core, &card.id).await?;
+    }
+    core.app_quit(AppQuitRequest { confirmed: true })
+        .await
+        .map_err(api("app_quit"))?;
+    drop(core);
+
+    let open_card = match shot {
+        "terminal" => Some(running.id.clone()),
+        "permission" => Some(permission.id.clone()),
+        _ => None,
+    };
+    let mut scene = json!({ "start": [running.id, permission.id, waiting.id] });
+    if let Some(id) = open_card {
+        scene["openCard"] = json!(id);
+    }
+    let scene_path = out.join("scene.json");
+    std::fs::write(&scene_path, scene.to_string()).map_err(|e| e.to_string())?;
+
+    let mut lines = vec![
+        format!("SWITCHYARD_DATA_DIR={}", data.display()),
+        format!("SWITCHYARD_FAKE_CLI={}", fake.display()),
+        format!("SWITCHYARD_SCENE={}", scene_path.display()),
+        format!("HOME={}", home.display()),
+        format!("TMPDIR={}", tmp.display()),
+    ];
+    lines.extend(ids);
+    Ok(lines)
+}

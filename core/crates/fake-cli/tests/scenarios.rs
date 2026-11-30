@@ -414,6 +414,11 @@ scenario_test!(late_session_start, "late-session-start", Kind::Fresh);
 scenario_test!(lost_session_start, "lost-session-start", Kind::Fresh);
 scenario_test!(bad_resume, "bad-resume", Kind::ChainAfter("happy-path"));
 scenario_test!(killed, "killed", Kind::Fresh);
+scenario_test!(readme_ended_1, "readme-ended-1", Kind::Fresh);
+scenario_test!(readme_ended_2, "readme-ended-2", Kind::Fresh);
+scenario_test!(readme_permission, "readme-permission", Kind::Fresh);
+scenario_test!(readme_running, "readme-running", Kind::Fresh);
+scenario_test!(readme_waiting, "readme-waiting", Kind::Fresh);
 scenario_test!(app_stop, "app-stop", Kind::Fresh);
 scenario_test!(app_quit, "app-quit", Kind::Fresh);
 scenario_test!(app_quit_crash, "app-quit-crash", Kind::Hup);
@@ -676,6 +681,15 @@ fn scenario_files_match_the_contract_table_exactly() {
     let mut claimed: BTreeMap<&String, BTreeSet<String>> = BTreeMap::new();
     let mut orphans = Vec::new();
     for f in &files {
+        // README screenshot scenarios (issue #13) claim no state-machine rows and are not
+        // part of the required-scenarios table.
+        if f.starts_with("readme-") {
+            assert!(
+                load(f).rows.is_empty(),
+                "{f}: README scenarios claim no rows"
+            );
+            continue;
+        }
         match owner(f) {
             Some(n) => claimed.entry(n).or_default().extend(load(f).rows),
             None => orphans.push(f.clone()),

@@ -25,6 +25,11 @@ pub const TEST_PATH: &str = "/usr/bin:/bin";
 /// Finds a built executable: `SWITCHYARD_E2E_BIN_DIR`, else the nearest ancestor of the test
 /// executable that holds it (errata 28).
 pub fn find_bin(name: &str) -> PathBuf {
+    try_find_bin(name).unwrap_or_else(|| panic!("{name} not found. {NOT_BUILT}"))
+}
+
+/// Like [`find_bin`], but `None` when the executable is not built.
+pub fn try_find_bin(name: &str) -> Option<PathBuf> {
     let file = if cfg!(windows) {
         format!("{name}.exe")
     } else {
@@ -33,14 +38,13 @@ pub fn find_bin(name: &str) -> PathBuf {
     if let Some(dir) = std::env::var_os("SWITCHYARD_E2E_BIN_DIR") {
         let path = PathBuf::from(dir).join(&file);
         assert!(path.is_file(), "{} is missing. {NOT_BUILT}", path.display());
-        return path;
+        return Some(path);
     }
     let exe = std::env::current_exe().expect("current_exe");
     exe.ancestors()
         .skip(1)
         .map(|dir| dir.join(&file))
         .find(|p| p.is_file())
-        .unwrap_or_else(|| panic!("{file} not found above {}. {NOT_BUILT}", exe.display()))
 }
 
 /// Fails if `claude` resolves on [`TEST_PATH`]. Called before the first test of a process.

@@ -1,0 +1,122 @@
+{
+  "name": "readme-waiting",
+  "description": "README screenshot: the turn is finished and Claude waits for the user's next message. Stop, then hang until the harness stops it.",
+  "rows": [],
+  "model": {
+    "id": "opus",
+    "displayName": "Opus"
+  },
+  "steps": [
+    {
+      "do": "output",
+      "text": "\u001b[2J\u001b[H\r\n╭──────────────────────────────────────────────────────────────╮\r\n│ \u001b[36m✻\u001b[39m \u001b[1mWelcome to Claude Code\u001b[22m                                     │\r\n│                                                              │\r\n│ \u001b[2m/help for help, /status for your current setup\u001b[22m               │\r\n│ \u001b[2mcwd: ~/storefront\u001b[22m                                            │\r\n╰──────────────────────────────────────────────────────────────╯\r\n\r\n> Write unit tests for the coupon rules\r\n\r\n"
+    },
+    {
+      "id": "started",
+      "do": "hook",
+      "afterMs": 40,
+      "event": "SessionStart"
+    },
+    {
+      "id": "prompted",
+      "do": "hook",
+      "afterMs": 30,
+      "event": "UserPromptSubmit",
+      "fields": {
+        "prompt": "Write unit tests for the coupon rules"
+      }
+    },
+    {
+      "do": "output",
+      "afterMs": 120,
+      "text": "\u001b[32m●\u001b[39m Let me read the coupon rules first.\r\n"
+    },
+    {
+      "do": "output",
+      "afterMs": 150,
+      "text": "\u001b[32m●\u001b[39m \u001b[1mRead\u001b[22m(src/cart/coupons.ts)\r\n"
+    },
+    {
+      "do": "hook",
+      "afterMs": 20,
+      "event": "PreToolUse",
+      "fields": {
+        "tool_name": "Read",
+        "tool_use_id": "toolu_fake_r",
+        "tool_input": {
+          "file_path": "src/cart/coupons.ts"
+        }
+      }
+    },
+    {
+      "do": "output",
+      "afterMs": 120,
+      "text": "  \u001b[2m⎿  Read 120 lines\u001b[22m\r\n"
+    },
+    {
+      "do": "hook",
+      "afterMs": 20,
+      "event": "PostToolUse",
+      "fields": {
+        "tool_name": "Read",
+        "tool_use_id": "toolu_fake_r",
+        "tool_input": {
+          "file_path": "src/cart/coupons.ts"
+        },
+        "tool_response": "ok"
+      }
+    },
+    {
+      "do": "output",
+      "afterMs": 200,
+      "text": "\u001b[32m●\u001b[39m I'll add a test file that covers percentage, fixed amount and expired coupons.\r\n"
+    },
+    {
+      "do": "output",
+      "afterMs": 150,
+      "text": "\u001b[32m●\u001b[39m \u001b[1mWrite\u001b[22m(src/cart/coupons.test.ts)\r\n"
+    },
+    {
+      "do": "output",
+      "afterMs": 150,
+      "text": "  \u001b[2m⎿  Wrote 64 lines to src/cart/coupons.test.ts\u001b[22m\r\n"
+    },
+    {
+      "do": "output",
+      "afterMs": 250,
+      "text": "\u001b[32m●\u001b[39m I added 7 tests for the coupon rules: percentage and fixed discounts, the minimum basket, expiry, and stacking. I did not run them yet.\r\n"
+    },
+    {
+      "do": "output",
+      "afterMs": 50,
+      "text": "\r\n╭──────────────────────────────────────────────────────────────╮\r\n│ >                                                            │\r\n╰──────────────────────────────────────────────────────────────╯\r\n"
+    },
+    {
+      "id": "stopped",
+      "do": "hook",
+      "afterMs": 40,
+      "event": "Stop",
+      "fields": {
+        "stop_hook_active": false,
+        "last_assistant_message": "I added 7 tests for the coupon rules."
+      }
+    },
+    {
+      "id": "hanging",
+      "do": "hang"
+    }
+  ],
+  "expect": [
+    {
+      "afterStep": "stopped",
+      "state": "waitingForMe",
+      "notification": "waitingForMe",
+      "appAction": "stop"
+    },
+    {
+      "state": "ended",
+      "resumable": true,
+      "restartable": false
+    }
+  ]
+}
