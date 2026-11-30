@@ -1,6 +1,6 @@
 # Contract: UI-to-core command API
 
-Status: revision 6 (the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
+Status: revision 7 (attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
 
 ## 1. Conventions
 
@@ -29,6 +29,8 @@ These apply to every command, event and type in `commands.md` and `events.md`.
   | `DataChange.op` | `DataChangeOp` |
   | `FocusCardEvent.reason` | `FocusReason` |
   | `TerminalFrame` `detached` `reason` | `DetachReason` |
+  | `CardAttachment.kind` | `AttachmentKind` |
+  | `CardAttachment.warning` | `AttachmentWarning` |
 
   ID aliases (`BoardId`, `CardId`, …) are `pub type X = String;` in `switchyard-model`.
 - **Both directions.** Every wire type, request or response, derives both `Serialize` and `Deserialize`, so the contract fixtures round-trip (`README.md` §5).
@@ -70,6 +72,8 @@ type ErrorCode =
   | 'worktreeInUse'          // the worktree belongs to a card with a live process
   | 'columnNotEmpty'         // archiving a column that still holds active cards
   | 'promptTooLong'          // the draft prompt exceeds the platform's command-line limit
+  | 'tooManyAttachments'     // a card would hold more than 20 attachments; details.kind = 'limit' (§4.13)
+  | 'attachmentTooLarge'     // a file is over 20 MiB; details.kind = 'limit' (§4.13)
   | 'githubUnavailable'      // gh is missing or not logged in, or the repository is not on GitHub; details.kind = 'github' (§4.12)
   | 'githubFailed'           // gh returned any other error; details.kind = 'github' (§4.12)
   | 'storage'                // SQLite error
@@ -112,6 +116,7 @@ type LaunchId = string;   // one process run
 type WorktreeId = string;
 type RepositoryId = string; // a board repository (§4.2)
 type DirectoryId = string;
+type AttachmentId = string;
 type Color = string;      // '#rrggbb', lowercase hex
 
 type SessionState = 'draft' | 'starting' | 'running' | 'needsPermission' | 'waitingForMe' | 'stuck' | 'failed' | 'ended';
@@ -194,6 +199,7 @@ interface CardSummary {                                // everything the card fa
   primaryPath: string | null;                          // effective working directory
   branchName: string | null;                           // the primary directory's branch (§4.4 branch rule); null when it has none
   issue: CardIssue | null;                             // the GitHub issue the card was imported from (§4.12); null for cards created by hand
+  attachmentCount: number;                             // §4.13
   repositoryPaths: string[];                           // repo roots or dirs of all card directories
   costUsd: number | null;                              // API-equivalent estimate (section 4.10 rule)
   hasSession: boolean;
@@ -239,6 +245,7 @@ interface CardDetail extends CardSummary {
   genericCommand: string[] | null;                     // argv for the Generic adapter
   directories: CardDirectory[];                        // board-selection draft: computed from the board (§4.4)
   usesBoardRepositories: boolean;                      // false: explicit directories (cards created before revision 4)
+  attachments: CardAttachment[];                       // §4.13, in the order they were added
   createdAt: EpochMs;
 }
 
@@ -333,6 +340,7 @@ interface AgentInfo {
 interface AdapterCapabilities {   // used by adapter.md §2 and §5.1
   hooks: boolean; resume: boolean; modelSelection: boolean; permissionModes: boolean;
   additionalDirs: boolean; initialPrompt: boolean; cost: boolean; transcript: boolean;
+  attachments: boolean;            // files attached to the draft prompt reach the agent (§4.13)
 }
 
 interface Settings {
@@ -382,6 +390,7 @@ Card order in a view: `needsPermission`, `stuck`, `failed`, `waitingForMe`, `run
 | `app_snapshot` | none | `AppSnapshot` | |
 | `app_quit` | `{ confirmed: boolean }` | `void` (resolves once every session has stopped; the Tauri wrapper then exits the process) | `confirmationRequired` (`quitWithLiveSessions`, with `liveSessionCount`, `cardIds`) when live sessions exist and `confirmed` is false |
 | `dialog_pick_directory` | `{ title?: string }` | `string \| null` | |
+| `dialog_pick_files` | `{ title?: string }` | `string[]` (absolute paths, several allowed; empty when cancelled) | |
 
 ```ts
 interface AppSnapshot {
@@ -495,7 +504,7 @@ Patch rule: §1 (absent = unchanged, `null` = clear, value = set).
 
 Move semantics: `toColumnId` must belong to `toBoardId` (`invalidArgument`); the store also enforces it (schema.md, `cards` foreign key on `(column_id, board_id)`). `toIndex` is the position among the destination column's non-archived cards after removal from the source (0 = top; greater than the count = last). Moving between boards keeps the session, tags and colour. A live card can be moved. The column is the user's; moving never changes the state.
 
-Delete semantics: deletes the card, its tags links, sessions, launches, events and cost snapshots. It never removes worktrees: their `createdByCardId` becomes `null` and they stay listed in `worktree_list`.
+Delete semantics: deletes the card, its tags links, sessions, launches, events, cost snapshots and attachments (rows, then its attachments folder after the commit, §4.13). It never removes worktrees: their `createdByCardId` becomes `null` and they stay listed in `worktree_list`.
 
 **Board selection** (issue #4). A card created without `directories` **follows its board**: it stores only which of its board's repositories it uses (`repositoryIds`, checked boxes in the UI), never a path or a setting of its own. Until its first session, its `directories` are computed at each read, in this order:
 
@@ -744,6 +753,55 @@ An issue already on the board (also one listed twice in the request) is skipped 
 
 **Issue context at launch.** A fresh launch (`session_start` of a draft, or a restart, §4.7) of a card whose `issue` is set passes the prompt `Issue: <repo>#<number> — <url>` followed by a blank line and the draft prompt; with an empty draft prompt, only the issue line. `session_resume` never adds it: the conversation already has it. The stored draft prompt does not change, and `promptTooLong` is checked on the passed prompt. Agents without `initialPrompt` get nothing, as today.
 
+### 4.13 Attachments on the draft prompt
+
+Issue #6, decided in a grilling session on 2026-11-30.
+
+| Command | Request | Result | Errors |
+| --- | --- | --- | --- |
+| `card_attachments_add` | `{ cardId, files: AttachmentSource[] }` | `CardAttachment[]` (all of the card's attachments, in order) | `notFound`, `invalidState` (rule below), `invalidArgument` (`files` empty; `field: 'path'`, `reason: 'notAFile'`: a path is missing, not absolute or not a regular file; `field: 'name'`, `reason: 'invalidName'`; `field: 'data'`: not base64), `tooManyAttachments`, `attachmentTooLarge` |
+| `card_attachment_remove` | `{ cardId, attachmentId }` | `CardAttachment[]` | `notFound` (also: the attachment is not on the card), `invalidState` |
+| `card_attachment_preview` | `{ cardId, attachmentId }` | `AttachmentPreview` | `notFound`, `invalidArgument` (`field: 'attachmentId'`, `reason: 'notAnImage'`) |
+
+```ts
+type AttachmentSource =
+  | { kind: 'path'; path: string }                   // file picker and drag and drop: the core copies the file
+  | { kind: 'bytes'; name: string; data: string };   // clipboard paste: base64 bytes; the UI names it pasted-<yyyyMMdd-HHmmss>.png in local time
+
+interface CardAttachment {
+  id: AttachmentId;
+  name: string;                                      // file name of the copy, unique on the card
+  path: string;                                      // absolute path of the copy: <data dir>/attachments/<card id>/<name>
+  sizeBytes: number;
+  kind: 'image' | 'pdf' | 'other';                   // by extension, case-insensitive: png, jpg, jpeg, gif, webp → image; pdf → pdf
+  warning: 'unreadableFormat' | 'textTooLarge' | null; // rule below; the file is attached anyway
+  createdAt: EpochMs;
+}
+
+interface AttachmentPreview { mimeType: string; data: string }  // base64 bytes of an image attachment, for its thumbnail
+```
+
+**Who may change them.** `card_attachments_add` and `card_attachment_remove` accept a card in `draft`, or `ended`/`failed` and `restartable` (the same rule as `draftPrompt`, §4.4); otherwise `invalidState`. The agent is not checked: the UI shows the controls only when the card's agent has the `attachments` capability.
+
+**Adding.** The core checks every file of the request first, then copies them all, and stores the rows in one transaction; if anything fails, nothing of the request is kept.
+
+- A `path` source must be absolute and name a regular file (symbolic links followed). Its name is the path's last component.
+- A `bytes` source's `name` is its name.
+- A name is valid when it is 1 to 200 characters, contains no `/`, NUL or control character, is not `.` or `..` and does not start with `.`; otherwise `invalidArgument` (`invalidName`).
+- **Limits.** At most 20 MiB (20 971 520 bytes) per file: `attachmentTooLarge`, `details: { kind: 'limit', limit: 20971520, actual: <size> }` for the first file over it. At most 20 attachments per card: `tooManyAttachments`, `details: { kind: 'limit', limit: 20, actual: <count after the request> }`.
+- **Names on a clash.** A name already on the card, or earlier in the same request, compared ignoring case (the file system is case-insensitive), gets ` (2)`, ` (3)`, … before its extension (`spec (2).pdf`, `Makefile (2)`) until it is free.
+- The copy is written to `<data dir>/attachments/<card id>/<name>`, the folder created with mode 0700 and the file with 0600. The `path` is never stored: it is derived from the data dir, the card ID and the name.
+- **Warning**, computed once, from the copy: for `kind: 'other'`, `unreadableFormat` when the first 8 KiB contain a NUL byte (binaries the agent's Read tool refuses, such as `.heic`, `.zip`, `.xlsx`), else `textTooLarge` when the file is over 256 KiB (262 144 bytes); `null` otherwise, and always for images and PDFs.
+
+**Removing** deletes the row, then the file. **Deleting the card** deletes the rows with it and then its folder; a folder left behind by a failed removal, or whose card no longer exists, is removed at the next `AppCore::open`. Archiving keeps them.
+
+**At launch.** Only for an agent with the `attachments` capability, and only when the card has attachments:
+
+- A fresh launch (`session_start` of a draft, or a restart) passes the prompt followed by a blank line, `Attached files:`, then one line `- <path>` per attachment in order. With no other prompt, only that block. It comes after the issue context of §4.12. The stored draft prompt does not change, and `promptTooLong` is checked on the passed prompt.
+- Every launch, fresh or resume, sets `LaunchRequest.attachments_dir` to the card's attachments folder, which the Claude Code adapter passes with `--add-dir` (`adapter.md` §5.3, §6), so the agent reads the files without a permission prompt. `session_resume` adds no block: the conversation already has it.
+
+Each command emits `sy:data-changed` with the `card` upsert.
+
 ## 5. The core API without Tauri (`switchyard-app`)
 
 The behaviour of every command lives in the crate `switchyard-app` (core-engineer), which does not depend on `tauri`. The Tauri package `switchyard` (`core/`) only wraps it: each `#[tauri::command]` deserialises `req`, calls the `AppCore` method of the same name, and returns its result. End-to-end tests (`fake-cli.md` §7) construct an `AppCore` directly. UI tests run separately against the mocked core (`README.md` §5); nothing here involves a webview.
@@ -817,8 +875,10 @@ pub struct FrameSinkClosed;
 pub trait SystemNotifier: Send + Sync + 'static {  // Tauri: the notification plugin; tests: a recorder
     fn show(&self, title: &str, body: &str) -> bool; // false if the OS refused
 }
-pub trait Dialogs: Send + Sync + 'static {         // dialog_pick_directory, card_issue_open; tests: scripted answers
+pub trait Dialogs: Send + Sync + 'static {         // dialog_pick_directory, dialog_pick_files, card_issue_open; tests: scripted answers
     fn pick_directory(&self, title: Option<&str>) -> Option<PathBuf>;
+    /// dialog_pick_files (§4.1): several files allowed; empty when cancelled.
+    fn pick_files(&self, title: Option<&str>) -> Vec<PathBuf>;
     /// card_issue_open (§4.12). App: the platform module (`open` on macOS), no Tauri plugin; tests: a recorder.
     /// false if it could not be opened (the command then returns `internal`).
     fn open_url(&self, url: &str) -> bool;

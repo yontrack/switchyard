@@ -1,6 +1,6 @@
 # Contract: agent adapters, hook relay, worktrees and the session rules
 
-Status: draft for Gate 1, revision 3. Owner of the code: adapter-engineer (`core/crates/agent`, `core/crates/relay`, `core/crates/worktree`). The core engineer calls these interfaces from `switchyard-app` and implements the platform module (§9). Evidence: `docs/spike-report.md` (cited as "spike §n") and `fixtures/spike/**`. Tested CLI points: **2.1.273 and 2.1.326**, macOS arm64 only.
+Status: revision 4 (attachments, issue #6, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: adapter-engineer (`core/crates/agent`, `core/crates/relay`, `core/crates/worktree`). The core engineer calls these interfaces from `switchyard-app` and implements the platform module (§9). Evidence: `docs/spike-report.md` (cited as "spike §n") and `fixtures/spike/**`. Tested CLI points: **2.1.273 and 2.1.326**, macOS arm64 only.
 
 Marking: **O** observed in the spike, **D** docs only, **U** unverified (a design assumption to check in the Phase 3 manual run).
 
@@ -57,6 +57,8 @@ pub struct LaunchRequest {
     pub kind: LaunchKind,
     pub cwd: PathBuf,                  // effective primary directory (worktree path when created)
     pub additional_dirs: Vec<PathBuf>, // effective paths, in card order
+    pub attachments_dir: Option<PathBuf>, // the card's attachments folder when it has attachments and the adapter
+                                       // has the `attachments` capability (commands.md §4.13); fresh and resume
     pub model: Option<String>,
     pub permission_mode: Option<PermissionMode>, // resolved by the core, §6
     pub generic_command: Option<Vec<String>>,
@@ -234,7 +236,7 @@ switchyard-relay statusline --url http://127.0.0.1:<port>/v1/statusline/<cardId>
 
 ### 5.1 Capabilities
 
-`hooks, resume, model_selection, permission_modes, additional_dirs, initial_prompt, cost, transcript`: all `true`.
+`hooks, resume, model_selection, permission_modes, additional_dirs, initial_prompt, cost, transcript, attachments`: all `true`.
 
 ### 5.2 Probe and version range
 
@@ -259,6 +261,7 @@ Order is fixed (U for the `--` rule; the rest O):
 
 - `--session-id` on a fresh launch with the UUID the core chose for the session; `--resume` on a resume (O, spike §6).
 - `--add-dir` is variadic (O with one directory; two or more: U), so `-n <name>` always follows it, separating the prompt (O, spike §5).
+- The `--add-dir` list is `additional_dirs` in order, then `attachments_dir` when set. The flag is present when the list is not empty. The prompt already names the attached files (`commands.md` §4.13): the adapter adds nothing to it. The CLI's Read tool returns PNG, JPEG, GIF and WebP as images and reads PDFs, and reads inside `--add-dir` directories need no permission (D: code.claude.com/docs tools-reference and permissions pages). Whether the real CLI reads an attached image with no prompt: U, checked at the next gate's manual run.
 - `<name>`: `Switchyard: ` + card title truncated to 60 characters. It shows in `ps`; the title is less sensitive than the prompt.
 - `<prompt>`: the draft prompt on a fresh launch, or the optional resume prompt. Omitted when empty. If it starts with `-`, `--` is inserted before it (U: commander-style end of options, not tested). O: positional prompt submitted as the first turn (spike §1).
 - **`--permission-mode` strings passed, exactly:** the `PermissionMode` wire value, one of `default`, `acceptEdits`, `auto`, `bypassPermissions`, `dontAsk`, `plan`. `--help` on 2.1.326 lists `acceptEdits`, `auto`, `bypassPermissions`, `manual`, `dontAsk`, `plan`; `default` is not listed but was accepted and reported back as `permission_mode: "default"` (O, spike "Recheck"), and the docs name `default` the mode and `manual` its alias (D). Switchyard never passes `manual`. When parsing `permission_mode` from payloads, `manual` maps to `default`.
@@ -354,7 +357,7 @@ The core builds the resume `LaunchRequest` from the session record, not from the
 | Item | Passed on resume | Evidence |
 | --- | --- | --- |
 | `--resume <cliSessionId>` | always | O |
-| `--add-dir` | always, the session's additional directories resolved as below (the CLI does not restore them) | O: not restored; re-passing works (2.1.326 `resume-adddir`) |
+| `--add-dir` | always, the session's additional directories resolved as below (the CLI does not restore them), then the card's attachments folder when it has attachments | O: not restored; re-passing works (2.1.326 `resume-adddir`) |
 | cwd | the session's primary directory resolved as below | O for an unchanged folder; a worktree recreated at the same path: U, expected to work |
 | `--model` | `card.model` if set; otherwise **omitted** | O: without `--model` a resume kept the session's saved model (2.1.326) |
 | `--permission-mode` | `card.permissionMode` if set; else `sessions.permission_mode_observed` if any; else omitted | Decision 2026-11-29; O: a resume without the flag kept the previous mode |
@@ -384,7 +387,7 @@ The Claude Code adapter always runs it; in hooks mode the machine only records t
 
 ### 7.2 Generic terminal adapter
 
-- Capabilities: all `false`.
+- Capabilities: all `false`. `attachments_dir` is ignored.
 - `probe`: resolve `genericCommand[0]` on `ctx.path_env` (or use it as a path if it contains a separator), subject to `ctx.allow_path_lookup` and `ctx.allowed_program` as in §5.2. No version. Under `AgentPolicy::TestOnly` no PATH lookup happens, so `genericCommand[0]` must be the absolute path of the fake (`fake-cli.md` §2).
 - `build_launch` (with `relay: None`): `program` = resolved `genericCommand[0]`, `args` = the rest, `env` = `base_env` + `TERM`, `COLORTERM`, `SWITCHYARD_CARD_ID`, `cwd` = primary. No files, no token. The draft prompt is not passed.
 - `AgentSession`: `on_hook`/`on_status_line` return nothing; `poll` returns only detector events.

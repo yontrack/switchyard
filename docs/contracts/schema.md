@@ -1,6 +1,6 @@
 # Contract: SQLite schema
 
-Status: revision 5 (GitHub issues imported as cards, issue #14, 2026-11-30; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
+Status: revision 6 (attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
 
 ## 1. Location, connection and migrations
 
@@ -276,6 +276,29 @@ ALTER TABLE boards ADD COLUMN import_column_id TEXT REFERENCES columns(id) ON DE
 - `cards_issue` covers archived cards too, so an issue is at most once per board, whatever the cards' state (the "already on the board" rule). `card_move` to a board that has the issue fails on it, and the core maps that to `invalidArgument` (`reason: 'issueAlreadyOnBoard'`) after checking first.
 - `boards.import_column_id` is the board's last import column; an archived column there is ignored on read.
 - The template history is the `settings` row with key `issueImportTemplates`, `value_json` a JSON array of strings. It is the one key that is not a `Settings` field, and `settings_get` ignores it.
+
+## 3c. Migration 0004: attachments
+
+Issue #6 (`commands.md` §4.13). Schema only, no data migration.
+
+```sql
+-- 0004_card_attachments.sql
+CREATE TABLE card_attachments (
+  id          TEXT PRIMARY KEY,
+  card_id     TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  position    INTEGER NOT NULL,                  -- order of addition, dense from 0 per card
+  name        TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 200),
+  size_bytes  INTEGER NOT NULL CHECK (size_bytes BETWEEN 0 AND 20971520),
+  kind        TEXT NOT NULL CHECK (kind IN ('image','pdf','other')),
+  warning     TEXT CHECK (warning IS NULL OR warning IN ('unreadableFormat','textTooLarge')),
+  created_at  INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX card_attachments_name ON card_attachments(card_id, lower(name));
+CREATE INDEX card_attachments_card ON card_attachments(card_id, position);
+```
+
+- The file of a row is `<data dir>/attachments/<card_id>/<name>`; no path is stored. The files are the only data Switchyard keeps outside the database.
+- Removing a row renumbers the card's remaining positions in the same transaction.
 
 ## 4. Ordering, archive and delete semantics
 

@@ -355,3 +355,14 @@ The owner settled the design in a grilling session (issue #13). Contract revisio
 - **The launched app gets `HOME` and `TMPDIR` inside the temporary directory**, so the fake's state files and the web view's storage stay out of the owner's.
 - **The capture needs the Screen Recording permission** for the app that hosts the agent's session. The owner granted it on 2026-11-30 to the installed Switchyard. Because releases are signed ad hoc, macOS may ask again after an upgrade.
 - **The `readme-*` scenarios cover no state-machine rows** and are exempt from the required-scenario table (`fake-cli.md` §5), though their `expect` lists run in the end-to-end suite.
+
+## 2026-11-30: attachments on the draft prompt (issue #6)
+
+The owner settled the design in a grilling session (issue #6). Contract revisions: `commands.md` 7, `schema.md` 6, `adapter.md` 4.
+
+- **Paths in the prompt, not `@` mentions.** The CLI has no flag to attach a file to the first prompt. The docs describe Read returning images and PDFs, and reads inside `--add-dir` directories needing no permission; they say nothing of `@` expansion in the positional prompt. The real-CLI check is left to the next gate's manual run.
+- **The core composes the `Attached files:` block**, next to the issue context of issue #14, rather than the adapter as the issue text says. It is a plain list of paths, not CLI syntax, and composing it in one place keeps the `promptTooLong` check on the whole passed prompt. The adapter only adds `attachments_dir` to `--add-dir`, which is CLI-specific.
+- **The attachments are listed on `CardDetail`, with a count on `CardSummary`**, instead of a separate list command: the drawer already loads `CardDetail`, and the count lets the delete confirmation mention them from the board.
+- **Thumbnails come from `card_attachment_preview`** (base64 bytes), not from the asset protocol, so the web view gets no file-system scope.
+- **The warning is computed once, from the copy**: a NUL byte in the first 8 KiB marks a binary the Read tool refuses, without keeping a list of extensions.
+- **Copies are not encrypted.** They sit in the per-user app data directory with mode 0600, like the database that holds the prompts.
