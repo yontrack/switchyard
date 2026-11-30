@@ -4,6 +4,8 @@ Switchyard is a desktop app that manages AI coding sessions as cards on kanban b
 
 It is a front end for the Claude Code CLI that is already installed on your Mac. It never calls a model API itself.
 
+![A Switchyard board with cards in several columns: some running, one needing permission, one waiting for you, some ended](docs/images/board.png)
+
 ## Requirements
 
 - macOS 15 or later on Apple silicon. Intel Macs are not supported.
@@ -43,6 +45,70 @@ The first time Switchyard shows a desktop notification, macOS asks whether to al
 The app is signed ad hoc, not with an Apple Developer ID, and it is not notarized. Homebrew does not set the quarantine flag on a bottle, so Gatekeeper normally does not ask anything. The CI that releases each version installs it on clean runners and checks that the flag is absent. If macOS does show a warning anyway (for example because you copied the app by other means), open System Settings, Privacy & Security, and choose Open Anyway for Switchyard.
 
 Because the signature is ad hoc, it changes with every release. macOS may ask again for permissions it had granted, after `brew upgrade`.
+
+## Using Switchyard
+
+### Boards, columns and repositories
+
+The sidebar lists your boards, then the views across boards (Needs me, All running, Recently ended), then your saved views. Its bottom buttons are New board, Archived and Settings.
+
+1. Press **New board**, name it, and add one or more git repositories with **+ Add repository**. One of them is the default, preselected on new cards.
+2. A new board has no columns. Add them with **+ New column**, for example To do, Doing, Review and Done. Columns are yours: moving a card between them starts or stops nothing.
+3. **Board settings** edits the repositories: display name, the branch prefix (`sy/` by default) and where new branches start (the repository's `HEAD` by default, or for example `origin/main`).
+
+Boards and columns are renamed, reordered and archived from their **⋯** menus.
+
+### Cards
+
+Press **New card** (or **+ Add card** at the bottom of a column) and fill in:
+
+- **Title**. It also names the branch: the branch prefix plus the title, until the card first starts.
+- **Agent**: Claude Code, or Generic terminal with a command of your choice.
+- **Model** and **Permission mode**: leave them empty to use the CLI's defaults. Settings holds the defaults for new cards.
+- **Repositories**: the board's repositories this card works on. Each checked one gets its own git worktree, on the card's branch, created when the card starts. The first is the session's working directory; the others are added with `--add-dir`.
+- **Draft prompt**: optional, and editable until you start. It is saved as you type.
+
+Creating a card does not start it. Press **Start** in the header of the card's panel. Switchyard creates the worktrees and launches `claude` in a terminal inside the panel, with your prompt.
+
+![An open card: its live Claude Code terminal fills the panel](docs/images/card-terminal.png)
+
+Click a card, or press Enter on it, to open its panel on the right. While a session runs, its live terminal fills the panel. The header keeps the title, the badge and the session button that applies (Start, Stop, Resume session or Restart session). **Details** in the header shows the rest on demand: the model, the start time, the API-equivalent cost estimate, the branch and worktree, the repositories, the prompt and setup, tags and colour, session details, and the Move to board, Archive and Delete buttons. A card with no terminal shows its details by default. Every button has a tooltip.
+
+You type in the terminal exactly as in your own: Switchyard does not answer anything for you. Shift+Enter adds a new line to the prompt instead of sending it. The panel can be widened by dragging its left edge, or expanded to the full window with **Expand**.
+
+### What the badge says
+
+The badge comes from the CLI's own hook events, not from reading the terminal.
+
+| Badge | Meaning |
+| --- | --- |
+| Draft | Not started yet. |
+| Starting | Launched, the CLI has not reported its start yet. If it says "Waiting for your answer in the terminal", see [The folder trust question](#the-folder-trust-question). |
+| Running | Claude is working. |
+| Needs permission | Claude asks for permission to use a tool. Answer in the card's terminal. |
+| Waiting for me | Claude finished its turn and waits for your next message. |
+| Stuck | Running but silent for a while (5 minutes by default), a tool running too long, repeated tool failures, or a rate limit. |
+| Failed | The CLI exited with an error that Switchyard did not cause. |
+| Ended | The session closed normally, or you stopped it. |
+
+![A card whose badge reads Needs permission, with the permission question in its terminal](docs/images/needs-permission.png)
+
+Needs permission, Waiting for me, Stuck and Failed also show a desktop notification and a toast in the app; clicking the toast opens the card. Each kind can be turned off in Settings, where the thresholds of Stuck are set too. The **Needs me** view gathers the cards that wait for you, across all boards.
+
+### Stopping, resuming and finishing
+
+- **Stop** ends a live session. **Resume session** continues it later, with the same conversation, model and directories. If it cannot be resumed (for example the CLI never really started), **Restart session** starts a new one from the draft prompt.
+- **Move to board** sends a card to another board. Cards are dragged between columns of one board, with the mouse or with Space and the arrow keys.
+- **Archive** hides a card, a column or a board. The **Archived** dialog restores them. **Delete** removes a card with its session history and cost record, after asking; its worktrees stay on disk.
+- A worktree is removed from the card's details, with **Remove worktree**. Its branch is kept. If it has uncommitted changes, Switchyard asks a second time.
+
+### Views and filters
+
+The filter bar above a board searches its cards and filters them by state, model, repository and tag. **Save as view** keeps a filter as a view across boards, shown as a list or as a board grouped by state. Tags are created with the board's **Tags** button and set on a card in its panel.
+
+### Importing GitHub issues
+
+**Import issues** on a board lists the open issues of its repositories that are on GitHub, through your own `gh` CLI (installed and logged in with `gh auth login`). Pick issues, a column and a prompt template (placeholders `{{number}}`, `{{title}}`, `{{url}}`, `{{repo}}`). Each issue becomes a draft card titled `#<number> <title>`, at most once per board. When the card starts, the issue link is added above its prompt, so Claude can read the issue itself.
 
 ## Upgrade
 
