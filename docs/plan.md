@@ -10,18 +10,18 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 - Phases 0 to 4, Gates 0 to 3.
 - Release 0.1.2: tag `v0.1.2` on 1bc6dc8, release run 46368664859 green on every job. The bottle is on GitHub Packages, the tap `yontrack/homebrew-switchyard` serves the 0.1.2 formula, and the release run installed it with brew from the bottle and launched it on clean macOS 15 and macOS 26 runners.
+- Issue #1, Switchyard in Yontrack (2026-11-30, 3bb8528): computed versions, CI and security stamps, the BRONZE/SILVER/GOLD/RELEASE ladder, and a release dispatched by GOLD. First runs on `main` green: ci 46422305675 (6 min 39 s wall, the release build took 382 s) and security 46422305798; every stamp recorded on build `20261130124928-59` (`0.2.0-rc.59`). Release dry run 46423902678 green: `resolve` found that build SILVER, `sign` checked CI's app, `bottle` installed and launched it.
 - Issue #4, board repositories: contract revision 4, migration 0002, core, UI, unit and fake-CLI end-to-end tests (2026-11-30). Released in 0.1.3 (tag `v0.1.3` on f900206, release run 46387967552 green on every job). Not yet checked by the owner in the app or with the real CLI.
 
 ## In progress
 
-- Issue #1, Switchyard in Yontrack (2026-11-30): computed versions (`VERSION` line `0.2`, placeholder `0.0.0-dev` in the manifests), CI and security stamps, the BRONZE/SILVER/GOLD/RELEASE ladder in `.yontrack/ci.yaml`, and a release workflow dispatched by GOLD that republishes the CI build. Committed on the branch `sy/1-yontrack-integration`, not yet on `main`. Not yet run in CI: see "Before the first release from Yontrack".
+- Nothing.
 
 ## Next
 
-1. Push issue #1 to `main` and check the first runs: the `yontrack` job registers build `0.2.0-rc.<run>`; every `ci` and `security` stamp lands with its run time and link; SILVER is granted; the `ci` wall time stays under ten minutes with the release build.
-2. A dry run of `release.yml` (Actions, release, Run workflow, `version` = that candidate, `id` = `manual`).
-3. The owner installs with brew on their own Mac and reports.
-4. The owner checks the items under "Not verified by anyone yet".
+1. The owner grants GOLD to a SILVER build to make the first release from Yontrack (0.2.0), and checks the list below.
+2. The owner installs with brew on their own Mac and reports.
+3. The owner checks the items under "Not verified by anyone yet".
 
 ## Before the first release from Yontrack
 
