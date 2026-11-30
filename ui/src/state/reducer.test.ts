@@ -213,6 +213,7 @@ describe('ordering rules for live status (events.md section 2)', () => {
         tags: [],
         settings: null as never,
         agents: [],
+        startupCard: null,
       },
     });
     s = run(s, { type: 'cardStatus', event: statusEvent(10, 'a', 'running') });

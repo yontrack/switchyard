@@ -419,6 +419,8 @@ export interface AppSnapshot {
   tags: Tag[];
   settings: Settings;
   agents: AgentInfo[];
+  /** The card to open once the snapshot is applied. Null except in test mode with a scene. */
+  startupCard: CardId | null;
 }
 
 export interface BoardView {

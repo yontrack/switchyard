@@ -150,6 +150,8 @@ export interface MockCoreOptions {
   delayMs?: Partial<Record<CommandMethod, number>>;
   /** Delay between `session_stop` resolving (signal sent) and the process ending. Default 0 (next timer tick). */
   stopDelayMs?: number;
+  /** The card `app_snapshot` names as `startupCard`. Default null. */
+  startupCard?: CardId | null;
 }
 
 type Step =
@@ -403,6 +405,8 @@ export class MockCore implements CoreApi {
   private readonly customViews = new Map<ViewId, View>();
   private settings: Settings = clone(DEFAULT_SETTINGS);
   private readonly agents: AgentInfo[] = clone(MOCK_AGENTS);
+  /** Settable by tests before the UI starts; returned by `appSnapshot`. */
+  startupCard: CardId | null;
   private readonly sessions = new Map<CardId, SessionRecord[]>();
   private readonly metadata = new Map<CardId, SessionMetadata>();
   private readonly sessionCost = new Map<SessionId, number>();
@@ -435,6 +439,7 @@ export class MockCore implements CoreApi {
     this.trustDefaultExits = options.trustDefaultExits ?? false;
     this.delayMs = options.delayMs ?? {};
     this.stopDelayMs = options.stopDelayMs ?? 0;
+    this.startupCard = options.startupCard ?? null;
     this.makeCommandsAsynchronous();
     options.seed?.(this);
   }
@@ -1460,6 +1465,7 @@ export class MockCore implements CoreApi {
       tags: await this.raw('tagsList')(),
       settings: clone(this.settings),
       agents: clone(this.agents),
+      startupCard: this.startupCard,
     };
   }
 

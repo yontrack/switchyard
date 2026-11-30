@@ -322,6 +322,7 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
           type: 'select',
           selection: first ? { kind: 'board', boardId: first.id } : null,
         });
+        if (snapshot.startupCard !== null) void openCard(snapshot.startupCard);
         release(snapshot.seq);
       } catch (error) {
         dispatch({ type: 'error', message: userMessage(error) });

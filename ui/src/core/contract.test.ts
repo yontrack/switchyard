@@ -708,6 +708,7 @@ const appSnapshot = obj<T.AppSnapshot>({
   tags: arr(tag),
   settings,
   agents: arr(agentInfo),
+  startupCard: nullable(id),
 });
 const boardView = obj<T.BoardView>({
   seq: int,
