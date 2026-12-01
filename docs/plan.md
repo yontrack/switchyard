@@ -17,6 +17,8 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 - Issue #13, README help and screenshots (2026-11-30): a *Using Switchyard* section with three screenshots taken by `scripts/screenshots.mjs` from an isolated test-mode app; contract revisions `commands.md` 6 (start-up scene, SIGTERM as a clean quit) and `fake-cli.md` 4 (`promptScenarios`); CLAUDE.md rules "Launch the app only in isolation" and "Keep the user docs current". SIGTERM was checked on the real debug binary (each shot quits it that way); not yet checked on a release build.
 
+- Issue #6, attachments on the draft prompt (2026-12-01): contract revisions `commands.md` 7, `schema.md` 6, `adapter.md` 4; migration 0004; attach by picker, drop or pasted image; copies under `<data dir>/attachments/<card id>/`; the `Attached files:` block on fresh launches and `--add-dir` of the folder on every launch. Unit, integration and fake-CLI end-to-end tests. Not yet checked in the built app (drag and drop through Tauri, the native multi-file picker), nor with the real CLI.
+
 ## In progress
 
 - Nothing.
@@ -50,6 +52,8 @@ The first GOLD grant is the owner's, and the only proof of the release path. Che
 - The native folder picker in the new-card dialog.
 - The Needs me view with cards from two boards in the real app (covered by tests against the mocked core, and by a real-core test being added).
 - Installing with brew on the owner's own Mac. The release run proved it on clean CI runners only.
+- Issue #6 with the real CLI: an attached image path in the first prompt is read with no permission prompt (`adapter.md` §5.3, U). Check at the next gate's manual run and record it in `docs/spike-report.md`.
+- Issue #6 in the built app: dropping files on the prompt, the multi-file picker, pasting an image.
 - Issue #14 with the real `gh`: listing, labels, the 30 s limit, and the issue link opening in the browser.
 
 ## Open questions

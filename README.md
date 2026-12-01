@@ -67,6 +67,7 @@ Press **New card** (or **+ Add card** at the bottom of a column) and fill in:
 - **Model** and **Permission mode**: leave them empty to use the CLI's defaults. Settings holds the defaults for new cards.
 - **Repositories**: the board's repositories this card works on. Each checked one gets its own git worktree, on the card's branch, created when the card starts. The first is the session's working directory; the others are added with `--add-dir`.
 - **Draft prompt**: optional, and editable until you start. It is saved as you type.
+- **Attachments**: images, PDFs or any other file, added under the prompt with **Attach files**, by dropping files on the prompt, or by pasting an image into it. Each file is copied into Switchyard's data directory, at most 20 files of 20 MiB each per card. When the card starts, the list of their paths is added below the prompt and Claude may read them without asking. A warning marks a file Claude cannot read, such as a `.zip` or `.heic`, or a text file over 256 KiB; only its path is passed. Attachments can be changed while the card is a draft, or when it can be restarted.
 
 Creating a card does not start it. Press **Start** in the header of the card's panel. Switchyard creates the worktrees and launches `claude` in a terminal inside the panel, with your prompt.
 
@@ -131,7 +132,7 @@ This leaves your data in place. To delete it too, remove the data directory belo
 
 ## Where your data lives
 
-In the per-user data directory: `~/Library/Application Support/io.github.yontrack.switchyard`. It holds the SQLite database (boards, cards, prompts, settings), the log files, and the git worktrees the app creates for cards.
+In the per-user data directory: `~/Library/Application Support/io.github.yontrack.switchyard`. It holds the SQLite database (boards, cards, prompts, settings), the copies of files attached to prompts, the log files, and the git worktrees the app creates for cards.
 
 Switchyard writes nothing under `~/.claude` and never edits your Claude settings. Each session gets its configuration through command-line flags and environment variables at launch. The Claude Code CLI writes its own transcripts and state, as it always does.
 
