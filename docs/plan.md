@@ -15,6 +15,8 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 - Issue #14, GitHub issues imported as cards: contract revision 5, migration 0003, core, UI, unit, integration and fake-CLI end-to-end tests (2026-11-30). Not yet checked by the owner in the app, nor against the real `gh` (only its error messages were captured by hand, gh 2.102.0).
 
+- Issue import dialog enhancements (2026-12-01): issues already on the board are no longer listed, Select all ticks the listed issues, a milestone filter (any, none, one milestone), and a wider dialog (820 px). Contract revision `commands.md` 8 (`github_milestones_list`, the milestone filter, `GitHubIssue.milestone`). Not yet checked by the owner in the app.
+
 - Issue #13, README help and screenshots (2026-11-30): a *Using Switchyard* section with three screenshots taken by `scripts/screenshots.mjs` from an isolated test-mode app; contract revisions `commands.md` 6 (start-up scene, SIGTERM as a clean quit) and `fake-cli.md` 4 (`promptScenarios`); CLAUDE.md rules "Launch the app only in isolation" and "Keep the user docs current". SIGTERM was checked on the real debug binary (each shot quits it that way); not yet checked on a release build.
 
 - Issue #6, attachments on the draft prompt (2026-12-01): contract revisions `commands.md` 7, `schema.md` 6, `adapter.md` 4; migration 0004; attach by picker, drop or pasted image; copies under `<data dir>/attachments/<card id>/`; the `Attached files:` block on fresh launches and `--add-dir` of the folder on every launch. Unit, integration and fake-CLI end-to-end tests. Not yet checked in the built app (drag and drop through Tauri, the native multi-file picker), nor with the real CLI.
@@ -28,7 +30,7 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 1. The owner grants GOLD to a SILVER build to make the first release from Yontrack (0.2.0), and checks the list below.
 2. The owner installs with brew on their own Mac and reports.
 3. The owner checks the items under "Not verified by anyone yet".
-4. The owner tries Import issues in the app with their own `gh` (issue #14).
+4. The owner tries Import issues in the app with their own `gh` (issue #14), milestones and Select all included.
 
 ## Before the first release from Yontrack
 
@@ -55,6 +57,7 @@ The first GOLD grant is the owner's, and the only proof of the release path. Che
 - Issue #6 with the real CLI: an attached image path in the first prompt is read with no permission prompt (`adapter.md` §5.3, U). Check at the next gate's manual run and record it in `docs/spike-report.md`.
 - Issue #6 in the built app: dropping files on the prompt, the multi-file picker, pasting an image.
 - Issue #14 with the real `gh`: listing, labels, the 30 s limit, and the issue link opening in the browser.
+- The milestone filter with the real `gh` in the app (the gh commands were checked by hand on a public repository with gh 2.102.0).
 
 ## Open questions
 

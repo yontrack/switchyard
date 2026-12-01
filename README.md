@@ -111,7 +111,7 @@ The filter bar above a board searches its cards and filters them by state, model
 
 ### Importing GitHub issues
 
-**Import issues** on a board lists the open issues of its repositories that are on GitHub, through your own `gh` CLI (installed and logged in with `gh auth login`). Pick issues, a column and a prompt template (placeholders `{{number}}`, `{{title}}`, `{{url}}`, `{{repo}}`). Each issue becomes a draft card titled `#<number> <title>`, at most once per board. When the card starts, the issue link is added above its prompt, so Claude can read the issue itself.
+**Import issues** on a board lists the open issues of its repositories that are on GitHub, through your own `gh` CLI (installed and logged in with `gh auth login`). Narrow the list by title, labels or milestone (or issues with no milestone), then tick issues one by one or with **Select all**, which ticks every issue listed. Issues already on the board are left out of the list; the count line says how many. Then pick a column and a prompt template (placeholders `{{number}}`, `{{title}}`, `{{url}}`, `{{repo}}`). Each issue becomes a draft card titled `#<number> <title>`, at most once per board. When the card starts, the issue link is added above its prompt, so Claude can read the issue itself.
 
 ## Upgrade
 
