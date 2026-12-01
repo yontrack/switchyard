@@ -137,7 +137,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Dialog title="Settings" onClose={onClose} wide>
+    <Dialog title="Settings" onClose={onClose} size="wide">
       <form onSubmit={submit}>
         <div className="dialog__body form settings">
           <p className="muted">

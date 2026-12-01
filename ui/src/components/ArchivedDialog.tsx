@@ -94,7 +94,7 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
     data?.allBoards.find((b) => b.id === id)?.archivedAt != null;
 
   return (
-    <Dialog title="Archived" onClose={onClose} wide>
+    <Dialog title="Archived" onClose={onClose} size="wide">
       <div className="dialog__body archived">
         {loadError && (
           <p role="alert" className="form__error">

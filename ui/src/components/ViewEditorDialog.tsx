@@ -80,7 +80,7 @@ export function ViewEditorDialog({ viewId, initial, onClose }: Props) {
   }
 
   return (
-    <Dialog title={editing ? 'Edit view' : 'Save as view'} onClose={onClose} wide>
+    <Dialog title={editing ? 'Edit view' : 'Save as view'} onClose={onClose} size="wide">
       <form onSubmit={submit}>
         <div className="dialog__body form">
           <label htmlFor={ids.name} className="field__label">

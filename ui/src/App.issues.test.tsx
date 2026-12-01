@@ -50,9 +50,13 @@ const DEFAULT_TEMPLATE = 'Work on issue #{{number}}: {{title}}';
 
 const WEB_ISSUES: MockGitHubIssue[] = [
   { number: 1, title: 'Oldest issue', labels: ['bug'], createdAt: 1_000 },
-  { number: 2, title: 'Checkout crash', labels: ['bug', 'ui'], createdAt: 2_000 },
-  { number: 3, title: 'Dark mode', labels: ['ui'], createdAt: 3_000 },
-  { number: 4, title: 'Checkout totals', labels: ['backend'], createdAt: 4_000 },
+  { number: 2, title: 'Checkout crash', labels: ['bug', 'ui'], milestone: 7, createdAt: 2_000 },
+  { number: 3, title: 'Dark mode', labels: ['ui'], milestone: 7, createdAt: 3_000 },
+  { number: 4, title: 'Checkout totals', labels: ['backend'], milestone: 9, createdAt: 4_000 },
+];
+const WEB_MILESTONES = [
+  { number: 7, title: '0.3' },
+  { number: 9, title: '0.4' },
 ];
 
 function first<T>(list: readonly T[]): T {
@@ -87,6 +91,7 @@ async function renderBoard(options: Options = {}) {
       c.seedGitHub(WEB, {
         repo: 'demo/shop-web',
         labels: ['backend', 'bug', 'ui'],
+        milestones: WEB_MILESTONES,
         issues: options.webIssues ?? WEB_ISSUES,
       });
       c.seedGitHub(API, {
@@ -130,7 +135,7 @@ function issueBox(dialog: HTMLElement, number: number): HTMLInputElement {
 function issueNumbers(dialog: HTMLElement): number[] {
   const list = within(dialog).getByRole('list', { name: 'Issues' });
   return within(list)
-    .getAllByRole('listitem')
+    .queryAllByRole('listitem')
     .map((row) => Number(row.dataset.number));
 }
 
@@ -212,15 +217,15 @@ describe('Import issues dialog', () => {
     expect(
       within(todo).getByRole('button', { name: 'Issue demo/shop-web#4, open on GitHub' }),
     ).toBeInTheDocument();
-    // The dialog stays open and the imported issues are now greyed out.
-    expect(issueBox(dialog, 4)).toBeDisabled();
-    expect(issueBox(dialog, 2)).toBeDisabled();
-    expect(issueBox(dialog, 4).checked).toBe(false);
+    // The dialog stays open and the imported issues are no longer listed.
+    await waitFor(() => expect(issueNumbers(dialog)).toEqual([3, 1]));
+    expect(dialog).toHaveTextContent('2 open issues · 2 already on this board, not listed');
+    expect(within(dialog).getByRole('button', { name: 'Import' })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Import issues' })).toBeNull());
   });
 
-  it('greys out an issue already on the board and offers only the new ones', async () => {
+  it('does not list an issue already on the board, and says how many are left out', async () => {
     const core = await renderBoard({
       seed: (c, s) => {
         c.seedCard({
@@ -238,12 +243,88 @@ describe('Import issues dialog', () => {
     });
     void core;
     const dialog = await openImport();
-    const three = issueBox(dialog, 3);
-    expect(three).toBeDisabled();
-    expect(three).toHaveAccessibleDescription('Already on this board');
-    expect(three.closest('li')).toHaveClass('issue-row--on-board');
-    expect(three.closest('li')).toHaveTextContent('Already on this board');
-    expect(issueBox(dialog, 2)).not.toBeDisabled();
+    expect(issueNumbers(dialog)).toEqual([4, 2, 1]);
+    expect(dialog).toHaveTextContent('3 open issues · 1 already on this board, not listed');
+    // Select all never reaches it.
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Select all' }));
+    expect(within(dialog).getByRole('button', { name: 'Import 3 issues' })).toBeEnabled();
+  });
+
+  it('says so when every matching issue is already on the board', async () => {
+    await renderBoard({
+      seed: (c, s) => {
+        for (const number of [1, 2, 3, 4])
+          c.seedCard({
+            boardId: s.boardId,
+            columnId: first(s.columnIds),
+            title: `#${number}`,
+            repositoryIds: [first(s.repoIds)],
+            issue: {
+              repo: 'demo/shop-web',
+              number,
+              url: `https://github.com/demo/shop-web/issues/${number}`,
+            },
+          });
+      },
+    });
+    const dialog = await openImport();
+    expect(issueNumbers(dialog)).toEqual([]);
+    expect(dialog).toHaveTextContent('Every matching issue is already on this board.');
+    expect(within(dialog).getByRole('checkbox', { name: 'Select all' })).toBeDisabled();
+  });
+
+  it('selects and clears every listed issue with Select all', async () => {
+    await renderBoard();
+    const dialog = await openImport();
+    const all = within(dialog).getByRole('checkbox', { name: 'Select all' }) as HTMLInputElement;
+    expect(all.checked).toBe(false);
+    fireEvent.click(issueBox(dialog, 3));
+    expect(all.indeterminate).toBe(true);
+    expect(dialog).toHaveTextContent('4 open issues · 1 chosen');
+    fireEvent.click(all);
+    expect(all.checked).toBe(true);
+    expect(all.indeterminate).toBe(false);
+    expect([1, 2, 3, 4].every((n) => issueBox(dialog, n).checked)).toBe(true);
+    expect(within(dialog).getByRole('button', { name: 'Import 4 issues' })).toBeEnabled();
+    fireEvent.click(all);
+    expect([1, 2, 3, 4].some((n) => issueBox(dialog, n).checked)).toBe(false);
+    expect(within(dialog).getByRole('button', { name: 'Import' })).toBeDisabled();
+    // With a filter, only the issues shown are selected.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Labels' }));
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'bug' }));
+    await waitFor(() => expect(issueNumbers(dialog)).toEqual([2, 1]));
+    fireEvent.click(all);
+    expect(within(dialog).getByRole('button', { name: 'Import 2 issues' })).toBeEnabled();
+  });
+
+  it("filters by milestone, or by no milestone, and shows each issue's milestone", async () => {
+    await renderBoard();
+    const dialog = await openImport();
+    const milestone = within(dialog).getByLabelText('Milestone') as HTMLSelectElement;
+    await waitFor(() =>
+      expect([...milestone.options].map((o) => o.textContent)).toEqual([
+        'Any milestone',
+        'No milestone',
+        '0.3',
+        '0.4',
+      ]),
+    );
+    expect(issueBox(dialog, 4).closest('li')).toHaveTextContent('Milestone 0.4');
+    fireEvent.change(milestone, { target: { value: '7' } });
+    await waitFor(() => expect(issueNumbers(dialog)).toEqual([3, 2]));
+    fireEvent.change(milestone, { target: { value: 'none' } });
+    await waitFor(() => expect(issueNumbers(dialog)).toEqual([1]));
+    expect(issueBox(dialog, 1).closest('li')).not.toHaveTextContent('Milestone');
+    // Another repository starts again from any milestone.
+    fireEvent.change(within(dialog).getByLabelText('Repository'), {
+      target: {
+        value: [...(within(dialog).getByLabelText('Repository') as HTMLSelectElement).options].find(
+          (o) => o.textContent?.includes('demo/shop-api'),
+        )?.value,
+      },
+    });
+    await waitFor(() => expect(issueNumbers(dialog)).toEqual([50]));
+    expect(milestone.value).toBe('');
   });
 
   it('reports the issues the core skipped because they were imported meanwhile', async () => {

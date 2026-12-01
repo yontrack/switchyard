@@ -318,7 +318,7 @@ export function BoardSettingsDialog({
     <Dialog
       title={board ? `Board settings: ${board.name}` : 'Board settings'}
       onClose={onClose}
-      wide
+      size="wide"
     >
       <div className="dialog__body form">
         <h3 className="dialog__subtitle">Repositories</h3>
@@ -436,7 +436,7 @@ export function NewBoardDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Dialog title="New board" onClose={onClose} wide>
+    <Dialog title="New board" onClose={onClose} size="wide">
       <form onSubmit={(e) => void submit(e)}>
         <div className="dialog__body form">
           <label htmlFor={nameId} className="field__label">
