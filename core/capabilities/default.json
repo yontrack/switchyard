@@ -71,6 +71,7 @@
     "allow-settings-update",
     "allow-github-repositories-list",
     "allow-github-labels-list",
+    "allow-github-milestones-list",
     "allow-github-issues-list",
     "allow-issues-import-options",
     "allow-card-issue-open",

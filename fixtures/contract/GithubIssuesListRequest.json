@@ -16,5 +16,19 @@
       "search": "login",
       "limit": 200
     }
+  },
+  {
+    "name": "a milestone",
+    "value": {
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
+      "milestone": 3
+    }
+  },
+  {
+    "name": "no milestone",
+    "value": {
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
+      "noMilestone": true
+    }
   }
 ]

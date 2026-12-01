@@ -5,16 +5,19 @@ use std::sync::Arc;
 
 use switchyard_model::{
     AgentKind, BoardRepository, CardIssue, CardIssueOpenRequest, CoreError, DataChangeOp,
-    DataEntity, ErrorCode, GitHubIssue, GitHubIssuePage, GitHubProblem, GitHubRepository,
-    GithubIssuesListRequest, GithubLabelsListRequest, GithubRepositoriesListRequest, IssueToImport,
-    IssuesImportOptions, IssuesImportOptionsRequest, IssuesImportRequest, IssuesImportResult,
+    DataEntity, ErrorCode, GitHubIssue, GitHubIssuePage, GitHubMilestone, GitHubProblem,
+    GitHubRepository, GithubIssuesListRequest, GithubLabelsListRequest,
+    GithubMilestonesListRequest, GithubRepositoriesListRequest, IssueToImport, IssuesImportOptions,
+    IssuesImportOptionsRequest, IssuesImportRequest, IssuesImportResult,
 };
 use switchyard_state::SessionMachine;
 use switchyard_store::{ImportedIssue, IssueImport, NewCard};
 
 use crate::core::AppCore;
 use crate::error::{err, internal, invalid, not_found};
-use crate::github::{DEFAULT_ISSUE_TEMPLATE, GitHubError, expand_template};
+use crate::github::{
+    DEFAULT_ISSUE_TEMPLATE, GitHubError, IssueFilter, MilestoneFilter, expand_template,
+};
 use crate::hub::Live;
 use crate::inner::{Inner, change, lock, machine_config, new_id};
 
@@ -186,6 +189,17 @@ impl AppCore {
         Ok(labels)
     }
 
+    /// `github_milestones_list`: the open milestones, in GitHub's order (by due date).
+    pub async fn github_milestones_list(
+        &self,
+        req: GithubMilestonesListRequest,
+    ) -> Result<Vec<GitHubMilestone>, CoreError> {
+        let inner = &self.inner;
+        let repository = inner.board_repository(&req.repository_id)?;
+        let repo = inner.resolved_repo(PathBuf::from(&repository.path)).await?;
+        inner.with_github(move |gh| gh.list_milestones(&repo)).await
+    }
+
     /// `github_issues_list`: open issues, newest first, `limit` of them, each marked when a
     /// card of the repository's board already has it.
     pub async fn github_issues_list(
@@ -197,6 +211,18 @@ impl AppCore {
         if !(1..=LIMIT_MAX).contains(&limit) {
             return Err(invalid("limit", "must be between 1 and 1000"));
         }
+        let milestone = match (req.milestone, req.no_milestone.unwrap_or(false)) {
+            (Some(_), true) => {
+                return Err(invalid(
+                    "milestone",
+                    "a milestone and no milestone exclude each other",
+                ));
+            }
+            (Some(0), false) => return Err(invalid("milestone", "must be a milestone number")),
+            (Some(number), false) => MilestoneFilter::Number(number),
+            (None, true) => MilestoneFilter::None,
+            (None, false) => MilestoneFilter::Any,
+        };
         let repository = inner.board_repository(&req.repository_id)?;
         let labels: Vec<String> = req
             .labels
@@ -210,8 +236,13 @@ impl AppCore {
             .filter(|s| !s.is_empty());
         let repo = inner.resolved_repo(PathBuf::from(&repository.path)).await?;
         let listed = repo.clone();
+        let filter = IssueFilter {
+            labels,
+            milestone,
+            search,
+        };
         let mut found = inner
-            .with_github(move |gh| gh.list_issues(&listed, &labels, search.as_deref(), limit + 1))
+            .with_github(move |gh| gh.list_issues(&listed, &filter, limit + 1))
             .await?;
         found.sort_by(|a, b| {
             b.created_at
@@ -230,6 +261,7 @@ impl AppCore {
                 title: i.title,
                 url: i.url,
                 labels: i.labels,
+                milestone: i.milestone,
                 created_at: i.created_at,
             })
             .collect();

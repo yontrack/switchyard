@@ -366,3 +366,16 @@ The owner settled the design in a grilling session (issue #6). Contract revision
 - **Thumbnails come from `card_attachment_preview`** (base64 bytes), not from the asset protocol, so the web view gets no file-system scope.
 - **The warning is computed once, from the copy**: a NUL byte in the first 8 KiB marks a binary the Read tool refuses, without keeping a list of extensions.
 - **Copies are not encrypted.** They sit in the per-user app data directory with mode 0600, like the database that holds the prompts.
+
+## 2026-12-01: issue import dialog: imported issues hidden, Select all, milestone filter, wider
+
+The owner asked for the four changes and chose layout A of three proposed (the current single column, wider, with the search, Labels and Milestone filters on one row and Select all over the list). Contract revision: `commands.md` 8.
+
+- **Milestones need a contract change**: `github_milestones_list` (new, `gh api --paginate --slurp repos/<repo>/milestones?state=open&per_page=100`), `milestone` and `noMilestone` on `github_issues_list`, and `GitHubIssue.milestone` (the title). Checked against gh 2.102.0 on a public repository: `--milestone <number>` and `--json milestone` work, alone and with `--search`.
+- **The filter takes the milestone number, not its title**, because gh reads a numeric value as a number, so a milestone titled `2026` would otherwise be ambiguous.
+- **No milestone is `no:milestone` in the search query**, since `--milestone` has no "none" value. `milestone` and `noMilestone` are two fields rather than one tri-state field (§1), and both at once is `invalidArgument`.
+- **Imported issues are filtered out in the UI, not by gh**: gh cannot exclude a list of numbers. They still count against the page of 100, so a page can show fewer rows; the count line says how many were left out, and Load more fetches further.
+- **Select all ticks the issues listed, never issues not yet loaded**, by the owner's choice: nothing is imported that the user has not seen.
+- **`Dialog` takes `size: 'wide' | 'large'`** instead of the `wide` flag; the import dialog is `large`, 820 px.
+- **No screenshot is re-taken**: none of the README screenshots shows the import dialog.
+

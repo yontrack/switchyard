@@ -786,9 +786,16 @@ export interface GitHubIssue {
   title: string;
   url: string;
   labels: string[];
+  /** The milestone title; null without one. */
+  milestone: string | null;
   createdAt: EpochMs;
   /** A card of the repository's board, archived included, has this issue. */
   onBoard: boolean;
+}
+export interface GitHubMilestone {
+  /** What github_issues_list takes as `milestone`. */
+  number: number;
+  title: string;
 }
 export interface IssuesImportOptions {
   /** The template history, most recent first; never empty. */
@@ -824,9 +831,16 @@ export interface GithubRepositoriesListRequest {
 export interface GithubLabelsListRequest {
   repositoryId: RepositoryId;
 }
+export interface GithubMilestonesListRequest {
+  repositoryId: RepositoryId;
+}
 export interface GithubIssuesListRequest {
   repositoryId: RepositoryId;
   labels?: string[];
+  /** A milestone number; excludes `noMilestone: true`. */
+  milestone?: number;
+  /** Only issues without a milestone. */
+  noMilestone?: boolean;
   search?: string;
   /** 1..1000, default 100. */
   limit?: number;

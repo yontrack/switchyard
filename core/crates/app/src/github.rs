@@ -9,7 +9,9 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use switchyard_model::{CardIssue, CoreError, EpochMs, ErrorCode, ErrorDetails, GitHubProblem};
+use switchyard_model::{
+    CardIssue, CoreError, EpochMs, ErrorCode, ErrorDetails, GitHubMilestone, GitHubProblem,
+};
 use switchyard_platform::PlatformError;
 
 /// A `gh` call is killed after this long (`githubFailed`).
@@ -27,14 +29,36 @@ pub trait GitHubOps: Send + Sync + 'static {
     /// `nameWithOwner` of the repository at `repo_path`.
     fn resolve_repository(&self, repo_path: &Path) -> Result<String, GitHubError>;
     fn list_labels(&self, repo: &str) -> Result<Vec<String>, GitHubError>;
+    /// The open milestones, in GitHub's order.
+    fn list_milestones(&self, repo: &str) -> Result<Vec<GitHubMilestone>, GitHubError>;
     /// At most `limit` issues as gh returns them (the core asks for limit + 1).
     fn list_issues(
         &self,
         repo: &str,
-        labels: &[String],
-        search: Option<&str>,
+        filter: &IssueFilter,
         limit: u32,
     ) -> Result<Vec<GitHubIssueData>, GitHubError>;
+}
+
+/// What `github_issues_list` narrows the open issues to.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IssueFilter {
+    /// Every one of them (gh requires all).
+    pub labels: Vec<String>,
+    pub milestone: MilestoneFilter,
+    /// Searched in titles; never blank.
+    pub search: Option<String>,
+}
+
+/// The milestone an issue must have.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum MilestoneFilter {
+    #[default]
+    Any,
+    /// The milestone with this number.
+    Number(u64),
+    /// No milestone at all.
+    None,
 }
 
 /// One open issue as `gh issue list` returns it.
@@ -44,6 +68,8 @@ pub struct GitHubIssueData {
     pub title: String,
     pub url: String,
     pub labels: Vec<String>,
+    /// The milestone title.
+    pub milestone: Option<String>,
     pub created_at: EpochMs,
 }
 
@@ -110,11 +136,13 @@ impl GitHubOps for NoGitHub {
     fn list_labels(&self, _repo: &str) -> Result<Vec<String>, GitHubError> {
         Err(GitHubError::new(GitHubProblem::GhNotFound, None))
     }
+    fn list_milestones(&self, _repo: &str) -> Result<Vec<GitHubMilestone>, GitHubError> {
+        Err(GitHubError::new(GitHubProblem::GhNotFound, None))
+    }
     fn list_issues(
         &self,
         _repo: &str,
-        _labels: &[String],
-        _search: Option<&str>,
+        _filter: &IssueFilter,
         _limit: u32,
     ) -> Result<Vec<GitHubIssueData>, GitHubError> {
         Err(GitHubError::new(GitHubProblem::GhNotFound, None))
@@ -252,11 +280,35 @@ pub(crate) fn parse_labels(stdout: &[u8]) -> Result<Vec<String>, GitHubError> {
         .collect()
 }
 
-/// `gh issue list --json number,title,url,labels,createdAt`.
+/// `gh api --paginate --slurp repos/<repo>/milestones?…`: an array of pages, each an array of
+/// milestones.
+pub(crate) fn parse_milestones(stdout: &[u8]) -> Result<Vec<GitHubMilestone>, GitHubError> {
+    #[derive(serde::Deserialize)]
+    struct Milestone {
+        number: u64,
+        title: String,
+    }
+    let pages: Vec<Vec<Milestone>> =
+        serde_json::from_slice(stdout).map_err(|_| unexpected_output())?;
+    Ok(pages
+        .into_iter()
+        .flatten()
+        .map(|m| GitHubMilestone {
+            number: m.number,
+            title: m.title,
+        })
+        .collect())
+}
+
+/// `gh issue list --json number,title,url,labels,milestone,createdAt`.
 pub(crate) fn parse_issues(stdout: &[u8]) -> Result<Vec<GitHubIssueData>, GitHubError> {
     #[derive(serde::Deserialize)]
     struct Label {
         name: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Milestone {
+        title: String,
     }
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -266,6 +318,8 @@ pub(crate) fn parse_issues(stdout: &[u8]) -> Result<Vec<GitHubIssueData>, GitHub
         url: String,
         #[serde(default)]
         labels: Vec<Label>,
+        #[serde(default)]
+        milestone: Option<Milestone>,
         created_at: String,
     }
     let issues: Vec<Issue> = serde_json::from_slice(stdout).map_err(|_| unexpected_output())?;
@@ -277,6 +331,7 @@ pub(crate) fn parse_issues(stdout: &[u8]) -> Result<Vec<GitHubIssueData>, GitHub
                 title: i.title,
                 url: i.url,
                 labels: i.labels.into_iter().map(|l| l.name).collect(),
+                milestone: i.milestone.map(|m| m.title),
                 created_at: parse_rfc3339_ms(&i.created_at).ok_or_else(unexpected_output)?,
             })
         })
@@ -470,14 +525,10 @@ pub(crate) fn csv_field(label: &str) -> String {
 }
 
 /// The `gh issue list` arguments (gh 2.102.0): one `--label` per label, as a CSV field (gh
-/// requires all of them), and with a non-blank `search`,
-/// `--search "<search> in:title sort:created-desc"`.
-pub(crate) fn issue_list_args(
-    repo: &str,
-    labels: &[String],
-    search: Option<&str>,
-    limit: u32,
-) -> Vec<String> {
+/// requires all of them), `--milestone <number>` for one milestone, and a `--search` query of
+/// `<search> in:title` for a non-blank `search` and `no:milestone` for no milestone, then
+/// `sort:created-desc`.
+pub(crate) fn issue_list_args(repo: &str, filter: &IssueFilter, limit: u32) -> Vec<String> {
     let mut args: Vec<String> = [
         "issue",
         "list",
@@ -486,20 +537,37 @@ pub(crate) fn issue_list_args(
         "--state",
         "open",
         "--json",
-        "number,title,url,labels,createdAt",
+        "number,title,url,labels,milestone,createdAt",
         "--limit",
     ]
     .iter()
     .map(|s| (*s).to_string())
     .collect();
     args.push(limit.to_string());
-    for label in labels {
+    for label in &filter.labels {
         args.push("--label".into());
         args.push(csv_field(label));
     }
-    if let Some(search) = search.map(str::trim).filter(|s| !s.is_empty()) {
+    if let MilestoneFilter::Number(number) = filter.milestone {
+        args.push("--milestone".into());
+        args.push(number.to_string());
+    }
+    let mut query: Vec<String> = Vec::new();
+    if let Some(search) = filter
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        query.push(format!("{search} in:title"));
+    }
+    if filter.milestone == MilestoneFilter::None {
+        query.push("no:milestone".into());
+    }
+    if !query.is_empty() {
+        query.push("sort:created-desc".into());
         args.push("--search".into());
-        args.push(format!("{search} in:title sort:created-desc"));
+        args.push(query.join(" "));
     }
     args
 }
@@ -525,14 +593,19 @@ impl GitHubOps for GhRunner {
         parse_labels(&out)
     }
 
+    fn list_milestones(&self, repo: &str) -> Result<Vec<GitHubMilestone>, GitHubError> {
+        let path = format!("repos/{repo}/milestones?state=open&per_page=100");
+        let out = self.run(&["api", "--paginate", "--slurp", &path], None, false)?;
+        parse_milestones(&out)
+    }
+
     fn list_issues(
         &self,
         repo: &str,
-        labels: &[String],
-        search: Option<&str>,
+        filter: &IssueFilter,
         limit: u32,
     ) -> Result<Vec<GitHubIssueData>, GitHubError> {
-        let args = issue_list_args(repo, labels, search, limit);
+        let args = issue_list_args(repo, filter, limit);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let out = self.run(&args, None, false)?;
         parse_issues(&out)
@@ -824,9 +897,37 @@ mod tests {
         .unwrap();
         assert_eq!(issues.len(), 2);
         assert_eq!(issues[0].labels, ["ready-for-agent"]);
+        assert_eq!(issues[0].milestone, None);
         assert_eq!(issues[0].created_at, 1_796_040_000_000);
         assert_eq!(issues[1].created_at, 1_500 - 3_600_000);
         assert!(parse_issues(br#"[{"number":1}]"#).is_err());
+        let with_milestone = parse_issues(
+            br#"[{"number":5,"title":"T","url":"u","labels":[],"createdAt":"1970-01-01T00:00:00Z",
+                 "milestone":{"number":3,"title":"0.3","description":"","dueOn":null}},
+                {"number":4,"title":"T","url":"u","labels":[],"createdAt":"1970-01-01T00:00:00Z",
+                 "milestone":null}]"#,
+        )
+        .unwrap();
+        assert_eq!(with_milestone[0].milestone.as_deref(), Some("0.3"));
+        assert_eq!(with_milestone[1].milestone, None);
+        assert_eq!(
+            parse_milestones(
+                br#"[[{"number":2,"title":"0.2","state":"open"}],[{"number":3,"title":"0.3"}]]"#
+            )
+            .unwrap(),
+            [
+                GitHubMilestone {
+                    number: 2,
+                    title: "0.2".into()
+                },
+                GitHubMilestone {
+                    number: 3,
+                    title: "0.3".into()
+                },
+            ]
+        );
+        assert_eq!(parse_milestones(b"[[]]").unwrap(), []);
+        assert!(parse_milestones(br#"[{"number":1,"title":"x"}]"#).is_err());
     }
 
     #[test]
@@ -857,7 +958,7 @@ mod tests {
     #[test]
     fn issue_list_arguments() {
         assert_eq!(
-            issue_list_args("o/r", &[], None, 101),
+            issue_list_args("o/r", &IssueFilter::default(), 101),
             [
                 "issue",
                 "list",
@@ -866,15 +967,18 @@ mod tests {
                 "--state",
                 "open",
                 "--json",
-                "number,title,url,labels,createdAt",
+                "number,title,url,labels,milestone,createdAt",
                 "--limit",
                 "101"
             ]
         );
         let args = issue_list_args(
             "o/r",
-            &["bug".into(), "help wanted".into()],
-            Some("  login "),
+            &IssueFilter {
+                labels: vec!["bug".into(), "help wanted".into()],
+                milestone: MilestoneFilter::Any,
+                search: Some("  login ".into()),
+            },
             11,
         );
         assert_eq!(
@@ -888,7 +992,33 @@ mod tests {
                 "login in:title sort:created-desc"
             ]
         );
-        assert!(!issue_list_args("o/r", &[], Some("   "), 1).contains(&"--search".to_string()));
+        let blank = IssueFilter {
+            search: Some("   ".into()),
+            ..IssueFilter::default()
+        };
+        assert!(!issue_list_args("o/r", &blank, 1).contains(&"--search".to_string()));
+        let one = IssueFilter {
+            milestone: MilestoneFilter::Number(3),
+            ..IssueFilter::default()
+        };
+        assert_eq!(&issue_list_args("o/r", &one, 1)[10..], ["--milestone", "3"]);
+        let none = IssueFilter {
+            milestone: MilestoneFilter::None,
+            ..IssueFilter::default()
+        };
+        assert_eq!(
+            &issue_list_args("o/r", &none, 1)[10..],
+            ["--search", "no:milestone sort:created-desc"]
+        );
+        let none_and_search = IssueFilter {
+            milestone: MilestoneFilter::None,
+            search: Some("login".into()),
+            ..IssueFilter::default()
+        };
+        assert_eq!(
+            &issue_list_args("o/r", &none_and_search, 1)[10..],
+            ["--search", "login in:title no:milestone sort:created-desc"]
+        );
     }
 
     #[test]
@@ -904,7 +1034,11 @@ mod tests {
         .iter()
         .map(|s| (*s).to_string())
         .collect();
-        let args = issue_list_args("o/r", &labels, None, 11);
+        let filter = IssueFilter {
+            labels,
+            ..IssueFilter::default()
+        };
+        let args = issue_list_args("o/r", &filter, 11);
         assert_eq!(
             &args[10..],
             [

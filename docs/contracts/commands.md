@@ -1,6 +1,6 @@
 # Contract: UI-to-core command API
 
-Status: revision 7 (attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
+Status: revision 8 (milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
 
 ## 1. Conventions
 
@@ -683,7 +683,8 @@ Issue #14, decided in a grilling session on 2026-11-30.
 | --- | --- | --- | --- |
 | `github_repositories_list` | `{ boardId }` | `GitHubRepository[]` (one per board repository, in board order; resolved again on every call) | `notFound`, `githubUnavailable` (`ghNotFound` or `notAuthenticated` only: a repository that is not on GitHub is reported in its row) |
 | `github_labels_list` | `{ repositoryId }` | `string[]` (label names, sorted case-insensitively) | `notFound`, `githubUnavailable`, `githubFailed` |
-| `github_issues_list` | `{ repositoryId, labels?: string[], search?: string, limit?: number }` | `GitHubIssuePage` | `notFound`, `invalidArgument` (`limit` outside 1..1000), `githubUnavailable`, `githubFailed` |
+| `github_milestones_list` | `{ repositoryId }` | `GitHubMilestone[]` (open milestones, in GitHub's order: by due date) | `notFound`, `githubUnavailable`, `githubFailed` |
+| `github_issues_list` | `{ repositoryId, labels?: string[], milestone?: number, noMilestone?: boolean, search?: string, limit?: number }` | `GitHubIssuePage` | `notFound`, `invalidArgument` (`limit` outside 1..1000; `milestone` 0, or with `noMilestone: true`), `githubUnavailable`, `githubFailed` |
 | `issues_import_options` | `{ boardId }` | `IssuesImportOptions` | `notFound` |
 | `card_issue_open` | `{ cardId }` | `void` (the card's issue URL is opened in the default browser through `Dialogs::open_url`, §5) | `notFound`, `invalidState` (the card has no issue), `internal` (the URL is not `https://`) |
 | `issues_import` | `IssuesImportRequest` | `IssuesImportResult` | `notFound` (board, column, or repository not on the board), `invalidArgument` (`columnId` not on `boardId`, archived column, empty `issues`, more than 100 issues, an invalid `repo`, number or URL, a template empty after trim or longer than 10 000 characters, an issue title empty after trim) |
@@ -704,8 +705,14 @@ interface GitHubIssuePage {
 interface GitHubIssue {
   number: number; title: string; url: string;
   labels: string[];                    // label names
+  milestone: string | null;            // the milestone title; null without one
   createdAt: EpochMs;
   onBoard: boolean;                    // a card of the repository's board, archived included, has this issue (rule below)
+}
+
+interface GitHubMilestone {
+  number: number;                      // what github_issues_list takes as `milestone`
+  title: string;
 }
 
 interface IssuesImportOptions {
@@ -730,10 +737,11 @@ interface IssuesImportResult {
 
 **Reaching GitHub.** Every GitHub call runs the user's `gh` program through `GitHubOps` (§5). Switchyard never reads, stores or passes a token. `gh` is looked up on the same PATH as the agents (`AppCoreConfig.path_override`, else the login PATH), and runs with an allowlisted environment: `PATH`, `HOME`, `USER`, `LANG`, `XDG_CONFIG_HOME`, `GH_CONFIG_DIR`, `GH_HOST`, the system proxy variables, `GH_PROMPT_DISABLED=1`, `NO_COLOR=1`, `GH_NO_UPDATE_NOTIFIER=1`. Mapping: program not found → `githubUnavailable`/`ghNotFound`; stderr asking to run `gh auth login` → `githubUnavailable`/`notAuthenticated`; any other failure → `githubFailed`/`failed`, with the first line of stderr. A call is killed after 30 s (`githubFailed`). Commands used (gh 2.102.0):
 
-- resolve: `gh repo view --json nameWithOwner` in the repository's `path`. A failure is `notGitHub` only when gh says the folder has no GitHub repository (no git remote, no remote on a GitHub host, or the repository cannot be found); any other failure, a network error for instance, is `failed`. `github_repositories_list` resolves every repository concurrently and refreshes an in-memory cache of `path` → `repo`; `github_labels_list` and `github_issues_list` use the cache and resolve only a path missing from it.
+- resolve: `gh repo view --json nameWithOwner` in the repository's `path`. A failure is `notGitHub` only when gh says the folder has no GitHub repository (no git remote, no remote on a GitHub host, or the repository cannot be found); any other failure, a network error for instance, is `failed`. `github_repositories_list` resolves every repository concurrently and refreshes an in-memory cache of `path` → `repo`; `github_labels_list`, `github_milestones_list` and `github_issues_list` use the cache and resolve only a path missing from it.
 - labels are passed one `--label` each, written as a CSV field (gh splits the value as CSV): a name with a comma or a double quote is quoted, its quotes doubled.
 - labels: `gh label list --repo <repo> --json name --limit 1000`.
-- issues: `gh issue list --repo <repo> --state open --json number,title,url,labels,createdAt --limit <limit + 1>`, one `--label <name>` per label (gh requires all of them), and with a non-blank `search`, `--search "<search> in:title sort:created-desc"`. `limit` defaults to 100. The UI's **Load more** calls again with a larger `limit`; `hasMore` is true when gh returned `limit + 1` issues, and the extra one is dropped.
+- milestones: `gh api --paginate --slurp repos/<repo>/milestones?state=open&per_page=100`, the pages flattened, `number` and `title` kept.
+- issues: `gh issue list --repo <repo> --state open --json number,title,url,labels,milestone,createdAt --limit <limit + 1>`, one `--label <name>` per label (gh requires all of them), `--milestone <number>` with a `milestone`, and a `--search` query built from: `<search> in:title` with a non-blank `search`, `no:milestone` with `noMilestone: true`, then `sort:created-desc`; no `--search` when neither is given. `limit` defaults to 100. The UI's **Load more** calls again with a larger `limit`; `hasMore` is true when gh returned `limit + 1` issues, and the extra one is dropped.
 
 **Already on the board.** An issue is on a board when a card of that board, archived included, has a `CardIssue` with the same `number` and the same `repo` compared case-insensitively. A deleted card frees its issue. A card created by hand has no issue, whatever its title. A repository renamed or transferred on GitHub counts as another one.
 
@@ -833,11 +841,14 @@ pub trait GitHubOps: Send + Sync + 'static {
     /// `nameWithOwner` of the repository at `repo_path`.
     fn resolve_repository(&self, repo_path: &Path) -> Result<String, GitHubError>;
     fn list_labels(&self, repo: &str) -> Result<Vec<String>, GitHubError>;
+    fn list_milestones(&self, repo: &str) -> Result<Vec<GitHubMilestone>, GitHubError>;
     /// At most `limit` issues as gh returns them (the core asks for limit + 1).
-    fn list_issues(&self, repo: &str, labels: &[String], search: Option<&str>, limit: u32)
+    fn list_issues(&self, repo: &str, filter: &IssueFilter, limit: u32)
         -> Result<Vec<GitHubIssueData>, GitHubError>;
 }
-pub struct GitHubIssueData { pub number: u64, pub title: String, pub url: String, pub labels: Vec<String>, pub created_at: EpochMs }
+pub struct IssueFilter { pub labels: Vec<String>, pub milestone: MilestoneFilter, pub search: Option<String> }
+pub enum MilestoneFilter { Any, Number(u64), None }
+pub struct GitHubIssueData { pub number: u64, pub title: String, pub url: String, pub labels: Vec<String>, pub milestone: Option<String>, pub created_at: EpochMs }
 pub struct GitHubError { pub problem: GitHubProblem, pub stderr_first_line: Option<String> }
 
 pub enum AgentPolicy {

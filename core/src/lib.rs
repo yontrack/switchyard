@@ -478,6 +478,7 @@ pub fn build_app<R: Runtime>(
             commands::settings_update,
             commands::github_repositories_list,
             commands::github_labels_list,
+            commands::github_milestones_list,
             commands::github_issues_list,
             commands::issues_import_options,
             commands::card_issue_open,

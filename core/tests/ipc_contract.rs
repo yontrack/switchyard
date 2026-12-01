@@ -115,6 +115,7 @@ fn check_result(cmd: &str, value: &Value) {
         "settings_get" | "settings_update" => roundtrips::<Settings>(cmd, value),
         "github_repositories_list" => roundtrips::<Vec<GitHubRepository>>(cmd, value),
         "github_labels_list" => roundtrips::<Vec<String>>(cmd, value),
+        "github_milestones_list" => roundtrips::<Vec<GitHubMilestone>>(cmd, value),
         "github_issues_list" => roundtrips::<GitHubIssuePage>(cmd, value),
         "issues_import_options" => roundtrips::<IssuesImportOptions>(cmd, value),
         "issues_import" => roundtrips::<IssuesImportResult>(cmd, value),

@@ -968,9 +968,12 @@ const requests = {
   SettingsUpdateRequest: obj<T.SettingsUpdateRequest>({ patch: settingsPatch }),
   GithubRepositoriesListRequest: obj<T.GithubRepositoriesListRequest>({ boardId: id }),
   GithubLabelsListRequest: obj<T.GithubLabelsListRequest>({ repositoryId: id }),
+  GithubMilestonesListRequest: obj<T.GithubMilestonesListRequest>({ repositoryId: id }),
   GithubIssuesListRequest: obj<T.GithubIssuesListRequest>({
     repositoryId: id,
     labels: opt(arr(str)),
+    milestone: opt(uint),
+    noMilestone: opt(bool),
     search: opt(str),
     limit: opt(uint),
   }),
@@ -1011,9 +1014,11 @@ const gitHubIssue = obj<T.GitHubIssue>({
   title: str,
   url: str,
   labels: arr(str),
+  milestone: nullable(str),
   createdAt: int,
   onBoard: bool,
 });
+const gitHubMilestone = obj<T.GitHubMilestone>({ number: uint, title: str });
 const gitHubIssuePage = obj<T.GitHubIssuePage>({
   repo: str,
   issues: arr(gitHubIssue),
@@ -1125,6 +1130,7 @@ const structSchemas: Record<string, Checker> = {
   GitHubRepository: gitHubRepository,
   GitHubIssue: gitHubIssue,
   GitHubIssuePage: gitHubIssuePage,
+  GitHubMilestone: gitHubMilestone,
   IssuesImportOptions: issuesImportOptions,
   IssuesImportResult: issuesImportResult,
   ...(requests as Record<string, Checker>),
@@ -1348,6 +1354,8 @@ describe('contract fixtures: the mocked core returns the same shapes', () => {
           (l) => typeof l === 'string',
         ),
       ).toBe(true);
+      for (const m of await core.githubMilestonesList({ repositoryId: github.repositoryId }))
+        expect(problems(gitHubMilestone, m)).toEqual([]);
       const page = await core.githubIssuesList({ repositoryId: github.repositoryId, limit: 2 });
       expect(problems(gitHubIssuePage, page)).toEqual([]);
       const options = await core.issuesImportOptions({ boardId: platform.id });

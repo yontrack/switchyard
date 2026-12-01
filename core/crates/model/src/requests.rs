@@ -452,12 +452,20 @@ request!(GithubRepositoriesListRequest { board_id: BoardId });
 request!(GithubLabelsListRequest {
     repository_id: RepositoryId
 });
+request!(GithubMilestonesListRequest {
+    repository_id: RepositoryId
+});
 request!(
-    /// `limit` absent = 100; 1..=1000, checked by the core.
+    /// `limit` absent = 100; 1..=1000, checked by the core. `milestone` (a milestone number)
+    /// and `no_milestone` exclude each other.
     GithubIssuesListRequest {
         repository_id: RepositoryId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         labels: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        milestone: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        no_milestone: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         search: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

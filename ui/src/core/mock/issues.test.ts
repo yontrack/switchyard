@@ -31,13 +31,17 @@ async function setup() {
   core.seedGitHub(WEB, {
     repo: 'Demo/shop-web',
     labels: ['bug', 'UI', 'backend'],
+    milestones: [
+      { number: 7, title: '0.3' },
+      { number: 9, title: '0.4' },
+    ],
     issues: [
-      { number: 1, title: 'Oldest', labels: ['bug'], createdAt: 1_000 },
+      { number: 1, title: 'Oldest', labels: ['bug'], milestone: 7, createdAt: 1_000 },
       { number: 2, title: 'Checkout crash', labels: ['bug', 'UI'], createdAt: 2_000 },
       { number: 3, title: 'Dark mode', labels: ['UI'], createdAt: 3_000 },
       { number: 4, title: 'A closed one', createdAt: 4_000, closed: true },
       { number: 5, title: 'A pull request', createdAt: 5_000, pullRequest: true },
-      { number: 6, title: 'Checkout totals', labels: ['backend'], createdAt: 6_000 },
+      { number: 6, title: 'Checkout totals', labels: ['backend'], milestone: 9, createdAt: 6_000 },
     ],
   });
   core.seedGitHub(API, { repo: 'demo/shop-api', labels: [], issues: [] });
@@ -91,6 +95,20 @@ describe('github_repositories_list', () => {
   );
 });
 
+describe('github_milestones_list', () => {
+  it("lists the repository's open milestones in GitHub's order", async () => {
+    const { core, web, api } = await setup();
+    expect(await core.githubMilestonesList({ repositoryId: web.id })).toEqual([
+      { number: 7, title: '0.3' },
+      { number: 9, title: '0.4' },
+    ]);
+    expect(await core.githubMilestonesList({ repositoryId: api.id })).toEqual([]);
+    expect((await rejection(core.githubMilestonesList({ repositoryId: 'nope' }))).code).toBe(
+      'notFound',
+    );
+  });
+});
+
 describe('github_labels_list', () => {
   it('lists the labels sorted case-insensitively', async () => {
     const { core, web } = await setup();
@@ -137,9 +155,32 @@ describe('github_issues_list', () => {
       title: 'Checkout totals',
       url: 'https://github.com/Demo/shop-web/issues/6',
       labels: ['backend'],
+      milestone: '0.4',
       createdAt: 6_000,
       onBoard: false,
     });
+  });
+
+  it('keeps the issues of one milestone, or those without one', async () => {
+    const { core, web } = await setup();
+    const listed = async (filter: { milestone?: number; noMilestone?: boolean }) =>
+      (await core.githubIssuesList({ repositoryId: web.id, ...filter })).issues.map(
+        (i) => i.number,
+      );
+    expect(await listed({ milestone: 7 })).toEqual([1]);
+    expect(await listed({ milestone: 9 })).toEqual([6]);
+    expect(await listed({ noMilestone: true })).toEqual([3, 2]);
+    expect(await listed({ noMilestone: false })).toEqual([6, 3, 2, 1]);
+    expect(
+      (
+        await rejection(
+          core.githubIssuesList({ repositoryId: web.id, milestone: 7, noMilestone: true }),
+        )
+      ).code,
+    ).toBe('invalidArgument');
+    expect(
+      (await rejection(core.githubIssuesList({ repositoryId: web.id, milestone: 0 }))).code,
+    ).toBe('invalidArgument');
   });
 
   it('keeps the issues that carry all the selected labels', async () => {

@@ -11,6 +11,7 @@
           "labels": [
             "ready-for-agent"
           ],
+          "milestone": "0.3",
           "createdAt": 1764374400000,
           "onBoard": false
         }

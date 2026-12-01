@@ -74,6 +74,7 @@ export const COMMAND_NAMES = {
   settingsUpdate: 'settings_update',
   githubRepositoriesList: 'github_repositories_list',
   githubLabelsList: 'github_labels_list',
+  githubMilestonesList: 'github_milestones_list',
   githubIssuesList: 'github_issues_list',
   issuesImportOptions: 'issues_import_options',
   cardIssueOpen: 'card_issue_open',

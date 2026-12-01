@@ -67,6 +67,7 @@ const COMMANDS: &[&str] = &[
     "settings_update",
     "github_repositories_list",
     "github_labels_list",
+    "github_milestones_list",
     "github_issues_list",
     "issues_import_options",
     "card_issue_open",

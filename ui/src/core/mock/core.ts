@@ -113,10 +113,12 @@ import type {
   CardIssue,
   CardIssueOpenRequest,
   GitHubIssuePage,
+  GitHubMilestone,
   GitHubProblem,
   GitHubRepository,
   GithubIssuesListRequest,
   GithubLabelsListRequest,
+  GithubMilestonesListRequest,
   GithubRepositoriesListRequest,
   IssuesImportOptions,
   IssuesImportOptionsRequest,
@@ -2922,9 +2924,18 @@ export class MockCore implements CoreApi {
     );
   }
 
+  async githubMilestonesList(req: GithubMilestonesListRequest): Promise<GitHubMilestone[]> {
+    const data = this.resolveGitHub(req.repositoryId);
+    return (data.milestones ?? []).map((m) => ({ ...m }));
+  }
+
   async githubIssuesList(req: GithubIssuesListRequest): Promise<GitHubIssuePage> {
     const limit = req.limit ?? 100;
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000) invalid('limit', 'range');
+    if (req.milestone !== undefined && req.noMilestone === true)
+      invalid('milestone', 'a milestone and no milestone exclude each other');
+    if (req.milestone !== undefined && (!Number.isInteger(req.milestone) || req.milestone < 1))
+      invalid('milestone', 'must be a milestone number');
     const repository = this.requireRepository(req.repositoryId);
     const data = this.resolveGitHub(req.repositoryId);
     const wanted = (req.labels ?? []).map((l) => l.toLowerCase());
@@ -2936,6 +2947,11 @@ export class MockCore implements CoreApi {
         return wanted.every((l) => labels.includes(l));
       })
       .filter((i) => search === '' || i.title.toLowerCase().includes(search))
+      .filter((i) =>
+        req.noMilestone === true
+          ? i.milestone === undefined
+          : req.milestone === undefined || i.milestone === req.milestone,
+      )
       .sort((a, b) => b.createdAt - a.createdAt);
     return {
       repo: data.repo,
@@ -2944,6 +2960,7 @@ export class MockCore implements CoreApi {
         title: i.title,
         url: issueUrl(data.repo, i.number),
         labels: [...(i.labels ?? [])],
+        milestone: data.milestones?.find((m) => m.number === i.milestone)?.title ?? null,
         createdAt: i.createdAt,
         onBoard: this.issueOnBoard(repository.boardId, data.repo, i.number),
       })),

@@ -511,7 +511,10 @@ fn every_request_round_trips_and_rejects_unknown_fields() {
     request::<CardArchiveRequest>(json!({"cardId": "c"}));
     request::<GithubRepositoriesListRequest>(json!({"boardId": "b"}));
     request::<GithubLabelsListRequest>(json!({"repositoryId": "r"}));
+    request::<GithubMilestonesListRequest>(json!({"repositoryId": "r"}));
     request::<GithubIssuesListRequest>(json!({"repositoryId": "r"}));
+    request::<GithubIssuesListRequest>(json!({"repositoryId": "r", "milestone": 3}));
+    request::<GithubIssuesListRequest>(json!({"repositoryId": "r", "noMilestone": true}));
     request::<GithubIssuesListRequest>(json!({
         "repositoryId": "r", "labels": ["bug"], "search": "login", "limit": 200
     }));
@@ -764,9 +767,11 @@ fn github_issue_types() {
     rt::<GitHubIssuePage>(json!({
         "repo": "o/r", "hasMore": true, "issues": [{
             "number": 1, "title": "T", "url": "https://github.com/o/r/issues/1",
-            "labels": ["bug"], "createdAt": 1700000000000i64, "onBoard": false
+            "labels": ["bug"], "milestone": "0.3", "createdAt": 1700000000000i64,
+            "onBoard": false
         }]
     }));
+    rt::<GitHubMilestone>(json!({"number": 3, "title": "0.3"}));
     rt::<IssuesImportOptions>(json!({"templates": ["A"], "columnId": null}));
     rt::<IssuesImportResult>(json!({"cards": [summary], "skipped": [2, 3]}));
     // The issue body is not part of an import.

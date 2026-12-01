@@ -91,6 +91,7 @@ export function createTauriCore(): CoreApi {
     settingsUpdate: (req) => call('settings_update', req),
     githubRepositoriesList: (req) => call('github_repositories_list', req),
     githubLabelsList: (req) => call('github_labels_list', req),
+    githubMilestonesList: (req) => call('github_milestones_list', req),
     githubIssuesList: (req) => call('github_issues_list', req),
     issuesImportOptions: (req) => call('issues_import_options', req),
     cardIssueOpen: (req) => call('card_issue_open', req),

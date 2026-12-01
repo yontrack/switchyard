@@ -88,9 +88,11 @@ import type {
   CardDirectory,
   CardIssueOpenRequest,
   GitHubIssuePage,
+  GitHubMilestone,
   GitHubRepository,
   GithubIssuesListRequest,
   GithubLabelsListRequest,
+  GithubMilestonesListRequest,
   GithubRepositoriesListRequest,
   IssuesImportOptions,
   IssuesImportOptionsRequest,
@@ -186,6 +188,7 @@ export interface CoreApi {
   // 4.12 GitHub issues imported as cards
   githubRepositoriesList(req: GithubRepositoriesListRequest): Promise<GitHubRepository[]>;
   githubLabelsList(req: GithubLabelsListRequest): Promise<string[]>;
+  githubMilestonesList(req: GithubMilestonesListRequest): Promise<GitHubMilestone[]>;
   githubIssuesList(req: GithubIssuesListRequest): Promise<GitHubIssuePage>;
   issuesImportOptions(req: IssuesImportOptionsRequest): Promise<IssuesImportOptions>;
   cardIssueOpen(req: CardIssueOpenRequest): Promise<void>;

@@ -16,6 +16,14 @@
     "reason": "labels is a list of names"
   },
   {
+    "name": "milestone is a title",
+    "value": {
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
+      "milestone": "0.3"
+    },
+    "reason": "milestone is a milestone number"
+  },
+  {
     "name": "snake_case name",
     "value": {
       "repository_id": "0190a0b0-0000-7000-8000-000000000040"

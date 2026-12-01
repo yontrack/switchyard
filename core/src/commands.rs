@@ -81,6 +81,7 @@ pub const COMMANDS: &[&str] = &[
     "settings_update",
     "github_repositories_list",
     "github_labels_list",
+    "github_milestones_list",
     "github_issues_list",
     "issues_import_options",
     "card_issue_open",
@@ -229,6 +230,7 @@ command!(settings_update, SettingsUpdateRequest => Settings);
 // 4.12 GitHub issues imported as cards
 command!(github_repositories_list, GithubRepositoriesListRequest => Vec<GitHubRepository>);
 command!(github_labels_list, GithubLabelsListRequest => Vec<String>);
+command!(github_milestones_list, GithubMilestonesListRequest => Vec<GitHubMilestone>);
 command!(github_issues_list, GithubIssuesListRequest => GitHubIssuePage);
 command!(issues_import_options, IssuesImportOptionsRequest => IssuesImportOptions);
 command!(card_issue_open, CardIssueOpenRequest => ());
@@ -284,7 +286,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), COMMANDS.len());
-        assert_eq!(COMMANDS.len(), 71);
+        assert_eq!(COMMANDS.len(), 72);
     }
 
     /// The same names are in the build script (which generates `allow-<command>` permissions)

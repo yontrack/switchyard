@@ -13,6 +13,8 @@ export interface MockGitHubIssue {
   number: number;
   title: string;
   labels?: string[];
+  /** The number of one of the repository's milestones. */
+  milestone?: number;
   createdAt: number;
   closed?: boolean;
   pullRequest?: boolean;
@@ -23,6 +25,8 @@ export interface MockGitHubRepository {
   /** `nameWithOwner`. */
   repo: string;
   labels: string[];
+  /** Open milestones, in GitHub's order. */
+  milestones?: { number: number; title: string }[];
   issues: MockGitHubIssue[];
 }
 

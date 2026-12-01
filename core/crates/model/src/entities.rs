@@ -528,9 +528,20 @@ pub struct GitHubIssue {
     pub url: String,
     /// Label names.
     pub labels: Vec<String>,
+    /// The milestone title; `None` without one.
+    pub milestone: Option<String>,
     pub created_at: EpochMs,
     /// A card of the repository's board, archived included, has this issue.
     pub on_board: bool,
+}
+
+/// An open milestone of `github_milestones_list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubMilestone {
+    /// What `github_issues_list` takes as `milestone`.
+    pub number: u64,
+    pub title: String,
 }
 
 /// `issues_import_options`.
