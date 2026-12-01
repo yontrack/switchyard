@@ -69,6 +69,8 @@ Press **New card** (or **+ Add card** at the bottom of a column) and fill in:
 - **Draft prompt**: optional, and editable until you start. It is saved as you type.
 - **Attachments**: images, PDFs or any other file, added under the prompt with **Attach files**, by dropping files on the prompt, or by pasting an image into it. Each file is copied into Switchyard's data directory, at most 20 files of 20 MiB each per card. When the card starts, the list of their paths is added below the prompt and Claude may read them without asking. A warning marks a file Claude cannot read, such as a `.zip` or `.heic`, or a text file over 256 KiB; only its path is passed. Attachments can be changed while the card is a draft, or when it can be restarted.
 
+![A draft card's panel: under the prompt, a sketch with its thumbnail, a PDF spec and a .zip marked with a warning, and the Attach files button](docs/images/draft-attachments.png)
+
 Creating a card does not start it. Press **Start** in the header of the card's panel. Switchyard creates the worktrees and launches `claude` in a terminal inside the panel, with your prompt.
 
 ![An open card: its live Claude Code terminal fills the panel](docs/images/card-terminal.png)
