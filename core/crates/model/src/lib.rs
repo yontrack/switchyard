@@ -27,8 +27,8 @@ pub use events::{
     QuitRequestedEvent, SessionExitedEvent, SessionMetadataEvent, StatusCause, TerminalFrame,
 };
 pub use ids::{
-    BoardId, CardId, Color, ColumnId, DirectoryId, LaunchId, RepositoryId, SessionId, TagId,
-    ViewId, WorktreeId,
+    AttachmentId, BoardId, CardId, Color, ColumnId, DirectoryId, LaunchId, RepositoryId, SessionId,
+    TagId, ViewId, WorktreeId,
 };
 pub use types::{
     AdapterCapabilities, AgentKind, ContextUsage, CostEstimate, CostSource, ModelInfo,

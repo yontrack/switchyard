@@ -413,6 +413,10 @@ impl AppCore {
             });
         }
         inner.db(|s| s.card_delete(&card.id))?;
+        // The rows went with the card; now its folder (a failure is cleaned up at the next start).
+        if let Ok(dir) = inner.data.card_attachments_dir(&card.id) {
+            let _ = std::fs::remove_dir_all(dir);
+        }
         inner.hub.remove(&card.id);
         lock(&inner.machines).remove(&card.id);
         lock(&inner.meta).remove(&card.id);

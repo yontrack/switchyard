@@ -1,0 +1,50 @@
+[
+  {
+    "name": "image, no warning",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000090",
+      "name": "screenshot.png",
+      "path": "/Users/me/Library/Application Support/io.github.yontrack.switchyard/attachments/0190a0b0-0000-7000-8000-000000000010/screenshot.png",
+      "sizeBytes": 48213,
+      "kind": "image",
+      "warning": null,
+      "createdAt": 1764374400500
+    }
+  },
+  {
+    "name": "binary with a warning",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000091",
+      "name": "logs.zip",
+      "path": "/Users/me/Library/Application Support/io.github.yontrack.switchyard/attachments/0190a0b0-0000-7000-8000-000000000010/logs.zip",
+      "sizeBytes": 1048576,
+      "kind": "other",
+      "warning": "unreadableFormat",
+      "createdAt": 1764374400600
+    }
+  },
+  {
+    "name": "large text",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000092",
+      "name": "build.log",
+      "path": "/data/attachments/0190a0b0-0000-7000-8000-000000000010/build.log",
+      "sizeBytes": 400000,
+      "kind": "other",
+      "warning": "textTooLarge",
+      "createdAt": 1764374400700
+    }
+  },
+  {
+    "name": "pdf",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000093",
+      "name": "spec (2).pdf",
+      "path": "/data/attachments/0190a0b0-0000-7000-8000-000000000010/spec (2).pdf",
+      "sizeBytes": 120000,
+      "kind": "pdf",
+      "warning": null,
+      "createdAt": 1764374400800
+    }
+  }
+]

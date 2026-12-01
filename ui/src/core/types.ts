@@ -58,6 +58,10 @@ export type ErrorCode =
   | 'worktreeInUse'
   | 'columnNotEmpty'
   | 'promptTooLong'
+  /** A card would hold more than 20 attachments; details.kind = 'limit' (commands.md 4.13). */
+  | 'tooManyAttachments'
+  /** A file is over 20 MiB; details.kind = 'limit' (commands.md 4.13). */
+  | 'attachmentTooLarge'
   /** gh is missing or not logged in, or the repository is not on GitHub (commands.md 4.12). */
   | 'githubUnavailable'
   /** gh returned any other error (commands.md 4.12). */
@@ -198,6 +202,8 @@ export interface CardSummary {
   branchName: string | null;
   /** The GitHub issue the card was imported from (commands.md 4.12); null for cards created by hand. */
   issue: CardIssue | null;
+  /** Attachments on the draft prompt (commands.md 4.13). */
+  attachmentCount: number;
   repositoryPaths: string[];
   costUsd: number | null;
   hasSession: boolean;
@@ -261,7 +267,32 @@ export interface CardDetail extends CardSummary {
   directories: CardDirectory[];
   /** false: explicit directories (cards created before revision 4). */
   usesBoardRepositories: boolean;
+  /** In the order they were added (commands.md 4.13). */
+  attachments: CardAttachment[];
   createdAt: EpochMs;
+}
+
+export type AttachmentId = string;
+export type AttachmentKind = 'image' | 'pdf' | 'other';
+export type AttachmentWarning = 'unreadableFormat' | 'textTooLarge';
+
+export interface CardAttachment {
+  id: AttachmentId;
+  name: string;
+  path: string;
+  sizeBytes: number;
+  kind: AttachmentKind;
+  warning: AttachmentWarning | null;
+  createdAt: EpochMs;
+}
+
+export type AttachmentSource =
+  { kind: 'path'; path: string } | { kind: 'bytes'; name: string; data: string };
+
+export interface AttachmentPreview {
+  mimeType: string;
+  /** Base64 bytes of the image. */
+  data: string;
 }
 
 export interface WorktreeStatus {
@@ -362,6 +393,8 @@ export interface AdapterCapabilities {
   initialPrompt: boolean;
   cost: boolean;
   transcript: boolean;
+  /** Files attached to the draft prompt reach the agent (commands.md 4.13). */
+  attachments: boolean;
 }
 
 export interface AgentInfo {
@@ -495,6 +528,21 @@ export interface AppQuitRequest {
 }
 export interface DialogPickDirectoryRequest {
   title?: string;
+}
+export interface DialogPickFilesRequest {
+  title?: string;
+}
+export interface CardAttachmentsAddRequest {
+  cardId: CardId;
+  files: AttachmentSource[];
+}
+export interface CardAttachmentRemoveRequest {
+  cardId: CardId;
+  attachmentId: AttachmentId;
+}
+export interface CardAttachmentPreviewRequest {
+  cardId: CardId;
+  attachmentId: AttachmentId;
 }
 export interface BoardsListRequest {
   includeArchived?: boolean;

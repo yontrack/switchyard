@@ -111,6 +111,9 @@ impl Dialogs for ScriptedDialogs {
     fn pick_directory(&self, _title: Option<&str>) -> Option<PathBuf> {
         self.0.clone()
     }
+    fn pick_files(&self, _title: Option<&str>) -> Vec<PathBuf> {
+        self.0.clone().into_iter().collect()
+    }
     fn open_url(&self, _url: &str) -> bool {
         false
     }

@@ -18,11 +18,12 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::entities::{
-    BoardRepositoryInput, BoardRepositoryPatch, CardDirectoryInput, CardFilter, CostScope,
-    ViewDisplay, WorktreeRemoveConfirmation,
+    AttachmentSource, BoardRepositoryInput, BoardRepositoryPatch, CardDirectoryInput, CardFilter,
+    CostScope, ViewDisplay, WorktreeRemoveConfirmation,
 };
 use crate::ids::{
-    BoardId, CardId, Color, ColumnId, DirectoryId, RepositoryId, TagId, ViewId, WorktreeId,
+    AttachmentId, BoardId, CardId, Color, ColumnId, DirectoryId, RepositoryId, TagId, ViewId,
+    WorktreeId,
 };
 use crate::settings::SettingsPatch;
 use crate::types::{AgentKind, PermissionMode};
@@ -47,6 +48,13 @@ request!(
 request!(
     /// `dialog_pick_directory`.
     DialogPickDirectoryRequest {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+    }
+);
+request!(
+    /// `dialog_pick_files`.
+    DialogPickFilesRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
     }
@@ -504,3 +512,37 @@ impl fmt::Debug for IssuesImportRequest {
             .finish_non_exhaustive()
     }
 }
+
+// ---- 4.13 Attachments ---------------------------------------------------------------------
+
+/// `card_attachments_add`. The pasted bytes are user content: `Debug` prints counts.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardAttachmentsAddRequest {
+    pub card_id: CardId,
+    pub files: Vec<AttachmentSource>,
+}
+
+impl fmt::Debug for CardAttachmentsAddRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CardAttachmentsAddRequest")
+            .field("card_id", &self.card_id)
+            .field("files", &self.files.len())
+            .finish()
+    }
+}
+
+request!(
+    /// `card_attachment_remove`.
+    CardAttachmentRemoveRequest {
+        card_id: CardId,
+        attachment_id: AttachmentId,
+    }
+);
+request!(
+    /// `card_attachment_preview`.
+    CardAttachmentPreviewRequest {
+        card_id: CardId,
+        attachment_id: AttachmentId,
+    }
+);

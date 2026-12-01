@@ -58,6 +58,9 @@ pub trait SystemNotifier: Send + Sync + 'static {
 
 pub trait Dialogs: Send + Sync + 'static {
     fn pick_directory(&self, title: Option<&str>) -> Option<PathBuf>;
+    /// `dialog_pick_files` (`commands.md` section 4.1): several files allowed; empty when
+    /// cancelled.
+    fn pick_files(&self, title: Option<&str>) -> Vec<PathBuf>;
     /// `card_issue_open` (`commands.md` section 4.12): opens `url` in the default browser.
     /// `false` if it could not be opened (the command then returns `internal`).
     fn open_url(&self, url: &str) -> bool;

@@ -10,6 +10,7 @@
     "allow-app-snapshot",
     "allow-app-quit",
     "allow-dialog-pick-directory",
+    "allow-dialog-pick-files",
     "allow-boards-list",
     "allow-board-get",
     "allow-board-create",
@@ -73,6 +74,9 @@
     "allow-github-issues-list",
     "allow-issues-import-options",
     "allow-card-issue-open",
-    "allow-issues-import"
+    "allow-issues-import",
+    "allow-card-attachments-add",
+    "allow-card-attachment-remove",
+    "allow-card-attachment-preview"
   ]
 }

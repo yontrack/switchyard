@@ -72,6 +72,14 @@
     "value": "promptTooLong"
   },
   {
+    "name": "tooManyAttachments",
+    "value": "tooManyAttachments"
+  },
+  {
+    "name": "attachmentTooLarge",
+    "value": "attachmentTooLarge"
+  },
+  {
     "name": "githubUnavailable",
     "value": "githubUnavailable"
   },

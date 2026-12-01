@@ -33,7 +33,7 @@ fn summary_json() -> Value {
         "status": status_json(),
         "notices": [{"kind": "degradedMode"}],
         "sessionStartedAt": 1700000000500i64,
-        "primaryPath": "/work/repo", "branchName": "sy/fix-the-build", "issue": null, "repositoryPaths": ["/work/repo", "/work/other"],
+        "primaryPath": "/work/repo", "branchName": "sy/fix-the-build", "issue": null, "attachmentCount": 0, "repositoryPaths": ["/work/repo", "/work/other"],
         "costUsd": 0.0105, "hasSession": true, "resumable": false, "restartable": false,
         "liveSeq": 12, "archivedAt": null, "updatedAt": 1700000002000i64
     })
@@ -167,6 +167,8 @@ fn card_detail_is_the_summary_plus_its_own_fields_at_one_level() {
             "worktree": null, "effectivePath": "/work/other", "boardRepositoryId": null
         }],
         "usesBoardRepositories": true,
+        "attachments": [{"id": "a1", "name": "shot.png", "path": "/data/attachments/c1/shot.png",
+            "sizeBytes": 10, "kind": "image", "warning": null, "createdAt": 1_700_000_000_100_i64}],
         "createdAt": 1700000000000i64
     });
     literal
@@ -515,6 +517,11 @@ fn every_request_round_trips_and_rejects_unknown_fields() {
     }));
     request::<IssuesImportOptionsRequest>(json!({"boardId": "b"}));
     request::<CardIssueOpenRequest>(json!({"cardId": "c"}));
+    request::<DialogPickFilesRequest>(json!({}));
+    request::<CardAttachmentsAddRequest>(json!({"cardId": "c", "files": [
+        {"kind": "path", "path": "/a/b.png"}, {"kind": "bytes", "name": "p.png", "data": "AA=="}]}));
+    request::<CardAttachmentRemoveRequest>(json!({"cardId": "c", "attachmentId": "a"}));
+    request::<CardAttachmentPreviewRequest>(json!({"cardId": "c", "attachmentId": "a"}));
     request::<IssuesImportRequest>(json!({
         "boardId": "b", "columnId": "col", "repositoryId": "r", "repo": "o/r",
         "issues": [{"number": 14, "title": "T", "url": "https://github.com/o/r/issues/14"}],
@@ -688,7 +695,7 @@ fn debug_output_never_shows_prompts_or_terminal_content() {
     literal.as_object_mut().unwrap().extend(
         json!({
             "draftPrompt": marker, "permissionMode": null,
-            "genericCommand": [marker], "directories": [], "usesBoardRepositories": false,
+            "genericCommand": [marker], "directories": [], "usesBoardRepositories": false, "attachments": [],
             "createdAt": 1
         })
         .as_object()
@@ -699,6 +706,12 @@ fn debug_output_never_shows_prompts_or_terminal_content() {
     let text = format!("{detail:?}");
     assert!(!text.contains(&marker), "{text}");
     assert!(text.contains("c1"), "ids stay: {text}");
+
+    let add: CardAttachmentsAddRequest = serde_json::from_value(json!({"cardId": "c1", "files": [
+        {"kind": "bytes", "name": marker, "data": marker}, {"kind": "path", "path": marker}]}))
+    .unwrap();
+    let text = format!("{add:?}");
+    assert!(!text.contains(&marker), "{text}");
 
     let frames: Vec<TerminalFrame> = vec![
         serde_json::from_value(

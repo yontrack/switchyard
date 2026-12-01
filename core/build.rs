@@ -6,6 +6,7 @@ const COMMANDS: &[&str] = &[
     "app_snapshot",
     "app_quit",
     "dialog_pick_directory",
+    "dialog_pick_files",
     "boards_list",
     "board_get",
     "board_create",
@@ -70,6 +71,9 @@ const COMMANDS: &[&str] = &[
     "issues_import_options",
     "card_issue_open",
     "issues_import",
+    "card_attachments_add",
+    "card_attachment_remove",
+    "card_attachment_preview",
 ];
 
 fn main() {

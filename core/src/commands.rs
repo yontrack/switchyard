@@ -20,6 +20,7 @@ pub const COMMANDS: &[&str] = &[
     "app_snapshot",
     "app_quit",
     "dialog_pick_directory",
+    "dialog_pick_files",
     "boards_list",
     "board_get",
     "board_create",
@@ -84,6 +85,9 @@ pub const COMMANDS: &[&str] = &[
     "issues_import_options",
     "card_issue_open",
     "issues_import",
+    "card_attachments_add",
+    "card_attachment_remove",
+    "card_attachment_preview",
 ];
 
 /// A missing `req` is `None` (Tauri would otherwise answer with its own argument error string)
@@ -155,6 +159,7 @@ pub async fn app_quit(
     Ok(())
 }
 command!(dialog_pick_directory, DialogPickDirectoryRequest => Option<String>);
+command!(dialog_pick_files, DialogPickFilesRequest => Vec<String>);
 // 4.2 Boards
 command!(boards_list, BoardsListRequest => Vec<Board>);
 command!(board_get, BoardGetRequest => BoardView);
@@ -228,6 +233,10 @@ command!(github_issues_list, GithubIssuesListRequest => GitHubIssuePage);
 command!(issues_import_options, IssuesImportOptionsRequest => IssuesImportOptions);
 command!(card_issue_open, CardIssueOpenRequest => ());
 command!(issues_import, IssuesImportRequest => IssuesImportResult);
+// 4.13 Attachments
+command!(card_attachments_add, CardAttachmentsAddRequest => Vec<CardAttachment>);
+command!(card_attachment_remove, CardAttachmentRemoveRequest => Vec<CardAttachment>);
+command!(card_attachment_preview, CardAttachmentPreviewRequest => AttachmentPreview);
 
 /// `terminal_attach`: the request plus the ordered `Channel` the frames go to
 /// (`commands.md` section 4.8). JS: `invoke('terminal_attach', { req, onFrame: channel })`.
@@ -275,7 +284,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), COMMANDS.len());
-        assert_eq!(COMMANDS.len(), 67);
+        assert_eq!(COMMANDS.len(), 71);
     }
 
     /// The same names are in the build script (which generates `allow-<command>` permissions)

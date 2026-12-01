@@ -13,6 +13,7 @@ export const COMMAND_NAMES = {
   appSnapshot: 'app_snapshot',
   appQuit: 'app_quit',
   dialogPickDirectory: 'dialog_pick_directory',
+  dialogPickFiles: 'dialog_pick_files',
   boardsList: 'boards_list',
   boardGet: 'board_get',
   boardCreate: 'board_create',
@@ -77,6 +78,9 @@ export const COMMAND_NAMES = {
   issuesImportOptions: 'issues_import_options',
   cardIssueOpen: 'card_issue_open',
   issuesImport: 'issues_import',
+  cardAttachmentsAdd: 'card_attachments_add',
+  cardAttachmentRemove: 'card_attachment_remove',
+  cardAttachmentPreview: 'card_attachment_preview',
 } as const satisfies Record<CommandMethod, string>;
 
 /** Commands that take no request: `invoke` is called without arguments. */

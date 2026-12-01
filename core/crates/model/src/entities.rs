@@ -13,7 +13,8 @@ use switchyard_state::{CardNotice, EpochMs, ExitSummary, SessionStatus};
 
 use crate::error::GitHubProblem;
 use crate::ids::{
-    BoardId, CardId, Color, ColumnId, DirectoryId, LaunchId, RepositoryId, SessionId, TagId, ViewId,
+    AttachmentId, BoardId, CardId, Color, ColumnId, DirectoryId, LaunchId, RepositoryId, SessionId,
+    TagId, ViewId,
 };
 use crate::settings::Settings;
 use crate::types::{AdapterCapabilities, AgentKind, ModelInfo, PermissionMode, WorktreeInfo};
@@ -154,6 +155,8 @@ pub struct CardSummary {
     /// The GitHub issue the card was imported from (`commands.md` section 4.12); `None` for
     /// cards created by hand.
     pub issue: Option<CardIssue>,
+    /// How many files are attached to the draft prompt (`commands.md` section 4.13).
+    pub attachment_count: u32,
     /// Repository roots or directories of all card directories.
     pub repository_paths: Vec<String>,
     /// An API-equivalent estimate (`commands.md` section 4.10 rule), never a bill.
@@ -196,6 +199,9 @@ pub struct CardDetail {
     pub directories: Vec<CardDirectory>,
     /// `false`: explicit directories (cards created before revision 4).
     pub uses_board_repositories: bool,
+    /// Files attached to the draft prompt, in the order they were added (`commands.md`
+    /// section 4.13).
+    pub attachments: Vec<CardAttachment>,
     pub created_at: EpochMs,
 }
 
@@ -214,6 +220,7 @@ impl std::fmt::Debug for CardDetail {
                 &self.generic_command.as_ref().map(Vec::len),
             )
             .field("directories", &self.directories.len())
+            .field("attachments", &self.attachments.len())
             .finish_non_exhaustive()
     }
 }
@@ -545,4 +552,86 @@ pub struct IssuesImportResult {
     pub cards: Vec<CardSummary>,
     /// Issue numbers already on the board, in request order.
     pub skipped: Vec<u64>,
+}
+
+// ---- 4.13 Attachments on the draft prompt ----------------------------------------------
+
+/// `CardAttachment.kind`: by extension, case-insensitive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AttachmentKind {
+    Image,
+    Pdf,
+    Other,
+}
+
+/// `CardAttachment.warning`: the file is attached anyway.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AttachmentWarning {
+    /// A binary the agent's Read tool refuses (a NUL byte in the first 8 KiB).
+    UnreadableFormat,
+    /// A text file over 256 KiB.
+    TextTooLarge,
+}
+
+/// One file attached to a card's draft prompt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardAttachment {
+    pub id: AttachmentId,
+    /// File name of the copy, unique on the card (ignoring case).
+    pub name: String,
+    /// Absolute path of the copy: `<data dir>/attachments/<card id>/<name>`.
+    pub path: String,
+    pub size_bytes: u64,
+    pub kind: AttachmentKind,
+    pub warning: Option<AttachmentWarning>,
+    pub created_at: EpochMs,
+}
+
+/// Where an attachment comes from.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum AttachmentSource {
+    /// File picker and drag and drop: the core copies the file.
+    Path { path: String },
+    /// Clipboard paste: base64 bytes.
+    Bytes { name: String, data: String },
+}
+
+// The bytes are user content.
+impl std::fmt::Debug for AttachmentSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AttachmentSource::Path { .. } => f.debug_struct("Path").finish_non_exhaustive(),
+            AttachmentSource::Bytes { data, .. } => f
+                .debug_struct("Bytes")
+                .field("data_len", &data.len())
+                .finish_non_exhaustive(),
+        }
+    }
+}
+
+/// `card_attachment_preview`: the bytes of an image attachment, for its thumbnail.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentPreview {
+    pub mime_type: String,
+    /// Base64.
+    pub data: String,
+}
+
+impl std::fmt::Debug for AttachmentPreview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AttachmentPreview")
+            .field("mime_type", &self.mime_type)
+            .field("data_len", &self.data.len())
+            .finish()
+    }
 }

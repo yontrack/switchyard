@@ -417,6 +417,7 @@ pub fn build_app<R: Runtime>(
             commands::app_snapshot,
             commands::app_quit,
             commands::dialog_pick_directory,
+            commands::dialog_pick_files,
             commands::boards_list,
             commands::board_get,
             commands::board_create,
@@ -481,6 +482,9 @@ pub fn build_app<R: Runtime>(
             commands::issues_import_options,
             commands::card_issue_open,
             commands::issues_import,
+            commands::card_attachments_add,
+            commands::card_attachment_remove,
+            commands::card_attachment_preview,
         ])
         .build(context)
 }

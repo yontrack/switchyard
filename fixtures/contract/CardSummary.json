@@ -27,6 +27,7 @@
       "primaryPath": null,
       "branchName": null,
       "issue": null,
+      "attachmentCount": 0,
       "repositoryPaths": [],
       "costUsd": null,
       "hasSession": false,
@@ -91,6 +92,7 @@
         "number": 14,
         "url": "https://github.com/yontrack/switchyard/issues/14"
       },
+      "attachmentCount": 0,
       "repositoryPaths": [
         "/Users/dev/repo",
         "/Users/dev/other"
@@ -142,6 +144,7 @@
       "primaryPath": "/Users/dev/repo",
       "branchName": null,
       "issue": null,
+      "attachmentCount": 0,
       "repositoryPaths": [
         "/Users/dev/repo",
         "/Users/dev/other"
@@ -193,6 +196,7 @@
       "primaryPath": "/Users/dev/repo",
       "branchName": null,
       "issue": null,
+      "attachmentCount": 0,
       "repositoryPaths": [
         "/Users/dev/repo",
         "/Users/dev/other"

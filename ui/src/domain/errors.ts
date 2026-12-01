@@ -24,6 +24,8 @@ export const ERROR_TEXT: Record<Exclude<ErrorCode, 'internal'>, string> = {
   worktreeInUse: 'Stop the session that uses this worktree first.',
   columnNotEmpty: 'Move or archive the cards in this column first.',
   promptTooLong: 'The prompt is too long. Shorten it and try again.',
+  tooManyAttachments: 'A card can hold at most 20 attachments.',
+  attachmentTooLarge: 'That file is too large to attach. The limit is 20 MiB per file.',
   githubUnavailable: 'GitHub cannot be reached through the GitHub CLI (gh).',
   githubFailed: 'The GitHub CLI (gh) reported an error.',
   storage: 'The data could not be saved. Try again.',
@@ -70,5 +72,16 @@ export function userMessage(value: unknown): string {
   if (error.code === 'promptTooLong' && d?.kind === 'limit') {
     return `The prompt is too long: ${d.actual.toLocaleString()} characters, the limit is ${d.limit.toLocaleString()}.`;
   }
+  if (error.code === 'tooManyAttachments' && d?.kind === 'limit') {
+    return `Too many attachments: the request would leave ${d.actual.toLocaleString()}, the limit is ${d.limit.toLocaleString()} per card.`;
+  }
+  if (error.code === 'attachmentTooLarge' && d?.kind === 'limit') {
+    return `That file is too large to attach: ${mib(d.actual)} MiB, the limit is ${mib(d.limit)} MiB per file.`;
+  }
   return base;
+}
+
+function mib(bytes: number): string {
+  const v = bytes / 1_048_576;
+  return Number.isInteger(v) ? String(v) : v.toFixed(1);
 }

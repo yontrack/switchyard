@@ -26,6 +26,7 @@
 //! - **Logging:** this crate never logs. Errors carry SQLite's own message, which names tables
 //!   and constraints, never values.
 
+mod attachments;
 mod board_repositories;
 mod boards;
 mod cards;
@@ -52,6 +53,7 @@ use std::time::Duration;
 
 use rusqlite::Connection;
 
+pub use attachments::{AttachmentRow, NewAttachment};
 pub use board_repositories::NewBoardRepository;
 pub use cards::*;
 pub use costs::*;

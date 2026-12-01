@@ -827,9 +827,12 @@ export function Drawer() {
         <ConfirmDialog
           title="Delete card"
           message={
-            card.hasSession
+            (card.hasSession
               ? 'This card has a session. Deleting it removes the card, its session history and its cost record. Worktrees stay on disk. This cannot be undone.'
-              : 'Delete this card? This cannot be undone.'
+              : 'Delete this card? This cannot be undone.') +
+            (card.attachmentCount > 0
+              ? ` Its ${card.attachmentCount} attached ${card.attachmentCount === 1 ? 'file' : 'files'} will be deleted too.`
+              : '')
           }
           confirmLabel="Delete card"
           onCancel={() => setDeleting(false)}

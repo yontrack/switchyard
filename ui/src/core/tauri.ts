@@ -21,6 +21,7 @@ export function createTauriCore(): CoreApi {
     appSnapshot: () => call('app_snapshot'),
     appQuit: (req) => call('app_quit', req),
     dialogPickDirectory: (req) => call('dialog_pick_directory', req),
+    dialogPickFiles: (req) => call('dialog_pick_files', req),
     boardsList: (req) => call('boards_list', req),
     boardGet: (req) => call('board_get', req),
     boardCreate: (req) => call('board_create', req),
@@ -94,6 +95,9 @@ export function createTauriCore(): CoreApi {
     issuesImportOptions: (req) => call('issues_import_options', req),
     cardIssueOpen: (req) => call('card_issue_open', req),
     issuesImport: (req) => call('issues_import', req),
+    cardAttachmentsAdd: (req) => call('card_attachments_add', req),
+    cardAttachmentRemove: (req) => call('card_attachment_remove', req),
+    cardAttachmentPreview: (req) => call('card_attachment_preview', req),
     on: async <K extends CoreEventName>(name: K, handler: (payload: CoreEventMap[K]) => void) => {
       return listen<CoreEventMap[K]>(name, (event) => handler(event.payload));
     },

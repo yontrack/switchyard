@@ -115,6 +115,9 @@ impl Dialogs for ScriptedDialogs {
     fn pick_directory(&self, _title: Option<&str>) -> Option<PathBuf> {
         self.0.lock().unwrap().clone()
     }
+    fn pick_files(&self, _title: Option<&str>) -> Vec<PathBuf> {
+        self.0.lock().unwrap().clone().into_iter().collect()
+    }
     fn open_url(&self, url: &str) -> bool {
         self.1.lock().unwrap().push(url.to_string());
         !*self.2.lock().unwrap()

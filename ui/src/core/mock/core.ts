@@ -2,6 +2,15 @@ import { makeError, type CoreApi, type Unsubscribe } from '../api';
 import { base64ToText, textToBase64 } from '../base64';
 import type {
   ErrorDetails,
+  AttachmentKind,
+  AttachmentPreview,
+  AttachmentSource,
+  AttachmentWarning,
+  CardAttachment,
+  CardAttachmentPreviewRequest,
+  CardAttachmentRemoveRequest,
+  CardAttachmentsAddRequest,
+  DialogPickFilesRequest,
   AgentInfo,
   AgentKind,
   AppQuitRequest,
@@ -232,6 +241,51 @@ const NOTIFICATION_BODY: Partial<Record<NotificationKind, string>> = {
 
 const COLOR_RE = /^#[0-9a-f]{6}$/;
 const PROMPT_LIMIT = 30_000;
+const ATTACHMENT_MAX_BYTES = 20_971_520;
+const ATTACHMENT_MAX_COUNT = 20;
+const TEXT_WARNING_BYTES = 262_144;
+const IMAGE_EXT: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+};
+/** A 1x1 PNG, the thumbnail the mock serves for every image. */
+const TINY_PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const BINARY_EXT = new Set(['heic', 'zip', 'xlsx', 'docx', 'bin', 'mov', 'mp4', 'dmg']);
+
+function extensionOf(name: string): string {
+  const i = name.lastIndexOf('.');
+  return i > 0 ? name.slice(i + 1).toLowerCase() : '';
+}
+function attachmentKind(name: string): AttachmentKind {
+  const ext = extensionOf(name);
+  if (ext in IMAGE_EXT) return 'image';
+  return ext === 'pdf' ? 'pdf' : 'other';
+}
+function validAttachmentName(name: string): boolean {
+  return (
+    name.length >= 1 &&
+    name.length <= 200 &&
+    !/[/\p{Cc}]/u.test(name) &&
+    name !== '.' &&
+    name !== '..' &&
+    !name.startsWith('.')
+  );
+}
+/** `spec.pdf` taken: `spec (2).pdf`, then `spec (3).pdf` (commands.md 4.13), ignoring case. */
+function freeName(name: string, taken: Set<string>): string {
+  if (!taken.has(name.toLowerCase())) return name;
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const ext = dot > 0 ? name.slice(dot) : '';
+  for (let n = 2; ; n += 1) {
+    const candidate = `${stem} (${n})${ext}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+}
 const MOCK_AGENTS: AgentInfo[] = [
   {
     kind: 'claudeCode',
@@ -250,6 +304,7 @@ const MOCK_AGENTS: AgentInfo[] = [
       initialPrompt: true,
       cost: true,
       transcript: true,
+      attachments: true,
     },
   },
   {
@@ -269,6 +324,7 @@ const MOCK_AGENTS: AgentInfo[] = [
       initialPrompt: false,
       cost: false,
       transcript: false,
+      attachments: false,
     },
   },
 ];
@@ -412,6 +468,8 @@ export class MockCore implements CoreApi {
   private readonly sessionCost = new Map<SessionId, number>();
   private readonly runs = new Map<CardId, Run>();
   private readonly attachments = new Map<string, Attachment>();
+  /** Thumbnail bytes of the image attachments of cards (commands.md 4.13), by attachment id. */
+  private readonly previews = new Map<string, AttachmentPreview>();
   private readonly worktrees = new Map<WorktreeId, WorktreeRecord>();
   private readonly missingBranches = new Set<string>();
   private readonly tokens = new Map<
@@ -824,6 +882,7 @@ export class MockCore implements CoreApi {
       primaryPath: card.primaryPath,
       branchName: card.branchName,
       issue: card.issue ? { ...card.issue } : null,
+      attachmentCount: card.attachments.length,
       repositoryPaths: [...card.repositoryPaths],
       costUsd: card.costUsd,
       hasSession: card.hasSession,
@@ -843,6 +902,7 @@ export class MockCore implements CoreApi {
       genericCommand: card.genericCommand ? [...card.genericCommand] : null,
       directories: clone(card.directories),
       usesBoardRepositories: card.usesBoardRepositories,
+      attachments: clone(card.attachments),
       createdAt: card.createdAt,
     };
   }
@@ -898,6 +958,7 @@ export class MockCore implements CoreApi {
       primaryPath: null,
       branchName: null,
       issue: init.issue ?? null,
+      attachmentCount: 0,
       repositoryPaths: [],
       costUsd: null,
       hasSession: false,
@@ -911,6 +972,7 @@ export class MockCore implements CoreApi {
       genericCommand: init.genericCommand ?? null,
       directories: [],
       usesBoardRepositories: init.usesBoardRepositories,
+      attachments: [],
       createdAt: now,
     };
     if (init.usesBoardRepositories) {
@@ -1503,6 +1565,121 @@ export class MockCore implements CoreApi {
     return pick;
   }
 
+  async dialogPickFiles(req: DialogPickFilesRequest): Promise<string[]> {
+    void req;
+    return ['/Users/demo/Documents/spec.pdf', '/Users/demo/Pictures/screenshot.png'];
+  }
+
+  // ---------------------------------------------------------------- 4.13 attachments
+
+  private attachmentsEditable(card: CardDetail): boolean {
+    const state = card.status.state;
+    return state === 'draft' || ((state === 'ended' || state === 'failed') && card.restartable);
+  }
+
+  async cardAttachmentsAdd(req: CardAttachmentsAddRequest): Promise<CardAttachment[]> {
+    const card = this.requireCard(req.cardId);
+    if (!this.attachmentsEditable(card)) fail('invalidState', 'Attachments cannot change now');
+    if (req.files.length === 0) invalid('files', 'empty');
+    // Check everything first: nothing of a refused request is kept.
+    const incoming: { name: string; size: number; source: AttachmentSource }[] = [];
+    for (const source of req.files) {
+      if (source.kind === 'path') {
+        if (!source.path.startsWith('/') || source.path.endsWith('/')) invalid('path', 'notAFile');
+        const name = source.path.slice(source.path.lastIndexOf('/') + 1);
+        if (!validAttachmentName(name)) invalid('name', 'invalidName');
+        // The mock has no file system: a size and a kind are made up from the extension.
+        const kind = attachmentKind(name);
+        const size = source.path.includes('huge')
+          ? ATTACHMENT_MAX_BYTES + 1
+          : kind === 'other'
+            ? 2_048
+            : 150_000;
+        incoming.push({ name, size, source });
+      } else {
+        if (!validAttachmentName(source.name)) invalid('name', 'invalidName');
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(source.data) || source.data.length % 4 !== 0)
+          invalid('data', 'notBase64');
+        const padding = source.data.endsWith('==') ? 2 : source.data.endsWith('=') ? 1 : 0;
+        incoming.push({
+          name: source.name,
+          size: (source.data.length / 4) * 3 - padding,
+          source,
+        });
+      }
+    }
+    for (const f of incoming) {
+      if (f.size > ATTACHMENT_MAX_BYTES) {
+        fail('attachmentTooLarge', 'The file is too large', {
+          kind: 'limit',
+          limit: ATTACHMENT_MAX_BYTES,
+          actual: f.size,
+        });
+      }
+    }
+    const count = card.attachments.length + incoming.length;
+    if (count > ATTACHMENT_MAX_COUNT) {
+      fail('tooManyAttachments', 'Too many attachments', {
+        kind: 'limit',
+        limit: ATTACHMENT_MAX_COUNT,
+        actual: count,
+      });
+    }
+    const taken = new Set(card.attachments.map((a) => a.name.toLowerCase()));
+    const added: CardAttachment[] = [];
+    for (const f of incoming) {
+      const name = freeName(f.name, taken);
+      taken.add(name.toLowerCase());
+      const kind = attachmentKind(name);
+      let warning: AttachmentWarning | null = null;
+      if (kind === 'other') {
+        if (BINARY_EXT.has(extensionOf(name))) warning = 'unreadableFormat';
+        else if (f.size > TEXT_WARNING_BYTES) warning = 'textTooLarge';
+      }
+      const attachment: CardAttachment = {
+        id: this.newId(),
+        name,
+        path: `/mock/attachments/${card.id}/${name}`,
+        sizeBytes: f.size,
+        kind,
+        warning,
+        createdAt: this.now(),
+      };
+      if (kind === 'image') {
+        this.previews.set(attachment.id, {
+          mimeType: IMAGE_EXT[extensionOf(name)] ?? 'image/png',
+          data: f.source.kind === 'bytes' ? f.source.data : TINY_PNG,
+        });
+      }
+      added.push(attachment);
+    }
+    card.attachments.push(...added);
+    this.touch(card);
+    this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
+    return clone(card.attachments);
+  }
+
+  async cardAttachmentRemove(req: CardAttachmentRemoveRequest): Promise<CardAttachment[]> {
+    const card = this.requireCard(req.cardId);
+    const index = card.attachments.findIndex((a) => a.id === req.attachmentId);
+    if (index < 0) fail('notFound', 'Attachment not found');
+    if (!this.attachmentsEditable(card)) fail('invalidState', 'Attachments cannot change now');
+    card.attachments.splice(index, 1);
+    this.previews.delete(req.attachmentId);
+    this.touch(card);
+    this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
+    return clone(card.attachments);
+  }
+
+  async cardAttachmentPreview(req: CardAttachmentPreviewRequest): Promise<AttachmentPreview> {
+    const card = this.requireCard(req.cardId);
+    const attachment = card.attachments.find((a) => a.id === req.attachmentId);
+    if (!attachment) fail('notFound', 'Attachment not found');
+    const preview = this.previews.get(attachment.id);
+    if (!preview || attachment.kind !== 'image') invalid('attachmentId', 'notAnImage');
+    return clone(preview);
+  }
+
   // ---------------------------------------------------------------- 4.2 boards
 
   async boardsList(req: BoardsListRequest): Promise<Board[]> {
@@ -2003,6 +2180,7 @@ export class MockCore implements CoreApi {
     if (isLive(card.status.state)) fail('sessionActive', 'The card has a live process');
     if (card.hasSession && !req.confirmed)
       confirmation('deleteCardWithSession', { cardIds: [card.id] });
+    for (const a of card.attachments) this.previews.delete(a.id);
     this.cards.delete(card.id);
     this.selections.delete(card.id);
     this.storedDirectories.delete(card.id);

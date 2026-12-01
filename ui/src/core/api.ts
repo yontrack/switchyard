@@ -42,6 +42,12 @@ import type {
   CostTotal,
   CostsTotalsRequest,
   DialogPickDirectoryRequest,
+  DialogPickFilesRequest,
+  CardAttachment,
+  CardAttachmentsAddRequest,
+  CardAttachmentRemoveRequest,
+  CardAttachmentPreviewRequest,
+  AttachmentPreview,
   DirectoryInfo,
   DirectoryInspectRequest,
   ErrorCode,
@@ -104,6 +110,7 @@ export interface CoreApi {
   appSnapshot(): Promise<AppSnapshot>;
   appQuit(req: AppQuitRequest): Promise<void>;
   dialogPickDirectory(req: DialogPickDirectoryRequest): Promise<string | null>;
+  dialogPickFiles(req: DialogPickFilesRequest): Promise<string[]>;
   // 4.2 Boards
   boardsList(req: BoardsListRequest): Promise<Board[]>;
   boardGet(req: BoardGetRequest): Promise<BoardView>;
@@ -183,6 +190,10 @@ export interface CoreApi {
   issuesImportOptions(req: IssuesImportOptionsRequest): Promise<IssuesImportOptions>;
   cardIssueOpen(req: CardIssueOpenRequest): Promise<void>;
   issuesImport(req: IssuesImportRequest): Promise<IssuesImportResult>;
+  // 4.13 Attachments on the draft prompt
+  cardAttachmentsAdd(req: CardAttachmentsAddRequest): Promise<CardAttachment[]>;
+  cardAttachmentRemove(req: CardAttachmentRemoveRequest): Promise<CardAttachment[]>;
+  cardAttachmentPreview(req: CardAttachmentPreviewRequest): Promise<AttachmentPreview>;
   // Events. Resolves once the listener is registered (start-up protocol, events.md section 2).
   on<K extends CoreEventName>(
     name: K,

@@ -50,6 +50,19 @@ impl<R: Runtime> Dialogs for TauriDialogs<R> {
             .and_then(|p| p.into_path().ok())
     }
 
+    fn pick_files(&self, title: Option<&str>) -> Vec<PathBuf> {
+        let mut dialog = self.0.dialog().file();
+        if let Some(title) = title {
+            dialog = dialog.set_title(title);
+        }
+        dialog
+            .blocking_pick_files()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|p| p.into_path().ok())
+            .collect()
+    }
+
     /// The platform module's opener (`open` on macOS), not a Tauri plugin.
     fn open_url(&self, url: &str) -> bool {
         switchyard_platform::process::open_url(url).is_ok()

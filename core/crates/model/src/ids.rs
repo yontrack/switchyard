@@ -16,3 +16,5 @@ pub type DirectoryId = String;
 pub type RepositoryId = String;
 /// `#rrggbb`, lowercase hex.
 pub type Color = String;
+/// A file attached to a card's draft prompt (`commands.md` section 4.13).
+pub type AttachmentId = String;

@@ -1,0 +1,19 @@
+[
+  {
+    "name": "a path and pasted bytes",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "files": [
+        {
+          "kind": "path",
+          "path": "/Users/me/spec.pdf"
+        },
+        {
+          "kind": "bytes",
+          "name": "pasted-20261130-101500.png",
+          "data": "iVBORw0KGgo="
+        }
+      ]
+    }
+  }
+]

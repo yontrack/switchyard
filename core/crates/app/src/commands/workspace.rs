@@ -6,10 +6,10 @@ use std::sync::Arc;
 
 use switchyard_model::{
     AgentInfo, AgentKind, AppSnapshot, CardFilter, CardSummary, CoreError, CostScope, CostTotal,
-    CostsTotalsRequest, DataChangeOp, DataEntity, DialogPickDirectoryRequest, ErrorCode, Settings,
-    SettingsUpdateRequest, Tag, TagCreateRequest, TagDeleteRequest, TagUpdateRequest, View,
-    ViewCardsRequest, ViewCreateRequest, ViewDeleteRequest, ViewDisplay, ViewReorderRequest,
-    ViewUpdateRequest,
+    CostsTotalsRequest, DataChangeOp, DataEntity, DialogPickDirectoryRequest,
+    DialogPickFilesRequest, ErrorCode, Settings, SettingsUpdateRequest, Tag, TagCreateRequest,
+    TagDeleteRequest, TagUpdateRequest, View, ViewCardsRequest, ViewCreateRequest,
+    ViewDeleteRequest, ViewDisplay, ViewReorderRequest, ViewUpdateRequest,
 };
 use switchyard_state::SessionState;
 use switchyard_store::ViewRow;
@@ -192,6 +192,21 @@ impl AppCore {
                 .await
                 .map_err(|_| crate::error::internal("the dialog failed"))?;
         Ok(picked.map(|p| p.to_string_lossy().into_owned()))
+    }
+
+    /// `dialog_pick_files`.
+    pub async fn dialog_pick_files(
+        &self,
+        req: DialogPickFilesRequest,
+    ) -> Result<Vec<String>, CoreError> {
+        let dialogs = Arc::clone(&self.inner.dialogs);
+        let picked = tokio::task::spawn_blocking(move || dialogs.pick_files(req.title.as_deref()))
+            .await
+            .map_err(|_| crate::error::internal("the dialog failed"))?;
+        Ok(picked
+            .into_iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect())
     }
 
     // ---- tags ---------------------------------------------------------------------------

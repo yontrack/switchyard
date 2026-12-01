@@ -31,6 +31,7 @@
         "number": 14,
         "url": "https://github.com/yontrack/switchyard/issues/14"
       },
+      "attachmentCount": 0,
       "repositoryPaths": [],
       "costUsd": null,
       "hasSession": false,
@@ -44,6 +45,7 @@
       "genericCommand": null,
       "directories": [],
       "usesBoardRepositories": false,
+      "attachments": [],
       "createdAt": 1764374400000
     }
   },
@@ -97,6 +99,7 @@
       "primaryPath": "/Users/dev/repo",
       "branchName": null,
       "issue": null,
+      "attachmentCount": 0,
       "repositoryPaths": [
         "/Users/dev/repo",
         "/Users/dev/other"
@@ -148,6 +151,7 @@
         }
       ],
       "usesBoardRepositories": false,
+      "attachments": [],
       "createdAt": 1764374400000
     }
   },
@@ -179,6 +183,7 @@
       "primaryPath": null,
       "branchName": null,
       "issue": null,
+      "attachmentCount": 0,
       "repositoryPaths": [],
       "costUsd": null,
       "hasSession": false,
@@ -196,6 +201,7 @@
       ],
       "directories": [],
       "usesBoardRepositories": false,
+      "attachments": [],
       "createdAt": 1764374400000
     }
   },
@@ -237,6 +243,7 @@
       "primaryPath": "/Users/dev/repo",
       "branchName": null,
       "issue": null,
+      "attachmentCount": 0,
       "repositoryPaths": [
         "/Users/dev/repo",
         "/Users/dev/other"
@@ -253,6 +260,7 @@
       "genericCommand": null,
       "directories": [],
       "usesBoardRepositories": false,
+      "attachments": [],
       "createdAt": 1764374400000
     }
   },
@@ -284,6 +292,7 @@
       "primaryPath": "/Users/dev/repo",
       "branchName": "sy/fix-the-login-bug",
       "issue": null,
+      "attachmentCount": 0,
       "repositoryPaths": [
         "/Users/dev/repo",
         "/Users/dev/other"
@@ -325,6 +334,7 @@
         }
       ],
       "usesBoardRepositories": true,
+      "attachments": [],
       "createdAt": 1764374400000
     }
   },
@@ -356,6 +366,7 @@
       "primaryPath": null,
       "branchName": null,
       "issue": null,
+      "attachmentCount": 0,
       "repositoryPaths": [],
       "costUsd": null,
       "hasSession": false,
@@ -369,6 +380,76 @@
       "genericCommand": null,
       "directories": [],
       "usesBoardRepositories": true,
+      "attachments": [],
+      "createdAt": 1764374400000
+    }
+  },
+  {
+    "name": "draft with two attachments, one unreadable",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000010",
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "position": 0,
+      "title": "Fix the login bug",
+      "color": null,
+      "tagIds": [],
+      "agent": "claudeCode",
+      "model": null,
+      "resolvedModel": null,
+      "status": {
+        "state": "draft",
+        "since": 1764374400000,
+        "toolInFlight": null,
+        "stuckReason": null,
+        "mode": "hooks",
+        "lastSignalAt": null,
+        "stopRequestedBy": null,
+        "exit": null
+      },
+      "notices": [],
+      "sessionStartedAt": null,
+      "primaryPath": null,
+      "branchName": null,
+      "issue": {
+        "repo": "yontrack/switchyard",
+        "number": 14,
+        "url": "https://github.com/yontrack/switchyard/issues/14"
+      },
+      "attachmentCount": 2,
+      "repositoryPaths": [],
+      "costUsd": null,
+      "hasSession": false,
+      "resumable": false,
+      "restartable": false,
+      "liveSeq": 0,
+      "archivedAt": null,
+      "updatedAt": 1764374401500,
+      "draftPrompt": "",
+      "permissionMode": null,
+      "genericCommand": null,
+      "directories": [],
+      "usesBoardRepositories": false,
+      "attachments": [
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000090",
+          "name": "screenshot.png",
+          "path": "/Users/me/Library/Application Support/io.github.yontrack.switchyard/attachments/0190a0b0-0000-7000-8000-000000000010/screenshot.png",
+          "sizeBytes": 48213,
+          "kind": "image",
+          "warning": null,
+          "createdAt": 1764374400500
+        },
+        {
+          "id": "0190a0b0-0000-7000-8000-000000000091",
+          "name": "logs.zip",
+          "path": "/Users/me/Library/Application Support/io.github.yontrack.switchyard/attachments/0190a0b0-0000-7000-8000-000000000010/logs.zip",
+          "sizeBytes": 1048576,
+          "kind": "other",
+          "warning": "unreadableFormat",
+          "createdAt": 1764374400600
+        }
+      ],
       "createdAt": 1764374400000
     }
   }

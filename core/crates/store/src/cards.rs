@@ -48,6 +48,8 @@ pub struct CardRow {
     /// The GitHub issue the card was imported from (`schema.md` section 3b); `None` for cards
     /// created by hand.
     pub issue: Option<CardIssue>,
+    /// How many attachments the card has (`schema.md` section 3c).
+    pub attachment_count: u32,
 }
 
 // Written by hand: the title, the draft prompt and the generic command are user content.
@@ -116,7 +118,8 @@ const CARD_SELECT: &str = "SELECT k.id, k.board_id, k.column_id, k.position, k.t
      (SELECT s.model_id FROM sessions s WHERE s.id = k.current_session_id), \
      (SELECT s.model_display_name FROM sessions s WHERE s.id = k.current_session_id), \
      (SELECT MIN(l.spawned_at) FROM session_launches l WHERE l.session_id = k.current_session_id), \
-     k.uses_board_repositories, k.issue_repo, k.issue_number, k.issue_url \
+     k.uses_board_repositories, k.issue_repo, k.issue_number, k.issue_url, \
+     (SELECT COUNT(*) FROM card_attachments a WHERE a.card_id = k.id) \
      FROM cards k";
 
 fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
@@ -130,6 +133,7 @@ fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
     let issue_repo: Option<String> = row.get(21)?;
     let issue_number: Option<i64> = row.get(22)?;
     let issue_url: Option<String> = row.get(23)?;
+    let attachment_count: i64 = row.get(24)?;
     let build = || -> Result<CardRow> {
         Ok(CardRow {
             id: row.get(0)?,
@@ -168,6 +172,7 @@ fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
                 (None, None, None) => None,
                 _ => return Err(StoreError::Corrupt("partial card issue".into())),
             },
+            attachment_count: to_u32(attachment_count)?,
         })
     };
     Ok(build())

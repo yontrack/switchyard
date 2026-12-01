@@ -1,0 +1,36 @@
+[
+  {
+    "name": "unknown source kind",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "files": [
+        {
+          "kind": "url",
+          "url": "https://example.com/a.png"
+        }
+      ]
+    },
+    "reason": "kind must be path or bytes"
+  },
+  {
+    "name": "unknown field in a source",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "files": [
+        {
+          "kind": "path",
+          "path": "/a",
+          "name": "b"
+        }
+      ]
+    },
+    "reason": "unknown fields are rejected"
+  },
+  {
+    "name": "files missing",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010"
+    },
+    "reason": "files is required"
+  }
+]

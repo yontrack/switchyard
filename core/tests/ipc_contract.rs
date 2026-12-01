@@ -69,6 +69,11 @@ fn check_result(cmd: &str, value: &Value) {
         | "session_write" | "session_resize" | "terminal_detach" | "terminal_ack"
         | "worktree_remove" => assert!(value.is_null(), "{cmd}: void is null"),
         "dialog_pick_directory" => assert!(value.is_null() || value.is_string()),
+        "dialog_pick_files" => roundtrips::<Vec<String>>(cmd, value),
+        "card_attachments_add" | "card_attachment_remove" => {
+            roundtrips::<Vec<CardAttachment>>(cmd, value)
+        }
+        "card_attachment_preview" => roundtrips::<AttachmentPreview>(cmd, value),
         "boards_list" | "board_reorder" => roundtrips::<Vec<Board>>(cmd, value),
         "board_get" => roundtrips::<BoardView>(cmd, value),
         "board_create"

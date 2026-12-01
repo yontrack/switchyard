@@ -1,0 +1,14 @@
+[
+  {
+    "name": "image",
+    "value": "image"
+  },
+  {
+    "name": "pdf",
+    "value": "pdf"
+  },
+  {
+    "name": "other",
+    "value": "other"
+  }
+]

@@ -8,6 +8,7 @@ use tempfile::TempDir;
 
 use crate::{NewCard, Store};
 
+mod attachments;
 mod cards;
 mod costs;
 mod events;

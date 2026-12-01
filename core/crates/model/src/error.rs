@@ -25,6 +25,11 @@ pub enum ErrorCode {
     WorktreeInUse,
     ColumnNotEmpty,
     PromptTooLong,
+    /// A card would hold more than 20 attachments; `details.kind = 'limit'`
+    /// (`commands.md` section 4.13).
+    TooManyAttachments,
+    /// A file is over 20 MiB; `details.kind = 'limit'` (`commands.md` section 4.13).
+    AttachmentTooLarge,
     /// `gh` is missing or not logged in, or the repository is not on GitHub
     /// (`commands.md` section 4.12); `details.kind = 'github'`.
     GithubUnavailable,
