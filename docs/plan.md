@@ -24,9 +24,11 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 - Issue #21, links in the terminal (2026-12-04): Cmd+click opens plain URLs and OSC 8 hyperlinks in the default browser through the new `url_open` command (contract revision `commands.md` 9); `http://` URLs are openable, issue links stay `https://` only. Unit and core integration tests. Not yet checked in the built app.
 - Issue #22, pipelines on pull requests (2026-12-04): `ci.yml` and `security.yml` also run on `pull_request` against `main`, with no Yontrack build, no secret and no release artefact. Proven on the open Dependabot pull requests after `@dependabot rebase`.
 
+- Issue #20, Claude profiles (2026-12-04): a `CLAUDE_CONFIG_DIR` per board, an app-wide default, the directory recorded on each session and reused on resume, status line chaining from the profile's `settings.json`. Contract revisions `adapter.md` 5, `schema.md` 7, `commands.md` 10, `fake-cli.md` 5; migration 0005; core, adapter, fake CLI and UI, with unit, integration and fake-CLI tests. Not yet checked in the built app, nor with the real CLI under a profile directory (login, transcript path, status line chaining).
+
 ## In progress
 
-- Issue #20, Claude profiles (`CLAUDE_CONFIG_DIR` per board): contracts revised 2026-12-04 (`adapter.md` 5, `schema.md` 7, `commands.md` 10, `fake-cli.md` 5). Core, adapter, fake CLI, UI and README to do.
+- Nothing.
 
 ## Next
 
@@ -61,6 +63,7 @@ The first GOLD grant is the owner's, and the only proof of the release path. Che
 - Issue #6 in the built app: dropping files on the prompt, the multi-file picker, pasting an image.
 - Issue #14 with the real `gh`: listing, labels, the 30 s limit, and the issue link opening in the browser.
 - Issue #21 in the built app: Cmd+click on a URL that Claude Code prints, plain or OSC 8, opens the default browser.
+- Issue #20 with the real CLI: a session under a Claude profile directory uses that directory's login, settings and transcripts, and its status line is chained.
 - The milestone filter with the real `gh` in the app (the gh commands were checked by hand on a public repository with gh 2.102.0).
 
 ## Open questions

@@ -58,6 +58,18 @@ The sidebar lists your boards, then the views across boards (Needs me, All runni
 
 Boards and columns are renamed, reordered and archived from their **⋯** menus.
 
+### Claude profiles
+
+Some setups keep a separate Claude configuration, for example a work profile with its own settings, login and history, in a folder such as `~/.claude-work`. That folder is what Claude Code calls `CLAUDE_CONFIG_DIR`. Switchyard can run a board's sessions under it:
+
+1. In **Settings**, under **Claude profiles**, add a profile: a name and its folder. The folder must already exist. Switchyard never creates it and never writes in it.
+2. In **Board settings**, pick the board's **Claude profile**. **App default** follows the **Default Claude profile** chosen in Settings. **Default** is your usual `~/.claude`.
+3. A board that uses a profile shows its name in the header. An open card shows the profile its session runs under.
+
+A card keeps the profile it was first started with: resuming it always uses that folder, even after the board's profile changes, because the conversation and the login live there. Restarting a card starts a new conversation under the board's current profile. A profile used by a board, or chosen as the app default, cannot be deleted.
+
+Log a new profile in once, from a terminal: `CLAUDE_CONFIG_DIR=~/.claude-work claude`, then `/login`. A card started under a profile with no login shows Claude Code's own login prompt in its terminal instead. Switchyard never handles credentials.
+
 ### Cards
 
 Press **New card** (or **+ Add card** at the bottom of a column) and fill in:
@@ -136,7 +148,7 @@ This leaves your data in place. To delete it too, remove the data directory belo
 
 In the per-user data directory: `~/Library/Application Support/io.github.yontrack.switchyard`. It holds the SQLite database (boards, cards, prompts, settings), the copies of files attached to prompts, the log files, and the git worktrees the app creates for cards.
 
-Switchyard writes nothing under `~/.claude` and never edits your Claude settings. Each session gets its configuration through command-line flags and environment variables at launch. The Claude Code CLI writes its own transcripts and state, as it always does.
+Switchyard writes nothing under `~/.claude`, or in the folder of a Claude profile, and never edits your Claude settings. Each session gets its configuration through command-line flags and environment variables at launch. The Claude Code CLI writes its own transcripts and state, as it always does.
 
 ## Privacy
 
