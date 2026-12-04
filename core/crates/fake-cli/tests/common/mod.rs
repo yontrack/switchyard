@@ -287,6 +287,8 @@ pub struct LaunchOpts {
     pub stop_with_hup: bool,
     /// A loopback endpoint to use as the hook URL; `run` tells it this launch's token is the current one.
     pub server: Option<Arc<TokenServer>>,
+    /// Value of `CLAUDE_CONFIG_DIR` in the child environment (issue #20); unset when `None`.
+    pub claude_config_dir: Option<String>,
 }
 
 impl LaunchOpts {
@@ -602,8 +604,11 @@ pub fn run(env: &TestEnv, scenario: Option<&Scenario>, o: &LaunchOpts) -> Outcom
     if let Some(server) = &o.server {
         server.set_current(&launch_token(&args));
     }
-    let mut child = env
-        .command()
+    let mut command = env.command();
+    if let Some(dir) = &o.claude_config_dir {
+        command.env("CLAUDE_CONFIG_DIR", dir);
+    }
+    let mut child = command
         .args(&args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
