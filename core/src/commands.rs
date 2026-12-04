@@ -21,6 +21,7 @@ pub const COMMANDS: &[&str] = &[
     "app_quit",
     "dialog_pick_directory",
     "dialog_pick_files",
+    "url_open",
     "boards_list",
     "board_get",
     "board_create",
@@ -161,6 +162,7 @@ pub async fn app_quit(
 }
 command!(dialog_pick_directory, DialogPickDirectoryRequest => Option<String>);
 command!(dialog_pick_files, DialogPickFilesRequest => Vec<String>);
+command!(url_open, UrlOpenRequest => ());
 // 4.2 Boards
 command!(boards_list, BoardsListRequest => Vec<Board>);
 command!(board_get, BoardGetRequest => BoardView);
@@ -286,7 +288,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), COMMANDS.len());
-        assert_eq!(COMMANDS.len(), 72);
+        assert_eq!(COMMANDS.len(), 73);
     }
 
     /// The same names are in the build script (which generates `allow-<command>` permissions)

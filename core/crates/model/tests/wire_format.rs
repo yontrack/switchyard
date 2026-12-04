@@ -521,6 +521,7 @@ fn every_request_round_trips_and_rejects_unknown_fields() {
     request::<IssuesImportOptionsRequest>(json!({"boardId": "b"}));
     request::<CardIssueOpenRequest>(json!({"cardId": "c"}));
     request::<DialogPickFilesRequest>(json!({}));
+    request::<UrlOpenRequest>(json!({"url": "https://example.com"}));
     request::<CardAttachmentsAddRequest>(json!({"cardId": "c", "files": [
         {"kind": "path", "path": "/a/b.png"}, {"kind": "bytes", "name": "p.png", "data": "AA=="}]}));
     request::<CardAttachmentRemoveRequest>(json!({"cardId": "c", "attachmentId": "a"}));

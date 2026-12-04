@@ -1858,3 +1858,51 @@ async fn delete_asks_before_removing_a_card_with_a_session() {
     );
     h.finish().await;
 }
+
+// ---- url_open (commands.md 4.1, issue #21) ---------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread")]
+async fn url_open_hands_web_urls_to_the_opener_and_refuses_the_rest() {
+    let h = Harness::new().await;
+    let core = h.core();
+    for url in ["https://example.com/a?b=c#d", "http://localhost:3000/"] {
+        core.url_open(UrlOpenRequest { url: url.into() })
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        *h.dialogs.1.lock().unwrap(),
+        ["https://example.com/a?b=c#d", "http://localhost:3000/"]
+    );
+    let long = format!("https://example.com/{}", "a".repeat(8192));
+    for bad in [
+        "",
+        "https://",
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "-a Calculator",
+        "ssh://host",
+        "https://x y",
+        "https://x\n",
+        long.as_str(),
+    ] {
+        assert_eq!(
+            code(core.url_open(UrlOpenRequest { url: bad.into() }).await),
+            ErrorCode::InvalidArgument,
+            "{bad}"
+        );
+    }
+    assert_eq!(h.dialogs.1.lock().unwrap().len(), 2);
+    // The opener refuses: internal.
+    *h.dialogs.2.lock().unwrap() = true;
+    assert_eq!(
+        code(
+            core.url_open(UrlOpenRequest {
+                url: "https://example.com".into()
+            })
+            .await
+        ),
+        ErrorCode::Internal
+    );
+    h.finish().await;
+}

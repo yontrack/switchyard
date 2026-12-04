@@ -46,7 +46,9 @@ pub(crate) fn valid_repo(repo: &str) -> bool {
 /// A URL the platform opens (`https://`, no whitespace or control character), at most
 /// 2000 bytes long.
 pub(crate) fn valid_issue_url(url: &str) -> bool {
-    url.len() <= URL_MAX && switchyard_platform::process::is_openable_url(url)
+    url.len() <= URL_MAX
+        && url.starts_with("https://")
+        && switchyard_platform::process::is_openable_url(url)
 }
 
 /// `#<number> <title trimmed>`, cut to 500 characters.

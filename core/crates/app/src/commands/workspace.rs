@@ -8,7 +8,7 @@ use switchyard_model::{
     AgentInfo, AgentKind, AppSnapshot, CardFilter, CardSummary, CoreError, CostScope, CostTotal,
     CostsTotalsRequest, DataChangeOp, DataEntity, DialogPickDirectoryRequest,
     DialogPickFilesRequest, ErrorCode, Settings, SettingsUpdateRequest, Tag, TagCreateRequest,
-    TagDeleteRequest, TagUpdateRequest, View, ViewCardsRequest, ViewCreateRequest,
+    TagDeleteRequest, TagUpdateRequest, UrlOpenRequest, View, ViewCardsRequest, ViewCreateRequest,
     ViewDeleteRequest, ViewDisplay, ViewReorderRequest, ViewUpdateRequest,
 };
 use switchyard_state::SessionState;
@@ -68,6 +68,9 @@ fn builtin_views() -> Vec<(&'static str, &'static str, CardFilter)> {
         ),
     ]
 }
+
+/// The longest URL `url_open` accepts, in bytes.
+const URL_OPEN_MAX: usize = 8192;
 
 impl Inner {
     fn view_of(&self, ctx: &ReadCtx, row: ViewRow) -> Result<View, CoreError> {
@@ -207,6 +210,25 @@ impl AppCore {
             .into_iter()
             .map(|p| p.to_string_lossy().into_owned())
             .collect())
+    }
+
+    /// `url_open`: a web link clicked in a terminal, in the default browser (issue #21).
+    pub async fn url_open(&self, req: UrlOpenRequest) -> Result<(), CoreError> {
+        if req.url.len() > URL_OPEN_MAX || !switchyard_platform::process::is_openable_url(&req.url)
+        {
+            return Err(invalid("url", "only https and http URLs are opened"));
+        }
+        let dialogs = Arc::clone(&self.inner.dialogs);
+        let opened = tokio::task::spawn_blocking(move || dialogs.open_url(&req.url))
+            .await
+            .map_err(|_| crate::error::internal("opening the URL failed"))?;
+        if opened {
+            Ok(())
+        } else {
+            Err(crate::error::internal(
+                "the URL could not be opened in the browser",
+            ))
+        }
     }
 
     // ---- tags ---------------------------------------------------------------------------

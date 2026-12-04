@@ -1,6 +1,6 @@
 # Contract: UI-to-core command API
 
-Status: revision 8 (milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
+Status: revision 9 (`url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
 
 ## 1. Conventions
 
@@ -391,6 +391,7 @@ Card order in a view: `needsPermission`, `stuck`, `failed`, `waitingForMe`, `run
 | `app_quit` | `{ confirmed: boolean }` | `void` (resolves once every session has stopped; the Tauri wrapper then exits the process) | `confirmationRequired` (`quitWithLiveSessions`, with `liveSessionCount`, `cardIds`) when live sessions exist and `confirmed` is false |
 | `dialog_pick_directory` | `{ title?: string }` | `string \| null` | |
 | `dialog_pick_files` | `{ title?: string }` | `string[]` (absolute paths, several allowed; empty when cancelled) | |
+| `url_open` | `{ url: string }` | `void` (the URL is opened in the default browser through `Dialogs::open_url`, §5; the UI calls it when a link in a terminal is Cmd+clicked, issue #21) | `invalidArgument` (`url` longer than 8192 bytes, not `https://` or `http://` followed by at least one character, or containing whitespace or a control character), `internal` (the opener failed) |
 
 ```ts
 interface AppSnapshot {
@@ -886,11 +887,12 @@ pub struct FrameSinkClosed;
 pub trait SystemNotifier: Send + Sync + 'static {  // Tauri: the notification plugin; tests: a recorder
     fn show(&self, title: &str, body: &str) -> bool; // false if the OS refused
 }
-pub trait Dialogs: Send + Sync + 'static {         // dialog_pick_directory, dialog_pick_files, card_issue_open; tests: scripted answers
+pub trait Dialogs: Send + Sync + 'static {         // dialog_pick_directory, dialog_pick_files, url_open, card_issue_open; tests: scripted answers
     fn pick_directory(&self, title: Option<&str>) -> Option<PathBuf>;
     /// dialog_pick_files (§4.1): several files allowed; empty when cancelled.
     fn pick_files(&self, title: Option<&str>) -> Vec<PathBuf>;
-    /// card_issue_open (§4.12). App: the platform module (`open` on macOS), no Tauri plugin; tests: a recorder.
+    /// url_open (§4.1) and card_issue_open (§4.12): an https or http URL (issue URLs are https only).
+    /// App: the platform module (`open` on macOS), no Tauri plugin; tests: a recorder.
     /// false if it could not be opened (the command then returns `internal`).
     fn open_url(&self, url: &str) -> bool;
 }

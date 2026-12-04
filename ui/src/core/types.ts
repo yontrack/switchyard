@@ -532,6 +532,9 @@ export interface DialogPickDirectoryRequest {
 export interface DialogPickFilesRequest {
   title?: string;
 }
+export interface UrlOpenRequest {
+  url: string;
+}
 export interface CardAttachmentsAddRequest {
   cardId: CardId;
   files: AttachmentSource[];

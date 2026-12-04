@@ -418,6 +418,7 @@ pub fn build_app<R: Runtime>(
             commands::app_quit,
             commands::dialog_pick_directory,
             commands::dialog_pick_files,
+            commands::url_open,
             commands::boards_list,
             commands::board_get,
             commands::board_create,

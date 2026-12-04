@@ -11,6 +11,7 @@ import type {
   CardAttachmentRemoveRequest,
   CardAttachmentsAddRequest,
   DialogPickFilesRequest,
+  UrlOpenRequest,
   AgentInfo,
   AgentKind,
   AppQuitRequest,
@@ -129,6 +130,7 @@ import { COMMAND_NAMES, type CommandMethod } from '../names';
 import { matchesFilter, viewOrderCompare } from './filter';
 import { SCRIPT_TEXT } from './script';
 import { branchFor } from './branch';
+import { isOpenableUrl } from '../../terminal/links';
 import {
   DEFAULT_ISSUE_TEMPLATE,
   REPO_RE,
@@ -489,7 +491,7 @@ export class MockCore implements CoreApi {
   private issueTemplates: string[] = [];
   /** Each board's last import column. */
   private readonly importColumns = new Map<BoardId, ColumnId>();
-  /** The URLs card_issue_open opened, in order (the real core calls Dialogs::open_url). */
+  /** The URLs card_issue_open and url_open opened, in order (the real core calls Dialogs::open_url). */
   readonly openedUrls: string[] = [];
 
   constructor(options: MockCoreOptions = {}) {
@@ -1570,6 +1572,13 @@ export class MockCore implements CoreApi {
   async dialogPickFiles(req: DialogPickFilesRequest): Promise<string[]> {
     void req;
     return ['/Users/demo/Documents/spec.pdf', '/Users/demo/Pictures/screenshot.png'];
+  }
+
+  async urlOpen(req: UrlOpenRequest): Promise<void> {
+    if (req.url.length > 8192 || !isOpenableUrl(req.url)) {
+      invalid('url', 'only https and http URLs are opened');
+    }
+    this.openedUrls.push(req.url);
   }
 
   // ---------------------------------------------------------------- 4.13 attachments

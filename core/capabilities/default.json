@@ -11,6 +11,7 @@
     "allow-app-quit",
     "allow-dialog-pick-directory",
     "allow-dialog-pick-files",
+    "allow-url-open",
     "allow-boards-list",
     "allow-board-get",
     "allow-board-create",

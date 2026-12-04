@@ -21,6 +21,8 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 - Issue #6, attachments on the draft prompt (2026-12-01): contract revisions `commands.md` 7, `schema.md` 6, `adapter.md` 4; migration 0004; attach by picker, drop or pasted image; copies under `<data dir>/attachments/<card id>/`; the `Attached files:` block on fresh launches and `--add-dir` of the folder on every launch. Unit, integration and fake-CLI end-to-end tests. Not yet checked in the built app (drag and drop through Tauri, the native multi-file picker), nor with the real CLI.
 
+- Issue #21, links in the terminal (2026-12-04): Cmd+click opens plain URLs and OSC 8 hyperlinks in the default browser through the new `url_open` command (contract revision `commands.md` 9); `http://` URLs are openable, issue links stay `https://` only. Unit and core integration tests. Not yet checked in the built app.
+
 ## In progress
 
 - Nothing.
@@ -57,6 +59,7 @@ The first GOLD grant is the owner's, and the only proof of the release path. Che
 - Issue #6 with the real CLI: an attached image path in the first prompt is read with no permission prompt (`adapter.md` §5.3, U). Check at the next gate's manual run and record it in `docs/spike-report.md`.
 - Issue #6 in the built app: dropping files on the prompt, the multi-file picker, pasting an image.
 - Issue #14 with the real `gh`: listing, labels, the 30 s limit, and the issue link opening in the browser.
+- Issue #21 in the built app: Cmd+click on a URL that Claude Code prints, plain or OSC 8, opens the default browser.
 - The milestone filter with the real `gh` in the app (the gh commands were checked by hand on a public repository with gh 2.102.0).
 
 ## Open questions

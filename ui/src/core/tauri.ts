@@ -22,6 +22,7 @@ export function createTauriCore(): CoreApi {
     appQuit: (req) => call('app_quit', req),
     dialogPickDirectory: (req) => call('dialog_pick_directory', req),
     dialogPickFiles: (req) => call('dialog_pick_files', req),
+    urlOpen: (req) => call('url_open', req),
     boardsList: (req) => call('boards_list', req),
     boardGet: (req) => call('board_get', req),
     boardCreate: (req) => call('board_create', req),

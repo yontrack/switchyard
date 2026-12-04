@@ -43,6 +43,7 @@ import type {
   CostsTotalsRequest,
   DialogPickDirectoryRequest,
   DialogPickFilesRequest,
+  UrlOpenRequest,
   CardAttachment,
   CardAttachmentsAddRequest,
   CardAttachmentRemoveRequest,
@@ -113,6 +114,7 @@ export interface CoreApi {
   appQuit(req: AppQuitRequest): Promise<void>;
   dialogPickDirectory(req: DialogPickDirectoryRequest): Promise<string | null>;
   dialogPickFiles(req: DialogPickFilesRequest): Promise<string[]>;
+  urlOpen(req: UrlOpenRequest): Promise<void>;
   // 4.2 Boards
   boardsList(req: BoardsListRequest): Promise<Board[]>;
   boardGet(req: BoardGetRequest): Promise<BoardView>;

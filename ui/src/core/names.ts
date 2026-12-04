@@ -14,6 +14,7 @@ export const COMMAND_NAMES = {
   appQuit: 'app_quit',
   dialogPickDirectory: 'dialog_pick_directory',
   dialogPickFiles: 'dialog_pick_files',
+  urlOpen: 'url_open',
   boardsList: 'boards_list',
   boardGet: 'board_get',
   boardCreate: 'board_create',

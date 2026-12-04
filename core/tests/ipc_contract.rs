@@ -67,7 +67,7 @@ fn check_result(cmd: &str, value: &Value) {
         "app_snapshot" => roundtrips::<AppSnapshot>(cmd, value),
         "app_quit" | "card_delete" | "tag_delete" | "view_delete" | "session_stop"
         | "session_write" | "session_resize" | "terminal_detach" | "terminal_ack"
-        | "worktree_remove" => assert!(value.is_null(), "{cmd}: void is null"),
+        | "worktree_remove" | "url_open" => assert!(value.is_null(), "{cmd}: void is null"),
         "dialog_pick_directory" => assert!(value.is_null() || value.is_string()),
         "dialog_pick_files" => roundtrips::<Vec<String>>(cmd, value),
         "card_attachments_add" | "card_attachment_remove" => {

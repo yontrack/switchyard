@@ -59,6 +59,10 @@ request!(
         title: Option<String>,
     }
 );
+request!(
+    /// `url_open`: a web link clicked in a terminal (issue #21).
+    UrlOpenRequest { url: String }
+);
 
 // ---- 4.2 Boards ------------------------------------------------------------------------
 

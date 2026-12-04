@@ -980,6 +980,7 @@ const requests = {
   IssuesImportOptionsRequest: obj<T.IssuesImportOptionsRequest>({ boardId: id }),
   CardIssueOpenRequest: obj<T.CardIssueOpenRequest>({ cardId: id }),
   DialogPickFilesRequest: obj<T.DialogPickFilesRequest>({ title: opt(str) }),
+  UrlOpenRequest: obj<T.UrlOpenRequest>({ url: str }),
   CardAttachmentsAddRequest: obj<T.CardAttachmentsAddRequest>({
     cardId: id,
     files: arr(attachmentSource),

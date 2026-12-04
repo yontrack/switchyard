@@ -114,6 +114,7 @@ fn mapping() -> Vec<(&'static str, RoundTrip)> {
         entry!(DetachReason),
         entry!(DialogPickDirectoryRequest),
         entry!(DialogPickFilesRequest),
+        entry!(UrlOpenRequest),
         entry!(DirectoryInfo),
         entry!(DirectoryInspectRequest),
         entry!(DirectoryMode),

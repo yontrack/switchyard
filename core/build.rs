@@ -7,6 +7,7 @@ const COMMANDS: &[&str] = &[
     "app_quit",
     "dialog_pick_directory",
     "dialog_pick_files",
+    "url_open",
     "boards_list",
     "board_get",
     "board_create",

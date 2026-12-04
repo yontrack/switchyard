@@ -6,6 +6,7 @@ import { userMessage } from '../domain/errors';
 import { binaryStringToBase64, textToBase64 } from '../core/base64';
 import type { CardId, ExitSummary } from '../core/types';
 import { NEWLINE_SEQUENCE, shiftEnterAction } from '../terminal/keys';
+import { terminalLinks } from '../terminal/links';
 import { TerminalProtocolClient, type TerminalClientState } from '../terminal/protocolClient';
 import { useCore } from '../state/AppProvider';
 
@@ -48,7 +49,12 @@ export function TerminalView({
   useEffect(() => {
     const el = host.current;
     if (!el) return;
+    // Cmd+click opens a link in the default browser through the core (issue #21).
+    const links = terminalLinks((url) => {
+      core.urlOpen({ url }).catch((e: unknown) => setError(userMessage(e)));
+    });
     const term = new Terminal({
+      linkHandler: links.linkHandler,
       cursorBlink: true,
       scrollback: 5000,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
@@ -57,6 +63,7 @@ export function TerminalView({
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
+    term.loadAddon(links.addon);
     term.open(el);
     const safeFit = () => {
       try {

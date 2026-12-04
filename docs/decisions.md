@@ -379,3 +379,13 @@ The owner asked for the four changes and chose layout A of three proposed (the c
 - **`Dialog` takes `size: 'wide' | 'large'`** instead of the `wide` flag; the import dialog is `large`, 820 px.
 - **No screenshot is re-taken**: none of the README screenshots shows the import dialog.
 
+
+## 2026-12-04: links in the terminal open on Cmd+click (issue #21)
+
+Diagnosed with a failing test: `TerminalView` loaded no link addon, so plain URLs were never links, and set no `linkHandler`, so an OSC 8 hyperlink fell back to xterm's default (`confirm()`, then `window.open()`), which does not reach the system browser from the webview. The UI also had no command to open an arbitrary URL. Contract revision: `commands.md` 9.
+
+- **A new command, `url_open { url }`**, rather than widening `card_issue_open` or adding Tauri's opener plugin: it goes through the same `Dialogs::open_url` and platform module as the issue link, so there is one opener and one place that checks URLs.
+- **`http://` is now openable** in the platform module, for the local servers a session prints (`http://localhost:3000`). Issue URLs stay `https://` only: `valid_issue_url` checks the scheme itself.
+- **Cmd+click, not a plain click**, the macOS terminal convention (Terminal, iTerm2, VS Code): a plain click still focuses the terminal and starts a selection without opening anything.
+- **One handler for both kinds of link**, `ui/src/terminal/links.ts`: `@xterm/addon-web-links` 0.12.0 (the release for xterm 6) for plain URLs, and `linkHandler` with `allowNonHttpProtocols: false` for OSC 8. The UI refuses anything but `https://` and `http://` before calling the core, which checks again.
+- **No screenshot is re-taken**: a Cmd+click leaves nothing on screen to show.

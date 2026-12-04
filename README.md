@@ -77,7 +77,7 @@ Creating a card does not start it. Press **Start** in the header of the card's p
 
 Click a card, or press Enter on it, to open its panel on the right. While a session runs, its live terminal fills the panel. The header keeps the title, the badge and the session button that applies (Start, Stop, Resume session or Restart session). **Details** in the header shows the rest on demand: the model, the start time, the API-equivalent cost estimate, the branch and worktree, the repositories, the prompt and setup, tags and colour, session details, and the Move to board, Archive and Delete buttons. A card with no terminal shows its details by default. Every button has a tooltip.
 
-You type in the terminal exactly as in your own: Switchyard does not answer anything for you. Shift+Enter adds a new line to the prompt instead of sending it. The panel can be widened by dragging its left edge, or expanded to the full window with **Expand**.
+You type in the terminal exactly as in your own: Switchyard does not answer anything for you. Shift+Enter adds a new line to the prompt instead of sending it. Cmd+click a link in the terminal to open it in your default browser; only `https://` and `http://` links open. The panel can be widened by dragging its left edge, or expanded to the full window with **Expand**.
 
 ### What the badge says
 

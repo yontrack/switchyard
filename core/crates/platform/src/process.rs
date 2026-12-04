@@ -424,20 +424,24 @@ fn terminate_unix(session: &PtySession, grace: Duration) -> Result<ExitInfo> {
 /// How long [`open_url`] waits for the opener to hand the URL over.
 const OPEN_URL_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Only `https://` URLs with no whitespace or control character are opened: never a file, a
-/// custom scheme or something the opener could read as an option.
+/// Only `https://` and `http://` URLs with no whitespace or control character are opened: never
+/// a file, a custom scheme or something the opener could read as an option. `http` is allowed
+/// for the local servers a session prints, such as `http://localhost:3000` (issue #21).
 pub fn is_openable_url(url: &str) -> bool {
     url.strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
         .is_some_and(|rest| !rest.is_empty())
         && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
-/// Opens an `https://` URL in the user's default browser (`commands.md` section 4.12,
-/// `Dialogs::open_url`). macOS: `/usr/bin/open <url>`, which returns once Launch Services has
+/// Opens an `https://` or `http://` URL in the user's default browser (`commands.md` sections
+/// 4.1 and 4.12, `Dialogs::open_url`). macOS: `/usr/bin/open <url>`, which returns once Launch Services has
 /// the URL. Other platforms are not built for version 1 and get `InvalidArgument`.
 pub fn open_url(url: &str) -> Result<()> {
     if !is_openable_url(url) {
-        return Err(PlatformError::InvalidArgument("only https URLs are opened"));
+        return Err(PlatformError::InvalidArgument(
+            "only https and http URLs are opened",
+        ));
     }
     open_url_with(Path::new("/usr/bin/open"), url)
 }
@@ -468,12 +472,15 @@ fn open_url_with(_opener: &Path, _url: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn only_https_urls_are_opened() {
+    fn only_web_urls_are_opened() {
         assert!(is_openable_url("https://github.com/o/r/issues/1"));
+        assert!(is_openable_url("http://localhost:3000/"));
         for bad in [
             "",
             "https://",
-            "http://github.com",
+            "http://",
+            "HTTPS://github.com",
+            "ssh://host",
             "file:///etc/passwd",
             "-a Calculator",
             "https://x y",
