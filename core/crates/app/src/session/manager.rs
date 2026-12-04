@@ -650,6 +650,7 @@ impl Inner {
                 managed_settings_dir: self.managed_settings_dir.clone(),
                 project_root,
             },
+            claude_config_dir: None,
         };
 
         // (4) build the launch spec.

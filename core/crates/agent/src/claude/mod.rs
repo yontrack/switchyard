@@ -188,8 +188,12 @@ impl AgentAdapter for ClaudeCodeAdapter {
             .write_private_file(&token_file, relay.token.as_bytes())?;
         files_written.push(token_file.clone());
 
-        let chain_command =
-            find_user_status_line(&req.settings_lookup, &req.cwd).and_then(|s| s.command);
+        let chain_command = find_user_status_line(
+            &req.settings_lookup,
+            &req.cwd,
+            req.claude_config_dir.as_deref(),
+        )
+        .and_then(|s| s.command);
         if let Some(command) = &chain_command {
             self.ops
                 .write_private_file(&chain_file, chain_file_text(command).as_bytes())?;
@@ -234,10 +238,15 @@ impl AgentAdapter for ClaudeCodeAdapter {
                 actual: e.actual,
             })?;
 
+        let mut env = crate::launch_env(&req.base_env, &req.card_id);
+        if let Some(dir) = &req.claude_config_dir {
+            env.retain(|(k, _)| k != "CLAUDE_CONFIG_DIR");
+            env.push(("CLAUDE_CONFIG_DIR".into(), dir.as_os_str().to_owned()));
+        }
         Ok(LaunchSpec {
             program,
             args,
-            env: crate::launch_env(&req.base_env, &req.card_id),
+            env,
             cwd: req.cwd.clone(),
             files_written,
         })

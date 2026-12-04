@@ -173,10 +173,15 @@ fn command_of(statusline: &Value) -> Option<String> {
 ///    alphabetically, later files win), when `lookup.managed_settings_dir` is set;
 /// 2. `<project_root>/.claude/settings.local.json`, then `<cwd>/.claude/settings.local.json`;
 /// 3. `<cwd>/.claude/settings.json`;
-/// 4. `<home_dir>/.claude/settings.json`.
+/// 4. `<claude_config_dir>/settings.json` when a profile is set (and then `~/.claude` is not
+///    read), else `<home_dir>/.claude/settings.json`.
 ///
 /// No other path is read. A file that fails to parse is skipped.
-pub fn find_user_status_line(lookup: &SettingsLookup, cwd: &Path) -> Option<UserStatusLine> {
+pub fn find_user_status_line(
+    lookup: &SettingsLookup,
+    cwd: &Path,
+    claude_config_dir: Option<&Path>,
+) -> Option<UserStatusLine> {
     let found = |source, v: Value| UserStatusLine {
         source,
         command: command_of(&v),
@@ -209,7 +214,11 @@ pub fn find_user_status_line(lookup: &SettingsLookup, cwd: &Path) -> Option<User
     if let Some(v) = status_line_of(&cwd.join(".claude").join("settings.json")) {
         return Some(found(StatusLineSource::Project, v));
     }
-    if let Some(v) = status_line_of(&lookup.home_dir.join(".claude").join("settings.json")) {
+    let user_file = match claude_config_dir {
+        Some(dir) => dir.join("settings.json"),
+        None => lookup.home_dir.join(".claude").join("settings.json"),
+    };
+    if let Some(v) = status_line_of(&user_file) {
         return Some(found(StatusLineSource::User, v));
     }
     None
