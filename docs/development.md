@@ -100,7 +100,7 @@ The manifests (`Cargo.toml`, `Cargo.lock`, both `package.json` and `package-lock
 
 ## Continuous integration
 
-Two workflows run on every push to `main` (and by hand with `workflow_dispatch`). `security.yml` also runs every Monday at 05:23 UTC. Both start with `permissions: {}` and give each job only `contents: read` (CodeQL adds `security-events`; the release workflow adds `packages: write` to one job). Every third-party action is pinned to a commit SHA with its version in a comment. Dependabot (`.github/dependabot.yml`) opens weekly pull requests for cargo, npm (`/` and `/ui`) and GitHub Actions: the only pull requests this repository accepts.
+Two workflows run on every push to `main`, on every pull request against `main`, and by hand with `workflow_dispatch`. A pull request run is plain validation: the same jobs, but no Yontrack build or stamp, no secret and no `app-adhoc` artefact, so a release can never pick it up. `security.yml` also runs every Monday at 05:23 UTC. Both start with `permissions: {}` and give each job only `contents: read` (CodeQL adds `security-events`; the release workflow adds `packages: write` to one job). Every third-party action is pinned to a commit SHA with its version in a comment. Dependabot (`.github/dependabot.yml`) opens weekly pull requests for cargo, npm (`/` and `/ui`) and GitHub Actions: the only pull requests this repository accepts.
 
 A red `main` stops the line. Run the Checks above locally before every push.
 

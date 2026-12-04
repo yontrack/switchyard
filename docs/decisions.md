@@ -389,3 +389,14 @@ Diagnosed with a failing test: `TerminalView` loaded no link addon, so plain URL
 - **Cmd+click, not a plain click**, the macOS terminal convention (Terminal, iTerm2, VS Code): a plain click still focuses the terminal and starts a selection without opening anything.
 - **One handler for both kinds of link**, `ui/src/terminal/links.ts`: `@xterm/addon-web-links` 0.12.0 (the release for xterm 6) for plain URLs, and `linkHandler` with `allowNonHttpProtocols: false` for OSC 8. The UI refuses anything but `https://` and `http://` before calling the core, which checks again.
 - **No screenshot is re-taken**: a Cmd+click leaves nothing on screen to show.
+
+## 2026-12-04: pipelines on pull requests (issue #22)
+
+Dependabot's pull requests had no checks: `ci.yml` and `security.yml` ran only on pushes to `main`. Both now also run on `pull_request` against `main`. The owner settled the choices beforehand, in issue #22.
+
+- **Plain `pull_request`, never `pull_request_target`**: the run gets a read-only token and no Actions secrets, which Dependabot's runs never get anyway.
+- **Every job runs, the security scans included.** A dependency bump is exactly where a vulnerability or licence regression appears. CodeQL analyses every language on a pull request, because the "unchanged since the last analysis" shortcut is computed for `main` only, and the gate reads the pull request's own alerts (`refs/pull/<n>/merge`).
+- **No Yontrack on a pull request.** A Yontrack build is a release candidate and a pull request head never is. The `yontrack` job still runs, because it computes the version the `build` job stamps, but skips registration. Every link step is skipped, and with it every Validate step, as is the report job of `security.yml`. This was preferred to skipping the job, which would have skipped every job that needs it.
+- **The `build` job runs but uploads no `app-adhoc`**: the run proves the app builds and bundles, and leaves nothing a release could pick up. A release resolves its CI run through Yontrack, which never sees a pull request run, so this is a second barrier.
+- **Concurrency is unchanged**: a pull request's ref is `refs/pull/<n>/merge`, so its runs only cancel each other, never a run of `main`.
+- **No branch protection or ruleset.** The checks are informative and the owner merges on green. Trunk-based pushes to `main` are untouched.

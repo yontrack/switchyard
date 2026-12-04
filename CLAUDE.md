@@ -56,7 +56,7 @@ These rules bind every agent, the orchestrator included.
 - Trunk-based. Commit small, one logical change per commit, straight to `main`. No long-lived branches. No pull requests apart from automated dependency updates.
 - Every commit leaves `main` buildable. Unfinished features hide behind a flag, not on a branch.
 - Run format, lint, type check and unit tests locally before each push.
-- GitHub Actions validates every push to `main`: format, lint, type check, unit tests, end-to-end tests with the fake CLI, a build on macOS, and the security scans.
+- GitHub Actions validates every push to `main` and every pull request against it: format, lint, type check, unit tests, end-to-end tests with the fake CLI, a build on macOS, and the security scans.
 - A red `main` stops the line. Whoever broke it fixes or reverts it before any new work starts.
 - Engineers working in parallel may use local worktrees. Each rebases on `main` and pushes after every green unit of work.
 - The pipeline stays under ten minutes, with caching.
@@ -65,7 +65,7 @@ These rules bind every agent, the orchestrator included.
 
 ## Security scans
 
-On every push to `main` and on a weekly schedule:
+On every push to `main`, on every pull request against it, and on a weekly schedule:
 
 - vulnerability audits of the Rust and npm dependency trees;
 - CodeQL static analysis for each of our languages it supports;

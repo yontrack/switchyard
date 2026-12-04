@@ -22,6 +22,7 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 - Issue #6, attachments on the draft prompt (2026-12-01): contract revisions `commands.md` 7, `schema.md` 6, `adapter.md` 4; migration 0004; attach by picker, drop or pasted image; copies under `<data dir>/attachments/<card id>/`; the `Attached files:` block on fresh launches and `--add-dir` of the folder on every launch. Unit, integration and fake-CLI end-to-end tests. Not yet checked in the built app (drag and drop through Tauri, the native multi-file picker), nor with the real CLI.
 
 - Issue #21, links in the terminal (2026-12-04): Cmd+click opens plain URLs and OSC 8 hyperlinks in the default browser through the new `url_open` command (contract revision `commands.md` 9); `http://` URLs are openable, issue links stay `https://` only. Unit and core integration tests. Not yet checked in the built app.
+- Issue #22, pipelines on pull requests (2026-12-04): `ci.yml` and `security.yml` also run on `pull_request` against `main`, with no Yontrack build, no secret and no release artefact. Proven on the open Dependabot pull requests after `@dependabot rebase`.
 
 ## In progress
 
