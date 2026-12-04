@@ -65,6 +65,7 @@ fn card_using_worktree() -> (TempDir, Store) {
             model_requested: None,
             permission_mode_requested: None,
             created_at: 200,
+            claude_config_dir: None,
             directories: vec![
                 NewSessionDirectory {
                     role: DirectoryRole::Primary,
@@ -250,6 +251,7 @@ fn users_of_a_worktree_are_cards_with_it_as_a_directory_or_current_session_direc
             model_requested: None,
             permission_mode_requested: None,
             created_at: 300,
+            claude_config_dir: None,
             directories: vec![NewSessionDirectory {
                 role: DirectoryRole::Primary,
                 position: 0,
@@ -271,6 +273,7 @@ fn users_of_a_worktree_are_cards_with_it_as_a_directory_or_current_session_direc
             model_requested: None,
             permission_mode_requested: None,
             created_at: 400,
+            claude_config_dir: None,
             directories: vec![],
         })
         .unwrap();

@@ -390,13 +390,14 @@ impl AgentAdapter for ScriptedAdapter {
             }
         };
         *self.last_request.lock().unwrap() = Some(format!(
-            "{} model={:?} mode={:?} cwd={} dirs={:?} cli={:?}",
+            "{} model={:?} mode={:?} cwd={} dirs={:?} cli={:?} config={:?}",
             kind,
             req.model,
             req.permission_mode,
             req.cwd.display(),
             req.additional_dirs,
             req.cli_session_id,
+            req.claude_config_dir,
         ));
         let token_file = relay.runtime_dir.join("token");
         std::fs::write(&token_file, b"x")?;

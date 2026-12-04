@@ -1,0 +1,23 @@
+[
+  {
+    "name": "a profile",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "profileId": "0190a0b0-0000-7000-8000-0000000000c1"
+    }
+  },
+  {
+    "name": "the built-in Default",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "profileId": "builtin:default"
+    }
+  },
+  {
+    "name": "null follows the app default",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "profileId": null
+    }
+  }
+]

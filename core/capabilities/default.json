@@ -24,6 +24,7 @@
     "allow-board-repository-remove",
     "allow-board-repository-reorder",
     "allow-board-repository-set-primary",
+    "allow-board-set-claude-profile",
     "allow-column-create",
     "allow-column-rename",
     "allow-column-reorder",
@@ -79,6 +80,10 @@
     "allow-issues-import",
     "allow-card-attachments-add",
     "allow-card-attachment-remove",
-    "allow-card-attachment-preview"
+    "allow-card-attachment-preview",
+    "allow-claude-profiles-list",
+    "allow-claude-profile-create",
+    "allow-claude-profile-update",
+    "allow-claude-profile-delete"
   ]
 }

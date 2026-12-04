@@ -3,6 +3,7 @@
 
 mod attachments;
 mod cards;
+mod claude_profiles;
 pub(crate) mod common;
 mod github;
 mod repositories;

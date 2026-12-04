@@ -1,0 +1,18 @@
+[
+  {
+    "name": "configDir omitted",
+    "value": {
+      "name": "Work"
+    },
+    "reason": "both fields are required"
+  },
+  {
+    "name": "unknown field",
+    "value": {
+      "name": "Work",
+      "configDir": "/x",
+      "bogus": 1
+    },
+    "reason": "requests reject unknown fields (commands.md section 1)"
+  }
+]

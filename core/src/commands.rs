@@ -34,6 +34,7 @@ pub const COMMANDS: &[&str] = &[
     "board_repository_remove",
     "board_repository_reorder",
     "board_repository_set_primary",
+    "board_set_claude_profile",
     "column_create",
     "column_rename",
     "column_reorder",
@@ -80,6 +81,10 @@ pub const COMMANDS: &[&str] = &[
     "costs_totals",
     "settings_get",
     "settings_update",
+    "claude_profiles_list",
+    "claude_profile_create",
+    "claude_profile_update",
+    "claude_profile_delete",
     "github_repositories_list",
     "github_labels_list",
     "github_milestones_list",
@@ -238,9 +243,15 @@ command!(issues_import_options, IssuesImportOptionsRequest => IssuesImportOption
 command!(card_issue_open, CardIssueOpenRequest => ());
 command!(issues_import, IssuesImportRequest => IssuesImportResult);
 // 4.13 Attachments
+command!(board_set_claude_profile, BoardSetClaudeProfileRequest => Board);
 command!(card_attachments_add, CardAttachmentsAddRequest => Vec<CardAttachment>);
 command!(card_attachment_remove, CardAttachmentRemoveRequest => Vec<CardAttachment>);
 command!(card_attachment_preview, CardAttachmentPreviewRequest => AttachmentPreview);
+// 4.14 Claude profiles
+command!(claude_profiles_list => Vec<ClaudeProfile>);
+command!(claude_profile_create, ClaudeProfileCreateRequest => ClaudeProfile);
+command!(claude_profile_update, ClaudeProfileUpdateRequest => ClaudeProfile);
+command!(claude_profile_delete, ClaudeProfileDeleteRequest => ());
 
 /// `terminal_attach`: the request plus the ordered `Channel` the frames go to
 /// (`commands.md` section 4.8). JS: `invoke('terminal_attach', { req, onFrame: channel })`.
@@ -288,7 +299,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), COMMANDS.len());
-        assert_eq!(COMMANDS.len(), 73);
+        assert_eq!(COMMANDS.len(), 78);
     }
 
     /// The same names are in the build script (which generates `allow-<command>` permissions)

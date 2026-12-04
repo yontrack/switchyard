@@ -20,7 +20,8 @@
           "degraded": false,
           "cliVersion": "2.1.326"
         }
-      ]
+      ],
+      "claudeConfigDir": null
     }
   },
   {
@@ -61,7 +62,8 @@
           "degraded": false,
           "cliVersion": "2.1.326"
         }
-      ]
+      ],
+      "claudeConfigDir": "/Users/dev/.claude-work"
     }
   },
   {
@@ -74,7 +76,8 @@
       "cliSessionConfirmedBy": null,
       "createdAt": 1764374400000,
       "endedAt": null,
-      "launches": []
+      "launches": [],
+      "claudeConfigDir": null
     }
   },
   {
@@ -87,7 +90,8 @@
       "cliSessionConfirmedBy": "statusLine",
       "createdAt": 1764374400000,
       "endedAt": null,
-      "launches": []
+      "launches": [],
+      "claudeConfigDir": null
     }
   },
   {
@@ -100,7 +104,8 @@
       "cliSessionConfirmedBy": "transcript",
       "createdAt": 1764374400000,
       "endedAt": null,
-      "launches": []
+      "launches": [],
+      "claudeConfigDir": null
     }
   }
 ]

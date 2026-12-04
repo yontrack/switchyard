@@ -129,6 +129,8 @@ struct LaunchPlan {
     /// The card's attachments folder, for an agent with the `attachments` capability and a
     /// card that has attachments (`commands.md` section 4.13).
     attachments_dir: Option<PathBuf>,
+    /// The profile directory recorded on the session (`commands.md` section 4.14).
+    claude_config_dir: Option<PathBuf>,
     size: PtySize,
 }
 
@@ -333,6 +335,14 @@ impl Inner {
             }
         }
         self.check_directories_exist(&dirs)?;
+        // The profile of the board, recorded on the new session. Generic ignores profiles.
+        let claude_config_dir = match card.agent {
+            AgentKind::ClaudeCode => self.resolve_profile_dir(&card.board_id)?,
+            AgentKind::Generic => None,
+        };
+        if let Some(dir) = &claude_config_dir {
+            self.check_profile_dir(dir)?;
+        }
         // (2) probe, before anything is created.
         let generic_program = card
             .generic_command
@@ -380,6 +390,7 @@ impl Inner {
             model_requested: card.model.clone(),
             permission_mode_requested: card.permission_mode,
             created_at: self.now(),
+            claude_config_dir: claude_config_dir.clone(),
             directories: effective
                 .iter()
                 .map(|(d, path)| NewSessionDirectory {
@@ -427,6 +438,7 @@ impl Inner {
             permission_mode: card.permission_mode,
             prompt,
             attachments_dir: attachments.dir,
+            claude_config_dir: claude_config_dir.map(PathBuf::from),
             size,
             card,
         };
@@ -468,6 +480,9 @@ impl Inner {
                 ));
             }
         }
+        if let Some(dir) = &session.claude_config_dir {
+            self.check_profile_dir(dir)?;
+        }
         let probe = self.probe_agent(card.agent, None).await;
         if probe.program.is_none() {
             return Err(err(
@@ -503,6 +518,7 @@ impl Inner {
             permission_mode,
             prompt: req.prompt.as_deref().and_then(effective_prompt),
             attachments_dir,
+            claude_config_dir: session.claude_config_dir.clone().map(PathBuf::from),
             size,
             card,
         };
@@ -650,7 +666,7 @@ impl Inner {
                 managed_settings_dir: self.managed_settings_dir.clone(),
                 project_root,
             },
-            claude_config_dir: None,
+            claude_config_dir: plan.claude_config_dir.clone(),
         };
 
         // (4) build the launch spec.

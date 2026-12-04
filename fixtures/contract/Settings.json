@@ -17,7 +17,8 @@
       "defaultAgent": "claudeCode",
       "defaultModel": null,
       "defaultPermissionMode": null,
-      "claudePath": null
+      "claudePath": null,
+      "defaultClaudeProfileId": "builtin:default"
     }
   },
   {
@@ -38,7 +39,8 @@
       "defaultAgent": "generic",
       "defaultModel": "opus",
       "defaultPermissionMode": "plan",
-      "claudePath": "/opt/claude/bin/claude"
+      "claudePath": "/opt/claude/bin/claude",
+      "defaultClaudeProfileId": "0190a0b0-0000-7000-8000-0000000000c1"
     }
   }
 ]

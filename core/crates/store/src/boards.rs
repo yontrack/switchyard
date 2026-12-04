@@ -11,7 +11,8 @@ use crate::util::to_u32;
 
 const BOARD_SELECT: &str = "SELECT b.id, b.name, b.position, b.archived_at, b.created_at, \
      b.updated_at, \
-     (SELECT COUNT(*) FROM cards c WHERE c.board_id = b.id AND c.archived_at IS NULL) \
+     (SELECT COUNT(*) FROM cards c WHERE c.board_id = b.id AND c.archived_at IS NULL), \
+     b.claude_profile_id \
      FROM boards b";
 
 fn board_from_row(row: &Row<'_>) -> rusqlite::Result<Result<Board>> {
@@ -27,6 +28,7 @@ fn board_from_row(row: &Row<'_>) -> rusqlite::Result<Result<Board>> {
             updated_at: row.get(5)?,
             card_count: to_u32(count)?,
             repositories: Vec::new(),
+            claude_profile_id: row.get(7)?,
         })
     };
     Ok(build())
@@ -174,6 +176,24 @@ impl Store {
         let board = require_board(&tx, id)?;
         tx.commit()?;
         Ok(board)
+    }
+
+    /// Sets the board's Claude profile; `None` follows the app default. The core checks the ID
+    /// first (`commands.md` section 4.14).
+    pub fn board_set_claude_profile(
+        &mut self,
+        id: &str,
+        profile_id: Option<&str>,
+        now: EpochMs,
+    ) -> Result<Board> {
+        let changed = self.conn.execute(
+            "UPDATE boards SET claude_profile_id = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, profile_id, now],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::NotFound("board"));
+        }
+        require_board(&self.conn, id)
     }
 
     /// IDs of the non-archived cards on a board (for the `sessionActive` check when archiving).

@@ -13,8 +13,8 @@ use switchyard_state::{CardNotice, EpochMs, ExitSummary, SessionStatus};
 
 use crate::error::GitHubProblem;
 use crate::ids::{
-    AttachmentId, BoardId, CardId, Color, ColumnId, DirectoryId, LaunchId, RepositoryId, SessionId,
-    TagId, ViewId,
+    AttachmentId, BoardId, CardId, ClaudeProfileId, Color, ColumnId, DirectoryId, LaunchId,
+    RepositoryId, SessionId, TagId, ViewId,
 };
 use crate::settings::Settings;
 use crate::types::{AdapterCapabilities, AgentKind, ModelInfo, PermissionMode, WorktreeInfo};
@@ -33,6 +33,8 @@ pub struct Board {
     pub card_count: u32,
     /// By position (`commands.md` section 4.2).
     pub repositories: Vec<BoardRepository>,
+    /// `None`: the app default (`Settings.default_claude_profile_id`), `commands.md` 4.14.
+    pub claude_profile_id: Option<ClaudeProfileId>,
 }
 
 /// A repository configured on a board (`commands.md` section 4.2).
@@ -95,6 +97,29 @@ pub struct BoardRepositoryPatch {
         deserialize_with = "crate::serde_helpers::not_null::deserialize"
     )]
     pub branch_prefix: Option<String>,
+}
+
+/// A named Claude configuration directory (`commands.md` section 4.14).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeProfile {
+    pub id: ClaudeProfileId,
+    /// Trimmed, 1 to 100 characters, unique ignoring case.
+    pub name: String,
+    /// Absolute, `~` expanded, not canonicalised.
+    pub config_dir: String,
+    pub created_at: EpochMs,
+    pub updated_at: EpochMs,
+}
+
+/// `claude_profile_update`: no nullable field, absent = unchanged.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ClaudeProfilePatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -202,6 +227,9 @@ pub struct CardDetail {
     /// Files attached to the draft prompt, in the order they were added (`commands.md`
     /// section 4.13).
     pub attachments: Vec<CardAttachment>,
+    /// The current session's recorded profile directory (`commands.md` 4.14); `None`: no
+    /// session, or the Default profile.
+    pub claude_config_dir: Option<String>,
     pub created_at: EpochMs,
 }
 
@@ -323,6 +351,8 @@ pub struct SessionRecord {
     pub cli_session_confirmed_by: Option<EvidenceKind>,
     pub created_at: EpochMs,
     pub ended_at: Option<EpochMs>,
+    /// Recorded at creation (`commands.md` 4.14); `None`: Default profile or Generic.
+    pub claude_config_dir: Option<String>,
     pub launches: Vec<LaunchRecord>,
 }
 
@@ -434,6 +464,8 @@ pub struct AppSnapshot {
     pub views: Vec<View>,
     pub tags: Vec<Tag>,
     pub settings: Settings,
+    /// By name, case-insensitive; the built-in Default is not listed (`commands.md` 4.14).
+    pub claude_profiles: Vec<ClaudeProfile>,
     pub agents: Vec<AgentInfo>,
     /// The card the UI opens once the snapshot is applied. `AppCore` always answers `None`; the
     /// app binary fills it from the test-mode start-up scene (`commands.md` section 5).

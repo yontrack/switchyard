@@ -276,6 +276,12 @@ impl Inner {
         let uses_board_repositories = row.uses_board_repositories;
         let card_id = row.id.clone();
         let attachments = self.card_attachments(&card_id)?;
+        let claude_config_dir = match &row.current_session_id {
+            Some(id) => self
+                .db(|s| s.session_get(id))?
+                .and_then(|session| session.claude_config_dir),
+            None => None,
+        };
         let gathered = self.gather(std::slice::from_ref(&row), ctx)?;
         let summary = self.summary_from(ctx, &gathered, row);
         let directories = gathered
@@ -294,6 +300,7 @@ impl Inner {
             directories,
             uses_board_repositories,
             attachments,
+            claude_config_dir,
             created_at,
         })
     }

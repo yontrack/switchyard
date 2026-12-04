@@ -50,5 +50,11 @@
       "defaultModel": "sonnet",
       "claudePath": null
     }
+  },
+  {
+    "name": "the app default Claude profile",
+    "value": {
+      "defaultClaudeProfileId": "0190a0b0-0000-7000-8000-0000000000c1"
+    }
   }
 ]

@@ -5,8 +5,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use switchyard_model::{
-    AgentInfo, AgentKind, AppSnapshot, CardFilter, CardSummary, CoreError, CostScope, CostTotal,
-    CostsTotalsRequest, DataChangeOp, DataEntity, DialogPickDirectoryRequest,
+    AgentInfo, AgentKind, AppSnapshot, BUILTIN_DEFAULT_PROFILE, CardFilter, CardSummary, CoreError,
+    CostScope, CostTotal, CostsTotalsRequest, DataChangeOp, DataEntity, DialogPickDirectoryRequest,
     DialogPickFilesRequest, ErrorCode, Settings, SettingsUpdateRequest, Tag, TagCreateRequest,
     TagDeleteRequest, TagUpdateRequest, UrlOpenRequest, View, ViewCardsRequest, ViewCreateRequest,
     ViewDeleteRequest, ViewDisplay, ViewReorderRequest, ViewUpdateRequest,
@@ -171,14 +171,21 @@ impl AppCore {
     pub async fn app_snapshot(&self) -> Result<AppSnapshot, CoreError> {
         let inner = &self.inner;
         let ctx = inner.read_ctx_warm().await;
-        let (boards, tags, settings) =
-            inner.db(|s| Ok((s.boards_list(false)?, s.tags_list()?, s.settings_get()?)))?;
+        let (boards, tags, settings, claude_profiles) = inner.db(|s| {
+            Ok((
+                s.boards_list(false)?,
+                s.tags_list()?,
+                s.settings_get()?,
+                s.claude_profiles_list()?,
+            ))
+        })?;
         Ok(AppSnapshot {
             seq: ctx.seq,
             boards,
             views: inner.all_views(&ctx)?,
             tags,
             settings,
+            claude_profiles,
             agents: inner.agents().await,
             startup_card: None,
         })
@@ -437,8 +444,27 @@ impl AppCore {
                 }
             }
         }
+        if let Some(id) = &req.patch.default_claude_profile_id {
+            let known =
+                id == BUILTIN_DEFAULT_PROFILE || inner.db(|s| s.claude_profile_get(id))?.is_some();
+            if !known {
+                return Err(invalid("defaultClaudeProfileId", "unknownProfile"));
+            }
+        }
         let settings = {
             let mut store = lock(&inner.store);
+            // Under the store's lock, so a profile cannot be deleted between the check and the
+            // write (`claude_profile_delete` takes the same lock).
+            if let Some(id) = &req.patch.default_claude_profile_id {
+                let known = id == BUILTIN_DEFAULT_PROFILE
+                    || store
+                        .claude_profile_get(id)
+                        .map_err(CoreError::from)?
+                        .is_some();
+                if !known {
+                    return Err(invalid("defaultClaudeProfileId", "unknownProfile"));
+                }
+            }
             store
                 .settings_update(&req.patch, inner.now())
                 .map_err(CoreError::from)?

@@ -19,11 +19,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::entities::{
     AttachmentSource, BoardRepositoryInput, BoardRepositoryPatch, CardDirectoryInput, CardFilter,
-    CostScope, ViewDisplay, WorktreeRemoveConfirmation,
+    ClaudeProfilePatch, CostScope, ViewDisplay, WorktreeRemoveConfirmation,
 };
 use crate::ids::{
-    AttachmentId, BoardId, CardId, Color, ColumnId, DirectoryId, RepositoryId, TagId, ViewId,
-    WorktreeId,
+    AttachmentId, BoardId, CardId, ClaudeProfileId, Color, ColumnId, DirectoryId, RepositoryId,
+    TagId, ViewId, WorktreeId,
 };
 use crate::settings::SettingsPatch;
 use crate::types::{AgentKind, PermissionMode};
@@ -118,6 +118,15 @@ pub struct BoardRepositorySetPrimaryRequest {
     pub board_id: BoardId,
     #[serde(deserialize_with = "crate::serde_helpers::required_option::deserialize")]
     pub repository_id: Option<RepositoryId>,
+}
+
+/// `profile_id` is required and nullable: `null` follows the app default.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoardSetClaudeProfileRequest {
+    pub board_id: BoardId,
+    #[serde(deserialize_with = "crate::serde_helpers::required_option::deserialize")]
+    pub profile_id: Option<ClaudeProfileId>,
 }
 
 // ---- 4.3 Columns -----------------------------------------------------------------------
@@ -558,3 +567,17 @@ request!(
         attachment_id: AttachmentId,
     }
 );
+
+// ---- 4.14 Claude profiles ---------------------------------------------------------------
+
+request!(ClaudeProfileCreateRequest {
+    name: String,
+    config_dir: String,
+});
+request!(ClaudeProfileUpdateRequest {
+    profile_id: ClaudeProfileId,
+    patch: ClaudeProfilePatch,
+});
+request!(ClaudeProfileDeleteRequest {
+    profile_id: ClaudeProfileId
+});

@@ -121,13 +121,13 @@ fn error_details_variants() {
 fn board_column_tag() {
     rt::<Board>(json!({
         "id": "b1", "name": "Main", "position": 2, "archivedAt": null,
-        "createdAt": 1, "updatedAt": 2, "cardCount": 5,
+        "createdAt": 1, "updatedAt": 2, "cardCount": 5, "claudeProfileId": null,
         "repositories": [{"id": "r1", "boardId": "b1", "position": 0, "path": "/work/repo",
             "displayName": null, "baseRef": "develop", "branchPrefix": "sy/", "primary": true}]
     }));
     rt::<Board>(json!({
         "id": "b1", "name": "Old", "position": 0, "archivedAt": 99,
-        "createdAt": 1, "updatedAt": 2, "cardCount": 0, "repositories": []
+        "createdAt": 1, "updatedAt": 2, "cardCount": 0, "repositories": [], "claudeProfileId": "builtin:default"
     }));
     rt::<Column>(json!({
         "id": "col1", "boardId": "b1", "name": "Doing", "position": 1, "archivedAt": null,
@@ -143,7 +143,7 @@ fn card_summary_and_board_view() {
     rt::<BoardView>(json!({
         "seq": 41,
         "board": {"id": "b1", "name": "Main", "position": 0, "archivedAt": null,
-                  "createdAt": 1, "updatedAt": 2, "cardCount": 1, "repositories": []},
+                  "createdAt": 1, "updatedAt": 2, "cardCount": 1, "repositories": [], "claudeProfileId": null},
         "columns": [{"id": "col1", "boardId": "b1", "name": "Doing", "position": 0,
                      "archivedAt": null, "cardCount": 1}],
         "cards": [summary_json()]
@@ -169,6 +169,7 @@ fn card_detail_is_the_summary_plus_its_own_fields_at_one_level() {
         "usesBoardRepositories": true,
         "attachments": [{"id": "a1", "name": "shot.png", "path": "/data/attachments/c1/shot.png",
             "sizeBytes": 10, "kind": "image", "warning": null, "createdAt": 1_700_000_000_100_i64}],
+        "claudeConfigDir": null,
         "createdAt": 1700000000000i64
     });
     literal
@@ -241,6 +242,7 @@ fn session_and_launch_records() {
     rt::<SessionRecord>(json!({
         "id": "s1", "cardId": "c1", "agent": "claudeCode", "cliSessionId": "u-u-i-d",
         "cliSessionConfirmedBy": "statusLine", "createdAt": 1, "endedAt": 9,
+        "claudeConfigDir": "/p/work",
         "launches": [{
             "id": "l1", "kind": "fresh", "spawnedAt": 1, "sessionStartAt": 2, "exitedAt": 9,
             "exit": {"code": 0, "signal": null, "stopRequestedBy": null,
@@ -256,7 +258,7 @@ fn session_and_launch_records() {
     }
     rt::<SessionRecord>(json!({
         "id": "s2", "cardId": "c1", "agent": "generic", "cliSessionId": null,
-        "cliSessionConfirmedBy": null, "createdAt": 1, "endedAt": null, "launches": []
+        "cliSessionConfirmedBy": null, "createdAt": 1, "endedAt": null, "claudeConfigDir": null, "launches": []
     }));
 }
 
@@ -303,7 +305,7 @@ fn settings_and_patch_wire_forms() {
         "notifications": {"needsPermission": true, "waitingForMe": true, "stuck": false,
                           "failed": true, "answerPrompt": true},
         "defaultAgent": "claudeCode", "defaultModel": null, "defaultPermissionMode": "plan",
-        "claudePath": null
+        "claudePath": null, "defaultClaudeProfileId": "builtin:default"
     }));
     // Empty patch: every field unchanged.
     let empty: SettingsPatch = rt(json!({}));
@@ -348,8 +350,9 @@ fn totals_scopes_snapshot_and_small_results() {
             "notifications": {"needsPermission": true, "waitingForMe": true, "stuck": true,
                               "failed": true, "answerPrompt": true},
             "defaultAgent": "generic", "defaultModel": "haiku", "defaultPermissionMode": null,
-            "claudePath": "/c"
+            "claudePath": "/c", "defaultClaudeProfileId": "p1"
         },
+        "claudeProfiles": [{"id": "p1", "name": "Work", "configDir": "/p/work", "createdAt": 1, "updatedAt": 2}],
         "agents": [], "startupCard": null
     }));
     rt::<AppSnapshot>(json!({
@@ -360,8 +363,9 @@ fn totals_scopes_snapshot_and_small_results() {
             "notifications": {"needsPermission": true, "waitingForMe": true, "stuck": true,
                               "failed": true, "answerPrompt": true},
             "defaultAgent": "generic", "defaultModel": "haiku", "defaultPermissionMode": null,
-            "claudePath": "/c"
+            "claudePath": "/c", "defaultClaudeProfileId": "builtin:default"
         },
+        "claudeProfiles": [],
         "agents": [], "startupCard": "c1"
     }));
     rt::<SessionStartResult>(json!({
@@ -430,7 +434,8 @@ fn event_payloads() {
     rt::<DataChangedEvent>(json!({
         "seq": 9,
         "changes": [{"entity": "card", "ids": ["c1"], "op": "upsert"},
-                    {"entity": "worktree", "ids": [], "op": "delete"}]
+                    {"entity": "worktree", "ids": [], "op": "delete"},
+                    {"entity": "claudeProfile", "ids": ["p1"], "op": "upsert"}]
     }));
     rt::<QuitRequestedEvent>(json!({"seq": 10, "liveSessionCount": 2, "cardIds": ["a", "b"]}));
 }
@@ -699,7 +704,7 @@ fn debug_output_never_shows_prompts_or_terminal_content() {
     literal.as_object_mut().unwrap().extend(
         json!({
             "draftPrompt": marker, "permissionMode": null,
-            "genericCommand": [marker], "directories": [], "usesBoardRepositories": false, "attachments": [],
+            "genericCommand": [marker], "directories": [], "usesBoardRepositories": false, "attachments": [], "claudeConfigDir": null,
             "createdAt": 1
         })
         .as_object()
@@ -791,4 +796,25 @@ fn github_issue_types() {
     .unwrap();
     let debug = format!("{req:?}");
     assert!(!debug.contains("secret"), "{debug}");
+}
+
+#[test]
+fn claude_profiles_wire_forms() {
+    rt::<ClaudeProfile>(json!({
+        "id": "p1", "name": "Work", "configDir": "/p/work", "createdAt": 1, "updatedAt": 2
+    }));
+    let empty: ClaudeProfilePatch = rt(json!({}));
+    assert_eq!(empty, ClaudeProfilePatch::default());
+    rt::<ClaudeProfilePatch>(json!({"name": "x", "configDir": "/y"}));
+    assert!(serde_json::from_value::<ClaudeProfilePatch>(json!({"bogus": 1})).is_err());
+    rt::<ClaudeProfileCreateRequest>(json!({"name": "x", "configDir": "~/y"}));
+    rt::<ClaudeProfileUpdateRequest>(json!({"profileId": "p1", "patch": {"name": "x"}}));
+    rt::<ClaudeProfileDeleteRequest>(json!({"profileId": "p1"}));
+    rt::<BoardSetClaudeProfileRequest>(json!({"boardId": "b1", "profileId": null}));
+    rt::<BoardSetClaudeProfileRequest>(json!({"boardId": "b1", "profileId": "builtin:default"}));
+    // `profileId` is required, null meaningful.
+    assert!(
+        serde_json::from_value::<BoardSetClaudeProfileRequest>(json!({"boardId": "b1"})).is_err()
+    );
+    rt::<SettingsPatch>(json!({"defaultClaudeProfileId": "p1"}));
 }

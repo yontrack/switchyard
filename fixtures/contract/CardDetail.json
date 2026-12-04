@@ -46,7 +46,8 @@
       "directories": [],
       "usesBoardRepositories": false,
       "attachments": [],
-      "createdAt": 1764374400000
+      "createdAt": 1764374400000,
+      "claudeConfigDir": null
     }
   },
   {
@@ -152,7 +153,8 @@
       ],
       "usesBoardRepositories": false,
       "attachments": [],
-      "createdAt": 1764374400000
+      "createdAt": 1764374400000,
+      "claudeConfigDir": "/Users/dev/.claude-work"
     }
   },
   {
@@ -202,7 +204,8 @@
       "directories": [],
       "usesBoardRepositories": false,
       "attachments": [],
-      "createdAt": 1764374400000
+      "createdAt": 1764374400000,
+      "claudeConfigDir": null
     }
   },
   {
@@ -261,7 +264,8 @@
       "directories": [],
       "usesBoardRepositories": false,
       "attachments": [],
-      "createdAt": 1764374400000
+      "createdAt": 1764374400000,
+      "claudeConfigDir": null
     }
   },
   {
@@ -335,7 +339,8 @@
       ],
       "usesBoardRepositories": true,
       "attachments": [],
-      "createdAt": 1764374400000
+      "createdAt": 1764374400000,
+      "claudeConfigDir": null
     }
   },
   {
@@ -381,7 +386,8 @@
       "directories": [],
       "usesBoardRepositories": true,
       "attachments": [],
-      "createdAt": 1764374400000
+      "createdAt": 1764374400000,
+      "claudeConfigDir": null
     }
   },
   {
@@ -450,7 +456,8 @@
           "createdAt": 1764374400600
         }
       ],
-      "createdAt": 1764374400000
+      "createdAt": 1764374400000,
+      "claudeConfigDir": null
     }
   }
 ]

@@ -431,6 +431,7 @@ pub fn build_app<R: Runtime>(
             commands::board_repository_remove,
             commands::board_repository_reorder,
             commands::board_repository_set_primary,
+            commands::board_set_claude_profile,
             commands::column_create,
             commands::column_rename,
             commands::column_reorder,
@@ -487,6 +488,10 @@ pub fn build_app<R: Runtime>(
             commands::card_attachments_add,
             commands::card_attachment_remove,
             commands::card_attachment_preview,
+            commands::claude_profiles_list,
+            commands::claude_profile_create,
+            commands::claude_profile_update,
+            commands::claude_profile_delete,
         ])
         .build(context)
 }

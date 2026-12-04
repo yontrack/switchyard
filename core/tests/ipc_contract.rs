@@ -27,12 +27,13 @@ fn command_of(request_type: &str) -> String {
     out
 }
 
-const NO_REQUEST: [&str; 5] = [
+const NO_REQUEST: [&str; 6] = [
     "app_snapshot",
     "tags_list",
     "views_list",
     "agents_list",
     "settings_get",
+    "claude_profiles_list",
 ];
 
 /// Every `<Command>Request` fixture file, as (type name, file name).
@@ -84,7 +85,8 @@ fn check_result(cmd: &str, value: &Value) {
         | "board_repository_update"
         | "board_repository_remove"
         | "board_repository_reorder"
-        | "board_repository_set_primary" => roundtrips::<Board>(cmd, value),
+        | "board_repository_set_primary"
+        | "board_set_claude_profile" => roundtrips::<Board>(cmd, value),
         "column_create" | "column_rename" | "column_archive" | "column_unarchive" => {
             roundtrips::<Column>(cmd, value)
         }
@@ -119,6 +121,11 @@ fn check_result(cmd: &str, value: &Value) {
         "github_issues_list" => roundtrips::<GitHubIssuePage>(cmd, value),
         "issues_import_options" => roundtrips::<IssuesImportOptions>(cmd, value),
         "issues_import" => roundtrips::<IssuesImportResult>(cmd, value),
+        "claude_profiles_list" => roundtrips::<Vec<ClaudeProfile>>(cmd, value),
+        "claude_profile_create" | "claude_profile_update" => {
+            roundtrips::<ClaudeProfile>(cmd, value)
+        }
+        "claude_profile_delete" => assert!(value.is_null(), "{cmd}: void is null"),
         "card_issue_open" => assert!(value.is_null(), "{cmd}: void is null"),
         other => panic!("no result type for {other}"),
     }
