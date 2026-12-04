@@ -88,6 +88,7 @@ export function createTauriCore(): CoreApi {
     worktreeStatus: (req) => call('worktree_status', req),
     worktreeCreate: (req) => call('worktree_create', req),
     worktreeRemove: (req) => call('worktree_remove', req),
+    cardOpenTerminal: (req) => call('card_open_terminal', req),
     costsTotals: (req) => call('costs_totals', req),
     settingsGet: () => call('settings_get'),
     settingsUpdate: (req) => call('settings_update', req),

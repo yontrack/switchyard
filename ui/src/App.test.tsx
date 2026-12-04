@@ -336,6 +336,55 @@ describe('destructive actions ask first', () => {
     expect(worktree.id).toBeTruthy();
   });
 
+  it('shows the worktree path once, in the header, and opens it in a terminal', async () => {
+    const { core, drawer, worktree } = await worktreeScene(0);
+    // The repository row keeps its branch and Remove worktree, not a second copy of the path.
+    expect(within(drawer).getAllByText(worktree.path)).toHaveLength(1);
+    const header = within(drawer).getByRole('group', { name: 'Branch and worktree' });
+    expect(within(header).getByText(worktree.path)).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: 'Remove worktree' })).toBeInTheDocument();
+    fireEvent.click(within(header).getByRole('button', { name: 'Open in terminal' }));
+    await waitFor(() =>
+      expect(core.openedTerminals).toEqual([{ app: 'Terminal', path: worktree.path }]),
+    );
+    expect(within(header).queryByText(/could not be opened/)).toBeNull();
+  });
+
+  it('says so when the terminal cannot be opened', async () => {
+    const { core, drawer } = await worktreeScene(0);
+    core.setTerminalOpenFails(true);
+    const header = within(drawer).getByRole('group', { name: 'Branch and worktree' });
+    fireEvent.click(within(header).getByRole('button', { name: 'Open in terminal' }));
+    expect(await within(header).findByText('The terminal could not be opened')).toBeInTheDocument();
+    expect(core.openedTerminals).toEqual([]);
+  });
+
+  it('offers no terminal before the worktree exists or once it is removed', async () => {
+    const core = new MockCore({ stepMs: 400 });
+    const board = await core.boardCreate({ name: 'Work' });
+    const col = await core.columnCreate({ boardId: board.id, name: 'Todo' });
+    await core.cardCreate({
+      boardId: board.id,
+      columnId: col.id,
+      title: 'Not started',
+      model: null,
+      permissionMode: null,
+      directories: [{ role: 'primary', path: '/repo', mode: 'newWorktree', branchName: 'f/y' }],
+    });
+    render(<App core={core} />);
+    const drawer = await openCardByTitle('Not started');
+    const header = within(drawer).getByRole('group', { name: 'Branch and worktree' });
+    expect(within(header).getByRole('button', { name: 'Copy path' })).toBeInTheDocument();
+    expect(within(header).queryByRole('button', { name: 'Open in terminal' })).toBeNull();
+    cleanup();
+
+    const removed = await removedScene('/repo', 'fix/x');
+    const removedHeader = within(removed.drawer).getByRole('group', {
+      name: 'Branch and worktree',
+    });
+    expect(within(removedHeader).queryByRole('button', { name: 'Open in terminal' })).toBeNull();
+  });
+
   it('needs a second confirmation when the worktree has uncommitted changes', async () => {
     const { core, drawer } = await worktreeScene(3);
     const spy = vi.spyOn(core, 'worktreeRemove');

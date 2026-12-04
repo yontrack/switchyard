@@ -2,20 +2,22 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use switchyard_model::{
-    AppQuitRequest, CardDirectory, ConfirmationKind, CoreError, DirectoryInfo,
-    DirectoryInspectRequest, ErrorCode, ErrorDetails, SessionHistoryRequest, SessionMetadata,
-    SessionMetadataRequest, SessionRecord, SessionResizeRequest, SessionResumeRequest,
-    SessionStartRequest, SessionStartResult, SessionStopRequest, SessionWriteRequest,
-    TerminalAckRequest, TerminalAttachRequest, TerminalAttachResult, TerminalDetachRequest,
-    WorktreeCreateRequest, WorktreeInfo, WorktreeListRequest, WorktreeRemoveRequest,
-    WorktreeStatus, WorktreeStatusRequest,
+    AppQuitRequest, CardDirectory, CardOpenTerminalRequest, ConfirmationKind, CoreError,
+    DirectoryInfo, DirectoryInspectRequest, DirectoryMode, DirectoryRole, ErrorCode, ErrorDetails,
+    SessionHistoryRequest, SessionMetadata, SessionMetadataRequest, SessionRecord,
+    SessionResizeRequest, SessionResumeRequest, SessionStartRequest, SessionStartResult,
+    SessionStopRequest, SessionWriteRequest, TerminalAckRequest, TerminalAttachRequest,
+    TerminalAttachResult, TerminalDetachRequest, WorktreeCreateRequest, WorktreeInfo,
+    WorktreeListRequest, WorktreeRemoveRequest, WorktreeStatus, WorktreeStatusRequest,
 };
 use switchyard_state::StopRequester;
 
 use crate::core::AppCore;
-use crate::error::{err, invalid, not_found};
+use crate::error::{err, internal, invalid, not_found};
 use crate::events::FrameSink;
 use crate::inner::lock;
 use crate::session::io::InputRefused;
@@ -243,5 +245,53 @@ impl AppCore {
     /// `worktree_remove`: the single-use confirmation-token protocol.
     pub async fn worktree_remove(&self, req: WorktreeRemoveRequest) -> Result<(), CoreError> {
         self.inner.worktree_remove_impl(req).await
+    }
+
+    /// `card_open_terminal`: the card's primary directory in the terminal application of the
+    /// settings. A `newWorktree` directory opens only once its worktree exists and is not
+    /// removed; the repository is never opened in its place. The path is never logged.
+    pub async fn card_open_terminal(&self, req: CardOpenTerminalRequest) -> Result<(), CoreError> {
+        let inner = &self.inner;
+        inner
+            .db(|s| s.card_get(&req.card_id))?
+            .ok_or_else(|| not_found("card"))?;
+        let dirs = inner.db(|s| s.card_directories(&req.card_id))?;
+        let worktrees = inner.worktree_map()?;
+        let path = dirs
+            .iter()
+            .find(|d| d.role == DirectoryRole::Primary)
+            .and_then(|d| match d.mode {
+                DirectoryMode::InPlace => Some(PathBuf::from(&d.path)),
+                DirectoryMode::NewWorktree => d
+                    .worktree_id
+                    .as_ref()
+                    .and_then(|id| worktrees.get(id))
+                    .filter(|w| w.removed_at.is_none())
+                    .map(|w| PathBuf::from(&w.path)),
+            })
+            .filter(|p| p.is_dir())
+            .ok_or_else(|| {
+                err(
+                    ErrorCode::PathMissing,
+                    "the card's directory does not exist",
+                )
+            })?;
+        let app = inner.settings_now().terminal_app_or_default().to_string();
+        let dialogs = Arc::clone(&inner.dialogs);
+        let opened = tokio::task::spawn_blocking(move || dialogs.open_in_terminal(&app, &path))
+            .await
+            .map_err(|_| internal("opening the terminal failed"))?;
+        if opened {
+            Ok(())
+        } else {
+            tracing::warn!(
+                code = "openFailed",
+                "a directory could not be opened in the terminal"
+            );
+            Err(err(
+                ErrorCode::OpenFailed,
+                "the terminal could not be opened",
+            ))
+        }
     }
 }

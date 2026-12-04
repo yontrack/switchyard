@@ -140,6 +140,12 @@ impl Dialogs for ScriptedDialogs {
     fn open_url(&self, _: &str) -> bool {
         false
     }
+    fn app_exists(&self, _: &str) -> bool {
+        false
+    }
+    fn open_in_terminal(&self, _: &str, _: &std::path::Path) -> bool {
+        false
+    }
 }
 
 /// A terminal view's frame sink: keeps the frames it received, and can be closed.

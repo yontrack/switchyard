@@ -116,6 +116,7 @@ Needs permission, Waiting for me, Stuck and Failed also show a desktop notificat
 - **Move to board** sends a card to another board. Cards are dragged between columns of one board, with the mouse or with Space and the arrow keys.
 - **Archive** hides a card, a column or a board. The **Archived** dialog restores them. **Delete** removes a card with its session history and cost record, after asking; its worktrees stay on disk.
 - A worktree is removed from the card's details, with **Remove worktree**. Its branch is kept. If it has uncommitted changes, Switchyard asks a second time.
+- The card's details show the path of its worktree once, at the top, with **Copy path** and **Open in terminal**. Open in terminal opens that folder in Terminal, or in the terminal application set in Settings, under External tools (an application name such as iTerm or Ghostty, or a bundle ID). It appears once the worktree exists, and not after it is removed.
 
 ### Views and filters
 

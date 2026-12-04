@@ -71,6 +71,7 @@ export const COMMAND_NAMES = {
   worktreeStatus: 'worktree_status',
   worktreeCreate: 'worktree_create',
   worktreeRemove: 'worktree_remove',
+  cardOpenTerminal: 'card_open_terminal',
   costsTotals: 'costs_totals',
   settingsGet: 'settings_get',
   settingsUpdate: 'settings_update',

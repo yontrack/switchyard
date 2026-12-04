@@ -35,6 +35,11 @@ pub enum ErrorCode {
     GithubUnavailable,
     /// `gh` returned any other error; `details.kind = 'github'`.
     GithubFailed,
+    /// `card_open_terminal` (`commands.md` section 4.9): the primary directory does not exist
+    /// on disk (worktree not created yet, removed, or its folder gone).
+    PathMissing,
+    /// `card_open_terminal`: the opener could not open the directory in the terminal app.
+    OpenFailed,
     Storage,
     Internal,
 }

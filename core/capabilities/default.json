@@ -68,6 +68,7 @@
     "allow-worktree-status",
     "allow-worktree-create",
     "allow-worktree-remove",
+    "allow-card-open-terminal",
     "allow-costs-totals",
     "allow-settings-get",
     "allow-settings-update",

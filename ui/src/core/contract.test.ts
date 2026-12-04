@@ -244,6 +244,8 @@ const errorCode = enumOf<T.ErrorCode>({
   promptTooLong: true,
   githubUnavailable: true,
   githubFailed: true,
+  pathMissing: true,
+  openFailed: true,
   storage: true,
   internal: true,
 });
@@ -699,6 +701,7 @@ const settings = obj<T.Settings>({
   defaultPermissionMode: nullable(permissionMode),
   claudePath: nullable(str),
   defaultClaudeProfileId: str,
+  terminalApp: nullable(str),
 });
 const costTotal = obj<T.CostTotal>({
   usd: num,
@@ -718,6 +721,7 @@ const settingsPatch = obj<T.SettingsPatch>({
   defaultPermissionMode: opt(nullable(permissionMode)),
   claudePath: opt(nullable(str)),
   defaultClaudeProfileId: opt(str),
+  terminalApp: opt(nullable(str)),
 });
 const cardPatch = obj<T.CardPatch>({
   title: opt(str),
@@ -1004,6 +1008,7 @@ const requests = {
   }),
   IssuesImportOptionsRequest: obj<T.IssuesImportOptionsRequest>({ boardId: id }),
   CardIssueOpenRequest: obj<T.CardIssueOpenRequest>({ cardId: id }),
+  CardOpenTerminalRequest: obj<T.CardOpenTerminalRequest>({ cardId: id }),
   DialogPickFilesRequest: obj<T.DialogPickFilesRequest>({ title: opt(str) }),
   UrlOpenRequest: obj<T.UrlOpenRequest>({ url: str }),
   CardAttachmentsAddRequest: obj<T.CardAttachmentsAddRequest>({

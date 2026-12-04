@@ -1,6 +1,6 @@
 # Contract: UI-to-core command API
 
-Status: revision 10 (Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
+Status: revision 11 (`card_open_terminal`, `Settings.terminalApp`, the `pathMissing` and `openFailed` error codes and two `Dialogs` methods, issue #15, 2026-12-04; revision 10: Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
 
 ## 1. Conventions
 
@@ -76,6 +76,8 @@ type ErrorCode =
   | 'attachmentTooLarge'     // a file is over 20 MiB; details.kind = 'limit' (§4.13)
   | 'githubUnavailable'      // gh is missing or not logged in, or the repository is not on GitHub; details.kind = 'github' (§4.12)
   | 'githubFailed'           // gh returned any other error; details.kind = 'github' (§4.12)
+  | 'pathMissing'            // card_open_terminal: the card's primary directory is not on disk (§4.9)
+  | 'openFailed'             // card_open_terminal: the terminal application could not open it (§4.9)
   | 'storage'                // SQLite error
   | 'internal';              // anything else; a bug
 
@@ -359,6 +361,7 @@ interface Settings {
   defaultPermissionMode: PermissionMode | null; // default null (CLI default); prefills new cards only
   claudePath: string | null;           // override for the claude program; default null (resolve on PATH)
   defaultClaudeProfileId: ClaudeProfileId; // default 'builtin:default'; the profile of boards whose claudeProfileId is null (§4.14)
+  terminalApp: string | null;          // card_open_terminal's application, a name or a bundle ID; default null (Terminal)
 }
 
 interface CostTotal { usd: number; cardCount: number; cardsWithCost: number; incomplete: boolean }
@@ -370,6 +373,7 @@ interface SettingsPatch {             // tri-state per §1 for the nullable fiel
   defaultAgent?: AgentKind;
   defaultModel?: string | null; defaultPermissionMode?: PermissionMode | null; claudePath?: string | null;
   defaultClaudeProfileId?: ClaudeProfileId;
+  terminalApp?: string | null;
 }
 
 type DataEntity = 'board' | 'column' | 'card' | 'tag' | 'view' | 'settings' | 'worktree' | 'claudeProfile';
@@ -614,11 +618,14 @@ Attach also resizes the session to `cols × rows`. A session has at most one att
 | `worktree_status` | `{ worktreeId }` | `WorktreeStatus` | `notFound`, `gitFailed` |
 | `worktree_create` | `{ cardId, directoryId, recreateBranch?: boolean }` | `CardDirectory` (with `worktree` set) | `notFound`, `invalidArgument` (mode is not `newWorktree`, or its worktree exists and is not removed, or `recreateBranch` given for a directory with no removed worktree), `notAGitRepository`, `branchExists`, `branchNotFound`, `worktreePathOccupied`, `gitFailed` |
 | `worktree_remove` | `{ worktreeId, confirmation?: WorktreeRemoveConfirmation }` | `void` | `notFound`, `worktreeInUse`, `confirmationRequired`, `gitFailed` |
+| `card_open_terminal` | `{ cardId }` | `void` (the card's primary directory is opened in `Settings.terminalApp`, or Terminal when null, through `Dialogs::open_in_terminal`, §5) | `notFound`, `pathMissing`, `openFailed` |
 
 ```ts
 interface DirectoryInfo { path: string; exists: boolean; isDirectory: boolean; gitRoot: string | null; currentBranch: string | null; isWorktree: boolean }
 interface WorktreeRemoveConfirmation { kind: 'removeWorktree' | 'removeDirtyWorktree'; token: string }
 ```
+
+**`card_open_terminal`** (issue #15). The core resolves the path itself; the UI never sends one. The primary directory is used: for `inPlace`, its `path`; for `newWorktree`, the `path` of its worktree, only when that worktree exists and `removedAt` is null (the repository is never opened in its place). `pathMissing` (`details: null`) when there is no such directory or it is not a directory on disk. `openFailed` (`details: null`) when `Dialogs::open_in_terminal` returns false. The path is never logged. In test mode the app's `Dialogs` never launches a terminal and answers true.
 
 **Recreating a removed worktree** (decided at Gate 1, 2026-11-29). `worktree_create` on a directory whose `card_directories.worktree_id` names a row with `removed_at` set re-adds the worktree **at that row's `path`, on that row's `branch`**, and revives the row: `removed_at` set to null, same `id`, `path`, `branch`, `repo_path`, `created_at` and `created_by_card_id`; `base_ref` unchanged. No new `worktrees` row is inserted and no `session_directories` row is touched (schema.md §4). The removed row keeps its `path` under `UNIQUE`, so no other worktree can take that folder meanwhile (`adapter.md` §8). The core decides from `WorktreeOps::list(repo_path)` and the file system, in this order, each stopping the call:
 
@@ -664,9 +671,9 @@ Rule: a card's cost is the sum, over its distinct CLI session IDs, of the latest
 | Command | Request | Result | Errors |
 | --- | --- | --- | --- |
 | `settings_get` | none | `Settings` | |
-| `settings_update` | `{ patch: SettingsPatch }` (§3) | `Settings` | `invalidArgument` (range, `degradedAfterSeconds < startupNoticeSeconds`, `claudePath` not an executable file, or not the fake under the test-mode guard; `field: 'defaultClaudeProfileId'`, `reason: 'unknownProfile'`: neither `builtin:default` nor a stored profile) |
+| `settings_update` | `{ patch: SettingsPatch }` (§3) | `Settings` | `invalidArgument` (range, `degradedAfterSeconds < startupNoticeSeconds`, `claudePath` not an executable file, or not the fake under the test-mode guard; `field: 'defaultClaudeProfileId'`, `reason: 'unknownProfile'`: neither `builtin:default` nor a stored profile, `terminalApp` blank or not installed per `Dialogs::app_exists`) |
 
-Rust: `SettingsUpdateRequest { patch: SettingsPatch }`, where `SettingsPatch` has every non-nullable `Settings` field as `Option<T>`, the nullable fields (`defaultModel`, `defaultPermissionMode`, `claudePath`) as `Option<Option<T>>` (§1), and `notifications: Option<NotificationSwitchesPatch>`.
+Rust: `SettingsUpdateRequest { patch: SettingsPatch }`, where `SettingsPatch` has every non-nullable `Settings` field as `Option<T>`, the nullable fields (`defaultModel`, `defaultPermissionMode`, `claudePath`, `terminalApp`) as `Option<Option<T>>` (§1), and `notifications: Option<NotificationSwitchesPatch>`.
 
 ```rust
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -927,7 +934,7 @@ pub struct FrameSinkClosed;
 pub trait SystemNotifier: Send + Sync + 'static {  // Tauri: the notification plugin; tests: a recorder
     fn show(&self, title: &str, body: &str) -> bool; // false if the OS refused
 }
-pub trait Dialogs: Send + Sync + 'static {         // dialog_pick_directory, dialog_pick_files, url_open, card_issue_open; tests: scripted answers
+pub trait Dialogs: Send + Sync + 'static {         // dialog_pick_directory, dialog_pick_files, url_open, card_issue_open, card_open_terminal, settings_update; tests: scripted answers
     fn pick_directory(&self, title: Option<&str>) -> Option<PathBuf>;
     /// dialog_pick_files (§4.1): several files allowed; empty when cancelled.
     fn pick_files(&self, title: Option<&str>) -> Vec<PathBuf>;
@@ -935,6 +942,12 @@ pub trait Dialogs: Send + Sync + 'static {         // dialog_pick_directory, dia
     /// App: the platform module (`open` on macOS), no Tauri plugin; tests: a recorder.
     /// false if it could not be opened (the command then returns `internal`).
     fn open_url(&self, url: &str) -> bool;
+    /// settings_update (§4.11): whether the terminal application is installed, with no side effect
+    /// (App: `<name>.app` in the standard application folders or found by Spotlight, or a bundle ID found by Spotlight).
+    fn app_exists(&self, app: &str) -> bool;
+    /// card_open_terminal (§4.9). App: the platform module (`open -a <name> <dir>` or `open -b <id> <dir>`
+    /// on macOS); in test mode nothing is launched and it answers true. false if it could not be opened.
+    fn open_in_terminal(&self, app: &str, dir: &Path) -> bool;
 }
 
 impl AppCore {

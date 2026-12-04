@@ -412,3 +412,16 @@ The owner settled the design in a grilling session on issue #20. Contract revisi
 - **The parent environment's `CLAUDE_CONFIG_DIR` stays dropped.** The allowlist already drops it. A profile is the only way to set it, so what the board shows is what the session gets.
 - **The status line chaining follows the profile.** It reads `<profile>/settings.json` instead of `~/.claude/settings.json`, the same file the CLI reads. Every profile directory is read-only to Switchyard, like `~/.claude`.
 - **Validation:** the path must be absolute after `~` expansion and an existing directory. It is not created, not canonicalised and not inspected. A profile with no login shows the CLI's own login flow, and Switchyard does nothing about credentials.
+
+## 2026-12-04: open the worktree in a terminal (issue #15)
+
+The owner settled the design in a grilling session (issue #15). Contract revision: `commands.md` 11.
+
+- **macOS has no default terminal setting**, so the app is chosen in Settings (`terminalApp`, a name or a bundle ID), with Terminal.app when it is empty. Detecting the terminal Switchyard was started from (`TERM_PROGRAM`) was rejected: the app is usually started from the Dock or Finder.
+- **The path is shown once**, in the drawer header with Copy path and Open in terminal. The worktree row keeps its branch and Remove worktree.
+- **The core resolves the folder from the card ID**; the UI never sends a path, so the command cannot be used to open an arbitrary folder. A `newWorktree` directory opens only while its worktree exists and is not removed; the repository is never opened in its place.
+- **The installed check has no side effect.** The issue named `open -Ra`, but `-R` reveals the app in Finder. Instead a name is looked for as `<name>.app` in `/Applications`, `/Applications/Utilities`, `/System/Applications`, `/System/Applications/Utilities` and `~/Applications`, then asked of Spotlight as an application bundle of that file name; a bundle ID is asked of Spotlight (`mdfind kMDItemCFBundleIdentifier`, case-insensitive like `open -b`). With Spotlight indexing off, an app outside those folders is refused although `open -a` would find it.
+- **The button shows for an in-place directory without checking the folder**: `CardDirectory` carries no `exists` flag for it, and adding one is a contract change for a legacy mode the UI no longer offers. A missing folder gives `pathMissing` and the inline message.
+- **A bundle ID opens with `open -b`, a name with `open -a`.** A value is a bundle ID when it is dotted, made of letters, digits and hyphens, and does not end in `.app`. Names that start with `-`, contain `/` or a control character are refused before anything runs.
+- **In test mode no terminal is launched**: the app's `Dialogs` answers true and logs that it did not open one, so a test build never opens an app outside its own window.
+- **No screenshot is re-taken**: none of the README screenshots shows the details of a card whose worktree exists.

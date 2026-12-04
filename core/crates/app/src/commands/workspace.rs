@@ -426,8 +426,8 @@ impl AppCore {
         Ok(self.inner.settings_now())
     }
 
-    /// `settings_update`: ranges, the `claudePath` check, the test-mode guard. New timer values
-    /// apply to timers started afterwards.
+    /// `settings_update`: ranges, the `claudePath` check, the test-mode guard, and that the
+    /// `terminalApp` is installed. New timer values apply to timers started afterwards.
     pub async fn settings_update(&self, req: SettingsUpdateRequest) -> Result<Settings, CoreError> {
         let inner = &self.inner;
         if let Some(Some(path)) = &req.patch.claude_path {
@@ -449,6 +449,17 @@ impl AppCore {
                 id == BUILTIN_DEFAULT_PROFILE || inner.db(|s| s.claude_profile_get(id))?.is_some();
             if !known {
                 return Err(invalid("defaultClaudeProfileId", "unknownProfile"));
+            }
+        }
+        if let Some(Some(app)) = &req.patch.terminal_app {
+            let dialogs = Arc::clone(&inner.dialogs);
+            let name = app.clone();
+            let exists = !app.trim().is_empty()
+                && tokio::task::spawn_blocking(move || dialogs.app_exists(&name))
+                    .await
+                    .unwrap_or(false);
+            if !exists {
+                return Err(invalid("terminalApp", "no such application"));
             }
         }
         let settings = {

@@ -119,6 +119,7 @@ import type {
   MachineEventType,
   CardIssue,
   CardIssueOpenRequest,
+  CardOpenTerminalRequest,
   GitHubIssuePage,
   GitHubMilestone,
   GitHubProblem,
@@ -362,6 +363,7 @@ const DEFAULT_SETTINGS: Settings = {
   defaultPermissionMode: null,
   claudePath: null,
   defaultClaudeProfileId: BUILTIN_PROFILE,
+  terminalApp: null,
 };
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -506,6 +508,17 @@ export class MockCore implements CoreApi {
   private readonly importColumns = new Map<BoardId, ColumnId>();
   /** The URLs card_issue_open and url_open opened, in order (the real core calls Dialogs::open_url). */
   readonly openedUrls: string[] = [];
+  /** The folders card_open_terminal opened, in order (the real core calls Dialogs::open_in_terminal). */
+  readonly openedTerminals: { app: string; path: string }[] = [];
+  /** The applications the mock treats as installed, for the terminalApp setting. */
+  private readonly installedApps = new Set([
+    'Terminal',
+    'iTerm',
+    'Ghostty',
+    'com.googlecode.iterm2',
+  ]);
+  /** card_open_terminal fails with openFailed. */
+  private terminalOpenFails = false;
 
   constructor(options: MockCoreOptions = {}) {
     this.nowFn = options.now ?? Date.now;
@@ -690,6 +703,11 @@ export class MockCore implements CoreApi {
   /** What gh answers in the repository folder `path` (no validation, no event). */
   seedGitHub(path: string, data: MockGitHubRepository): void {
     this.github.set(path, clone(data));
+  }
+
+  /** Makes card_open_terminal fail with openFailed, as when the opener refuses. */
+  setTerminalOpenFails(fails: boolean): void {
+    this.terminalOpenFails = fails;
   }
 
   /** Test hook: gh is missing or not logged in (null: it works again). */
@@ -2800,6 +2818,23 @@ export class MockCore implements CoreApi {
     return clone(dir);
   }
 
+  /**
+   * card_open_terminal (commands.md 4.9): the primary directory, once it exists. The mock has no
+   * file system: an in-place directory always exists, a worktree while it is not removed.
+   */
+  async cardOpenTerminal(req: CardOpenTerminalRequest): Promise<void> {
+    const card = this.requireCard(req.cardId);
+    const primary = card.directories.find((d) => d.role === 'primary');
+    let path: string | null = null;
+    if (primary?.mode === 'inPlace') path = primary.path;
+    else if (primary?.worktree && primary.worktree.removedAt === null && primary.worktree.exists) {
+      path = primary.worktree.path;
+    }
+    if (path === null) fail('pathMissing', "The card's directory does not exist");
+    if (this.terminalOpenFails) fail('openFailed', 'The terminal could not be opened');
+    this.openedTerminals.push({ app: this.settings.terminalApp ?? 'Terminal', path });
+  }
+
   async worktreeRemove(req: WorktreeRemoveRequest): Promise<void> {
     const w = this.requireWorktree(req.worktreeId);
     if (w.info.removedAt !== null) return;
@@ -2917,6 +2952,13 @@ export class MockCore implements CoreApi {
         invalid('claudePath', 'notExecutable');
       }
       next.claudePath = p.claudePath;
+    }
+    if (p.terminalApp !== undefined) {
+      // The real core asks the system whether the app is installed (commands.md 4.11).
+      if (p.terminalApp !== null && !this.installedApps.has(p.terminalApp.trim())) {
+        invalid('terminalApp', 'notInstalled');
+      }
+      next.terminalApp = p.terminalApp;
     }
     this.settings = next;
     this.changed([{ entity: 'settings', ids: ['settings'], op: 'upsert' }]);

@@ -93,6 +93,7 @@ import type {
   WorktreeStatusRequest,
   CardDirectory,
   CardIssueOpenRequest,
+  CardOpenTerminalRequest,
   GitHubIssuePage,
   GitHubMilestone,
   GitHubRepository,
@@ -188,6 +189,7 @@ export interface CoreApi {
   worktreeStatus(req: WorktreeStatusRequest): Promise<WorktreeStatus>;
   worktreeCreate(req: WorktreeCreateRequest): Promise<CardDirectory>;
   worktreeRemove(req: WorktreeRemoveRequest): Promise<void>;
+  cardOpenTerminal(req: CardOpenTerminalRequest): Promise<void>;
   // 4.10 Cost
   costsTotals(req: CostsTotalsRequest): Promise<CostTotal>;
   // 4.11 Settings

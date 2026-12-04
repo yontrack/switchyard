@@ -93,6 +93,7 @@ fn build_config<R: Runtime>(
     startup: startup::Startup,
     overrides: Overrides,
 ) -> Result<AppCoreConfig, Box<dyn std::error::Error>> {
+    let test_mode = matches!(startup.policy, switchyard_app::AgentPolicy::TestOnly { .. });
     let data = switchyard_platform::paths::DataDir::resolve(startup.data_dir)?;
     let relay_program = match overrides.relay_program {
         Some(path) => path,
@@ -117,9 +118,12 @@ fn build_config<R: Runtime>(
         notifier: overrides
             .notifier
             .unwrap_or_else(|| Arc::new(TauriNotifier(app.clone()))),
-        dialogs: overrides
-            .dialogs
-            .unwrap_or_else(|| Arc::new(TauriDialogs(app.clone()))),
+        dialogs: overrides.dialogs.unwrap_or_else(|| {
+            Arc::new(TauriDialogs {
+                app: app.clone(),
+                test_mode,
+            })
+        }),
         github: overrides.github,
     })
 }
@@ -475,6 +479,7 @@ pub fn build_app<R: Runtime>(
             commands::worktree_status,
             commands::worktree_create,
             commands::worktree_remove,
+            commands::card_open_terminal,
             commands::costs_totals,
             commands::settings_get,
             commands::settings_update,

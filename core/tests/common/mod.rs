@@ -117,6 +117,12 @@ impl Dialogs for ScriptedDialogs {
     fn open_url(&self, _url: &str) -> bool {
         false
     }
+    fn app_exists(&self, _: &str) -> bool {
+        false
+    }
+    fn open_in_terminal(&self, _: &str, _: &std::path::Path) -> bool {
+        false
+    }
 }
 
 /// One message the real `Channel` sent: its callback id, its index, its JSON body.

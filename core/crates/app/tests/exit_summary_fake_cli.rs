@@ -42,6 +42,12 @@ impl Dialogs for Quiet {
     fn open_url(&self, _: &str) -> bool {
         false
     }
+    fn app_exists(&self, _: &str) -> bool {
+        false
+    }
+    fn open_in_terminal(&self, _: &str, _: &std::path::Path) -> bool {
+        false
+    }
 }
 
 const NOT_BUILT: &str = "switchyard-fake-cli and switchyard-relay are not built; run \

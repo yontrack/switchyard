@@ -23,7 +23,8 @@
         "defaultModel": null,
         "defaultPermissionMode": null,
         "claudePath": null,
-        "defaultClaudeProfileId": "builtin:default"
+        "defaultClaudeProfileId": "builtin:default",
+        "terminalApp": null
       },
       "agents": [],
       "startupCard": null,
@@ -121,7 +122,8 @@
         "defaultModel": null,
         "defaultPermissionMode": null,
         "claudePath": null,
-        "defaultClaudeProfileId": "builtin:default"
+        "defaultClaudeProfileId": "builtin:default",
+        "terminalApp": null
       },
       "agents": [
         {

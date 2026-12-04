@@ -18,7 +18,8 @@
       "defaultModel": null,
       "defaultPermissionMode": null,
       "claudePath": null,
-      "defaultClaudeProfileId": "builtin:default"
+      "defaultClaudeProfileId": "builtin:default",
+      "terminalApp": null
     }
   },
   {
@@ -40,7 +41,8 @@
       "defaultModel": "opus",
       "defaultPermissionMode": "plan",
       "claudePath": "/opt/claude/bin/claude",
-      "defaultClaudeProfileId": "0190a0b0-0000-7000-8000-0000000000c1"
+      "defaultClaudeProfileId": "0190a0b0-0000-7000-8000-0000000000c1",
+      "terminalApp": "iTerm"
     }
   }
 ]

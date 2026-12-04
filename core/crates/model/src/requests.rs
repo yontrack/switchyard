@@ -487,6 +487,8 @@ request!(
 );
 request!(IssuesImportOptionsRequest { board_id: BoardId });
 request!(CardIssueOpenRequest { card_id: CardId });
+// card_open_terminal (section 4.9): the core resolves the primary directory itself.
+request!(CardOpenTerminalRequest { card_id: CardId });
 
 /// One issue of `IssuesImportRequest`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]

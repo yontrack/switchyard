@@ -28,6 +28,8 @@ const CODES: ErrorCode[] = [
   'attachmentTooLarge',
   'githubUnavailable',
   'githubFailed',
+  'pathMissing',
+  'openFailed',
   'storage',
   'internal',
 ];

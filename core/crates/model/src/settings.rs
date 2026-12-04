@@ -83,6 +83,19 @@ pub struct Settings {
     pub claude_path: Option<String>,
     /// Default `builtin:default`: the profile of boards whose `claudeProfileId` is null.
     pub default_claude_profile_id: ClaudeProfileId,
+    /// The terminal application `card_open_terminal` uses, a name or a bundle ID; default
+    /// `None` ([`DEFAULT_TERMINAL_APP`]).
+    pub terminal_app: Option<String>,
+}
+
+/// The terminal application used when `Settings.terminal_app` is `None`: Terminal.app.
+pub const DEFAULT_TERMINAL_APP: &str = "Terminal";
+
+impl Settings {
+    /// The terminal application to open directories with.
+    pub fn terminal_app_or_default(&self) -> &str {
+        self.terminal_app.as_deref().unwrap_or(DEFAULT_TERMINAL_APP)
+    }
 }
 
 impl Default for Settings {
@@ -99,6 +112,7 @@ impl Default for Settings {
             default_permission_mode: None,
             claude_path: None,
             default_claude_profile_id: BUILTIN_DEFAULT_PROFILE.to_string(),
+            terminal_app: None,
         }
     }
 }
@@ -143,6 +157,12 @@ pub struct SettingsPatch {
     pub claude_path: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_claude_profile_id: Option<ClaudeProfileId>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "crate::serde_helpers::double_option"
+    )]
+    pub terminal_app: Option<Option<String>>,
 }
 
 fn invalid(field: &str, reason: &str) -> CoreError {
@@ -233,6 +253,9 @@ impl Settings {
         }
         if let Some(v) = &patch.default_claude_profile_id {
             next.default_claude_profile_id = v.clone();
+        }
+        if let Some(v) = &patch.terminal_app {
+            next.terminal_app = v.clone();
         }
         next.validate()?;
         Ok(next)

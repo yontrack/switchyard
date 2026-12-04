@@ -18,7 +18,9 @@ pub mod types;
 
 pub use entities::*;
 pub use requests::*;
-pub use settings::{NotificationSwitches, NotificationSwitchesPatch, Settings, SettingsPatch};
+pub use settings::{
+    DEFAULT_TERMINAL_APP, NotificationSwitches, NotificationSwitchesPatch, Settings, SettingsPatch,
+};
 
 pub use error::{ConfirmationKind, CoreError, ErrorCode, ErrorDetails, GitHubProblem};
 pub use events::{

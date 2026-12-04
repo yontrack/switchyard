@@ -102,13 +102,16 @@ impl SystemNotifier for Recorder {
     }
 }
 
-/// The folder picker's answer (`.0`), the URLs asked to be opened (`.1`), and whether opening
-/// fails (`.2`). Nothing is ever opened.
+/// The folder picker's answer (`.0`), the URLs asked to be opened (`.1`), whether opening
+/// fails (`.2`), the (terminal app, directory) pairs asked to be opened (`.3`), and the
+/// installed applications (`.4`, empty by default). Nothing is ever opened.
 #[derive(Default)]
 pub struct ScriptedDialogs(
     pub Mutex<Option<PathBuf>>,
     pub Mutex<Vec<String>>,
     pub Mutex<bool>,
+    pub Mutex<Vec<(String, PathBuf)>>,
+    pub Mutex<Vec<String>>,
 );
 
 impl Dialogs for ScriptedDialogs {
@@ -121,6 +124,19 @@ impl Dialogs for ScriptedDialogs {
     fn open_url(&self, url: &str) -> bool {
         self.1.lock().unwrap().push(url.to_string());
         !*self.2.lock().unwrap()
+    }
+    fn app_exists(&self, app: &str) -> bool {
+        self.4.lock().unwrap().iter().any(|a| a == app)
+    }
+    fn open_in_terminal(&self, app: &str, dir: &Path) -> bool {
+        if *self.2.lock().unwrap() {
+            return false;
+        }
+        self.3
+            .lock()
+            .unwrap()
+            .push((app.to_string(), dir.to_path_buf()));
+        true
     }
 }
 

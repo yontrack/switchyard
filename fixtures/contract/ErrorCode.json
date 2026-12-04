@@ -88,6 +88,14 @@
     "value": "githubFailed"
   },
   {
+    "name": "pathMissing",
+    "value": "pathMissing"
+  },
+  {
+    "name": "openFailed",
+    "value": "openFailed"
+  },
+  {
     "name": "storage",
     "value": "storage"
   },

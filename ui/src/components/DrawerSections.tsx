@@ -249,7 +249,7 @@ function WorktreeRow({
       {worktree && !removed && (
         <>
           <span>
-            Worktree <code>{worktree.branch}</code> <span className="muted">{worktree.path}</span>
+            Worktree <code>{worktree.branch}</code>
           </span>
           <button
             type="button"
@@ -323,13 +323,29 @@ function WorktreeRow({
   );
 }
 
-/** The branch and the worktree path at the top of the drawer, above the prompt (issue #4, decision 16). */
+/**
+ * The branch and the worktree path at the top of the drawer, above the prompt (issue #4, decision
+ * 16). The only place the path is shown, with Copy path and Open in terminal (issue #15).
+ */
 export function BranchHeader({ card }: { card: CardDetail }) {
+  const core = useCore();
   const [copied, setCopied] = useState<boolean | null>(null);
+  const [openFailed, setOpenFailed] = useState(false);
   const primary = card.directories.find((d) => d.role === 'primary') ?? null;
   if (card.branchName === null && primary === null) return null;
   const path = primary?.effectivePath ?? null;
   const created = primary?.worktree != null && primary.worktree.removedAt === null;
+  // The folder is on disk: a created worktree that still exists, or a directory used in place.
+  const onDisk = primary?.mode === 'inPlace' || (created && primary?.worktree?.exists === true);
+
+  async function openTerminal() {
+    setOpenFailed(false);
+    try {
+      await core.cardOpenTerminal({ cardId: card.id });
+    } catch {
+      setOpenFailed(true);
+    }
+  }
 
   async function copy() {
     if (path === null) return;
@@ -367,8 +383,20 @@ export function BranchHeader({ card }: { card: CardDetail }) {
             <Icon name="copy" />
             Copy path
           </button>
+          {onDisk && (
+            <button
+              type="button"
+              className="btn btn--ghost"
+              title="Open this folder in your terminal application (set in Settings)"
+              onClick={() => void openTerminal()}
+            >
+              <Icon name="terminal" />
+              Open in terminal
+            </button>
+          )}
           {copied === true && <span className="muted"> Copied</span>}
           {copied === false && <span className="muted"> The path could not be copied</span>}
+          {openFailed && <span className="muted"> The terminal could not be opened</span>}
           {!created && primary?.mode === 'newWorktree' && (
             <span className="muted"> The worktree is created when the card starts.</span>
           )}

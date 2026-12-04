@@ -260,6 +260,22 @@
     }
   },
   {
+    "name": "pathMissing",
+    "value": {
+      "code": "pathMissing",
+      "message": "the card's directory does not exist",
+      "details": null
+    }
+  },
+  {
+    "name": "openFailed",
+    "value": {
+      "code": "openFailed",
+      "message": "the terminal could not be opened",
+      "details": null
+    }
+  },
+  {
     "name": "internal",
     "value": {
       "code": "internal",

@@ -64,6 +64,7 @@ const COMMANDS: &[&str] = &[
     "worktree_status",
     "worktree_create",
     "worktree_remove",
+    "card_open_terminal",
     "costs_totals",
     "settings_get",
     "settings_update",

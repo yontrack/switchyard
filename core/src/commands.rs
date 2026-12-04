@@ -78,6 +78,7 @@ pub const COMMANDS: &[&str] = &[
     "worktree_status",
     "worktree_create",
     "worktree_remove",
+    "card_open_terminal",
     "costs_totals",
     "settings_get",
     "settings_update",
@@ -230,6 +231,7 @@ command!(worktree_list, WorktreeListRequest => Vec<WorktreeInfo>);
 command!(worktree_status, WorktreeStatusRequest => WorktreeStatus);
 command!(worktree_create, WorktreeCreateRequest => CardDirectory);
 command!(worktree_remove, WorktreeRemoveRequest => ());
+command!(card_open_terminal, CardOpenTerminalRequest => ());
 // 4.10 Costs and 4.11 Settings
 command!(costs_totals, CostsTotalsRequest => CostTotal);
 command!(settings_get => Settings);
@@ -299,7 +301,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), COMMANDS.len());
-        assert_eq!(COMMANDS.len(), 78);
+        assert_eq!(COMMANDS.len(), 79);
     }
 
     /// The same names are in the build script (which generates `allow-<command>` permissions)

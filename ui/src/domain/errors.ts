@@ -28,6 +28,8 @@ export const ERROR_TEXT: Record<Exclude<ErrorCode, 'internal'>, string> = {
   attachmentTooLarge: 'That file is too large to attach. The limit is 20 MiB per file.',
   githubUnavailable: 'GitHub cannot be reached through the GitHub CLI (gh).',
   githubFailed: 'The GitHub CLI (gh) reported an error.',
+  pathMissing: 'That folder does not exist on disk.',
+  openFailed: 'The terminal could not be opened.',
   storage: 'The data could not be saved. Try again.',
 };
 

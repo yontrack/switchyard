@@ -68,6 +68,10 @@ export type ErrorCode =
   | 'githubUnavailable'
   /** gh returned any other error (commands.md 4.12). */
   | 'githubFailed'
+  /** card_open_terminal: the card's primary directory does not exist on disk (commands.md 4.9). */
+  | 'pathMissing'
+  /** card_open_terminal: the terminal application could not open it (commands.md 4.9). */
+  | 'openFailed'
   | 'storage'
   | 'internal';
 
@@ -429,6 +433,8 @@ export interface Settings {
   claudePath: string | null;
   /** Default 'builtin:default'; the profile of boards whose claudeProfileId is null (4.14). */
   defaultClaudeProfileId: ClaudeProfileId;
+  /** The terminal application for card_open_terminal, a name or a bundle ID; null is Terminal. */
+  terminalApp: string | null;
 }
 
 export interface CostTotal {
@@ -450,6 +456,7 @@ export interface SettingsPatch {
   defaultPermissionMode?: PermissionMode | null;
   claudePath?: string | null;
   defaultClaudeProfileId?: ClaudeProfileId;
+  terminalApp?: string | null;
 }
 
 /** A named Claude configuration directory (commands.md 4.14). */
@@ -880,6 +887,9 @@ export interface IssuesImportOptionsRequest {
   boardId: BoardId;
 }
 export interface CardIssueOpenRequest {
+  cardId: CardId;
+}
+export interface CardOpenTerminalRequest {
   cardId: CardId;
 }
 
