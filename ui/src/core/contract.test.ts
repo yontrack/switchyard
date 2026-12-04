@@ -885,6 +885,16 @@ const requests = {
     boardId: id,
     repositoryId: nullable(id),
   }),
+  BoardSetClaudeProfileRequest: obj<T.BoardSetClaudeProfileRequest>({
+    boardId: id,
+    profileId: nullable(str),
+  }),
+  ClaudeProfileCreateRequest: obj<T.ClaudeProfileCreateRequest>({ name: str, configDir: str }),
+  ClaudeProfileUpdateRequest: obj<T.ClaudeProfileUpdateRequest>({
+    profileId: str,
+    patch: claudeProfilePatch,
+  }),
+  ClaudeProfileDeleteRequest: obj<T.ClaudeProfileDeleteRequest>({ profileId: str }),
   BoardRenameRequest: obj<T.BoardRenameRequest>({ boardId: id, name: str }),
   BoardReorderRequest: obj<T.BoardReorderRequest>({ boardId: id, toIndex: int }),
   BoardArchiveRequest: obj<T.BoardArchiveRequest>({ boardId: id }),
