@@ -56,6 +56,7 @@ export function makeDetail(overrides: Partial<CardDetail> = {}): CardDetail {
     genericCommand: null,
     directories: [],
     usesBoardRepositories: true,
+    claudeConfigDir: null,
     attachments: [],
     createdAt: 1_000,
     ...overrides,

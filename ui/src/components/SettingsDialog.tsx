@@ -16,6 +16,7 @@ import {
   type SettingsForm,
 } from '../domain/settings';
 import { useApp, useCore } from '../state/AppProvider';
+import { ClaudeProfilesSection } from './ClaudeProfiles';
 import { Dialog } from './Dialog';
 import { MODEL_SUGGESTIONS, PERMISSION_MODES } from './NewCardDialog';
 
@@ -317,6 +318,11 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               </p>
             )}
           </section>
+
+          <ClaudeProfilesSection
+            defaultProfileId={form.defaultClaudeProfileId}
+            onDefaultChange={(id) => set({ defaultClaudeProfileId: id })}
+          />
 
           {errors.form && (
             <p role="alert" className="form__error">

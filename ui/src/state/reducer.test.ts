@@ -13,6 +13,7 @@ const board: Board = {
   updatedAt: 0,
   cardCount: 0,
   repositories: [],
+  claudeProfileId: null,
 };
 
 function run(state: AppState, ...actions: Action[]): AppState {
@@ -212,6 +213,7 @@ describe('ordering rules for live status (events.md section 2)', () => {
         views: [],
         tags: [],
         settings: null as never,
+        claudeProfiles: [],
         agents: [],
         startupCard: null,
       },

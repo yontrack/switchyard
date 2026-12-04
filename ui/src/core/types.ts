@@ -17,6 +17,8 @@ export type WorktreeId = string;
 /** A board repository (commands.md section 4.2). */
 export type RepositoryId = string;
 export type DirectoryId = string;
+/** A UUID, or the built-in 'builtin:default' (commands.md 4.14). */
+export type ClaudeProfileId = string;
 /** '#rrggbb', lowercase hex. */
 export type Color = string;
 
@@ -144,6 +146,8 @@ export interface Board {
   cardCount: number;
   /** By position (commands.md section 4.2). */
   repositories: BoardRepository[];
+  /** null: the app default (Settings.defaultClaudeProfileId), commands.md 4.14. */
+  claudeProfileId: ClaudeProfileId | null;
 }
 
 export interface BoardRepository {
@@ -267,6 +271,8 @@ export interface CardDetail extends CardSummary {
   directories: CardDirectory[];
   /** false: explicit directories (cards created before revision 4). */
   usesBoardRepositories: boolean;
+  /** The current session's recorded profile directory (4.14); null: no session, or the Default profile. */
+  claudeConfigDir: string | null;
   /** In the order they were added (commands.md 4.13). */
   attachments: CardAttachment[];
   createdAt: EpochMs;
@@ -354,6 +360,8 @@ export interface SessionRecord {
   agent: AgentKind;
   cliSessionId: string | null;
   cliSessionConfirmedBy: 'sessionStart' | 'hook' | 'statusLine' | 'transcript' | null;
+  /** Recorded at creation (4.14); null: the Default profile, or a Generic session. */
+  claudeConfigDir: string | null;
   createdAt: EpochMs;
   endedAt: EpochMs | null;
   launches: LaunchRecord[];
@@ -419,6 +427,8 @@ export interface Settings {
   defaultModel: string | null;
   defaultPermissionMode: PermissionMode | null;
   claudePath: string | null;
+  /** Default 'builtin:default'; the profile of boards whose claudeProfileId is null (4.14). */
+  defaultClaudeProfileId: ClaudeProfileId;
 }
 
 export interface CostTotal {
@@ -439,9 +449,25 @@ export interface SettingsPatch {
   defaultModel?: string | null;
   defaultPermissionMode?: PermissionMode | null;
   claudePath?: string | null;
+  defaultClaudeProfileId?: ClaudeProfileId;
 }
 
-export type DataEntity = 'board' | 'column' | 'card' | 'tag' | 'view' | 'settings' | 'worktree';
+/** A named Claude configuration directory (commands.md 4.14). */
+export interface ClaudeProfile {
+  id: ClaudeProfileId;
+  name: string;
+  configDir: string;
+  createdAt: EpochMs;
+  updatedAt: EpochMs;
+}
+
+export interface ClaudeProfilePatch {
+  name?: string;
+  configDir?: string;
+}
+
+export type DataEntity =
+  'board' | 'column' | 'card' | 'tag' | 'view' | 'settings' | 'worktree' | 'claudeProfile';
 
 // ---- Commands (commands.md section 4) ----
 
@@ -451,6 +477,8 @@ export interface AppSnapshot {
   views: View[];
   tags: Tag[];
   settings: Settings;
+  /** By name; the built-in Default is not listed (4.14). */
+  claudeProfiles: ClaudeProfile[];
   agents: AgentInfo[];
   /** The card to open once the snapshot is applied. Null except in test mode with a scene. */
   startupCard: CardId | null;
@@ -967,3 +995,20 @@ export type TerminalFrame =
   | { kind: 'resized'; seq: number; cols: number; rows: number }
   | { kind: 'exited'; seq: number; exit: ExitSummary }
   | { kind: 'detached'; seq: number; reason: DetachReason };
+
+export interface ClaudeProfileCreateRequest {
+  name: string;
+  configDir: string;
+}
+export interface ClaudeProfileUpdateRequest {
+  profileId: ClaudeProfileId;
+  patch: ClaudeProfilePatch;
+}
+export interface ClaudeProfileDeleteRequest {
+  profileId: ClaudeProfileId;
+}
+export interface BoardSetClaudeProfileRequest {
+  boardId: BoardId;
+  /** null: follow the app default. */
+  profileId: ClaudeProfileId | null;
+}

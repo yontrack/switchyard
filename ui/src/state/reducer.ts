@@ -20,6 +20,7 @@ import type {
   SessionMetadataEvent,
   SessionStatus,
   Settings,
+  ClaudeProfile,
   Tag,
   View,
   ViewId,
@@ -54,6 +55,8 @@ export interface AppState {
   views: View[];
   tags: Tag[];
   settings: Settings | null;
+  /** By name; the built-in Default is not listed (commands.md 4.14). */
+  claudeProfiles: ClaudeProfile[];
   agents: AgentInfo[];
   selection: Selection;
   columns: Column[];
@@ -82,6 +85,7 @@ export const initialState: AppState = {
   views: [],
   tags: [],
   settings: null,
+  claudeProfiles: [],
   agents: [],
   selection: null,
   columns: [],
@@ -105,6 +109,7 @@ export type Action =
   | { type: 'viewsLoaded'; views: View[] }
   | { type: 'tagsLoaded'; tags: Tag[] }
   | { type: 'settingsLoaded'; settings: Settings }
+  | { type: 'claudeProfilesLoaded'; profiles: ClaudeProfile[] }
   | { type: 'boardLoaded'; view: BoardView }
   | { type: 'viewLoaded'; viewId: ViewId; cards: CardSummary[] }
   | { type: 'select'; selection: Selection }
@@ -211,6 +216,7 @@ function reduceMain(state: AppState, action: Action): AppState {
         views: s.views,
         tags: s.tags,
         settings: s.settings,
+        claudeProfiles: s.claudeProfiles,
         agents: s.agents,
       };
     }
@@ -222,6 +228,8 @@ function reduceMain(state: AppState, action: Action): AppState {
       return { ...state, tags: action.tags };
     case 'settingsLoaded':
       return { ...state, settings: action.settings };
+    case 'claudeProfilesLoaded':
+      return { ...state, claudeProfiles: action.profiles };
     case 'boardLoaded': {
       const { board, columns, cards } = action.view;
       if (state.selection?.kind !== 'board' || state.selection.boardId !== board.id) return state;

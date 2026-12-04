@@ -39,6 +39,7 @@ import {
   visibleColumns,
 } from '../state/selectors';
 import { CardFace } from './CardFace';
+import { boardProfileChip } from '../domain/profiles';
 import { BoardSettingsDialog } from './BoardRepositories';
 import { ConfirmDialog, PromptDialog } from './Dialog';
 import { CheckMenu, Menu } from './Menu';
@@ -231,6 +232,7 @@ export function BoardView() {
   const now = useNow();
   const board = currentBoard(state);
   const columns = visibleColumns(state);
+  const profileChip = board ? boardProfileChip(board, state.settings, state.claudeProfiles) : null;
   const all = boardCards(state);
   const [addingIn, setAddingIn] = useState<string | null>(null);
   const [newColumn, setNewColumn] = useState(false);
@@ -320,6 +322,15 @@ export function BoardView() {
       <header className="board__top">
         <div className="board__row">
           <h1 className="board__title">{board.name}</h1>
+          {profileChip !== null && (
+            <span
+              className="chip chip--profile"
+              title="The Claude profile of the sessions started on this board"
+              aria-label={`Claude profile ${profileChip}`}
+            >
+              {profileChip}
+            </span>
+          )}
           <div className="board__tags" role="group" aria-label="Filter by tag">
             {state.tags.map((tag) => (
               <button

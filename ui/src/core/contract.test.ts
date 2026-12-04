@@ -270,6 +270,7 @@ const dataEntity = enumOf<T.DataEntity>({
   view: true,
   settings: true,
   worktree: true,
+  claudeProfile: true,
 });
 const machineEventType = enumOf<T.MachineEventType>({
   launched: true,
@@ -456,6 +457,7 @@ const board = obj<T.Board>({
   updatedAt: int,
   cardCount: int,
   repositories: arr(boardRepository),
+  claudeProfileId: nullable(str),
 });
 const column = obj<T.Column>({
   id,
@@ -553,6 +555,7 @@ const cardDetail = obj<T.CardDetail>({
   genericCommand: nullable(arr(str)),
   directories: arr(cardDirectory),
   usesBoardRepositories: bool,
+  claudeConfigDir: nullable(str),
   attachments: arr(cardAttachment),
   createdAt: int,
 });
@@ -615,6 +618,7 @@ const sessionRecord = obj<T.SessionRecord>({
   agent: agentKind,
   cliSessionId: nullable(str),
   cliSessionConfirmedBy: nullable(evidenceKind),
+  claudeConfigDir: nullable(str),
   createdAt: int,
   endedAt: nullable(int),
   launches: arr(launchRecord),
@@ -675,6 +679,14 @@ const notificationSwitchesPatch = obj<Partial<Record<T.NotificationKind, boolean
   failed: opt(bool),
   answerPrompt: opt(bool),
 });
+const claudeProfile = obj<T.ClaudeProfile>({
+  id: str,
+  name: str,
+  configDir: str,
+  createdAt: int,
+  updatedAt: int,
+});
+const claudeProfilePatch = obj<T.ClaudeProfilePatch>({ name: opt(str), configDir: opt(str) });
 const settings = obj<T.Settings>({
   stuckSilenceMinutes: int,
   toolTimeoutMinutes: int,
@@ -686,6 +698,7 @@ const settings = obj<T.Settings>({
   defaultModel: nullable(str),
   defaultPermissionMode: nullable(permissionMode),
   claudePath: nullable(str),
+  defaultClaudeProfileId: str,
 });
 const costTotal = obj<T.CostTotal>({
   usd: num,
@@ -704,6 +717,7 @@ const settingsPatch = obj<T.SettingsPatch>({
   defaultModel: opt(nullable(str)),
   defaultPermissionMode: opt(nullable(permissionMode)),
   claudePath: opt(nullable(str)),
+  defaultClaudeProfileId: opt(str),
 });
 const cardPatch = obj<T.CardPatch>({
   title: opt(str),
@@ -731,6 +745,7 @@ const appSnapshot = obj<T.AppSnapshot>({
   views: arr(view),
   tags: arr(tag),
   settings,
+  claudeProfiles: arr(claudeProfile),
   agents: arr(agentInfo),
   startupCard: nullable(id),
 });
@@ -1107,6 +1122,8 @@ const structSchemas: Record<string, Checker> = {
   NotificationSwitches: notificationSwitches,
   NotificationSwitchesPatch: notificationSwitchesPatch,
   Settings: settings,
+  ClaudeProfile: claudeProfile,
+  ClaudeProfilePatch: claudeProfilePatch,
   CostTotal: costTotal,
   SettingsPatch: settingsPatch,
   CardPatch: cardPatch,

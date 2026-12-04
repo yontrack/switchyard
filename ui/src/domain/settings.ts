@@ -69,6 +69,7 @@ export interface SettingsForm {
   /** '' is the CLI default. */
   defaultPermissionMode: PermissionMode | '';
   claudePath: string;
+  defaultClaudeProfileId: string;
 }
 
 export function formFromSettings(s: Settings): SettingsForm {
@@ -85,6 +86,7 @@ export function formFromSettings(s: Settings): SettingsForm {
     defaultModel: s.defaultModel ?? '',
     defaultPermissionMode: s.defaultPermissionMode ?? '',
     claudePath: s.claudePath ?? '',
+    defaultClaudeProfileId: s.defaultClaudeProfileId,
   };
 }
 
@@ -139,6 +141,9 @@ export function buildPatch(initial: Settings, form: SettingsForm): SettingsPatch
   if (mode !== initial.defaultPermissionMode) patch.defaultPermissionMode = mode;
   const path = form.claudePath.trim() === '' ? null : form.claudePath.trim();
   if (path !== initial.claudePath) patch.claudePath = path;
+  if (form.defaultClaudeProfileId !== initial.defaultClaudeProfileId) {
+    patch.defaultClaudeProfileId = form.defaultClaudeProfileId;
+  }
   return patch;
 }
 

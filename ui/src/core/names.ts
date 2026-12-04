@@ -27,6 +27,7 @@ export const COMMAND_NAMES = {
   boardRepositoryRemove: 'board_repository_remove',
   boardRepositoryReorder: 'board_repository_reorder',
   boardRepositorySetPrimary: 'board_repository_set_primary',
+  boardSetClaudeProfile: 'board_set_claude_profile',
   columnCreate: 'column_create',
   columnRename: 'column_rename',
   columnReorder: 'column_reorder',
@@ -73,6 +74,10 @@ export const COMMAND_NAMES = {
   costsTotals: 'costs_totals',
   settingsGet: 'settings_get',
   settingsUpdate: 'settings_update',
+  claudeProfilesList: 'claude_profiles_list',
+  claudeProfileCreate: 'claude_profile_create',
+  claudeProfileUpdate: 'claude_profile_update',
+  claudeProfileDelete: 'claude_profile_delete',
   githubRepositoriesList: 'github_repositories_list',
   githubLabelsList: 'github_labels_list',
   githubMilestonesList: 'github_milestones_list',
@@ -92,6 +97,7 @@ export const NO_REQUEST_COMMANDS: readonly CommandMethod[] = [
   'viewsList',
   'agentsList',
   'settingsGet',
+  'claudeProfilesList',
 ];
 
 /** The event names of events.md section 3. */

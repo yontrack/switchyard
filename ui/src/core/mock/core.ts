@@ -86,6 +86,12 @@ import type {
   SessionWriteRequest,
   Settings,
   SettingsUpdateRequest,
+  ClaudeProfile,
+  ClaudeProfileCreateRequest,
+  ClaudeProfileDeleteRequest,
+  ClaudeProfileUpdateRequest,
+  ClaudeProfileId,
+  BoardSetClaudeProfileRequest,
   Tag,
   TagCreateRequest,
   TagDeleteRequest,
@@ -333,6 +339,11 @@ const MOCK_AGENTS: AgentInfo[] = [
   },
 ];
 
+/** The built-in Default profile (commands.md 4.14). */
+export const BUILTIN_PROFILE = 'builtin:default';
+/** The mock's `AppCoreConfig.home_dir`, against which a leading `~` is expanded. */
+export const MOCK_HOME = '/Users/demo';
+
 const DEFAULT_SETTINGS: Settings = {
   stuckSilenceMinutes: 5,
   toolTimeoutMinutes: 15,
@@ -350,6 +361,7 @@ const DEFAULT_SETTINGS: Settings = {
   defaultModel: null,
   defaultPermissionMode: null,
   claudePath: null,
+  defaultClaudeProfileId: BUILTIN_PROFILE,
 };
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -464,6 +476,7 @@ export class MockCore implements CoreApi {
   private readonly tags = new Map<string, Tag>();
   private readonly customViews = new Map<ViewId, View>();
   private settings: Settings = clone(DEFAULT_SETTINGS);
+  private readonly claudeProfiles = new Map<ClaudeProfileId, ClaudeProfile>();
   private readonly agents: AgentInfo[] = clone(MOCK_AGENTS);
   /** Settable by tests before the UI starts; returned by `appSnapshot`. */
   startupCard: CardId | null;
@@ -635,6 +648,7 @@ export class MockCore implements CoreApi {
       updatedAt: now,
       cardCount: 0,
       repositories: [],
+      claudeProfileId: null,
     };
     this.boards.set(board.id, board);
     const columns = columnNames.map((n, i): Column => {
@@ -717,6 +731,8 @@ export class MockCore implements CoreApi {
     beforeStart?: boolean;
     /** An imported card's issue (issue #14). */
     issue?: CardIssue;
+    /** The profile directory the seeded session recorded (issue #20). */
+    claudeConfigDir?: string | null;
   }): CardDetail {
     const now = this.now();
     const state = init.state ?? 'draft';
@@ -747,6 +763,7 @@ export class MockCore implements CoreApi {
         agent: card.agent,
         cliSessionId: this.newId(),
         cliSessionConfirmedBy: init.noEvidence ? null : 'sessionStart',
+        claudeConfigDir: init.claudeConfigDir ?? null,
         createdAt: since,
         endedAt: isLive(state) ? null : now,
         launches: [
@@ -906,6 +923,7 @@ export class MockCore implements CoreApi {
       genericCommand: card.genericCommand ? [...card.genericCommand] : null,
       directories: clone(card.directories),
       usesBoardRepositories: card.usesBoardRepositories,
+      claudeConfigDir: this.sessions.get(card.id)?.[0]?.claudeConfigDir ?? null,
       attachments: clone(card.attachments),
       createdAt: card.createdAt,
     };
@@ -971,6 +989,7 @@ export class MockCore implements CoreApi {
       liveSeq: 0,
       archivedAt: null,
       updatedAt: now,
+      claudeConfigDir: null,
       draftPrompt: init.draftPrompt,
       permissionMode: init.permissionMode,
       genericCommand: init.genericCommand ?? null,
@@ -1530,6 +1549,7 @@ export class MockCore implements CoreApi {
       views: await this.raw('viewsList')(),
       tags: await this.raw('tagsList')(),
       settings: clone(this.settings),
+      claudeProfiles: this.sortedProfiles(),
       agents: clone(this.agents),
       startupCard: this.startupCard,
     };
@@ -1812,6 +1832,7 @@ export class MockCore implements CoreApi {
       updatedAt: now,
       cardCount: 0,
       repositories: [],
+      claudeProfileId: null,
     };
     this.boards.set(board.id, board);
     for (const fields of checked) this.insertRepository(board.id, fields);
@@ -2432,6 +2453,7 @@ export class MockCore implements CoreApi {
         agent: card.agent,
         cliSessionId: card.agent === 'claudeCode' ? this.newId() : null,
         cliSessionConfirmedBy: null,
+        claudeConfigDir: card.agent === 'claudeCode' ? this.resolveConfigDir(card) : null,
         createdAt: now,
         endedAt: null,
         launches: [],
@@ -2515,6 +2537,19 @@ export class MockCore implements CoreApi {
     }
   }
 
+  /** commands.md 4.14, step 1: a recorded or resolved profile directory must still exist. */
+  private checkProfileDirectory(card: CardDetail, recorded: string | null): void {
+    if (card.agent !== 'claudeCode') return;
+    const dir = recorded ?? this.resolveConfigDir(card);
+    if (dir !== null && !this.inspect(dir).exists) {
+      const profile = [...this.claudeProfiles.values()].find((p) => p.configDir === dir);
+      fail(
+        'directoryNotFound',
+        `The Claude profile directory of ${profile?.name ?? dir} is missing`,
+      );
+    }
+  }
+
   async sessionStart(req: SessionStartRequest): Promise<SessionStartResult> {
     const card = this.requireCard(req.cardId);
     const state = card.status.state;
@@ -2522,6 +2557,7 @@ export class MockCore implements CoreApi {
       fail('invalidState', 'The card cannot be started now');
     }
     this.checkLaunchable(card);
+    this.checkProfileDirectory(card, null);
     this.storeFollowingDirectories(card);
     this.ensureWorktrees(card);
     return this.launch(card, req.cols, req.rows, true);
@@ -2536,6 +2572,8 @@ export class MockCore implements CoreApi {
     for (const dir of card.directories) {
       if (!this.inspect(dir.path).exists) fail('directoryNotFound', 'Directory not found');
     }
+    const recorded = this.sessions.get(card.id)?.[0]?.claudeConfigDir ?? null;
+    if (recorded !== null) this.checkProfileDirectory(card, recorded);
     return this.launch(card, req.cols, req.rows, false);
   }
 
@@ -2866,6 +2904,12 @@ export class MockCore implements CoreApi {
     if (p.defaultAgent !== undefined) next.defaultAgent = p.defaultAgent;
     if (p.defaultModel !== undefined) next.defaultModel = p.defaultModel;
     if (p.defaultPermissionMode !== undefined) next.defaultPermissionMode = p.defaultPermissionMode;
+    if (p.defaultClaudeProfileId !== undefined) {
+      if (!this.knownProfile(p.defaultClaudeProfileId)) {
+        invalid('defaultClaudeProfileId', 'unknownProfile');
+      }
+      next.defaultClaudeProfileId = p.defaultClaudeProfileId;
+    }
     if (p.claudePath !== undefined) {
       // The real core refuses a path that is not an executable file (commands.md 4.11). The mock
       // has no file system: it refuses what can never be one, an empty or relative path.
@@ -2877,6 +2921,110 @@ export class MockCore implements CoreApi {
     this.settings = next;
     this.changed([{ entity: 'settings', ids: ['settings'], op: 'upsert' }]);
     return clone(next);
+  }
+
+  // ---------------------------------------------------------------- 4.14 Claude profiles
+
+  private knownProfile(id: ClaudeProfileId): boolean {
+    return id === BUILTIN_PROFILE || this.claudeProfiles.has(id);
+  }
+
+  private sortedProfiles(): ClaudeProfile[] {
+    return [...this.claudeProfiles.values()]
+      .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
+      .map((p) => clone(p));
+  }
+
+  /** The directory a new session of this card would record: null for the Default profile. */
+  private resolveConfigDir(card: CardDetail): string | null {
+    const board = this.boards.get(card.boardId);
+    const id = board?.claudeProfileId ?? this.settings.defaultClaudeProfileId;
+    return this.claudeProfiles.get(id)?.configDir ?? null;
+  }
+
+  /** Name: trimmed, 1 to 100 characters, unique ignoring case. Directory: commands.md 4.14. */
+  private checkProfileName(name: string, selfId: ClaudeProfileId | null): string {
+    const clean = cleanName(name, 100);
+    for (const other of this.claudeProfiles.values()) {
+      if (other.id !== selfId && other.name.toLowerCase() === clean.toLowerCase()) {
+        invalid('name', 'duplicate');
+      }
+    }
+    return clean;
+  }
+
+  private checkProfileDir(dir: string): string {
+    let path = dir.trim();
+    if (path === '~' || path.startsWith('~/')) path = MOCK_HOME + path.slice(1);
+    if (!path.startsWith('/')) invalid('configDir', 'notAbsolute');
+    const info = this.inspect(path);
+    if (!info.exists || !info.isDirectory) fail('directoryNotFound', 'Directory not found');
+    return path;
+  }
+
+  /** Test hook: a profile with no validation and no event. */
+  seedProfile(name: string, configDir: string): ClaudeProfile {
+    const now = this.now();
+    const profile: ClaudeProfile = {
+      id: this.newId(),
+      name,
+      configDir,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.claudeProfiles.set(profile.id, profile);
+    return clone(profile);
+  }
+
+  async claudeProfilesList(): Promise<ClaudeProfile[]> {
+    return this.sortedProfiles();
+  }
+
+  async claudeProfileCreate(req: ClaudeProfileCreateRequest): Promise<ClaudeProfile> {
+    const name = this.checkProfileName(req.name, null);
+    const configDir = this.checkProfileDir(req.configDir);
+    const profile = this.seedProfile(name, configDir);
+    this.changed([{ entity: 'claudeProfile', ids: [profile.id], op: 'upsert' }]);
+    return profile;
+  }
+
+  async claudeProfileUpdate(req: ClaudeProfileUpdateRequest): Promise<ClaudeProfile> {
+    const profile = this.claudeProfiles.get(req.profileId);
+    if (!profile) fail('notFound', 'Profile not found');
+    const name =
+      req.patch.name === undefined
+        ? profile.name
+        : this.checkProfileName(req.patch.name, profile.id);
+    const configDir =
+      req.patch.configDir === undefined
+        ? profile.configDir
+        : this.checkProfileDir(req.patch.configDir);
+    profile.name = name;
+    profile.configDir = configDir;
+    profile.updatedAt = this.now();
+    this.changed([{ entity: 'claudeProfile', ids: [profile.id], op: 'upsert' }]);
+    return clone(profile);
+  }
+
+  async claudeProfileDelete(req: ClaudeProfileDeleteRequest): Promise<void> {
+    if (!this.claudeProfiles.has(req.profileId)) fail('notFound', 'Profile not found');
+    const inUse =
+      this.settings.defaultClaudeProfileId === req.profileId ||
+      [...this.boards.values()].some((b) => b.claudeProfileId === req.profileId);
+    if (inUse) invalid('profileId', 'profileInUse');
+    this.claudeProfiles.delete(req.profileId);
+    this.changed([{ entity: 'claudeProfile', ids: [req.profileId], op: 'delete' }]);
+  }
+
+  async boardSetClaudeProfile(req: BoardSetClaudeProfileRequest): Promise<Board> {
+    const board = this.requireBoard(req.boardId);
+    if (req.profileId !== null && !this.knownProfile(req.profileId)) {
+      fail('notFound', 'Profile not found');
+    }
+    board.claudeProfileId = req.profileId;
+    board.updatedAt = this.now();
+    this.changed([{ entity: 'board', ids: [board.id], op: 'upsert' }]);
+    return this.boardOut(board);
   }
 
   // ---------------------------------------------------------------- 4.12 GitHub issues as cards

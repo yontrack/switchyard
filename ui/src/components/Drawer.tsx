@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { toCoreError } from '../core/api';
 import { userMessage } from '../domain/errors';
+import { cardProfileLabel } from '../domain/profiles';
 import type {
   CardDetail,
   CardDirectory,
@@ -514,6 +515,16 @@ export function Drawer() {
           ? 'Select a repository to start.'
           : 'Add a primary directory to start.';
   const model = modelLabel(card);
+  const profileLabel = detailCard
+    ? cardProfileLabel(
+        {
+          hasSession: card.hasSession,
+          agent: card.agent,
+          claudeConfigDir: detailCard.claudeConfigDir,
+        },
+        state.claudeProfiles,
+      )
+    : null;
   const cost = card.costUsd;
   const setupOpenByDefault = !live && !(cardState === 'ended' || cardState === 'failed');
   const style: CSSProperties | undefined = expanded ? undefined : { width };
@@ -699,6 +710,12 @@ export function Drawer() {
           />
           <Tile label={COST_LABEL} value={cost !== null ? formatCost(cost) : 'None yet'} />
         </div>
+
+        {profileLabel !== null && (
+          <p className="claude-profile">
+            Claude profile: <strong>{profileLabel}</strong>
+          </p>
+        )}
 
         {detailCard && <BranchHeader card={detailCard} />}
         {detailCard && (

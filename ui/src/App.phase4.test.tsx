@@ -329,6 +329,7 @@ describe('settings screen', () => {
       defaultModel: 'opus',
       defaultPermissionMode: 'plan',
       claudePath: '/opt/claude/bin/claude',
+      defaultClaudeProfileId: 'builtin:default',
     });
 
     // Reopened, the dialog shows what was saved; emptied nullable fields are sent as null.
