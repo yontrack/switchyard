@@ -400,3 +400,15 @@ Dependabot's pull requests had no checks: `ci.yml` and `security.yml` ran only o
 - **The `build` job runs but uploads no `app-adhoc`**: the run proves the app builds and bundles, and leaves nothing a release could pick up. A release resolves its CI run through Yontrack, which never sees a pull request run, so this is a second barrier.
 - **Concurrency is unchanged**: a pull request's ref is `refs/pull/<n>/merge`, so its runs only cancel each other, never a run of `main`.
 - **No branch protection or ruleset.** The checks are informative and the owner merges on green. Trunk-based pushes to `main` are untouched.
+
+## 2026-12-04: Claude profiles (issue #20)
+
+The owner settled the design in a grilling session on issue #20. Contract revisions: `adapter.md` 5, `schema.md` 7 (migration 0005), `commands.md` 10 (§4.14), `fake-cli.md` 5.
+
+- **A profile is a `CLAUDE_CONFIG_DIR`, not an extra `--settings` file.** The docs (env-vars, claude-directory, authentication, checked 2026-12-04) say the variable moves every `~/.claude` path, `.claude.json`, the transcripts and the login, the Keychain entry included. That is what "an installation with its own settings" means in practice. A second settings file layered on `~/.claude` is out of scope. The docs say nothing on whether `--settings` may be repeated.
+- **Per board, with an app-wide default and no per-card override.** `boards.claude_profile_id` is null to follow `Settings.defaultClaudeProfileId`. It has no foreign key, because it may hold `builtin:default`.
+- **The directory is recorded on the session, not on the card.** A restart creates a new session, which is a new conversation, so it takes the board's current profile. A resume always reuses the recorded directory, because the transcript and the login live there.
+- **A copy of the path, not a profile reference**, in `sessions.claude_config_dir`. Editing or deleting a profile therefore never strands a session. Deleting a profile that a board (archived ones included) or the app default names is refused.
+- **The parent environment's `CLAUDE_CONFIG_DIR` stays dropped.** The allowlist already drops it. A profile is the only way to set it, so what the board shows is what the session gets.
+- **The status line chaining follows the profile.** It reads `<profile>/settings.json` instead of `~/.claude/settings.json`, the same file the CLI reads. Every profile directory is read-only to Switchyard, like `~/.claude`.
+- **Validation:** the path must be absolute after `~` expansion and an existing directory. It is not created, not canonicalised and not inspected. A profile with no login shows the CLI's own login flow, and Switchyard does nothing about credentials.

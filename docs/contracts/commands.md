@@ -1,6 +1,6 @@
 # Contract: UI-to-core command API
 
-Status: revision 9 (`url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
+Status: revision 10 (Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
 
 ## 1. Conventions
 
@@ -117,6 +117,7 @@ type WorktreeId = string;
 type RepositoryId = string; // a board repository (§4.2)
 type DirectoryId = string;
 type AttachmentId = string;
+type ClaudeProfileId = string; // a UUID, or the built-in 'builtin:default' (§4.14)
 type Color = string;      // '#rrggbb', lowercase hex
 
 type SessionState = 'draft' | 'starting' | 'running' | 'needsPermission' | 'waitingForMe' | 'stuck' | 'failed' | 'ended';
@@ -166,6 +167,7 @@ interface Board {
   archivedAt: EpochMs | null; createdAt: EpochMs; updatedAt: EpochMs;
   cardCount: number;                                   // non-archived cards
   repositories: BoardRepository[];                     // by position (§4.2)
+  claudeProfileId: ClaudeProfileId | null;             // null: the app default (Settings.defaultClaudeProfileId), §4.14
 }
 
 interface BoardRepository {
@@ -246,6 +248,7 @@ interface CardDetail extends CardSummary {
   directories: CardDirectory[];                        // board-selection draft: computed from the board (§4.4)
   usesBoardRepositories: boolean;                      // false: explicit directories (cards created before revision 4)
   attachments: CardAttachment[];                       // §4.13, in the order they were added
+  claudeConfigDir: string | null;                      // the current session's recorded profile directory (§4.14); null: no session, or the Default profile
   createdAt: EpochMs;
 }
 
@@ -296,6 +299,7 @@ interface SessionRecord {
   id: SessionId; cardId: CardId; agent: AgentKind;
   cliSessionId: string | null;
   cliSessionConfirmedBy: 'sessionStart' | 'hook' | 'statusLine' | 'transcript' | null; // first session evidence (§4.7)
+  claudeConfigDir: string | null;                      // recorded at creation (§4.14); null: Default profile, or a Generic session
   createdAt: EpochMs; endedAt: EpochMs | null;
   launches: LaunchRecord[];
 }
@@ -354,6 +358,7 @@ interface Settings {
   defaultModel: string | null;         // default null (CLI default)
   defaultPermissionMode: PermissionMode | null; // default null (CLI default); prefills new cards only
   claudePath: string | null;           // override for the claude program; default null (resolve on PATH)
+  defaultClaudeProfileId: ClaudeProfileId; // default 'builtin:default'; the profile of boards whose claudeProfileId is null (§4.14)
 }
 
 interface CostTotal { usd: number; cardCount: number; cardsWithCost: number; incomplete: boolean }
@@ -364,9 +369,10 @@ interface SettingsPatch {             // tri-state per §1 for the nullable fiel
   notifications?: Partial<Record<NotificationKind, boolean>>;  // only the kinds present change
   defaultAgent?: AgentKind;
   defaultModel?: string | null; defaultPermissionMode?: PermissionMode | null; claudePath?: string | null;
+  defaultClaudeProfileId?: ClaudeProfileId;
 }
 
-type DataEntity = 'board' | 'column' | 'card' | 'tag' | 'view' | 'settings' | 'worktree';
+type DataEntity = 'board' | 'column' | 'card' | 'tag' | 'view' | 'settings' | 'worktree' | 'claudeProfile';
 ```
 
 Built-in views (fixed IDs, not stored, `builtIn: true`, `display: 'list'`, positions 0 to 2):
@@ -401,6 +407,7 @@ interface AppSnapshot {
   tags: Tag[];
   settings: Settings;
   agents: AgentInfo[];
+  claudeProfiles: ClaudeProfile[]; // §4.14, by name; the built-in Default is not listed
   startupCard: CardId | null;  // the card the UI opens once the snapshot is applied. Always null,
                                // except in test mode with a start-up scene that names one (§5)
 }
@@ -423,6 +430,7 @@ Quit flow: closing the main window or the platform quit action (Cmd-Q) is interc
 | `board_repository_update` | `{ repositoryId, patch: BoardRepositoryPatch }` | `Board` | `notFound`, `invalidArgument` |
 | `board_repository_remove` | `{ repositoryId }` | `Board` | `notFound` |
 | `board_repository_reorder` | `{ repositoryId, toIndex: number }` | `Board` | `notFound` |
+| `board_set_claude_profile` | `{ boardId, profileId: ClaudeProfileId \| null }` (null: follow the app default) | `Board` | `notFound` (the board, or a profile ID that is neither `builtin:default` nor a stored profile) |
 | `board_repository_set_primary` | `{ boardId, repositoryId: RepositoryId \| null }` (null: no primary) | `Board` | `notFound` (also: the repository is not on the board) |
 
 ```ts
@@ -566,7 +574,7 @@ interface SessionStartResult {
 }
 ```
 
-`session_start` order of work, all before it resolves: (1) validate the request and the card (state, primary directory, generic command, directories exist); (2) probe the agent (`agentUnavailable` stops here, before anything is created); (3) for a card that follows its board and has no session, store its computed directories with each branch made free (§4.4, collisions), replacing any stored before; then create pending worktrees (§4.9); (4) build the launch spec; (5) spawn; (6) feed `launched`. If any step fails, the card stays in its state, worktrees created by this call are kept (they hold no work yet and are listed), and the error is returned. `session_resume` follows the same order without step 3, and passes the session's directories, the card's model and permission mode (`adapter.md` §6).
+`session_start` order of work, all before it resolves: (1) validate the request and the card (state, primary directory, generic command, directories exist); (2) probe the agent (`agentUnavailable` stops here, before anything is created); (3) for a card that follows its board and has no session, store its computed directories with each branch made free (§4.4, collisions), replacing any stored before; then create pending worktrees (§4.9); (4) build the launch spec; (5) spawn; (6) feed `launched`. If any step fails, the card stays in its state, worktrees created by this call are kept (they hold no work yet and are listed), and the error is returned. `session_resume` follows the same order without step 3, and passes the session's directories, the card's model and permission mode (`adapter.md` §6). Both also check the session's Claude profile directory in step 1 (§4.14).
 
 **Session evidence.** A session has evidence that the CLI created it once any launch of it produced one of: a `sessionStarted` (hooks); any other hook except `SessionEnd` carrying its CLI session ID (a lost `SessionStart`, row T04; `SessionEnd` does not count because a refused `--resume` sends it, `adapter.md` §5.5); a status line payload carrying its CLI session ID (the CLI shows no status line before the trust dialog is accepted, D; it can arrive before `SessionStart`, O: `sequences/failed-sighup.jsonl`); or the transcript file at the `transcript_path` named by a payload was opened by the tailer. The core records the first kind in `sessions.cli_session_confirmed_by` (schema.md) from the adapter's `Evidence` output.
 
@@ -656,7 +664,7 @@ Rule: a card's cost is the sum, over its distinct CLI session IDs, of the latest
 | Command | Request | Result | Errors |
 | --- | --- | --- | --- |
 | `settings_get` | none | `Settings` | |
-| `settings_update` | `{ patch: SettingsPatch }` (§3) | `Settings` | `invalidArgument` (range, `degradedAfterSeconds < startupNoticeSeconds`, `claudePath` not an executable file, or not the fake under the test-mode guard) |
+| `settings_update` | `{ patch: SettingsPatch }` (§3) | `Settings` | `invalidArgument` (range, `degradedAfterSeconds < startupNoticeSeconds`, `claudePath` not an executable file, or not the fake under the test-mode guard; `field: 'defaultClaudeProfileId'`, `reason: 'unknownProfile'`: neither `builtin:default` nor a stored profile) |
 
 Rust: `SettingsUpdateRequest { patch: SettingsPatch }`, where `SettingsPatch` has every non-nullable `Settings` field as `Option<T>`, the nullable fields (`defaultModel`, `defaultPermissionMode`, `claudePath`) as `Option<Option<T>>` (§1), and `notifications: Option<NotificationSwitchesPatch>`.
 
@@ -810,6 +818,38 @@ interface AttachmentPreview { mimeType: string; data: string }  // base64 bytes 
 - Every launch, fresh or resume, sets `LaunchRequest.attachments_dir` to the card's attachments folder, which the Claude Code adapter passes with `--add-dir` (`adapter.md` §5.3, §6), so the agent reads the files without a permission prompt. `session_resume` adds no block: the conversation already has it.
 
 Each command emits `sy:data-changed` with the `card` upsert.
+
+### 4.14 Claude profiles
+
+Issue #20. A **Claude profile** is a named Claude configuration directory. A session launched under it gets `CLAUDE_CONFIG_DIR=<configDir>`, so the CLI uses that directory's settings, login, transcripts and `.claude.json` instead of `~/.claude` (`adapter.md` §5.4). The built-in **Default** profile, ID `builtin:default`, sets no `CLAUDE_CONFIG_DIR`. It is not stored and not listed, cannot be edited or deleted, and the UI shows it as "Default".
+
+| Command | Request | Result | Errors |
+| --- | --- | --- | --- |
+| `claude_profiles_list` | none | `ClaudeProfile[]` (by name, case-insensitive) | |
+| `claude_profile_create` | `{ name: string, configDir: string }` | `ClaudeProfile` | `invalidArgument` (`field: 'name'`: `reason: 'empty'`, `'tooLong'` or `'duplicate'`; `field: 'configDir'`, `reason: 'notAbsolute'`), `directoryNotFound` (missing, or not a directory) |
+| `claude_profile_update` | `{ profileId, patch: ClaudeProfilePatch }` | `ClaudeProfile` | `notFound`, and the errors of `claude_profile_create` for the fields present |
+| `claude_profile_delete` | `{ profileId }` | `void` | `notFound`, `invalidArgument` (`field: 'profileId'`, `reason: 'profileInUse'`: a board, archived ones included, or `Settings.defaultClaudeProfileId` names it) |
+
+```ts
+interface ClaudeProfile {
+  id: ClaudeProfileId;                 // UUID v7
+  name: string;                        // trimmed, 1 to 100 characters, unique ignoring case
+  configDir: string;                   // absolute; a leading '~' or '~/' was expanded against AppCoreConfig.home_dir
+  createdAt: EpochMs; updatedAt: EpochMs;
+}
+interface ClaudeProfilePatch {         // no nullable field; absent = unchanged
+  name?: string; configDir?: string;
+}
+```
+
+Rust: `ClaudeProfileUpdateRequest { profile_id, patch: ClaudeProfilePatch }`; `ClaudeProfilePatch` has `Option<String>` fields.
+
+- **Validation.** `name` is trimmed. `configDir` is trimmed; a leading `~` (alone or followed by `/`) is replaced by `AppCoreConfig.home_dir`; the result must be absolute and must be an existing directory (symbolic links followed). It is stored as expanded, not canonicalised. Switchyard never creates the directory, and never reads, lists or writes anything inside it, except the read-only status line lookup of `adapter.md` §5.7.
+- **Which profile a board uses.** `board.claudeProfileId ?? settings.defaultClaudeProfileId`. A board's profile applies to the **Claude Code** sessions created after the change. The Generic adapter ignores profiles.
+- **Recorded per session.** When `session_start` creates a session record (a first launch, or a restart, which creates a new session), the core resolves the board's profile and stores its `configDir`, or null for Default, in `sessions.claude_config_dir` (`schema.md` §3d). Generic sessions store null. Every launch of that session, fresh or resume, passes the recorded directory as `LaunchRequest.claude_config_dir`, whatever the board says later, because the CLI keeps the transcript and the login there (`adapter.md` §6). Editing or deleting a profile never changes a recorded session.
+- **Missing directory at launch.** In step 1 of `session_start` and `session_resume`, a recorded or resolved directory that no longer exists, or is not a directory, gives `directoryNotFound`. Its message names the profile (or the path, when no profile has that directory any more). The card stays as it was.
+- **Login.** Switchyard does nothing about it. A profile that has never been logged in shows the CLI's own login flow in the card's terminal. Switchyard never reads, stores or passes credentials.
+- **Events.** Every profile command emits `sy:data-changed` with a `claudeProfile` upsert or delete. `board_set_claude_profile` emits a `board` upsert. A change of `defaultClaudeProfileId` emits `settings`.
 
 ## 5. The core API without Tauri (`switchyard-app`)
 

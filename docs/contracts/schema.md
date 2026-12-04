@@ -1,6 +1,6 @@
 # Contract: SQLite schema
 
-Status: revision 6 (attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
+Status: revision 7 (Claude profiles, issue #20, 2026-12-04; revision 6: attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
 
 ## 1. Location, connection and migrations
 
@@ -299,6 +299,30 @@ CREATE INDEX card_attachments_card ON card_attachments(card_id, position);
 
 - The file of a row is `<data dir>/attachments/<card_id>/<name>`; no path is stored. The files are the only data Switchyard keeps outside the database.
 - Removing a row renumbers the card's remaining positions in the same transaction.
+
+## 3d. Migration 0005: Claude profiles
+
+Issue #20 (`commands.md` §4.14). Schema only, no data migration: existing boards follow the app default (`claude_profile_id` null), the app default is the built-in Default profile, and existing sessions have no profile directory (`claude_config_dir` null), so they resume exactly as before.
+
+```sql
+-- 0005_claude_profiles.sql
+CREATE TABLE claude_profiles (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 100),
+  config_dir  TEXT NOT NULL,                    -- absolute, '~' already expanded; never created or written by Switchyard
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+) STRICT;
+CREATE UNIQUE INDEX claude_profiles_name ON claude_profiles(lower(trim(name)));
+
+ALTER TABLE boards ADD COLUMN claude_profile_id TEXT;   -- null: the app default; 'builtin:default'; or a claude_profiles.id
+ALTER TABLE sessions ADD COLUMN claude_config_dir TEXT; -- recorded when the session row is created; null: no CLAUDE_CONFIG_DIR
+```
+
+- `boards.claude_profile_id` has no foreign key, because it may hold the built-in ID `builtin:default`, which has no row. The core checks it on write and refuses to delete a profile that a board or the app default names (`commands.md` §4.14). Archived boards count as users.
+- The app default is the `settings` row with key `defaultClaudeProfileId` (a `Settings` field), absent = `builtin:default`.
+- `sessions.claude_config_dir` is a copy of the path, not a profile reference: editing or deleting a profile never changes a recorded session. It is written once, in the `INSERT` of the session row, and never updated.
+- Profiles are listed by `lower(name)`; there is no `position`.
 
 ## 4. Ordering, archive and delete semantics
 

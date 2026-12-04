@@ -1,6 +1,6 @@
 # Contract: agent adapters, hook relay, worktrees and the session rules
 
-Status: revision 4 (attachments, issue #6, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: adapter-engineer (`core/crates/agent`, `core/crates/relay`, `core/crates/worktree`). The core engineer calls these interfaces from `switchyard-app` and implements the platform module (§9). Evidence: `docs/spike-report.md` (cited as "spike §n") and `fixtures/spike/**`. Tested CLI points: **2.1.273 and 2.1.326**, macOS arm64 only.
+Status: revision 5 (Claude profiles, issue #20, 2026-12-04: `LaunchRequest.claude_config_dir`, §5.4, §5.7, §6, §9); revision 4 (attachments, issue #6, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: adapter-engineer (`core/crates/agent`, `core/crates/relay`, `core/crates/worktree`). The core engineer calls these interfaces from `switchyard-app` and implements the platform module (§9). Evidence: `docs/spike-report.md` (cited as "spike §n") and `fixtures/spike/**`. Tested CLI points: **2.1.273 and 2.1.326**, macOS arm64 only.
 
 Marking: **O** observed in the spike, **D** docs only, **U** unverified (a design assumption to check in the Phase 3 manual run).
 
@@ -65,6 +65,9 @@ pub struct LaunchRequest {
     pub size: PtySize,
     pub base_env: Vec<(OsString, OsString)>,     // allowlisted env from platform::env (§9)
     pub settings_lookup: SettingsLookup,         // where build_launch may read the user's Claude settings (§5.7)
+    pub claude_config_dir: Option<PathBuf>,      // the session's Claude profile directory (commands.md §4.14), absolute;
+                                                 // None: the built-in Default profile, no CLAUDE_CONFIG_DIR. Claude only;
+                                                 // the Generic adapter ignores it. Fresh and resume (§6)
 }
 
 pub struct SettingsLookup {
@@ -271,7 +274,7 @@ Order is fixed (U for the `--` rule; the rest O):
 
 ### 5.4 Environment
 
-`base_env` from the platform allowlist (§9), plus `TERM=xterm-256color`, `COLORTERM=truecolor`, `SWITCHYARD_CARD_ID=<cardId>` (O). The token is never in the environment.
+`base_env` from the platform allowlist (§9), plus `TERM=xterm-256color`, `COLORTERM=truecolor`, `SWITCHYARD_CARD_ID=<cardId>` (O), plus `CLAUDE_CONFIG_DIR=<req.claude_config_dir>` when it is `Some` (D: env-vars, claude-directory and authentication docs, checked 2026-12-04: the CLI then keeps every `~/.claude` path, `.claude.json`, the transcripts and the login under that directory, the macOS Keychain entry included; project `.claude/` and managed settings do not move). The token is never in the environment. A `CLAUDE_CONFIG_DIR` in the parent environment is never forwarded (§9): a Claude profile is the only way to set it (issue #20).
 
 ### 5.5 Hook mapping
 
@@ -339,7 +342,7 @@ Status line token fields describe the current context window only; they are not 
 1. Managed settings, file-based source only: `<managed_settings_dir>/managed-settings.json`, then `<managed_settings_dir>/managed-settings.d/*.json` in alphabetical order (later files win), when `req.settings_lookup.managed_settings_dir` is `Some`. If they define one, it overrides ours and live metadata comes only from the transcript. MDM profiles, the Windows registry and server-managed settings are not read (U: a status line set there is missed, and the card still works on the transcript).
 2. Project local: `<project_root>/.claude/settings.local.json` (the main checkout's root, also for a worktree), then `<cwd>/.claude/settings.local.json` (the docs say the CLI still reads a file an earlier version left in the starting directory, below the root file). With `project_root: None`, only the cwd file. D (CLI 2.1.211 and later); the docs' exceptions (repository root equal to the home directory, Windows, a root not owned by the user) keep the file in the cwd, which the second lookup covers.
 3. Shared project: `<cwd>/.claude/settings.json` (the session's primary working directory, D).
-4. User: `<req.settings_lookup.home_dir>/.claude/settings.json`. `CLAUDE_CONFIG_DIR` is never passed to the child (§9), so the CLI uses this file too.
+4. User: `<req.claude_config_dir>/settings.json` when the session has a Claude profile directory (§5.4; D: "every `~/.claude` path lives under that directory instead"), else `<req.settings_lookup.home_dir>/.claude/settings.json`. The CLI reads the same file, because Switchyard passes exactly that `CLAUDE_CONFIG_DIR` or none. Read only, like every file of this list: Switchyard never writes inside a profile directory.
 
 No other path is read: in particular `platform::paths::home_dir()` is never called here, so a test with `home_dir = <tmp>/home` and `managed_settings_dir = None` never reads, or runs, the owner's status line. If found and its `type` is `command`, write `{"command": "<its command>"}` to `<runtime_dir>/statusline-chain.json` (0600) and pass `--chain-file`. The relay runs it through `platform::shell::chain_command` (`/bin/sh -c` on Unix, O: the spike used a shell; `cmd /C` on Windows, U). Parse errors in a settings file: skip that file.
 
@@ -362,6 +365,7 @@ The core builds the resume `LaunchRequest` from the session record, not from the
 | `--model` | `card.model` if set; otherwise **omitted** | O: without `--model` a resume kept the session's saved model (2.1.326) |
 | `--permission-mode` | `card.permissionMode` if set; else `sessions.permission_mode_observed` if any; else omitted | Decision 2026-11-29; O: a resume without the flag kept the previous mode |
 | `--settings` | always, a new file with a new token | O |
+| `CLAUDE_CONFIG_DIR` | always the session's recorded `sessions.claude_config_dir` (set when the session record was created, `commands.md` §4.14), never the board's current profile: the transcript and the login live in that directory | D |
 | prompt | only if the user typed one in the resume dialog | O |
 
 **Resolving the session's directories** (`commands.md` §4.7, schema.md `session_directories`). For each `session_directories` row in (role, position) order: if `worktree_id` is null (an in-place directory), the path is `effective_path`; otherwise it is the `path` of the `worktrees` row named by `worktree_id`. If that row is removed (`removed_at` set) the session is not resumable (`commands.md` §4.7). Recreating it (`worktree_create`) re-adds the worktree at the **same path** and revives the same row (decided at Gate 1, 2026-11-29; schema.md §4, §8), so `session_directories` is untouched and the resume runs in the same working directory. The CLI stores a session under a folder derived from its working directory (the recorded `transcript_path` values are `~/.claude/projects/<cwd slug>/<id>.jsonl`), so the same path gives the same slug and `--resume` is **expected to find the session; unverified until the Phase 3 manual run**. If it answers "No conversation found", the launch ends `failed` without `sessionStarted`, which makes the card restartable (`commands.md` §4.7).
@@ -469,7 +473,7 @@ Everything platform-specific goes through this crate. No other crate calls `port
 | `process` | `terminate(session, grace)`; `ExitInfo { code: Option<i32>, signal: Option<i32> }`; `run_capture(program, args, env, cwd, timeout) -> Result<CapturedOutput>` (stdout, stderr, exit); `run_inherit(program, args, stdin: &[u8], timeout) -> Result<(ExitInfo, Vec<u8>)>` (inherited environment and stderr, the given stdin, captured stdout; used by the relay for chaining); `check_command_line(program, args) -> Result<(), CommandLineTooLong { limit, actual }>`: on Windows the encoded command line must stay at or under 30,000 UTF-16 units (the system limit is 32,767; U); no limit on macOS and Linux below `ARG_MAX` |
 | `shell` | `quote_for_shell(arg)` for the status line command string; `chain_command(cmd) -> (program, args)` (`/bin/sh -c` or `cmd /C`) |
 
-**Child environment allowlist** (O, spike §1): `HOME USER LOGNAME PATH SHELL LANG LC_* TMPDIR`, with `PATH = login_path()` (or the test override). Also passed through if set (U, not in the spike): `HTTP_PROXY HTTPS_PROXY NO_PROXY` (and lowercase forms), `SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS`. Windows (U): `USERPROFILE APPDATA LOCALAPPDATA SystemRoot PATHEXT COMSPEC TEMP TMP USERNAME HOMEDRIVE HOMEPATH`. Never passed: `CLAUDECODE`, any `CLAUDE_CODE_*` (O: a child with `CLAUDE_CODE_CHILD_SESSION=1` wrote no transcript), `ANTHROPIC_*`, any `SWITCHYARD_*` (Switchyard adds `SWITCHYARD_CARD_ID` itself), any other variable.
+**Child environment allowlist** (O, spike §1): `HOME USER LOGNAME PATH SHELL LANG LC_* TMPDIR`, with `PATH = login_path()` (or the test override). Also passed through if set (U, not in the spike): `HTTP_PROXY HTTPS_PROXY NO_PROXY` (and lowercase forms), `SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS`. Windows (U): `USERPROFILE APPDATA LOCALAPPDATA SystemRoot PATHEXT COMSPEC TEMP TMP USERNAME HOMEDRIVE HOMEPATH`. Never passed: `CLAUDECODE`, any `CLAUDE_CODE_*` (O: a child with `CLAUDE_CODE_CHILD_SESSION=1` wrote no transcript), `ANTHROPIC_*`, any `SWITCHYARD_*` (Switchyard adds `SWITCHYARD_CARD_ID` itself), `CLAUDE_CONFIG_DIR` (the adapter adds it from the session's Claude profile, §5.4), any other variable.
 
 **PTY rules** (O: spike "`portable-pty` smoke test"; all six are mandatory and each gets a unit or integration test on macOS and Linux):
 
@@ -486,8 +490,8 @@ Additional session rules: the reader runs on its own thread and never blocks on 
 
 - After process exit: `unregister` the token, `cleanup(spec)` removes `settings.json`, `token`, `statusline-chain.json` and the runtime dir.
 - At app start: remove every leftover `<data>/run/*` directory (a crash leaves them).
-- Never removes worktrees, transcripts or anything under `~/.claude`.
+- Never removes worktrees, transcripts, anything under `~/.claude` or anything inside a Claude profile directory.
 
 ## 11. Unverified, to check in the Phase 3 manual run
 
-Exec-form hooks for the eleven events other than `SessionStart`, and the relay timing budget (§4); `PermissionDenied` and `StopFailure` payloads; `agent_id` on hooks fired inside a subagent, including `PermissionRequest`; `--add-dir` with two directories; `--` before a prompt starting with `-`; trust of a worktree under `<app data>/worktrees/`; the bundle location of `switchyard-relay`; Esc while text streams; `/clear` changing the session ID; the project settings lookup for chaining (§5.7) and status lines set by MDM, registry or server-managed settings; the proxy and certificate env pass-through; `--resume` from a worktree recreated at the same path (§6; expected to work); everything on Linux and Windows. No longer open: a status line payload can arrive before `SessionStart` (O: `sequences/failed-sighup.jsonl` with `statusline/failed-sighup.json`, status line at 525 ms, `SessionStart` at 527 ms).
+Exec-form hooks for the eleven events other than `SessionStart`, and the relay timing budget (§4); `PermissionDenied` and `StopFailure` payloads; `agent_id` on hooks fired inside a subagent, including `PermissionRequest`; `--add-dir` with two directories; `--` before a prompt starting with `-`; trust of a worktree under `<app data>/worktrees/`; the bundle location of `switchyard-relay`; Esc while text streams; `/clear` changing the session ID; the project settings lookup for chaining (§5.7) and status lines set by MDM, registry or server-managed settings; the proxy and certificate env pass-through; a session under a Claude profile directory with the real CLI (its status line chaining, its transcript path and its login, issue #20); `--resume` from a worktree recreated at the same path (§6; expected to work); everything on Linux and Windows. No longer open: a status line payload can arrive before `SessionStart` (O: `sequences/failed-sighup.jsonl` with `statusline/failed-sighup.json`, status line at 525 ms, `SessionStart` at 527 ms).

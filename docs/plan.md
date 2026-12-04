@@ -26,7 +26,7 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## In progress
 
-- Nothing.
+- Issue #20, Claude profiles (`CLAUDE_CONFIG_DIR` per board): contracts revised 2026-12-04 (`adapter.md` 5, `schema.md` 7, `commands.md` 10, `fake-cli.md` 5). Core, adapter, fake CLI, UI and README to do.
 
 ## Next
 
