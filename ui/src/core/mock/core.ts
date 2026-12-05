@@ -63,15 +63,11 @@ import type {
   CardSetTagsRequest,
   CardSummary,
   CardUnarchiveRequest,
+  CardsArchiveRequest,
+  CardSetFlagRequest,
+  FlagMessageRemoveRequest,
   CardUpdateRequest,
   CardsSearchRequest,
-  Column,
-  ColumnArchiveRequest,
-  ColumnCreateRequest,
-  ColumnId,
-  ColumnRenameRequest,
-  ColumnReorderRequest,
-  ColumnUnarchiveRequest,
   CoreEventMap,
   CoreEventName,
   CostTotal,
@@ -124,11 +120,7 @@ import type {
   TerminalFrame,
   View,
   ViewCardsRequest,
-  ViewCreateRequest,
-  ViewDeleteRequest,
   ViewId,
-  ViewReorderRequest,
-  ViewUpdateRequest,
   WorktreeCreateRequest,
   WorktreeId,
   WorktreeInfo,
@@ -159,7 +151,7 @@ import type {
   IssuesImportResult,
 } from '../types';
 import { COMMAND_NAMES, type CommandMethod } from '../names';
-import { matchesFilter, viewOrderCompare } from './filter';
+import { cardOrderCompare, matchesFilter } from './filter';
 import { SCRIPT_TEXT } from './script';
 import { branchFor } from './branch';
 import { isOpenableUrl } from '../../terminal/links';
@@ -264,16 +256,15 @@ const BUILTIN_FILTERS: Record<
     position: 0,
     filter: { states: ['needsPermission', 'waitingForMe', 'stuck', 'failed'] },
   },
-  'builtin:allRunning': {
-    name: 'All running',
-    position: 1,
-    filter: { states: ['starting', 'running', 'needsPermission', 'waitingForMe', 'stuck'] },
-  },
+  'builtin:working': { name: 'Working', position: 1, filter: { states: ['starting', 'running'] } },
+  'builtin:stopped': { name: 'Stopped', position: 2, filter: { states: ['stopped'] } },
   'builtin:recentlyEnded': {
     name: 'Recently ended',
-    position: 2,
-    filter: { states: ['ended', 'failed'], endedWithinMs: 86_400_000 },
+    position: 3,
+    filter: { states: ['ended'], endedWithinMs: 86_400_000 },
   },
+  'builtin:drafts': { name: 'Drafts', position: 4, filter: { states: ['draft'] } },
+  'builtin:flagged': { name: 'Flagged', position: 5, filter: { flagged: true } },
 };
 type CardFilterBuiltin = View['filter'];
 
@@ -399,6 +390,9 @@ const DEFAULT_SETTINGS: Settings = {
   terminalApp: null,
   keepAwake: false,
   instructions: emptyInstructions(),
+  cardDetail: 'full',
+  panelCollapsed: false,
+  viewSpaceFilter: [],
 };
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -515,7 +509,6 @@ export class MockCore implements CoreApi {
   private idCounter = 0;
   private readonly listeners = new Map<CoreEventName, Set<(payload: never) => void>>();
   private readonly boards = new Map<BoardId, Board>();
-  private readonly columns = new Map<ColumnId, Column>();
   private readonly cards = new Map<CardId, CardDetail>();
   private readonly repositories = new Map<RepositoryId, BoardRepository>();
   /** The board repositories a card that follows its board has checked. */
@@ -523,7 +516,8 @@ export class MockCore implements CoreApi {
   /** Cards whose computed directories were stored at session start (commands.md 4.7 step 3). */
   private readonly storedDirectories = new Set<CardId>();
   private readonly tags = new Map<string, Tag>();
-  private readonly customViews = new Map<ViewId, View>();
+  /** The recent flag messages, most recent first (commands.md 4.16). */
+  private flagMessages: string[] = [];
   private settings: Settings = clone(DEFAULT_SETTINGS);
   private readonly claudeProfiles = new Map<ClaudeProfileId, ClaudeProfile>();
   /** What the mock "remote" holds per URL (it cannot run git): see `seedInstructionRepository`. */
@@ -563,8 +557,6 @@ export class MockCore implements CoreApi {
   private ghFailure: string | null = null;
   /** The template history (commands.md 4.12), global; empty before the first import, as in the core. */
   private issueTemplates: string[] = [];
-  /** Each board's last import column. */
-  private readonly importColumns = new Map<BoardId, ColumnId>();
   /** The URLs card_issue_open and url_open opened, in order (the real core calls Dialogs::open_url). */
   readonly openedUrls: string[] = [];
   /** The folders card_open_terminal opened, in order (the real core calls Dialogs::open_in_terminal). */
@@ -729,7 +721,7 @@ export class MockCore implements CoreApi {
   // ---------------------------------------------------------------- seeding API (also used by tests)
 
   /** Direct insertion helpers for seeds. They bypass validation and emit nothing. */
-  seedBoard(name: string, columnNames: string[]): { board: Board; columns: Column[] } {
+  seedBoard(name: string): { board: Board } {
     const now = this.now();
     const board: Board = {
       id: this.newId(),
@@ -745,19 +737,7 @@ export class MockCore implements CoreApi {
       ignoreGlobalInstructions: false,
     };
     this.boards.set(board.id, board);
-    const columns = columnNames.map((n, i): Column => {
-      const column: Column = {
-        id: this.newId(),
-        boardId: board.id,
-        name: n,
-        position: i,
-        archivedAt: null,
-        cardCount: 0,
-      };
-      this.columns.set(column.id, column);
-      return column;
-    });
-    return { board: this.boardOut(board), columns };
+    return { board: this.boardOut(board) };
   }
 
   /** Seed a board repository (no validation, no event). */
@@ -809,9 +789,10 @@ export class MockCore implements CoreApi {
 
   seedCard(init: {
     boardId: BoardId;
-    columnId: ColumnId;
     title: string;
     state?: SessionState;
+    flagged?: boolean;
+    flagMessage?: string | null;
     tagIds?: string[];
     model?: string | null;
     minutesAgo?: number;
@@ -838,7 +819,6 @@ export class MockCore implements CoreApi {
     const since = now - (init.minutesAgo ?? 0) * 60_000;
     const card = this.buildCard({
       boardId: init.boardId,
-      columnId: init.columnId,
       title: init.title,
       model: init.model ?? null,
       permissionMode: null,
@@ -847,9 +827,12 @@ export class MockCore implements CoreApi {
       directories: init.directories ?? [],
       repositoryIds: init.repositoryIds ?? [],
       usesBoardRepositories: init.directories === undefined,
-      position: this.activeCardsIn(init.columnId).length,
       issue: init.issue ?? null,
     });
+    if (init.flagged === true) {
+      card.flagged = true;
+      card.flagMessage = init.flagMessage ?? null;
+    }
     card.status = { ...card.status, state, since };
     if (state !== 'draft') {
       card.hasSession = true;
@@ -888,7 +871,7 @@ export class MockCore implements CoreApi {
         const exit: ExitSummary = {
           code: state === 'failed' ? 1 : 0,
           signal: null,
-          stopRequestedBy: null,
+          stopRequestedBy: state === 'stopped' ? 'appQuit' : null,
           sessionEndReason: state === 'failed' ? null : 'prompt_input_exit',
           reachedSessionStart: init.beforeStart !== true,
           at: since,
@@ -940,15 +923,14 @@ export class MockCore implements CoreApi {
       .filter((b) => b.archivedAt === null)
       .sort((a, b) => a.position - b.position);
   }
-  private columnsOf(boardId: BoardId, includeArchived = false): Column[] {
-    return [...this.columns.values()]
-      .filter((c) => c.boardId === boardId && (includeArchived || c.archivedAt === null))
-      .sort((a, b) => a.position - b.position);
+  /** Card order (commands.md section 3): creation time, then id. */
+  private ordered(cards: Iterable<CardDetail>): CardDetail[] {
+    return [...cards].sort(cardOrderCompare);
   }
-  private activeCardsIn(columnId: ColumnId): CardDetail[] {
-    return [...this.cards.values()]
-      .filter((c) => c.columnId === columnId && c.archivedAt === null)
-      .sort((a, b) => a.position - b.position);
+  private activeCardsOf(boardId: BoardId): CardDetail[] {
+    return this.ordered(
+      [...this.cards.values()].filter((c) => c.boardId === boardId && c.archivedAt === null),
+    );
   }
   private boardOut(board: Board): Board {
     const cardCount = [...this.cards.values()].filter(
@@ -961,9 +943,6 @@ export class MockCore implements CoreApi {
       .filter((r) => r.boardId === boardId)
       .sort((a, b) => a.position - b.position);
   }
-  private columnOut(column: Column): Column {
-    return { ...clone(column), cardCount: this.activeCardsIn(column.id).length };
-  }
   private requireBoard(id: BoardId): Board {
     const board = this.boards.get(id);
     if (!board) fail('notFound', 'Board not found');
@@ -973,11 +952,6 @@ export class MockCore implements CoreApi {
     const board = this.requireBoard(id);
     if (board.archivedAt !== null) fail('notFound', 'Board is archived');
     return board;
-  }
-  private requireColumn(id: ColumnId): Column {
-    const column = this.columns.get(id);
-    if (!column) fail('notFound', 'Column not found');
-    return column;
   }
   private requireCard(id: CardId): CardDetail {
     const card = this.cards.get(id);
@@ -990,8 +964,8 @@ export class MockCore implements CoreApi {
     return {
       id: card.id,
       boardId: card.boardId,
-      columnId: card.columnId,
-      position: card.position,
+      flagged: card.flagged,
+      flagMessage: card.flagMessage,
       title: card.title,
       color: card.color,
       tagIds: [...card.tagIds],
@@ -1012,6 +986,7 @@ export class MockCore implements CoreApi {
       restartable: card.restartable,
       liveSeq: card.liveSeq,
       archivedAt: card.archivedAt,
+      createdAt: card.createdAt,
       updatedAt: card.updatedAt,
     };
   }
@@ -1026,7 +1001,6 @@ export class MockCore implements CoreApi {
       usesBoardRepositories: card.usesBoardRepositories,
       claudeConfigDir: this.sessions.get(card.id)?.[0]?.claudeConfigDir ?? null,
       attachments: clone(card.attachments),
-      createdAt: card.createdAt,
     };
   }
   private touch(card: CardDetail): void {
@@ -1049,7 +1023,6 @@ export class MockCore implements CoreApi {
 
   private buildCard(init: {
     boardId: BoardId;
-    columnId: ColumnId;
     title: string;
     model: string | null;
     permissionMode: CardDetail['permissionMode'];
@@ -1058,7 +1031,6 @@ export class MockCore implements CoreApi {
     directories: CardDirectoryInput[];
     repositoryIds: RepositoryId[];
     usesBoardRepositories: boolean;
-    position: number;
     agent?: CardDetail['agent'];
     genericCommand?: string[] | null;
     color?: string | null;
@@ -1068,8 +1040,8 @@ export class MockCore implements CoreApi {
     const card: CardDetail = {
       id: this.newId(),
       boardId: init.boardId,
-      columnId: init.columnId,
-      position: init.position,
+      flagged: false,
+      flagMessage: null,
       title: init.title,
       color: init.color ?? null,
       tagIds: [...init.tagIds],
@@ -1090,6 +1062,7 @@ export class MockCore implements CoreApi {
       restartable: false,
       liveSeq: 0,
       archivedAt: null,
+      createdAt: now,
       updatedAt: now,
       claudeConfigDir: null,
       draftPrompt: init.draftPrompt,
@@ -1098,7 +1071,6 @@ export class MockCore implements CoreApi {
       directories: [],
       usesBoardRepositories: init.usesBoardRepositories,
       attachments: [],
-      createdAt: now,
     };
     if (init.usesBoardRepositories) {
       this.selections.set(card.id, [...init.repositoryIds]);
@@ -1308,7 +1280,7 @@ export class MockCore implements CoreApi {
       }
     }
     const state = card.status.state;
-    if (state !== 'ended' && state !== 'failed') {
+    if (state !== 'ended' && state !== 'stopped' && state !== 'failed') {
       card.resumable = false;
       card.restartable = false;
       return;
@@ -1556,7 +1528,14 @@ export class MockCore implements CoreApi {
     if (run.timer !== null) clearTimeout(run.timer);
     run.timer = null;
     this.runs.delete(card.id);
-    const outcome = exit.code !== null && exit.code !== 0 ? 'failed' : 'ended';
+    // commands.md section 3: an app quit ends the card as stopped (T28e), unless the user had
+    // already pressed Stop (T27).
+    const outcome =
+      exit.code !== null && exit.code !== 0
+        ? 'failed'
+        : exit.stopRequestedBy === 'appQuit' && card.status.stopRequestedBy !== 'user'
+          ? 'stopped'
+          : 'ended';
     const record = this.sessions.get(card.id)?.[0];
     const launch = record?.launches.at(-1);
     if (record) record.endedAt = exit.at;
@@ -1651,7 +1630,7 @@ export class MockCore implements CoreApi {
       boards: this.activeBoards().map((b) => this.boardOut(b)),
       views: await this.raw('viewsList')(),
       tags: await this.raw('tagsList')(),
-      settings: clone(this.settings),
+      settings: this.settingsOut(),
       claudeProfiles: this.sortedProfiles(),
       agents: clone(this.agents),
       startupCard: this.startupCard,
@@ -1710,7 +1689,10 @@ export class MockCore implements CoreApi {
 
   private attachmentsEditable(card: CardDetail): boolean {
     const state = card.status.state;
-    return state === 'draft' || ((state === 'ended' || state === 'failed') && card.restartable);
+    return (
+      state === 'draft' ||
+      ((state === 'ended' || state === 'stopped' || state === 'failed') && card.restartable)
+    );
   }
 
   async cardAttachmentsAdd(req: CardAttachmentsAddRequest): Promise<CardAttachment[]> {
@@ -1827,20 +1809,10 @@ export class MockCore implements CoreApi {
 
   async boardGet(req: BoardGetRequest): Promise<BoardView> {
     const board = this.requireActiveBoard(req.boardId);
-    const columns = this.columnsOf(board.id);
-    const cards = columns.flatMap((c) => this.activeCardsIn(c.id));
-    // Archived columns follow the active ones, newest archive first, and carry no cards.
-    const archived =
-      req.includeArchived === true
-        ? this.columnsOf(board.id, true)
-            .filter((c) => c.archivedAt !== null)
-            .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0))
-        : [];
     return {
       seq: this.seqCounter,
       board: this.boardOut(board),
-      columns: [...columns, ...archived].map((c) => this.columnOut(c)),
-      cards: cards.map((c) => this.summary(c)),
+      cards: this.activeCardsOf(board.id).map((c) => this.summary(c)),
     };
   }
 
@@ -2059,70 +2031,6 @@ export class MockCore implements CoreApi {
     return this.boardOut(board);
   }
 
-  // ---------------------------------------------------------------- 4.3 columns
-
-  async columnCreate(req: ColumnCreateRequest): Promise<Column> {
-    const board = this.requireActiveBoard(req.boardId);
-    const name = cleanName(req.name, 200);
-    const list = this.columnsOf(board.id);
-    const column: Column = {
-      id: this.newId(),
-      boardId: board.id,
-      name,
-      position: 0,
-      archivedAt: null,
-      cardCount: 0,
-    };
-    this.columns.set(column.id, column);
-    const index =
-      req.toIndex === undefined ? list.length : Math.max(0, Math.min(req.toIndex, list.length));
-    list.splice(index, 0, column);
-    list.forEach((c, i) => {
-      c.position = i;
-    });
-    this.changed([{ entity: 'column', ids: [column.id], op: 'upsert' }]);
-    return this.columnOut(column);
-  }
-
-  async columnRename(req: ColumnRenameRequest): Promise<Column> {
-    const column = this.requireColumn(req.columnId);
-    column.name = cleanName(req.name, 200);
-    this.changed([{ entity: 'column', ids: [column.id], op: 'upsert' }]);
-    return this.columnOut(column);
-  }
-
-  async columnReorder(req: ColumnReorderRequest): Promise<Column[]> {
-    const column = this.requireColumn(req.columnId);
-    if (!Number.isInteger(req.toIndex) || req.toIndex < 0) invalid('toIndex', 'negative');
-    const list = this.columnsOf(column.boardId).filter((c) => c.id !== column.id);
-    list.splice(Math.min(req.toIndex, list.length), 0, column);
-    list.forEach((c, i) => {
-      c.position = i;
-    });
-    this.changed([{ entity: 'column', ids: list.map((c) => c.id), op: 'upsert' }]);
-    return list.map((c) => this.columnOut(c));
-  }
-
-  async columnArchive(req: ColumnArchiveRequest): Promise<Column> {
-    const column = this.requireColumn(req.columnId);
-    if (this.activeCardsIn(column.id).length > 0)
-      fail('columnNotEmpty', 'The column still holds cards');
-    column.archivedAt = this.now();
-    this.columnsOf(column.boardId).forEach((c, i) => {
-      c.position = i;
-    });
-    this.changed([{ entity: 'column', ids: [column.id], op: 'upsert' }]);
-    return this.columnOut(column);
-  }
-
-  async columnUnarchive(req: ColumnUnarchiveRequest): Promise<Column> {
-    const column = this.requireColumn(req.columnId);
-    column.archivedAt = null;
-    column.position = this.columnsOf(column.boardId).length - 1;
-    this.changed([{ entity: 'column', ids: [column.id], op: 'upsert' }]);
-    return this.columnOut(column);
-  }
-
   // ---------------------------------------------------------------- 4.4 cards
 
   async cardGet(req: CardGetRequest): Promise<CardDetail> {
@@ -2131,8 +2039,6 @@ export class MockCore implements CoreApi {
 
   async cardCreate(req: CardCreateRequest): Promise<CardDetail> {
     const board = this.requireActiveBoard(req.boardId);
-    const column = this.requireColumn(req.columnId);
-    if (column.boardId !== board.id) invalid('columnId', 'notOnBoard');
     const title = cleanName(req.title, 200, 'title');
     const agent = req.agent ?? this.settings.defaultAgent;
     if (agent === 'generic' && (!req.genericCommand || req.genericCommand.length === 0)) {
@@ -2152,14 +2058,8 @@ export class MockCore implements CoreApi {
     this.validateDirectories(directories);
     const tagIds = req.tagIds ?? [];
     if (req.color !== undefined && !COLOR_RE.test(req.color)) invalid('color', 'format');
-    const siblings = this.activeCardsIn(column.id);
-    const index =
-      req.toIndex === undefined
-        ? siblings.length
-        : Math.max(0, Math.min(req.toIndex, siblings.length));
     const card = this.buildCard({
       boardId: board.id,
-      columnId: column.id,
       title,
       model: req.model,
       permissionMode: req.permissionMode,
@@ -2168,16 +2068,11 @@ export class MockCore implements CoreApi {
       directories,
       repositoryIds,
       usesBoardRepositories: req.directories === undefined,
-      position: index,
       agent,
       genericCommand: agent === 'generic' ? (req.genericCommand ?? null) : null,
       color: req.color ?? null,
     });
     this.cards.set(card.id, card);
-    siblings.splice(index, 0, card);
-    siblings.forEach((c, i) => {
-      c.position = i;
-    });
     this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
     return this.detail(card);
   }
@@ -2190,7 +2085,8 @@ export class MockCore implements CoreApi {
     if (patch.draftPrompt !== undefined) {
       const state = card.status.state;
       const editable =
-        state === 'draft' || ((state === 'ended' || state === 'failed') && card.restartable);
+        state === 'draft' ||
+        ((state === 'ended' || state === 'stopped' || state === 'failed') && card.restartable);
       if (!editable) fail('invalidState', 'The draft prompt cannot be edited now');
     }
     if (patch.agent !== undefined && card.hasSession) fail('invalidState', 'The agent is locked');
@@ -2246,37 +2142,21 @@ export class MockCore implements CoreApi {
 
   async cardMove(req: CardMoveRequest): Promise<CardSummary> {
     const card = this.requireCard(req.cardId);
+    if (card.archivedAt !== null) fail('notFound', 'Card is archived');
     const board = this.requireActiveBoard(req.toBoardId);
-    const column = this.requireColumn(req.toColumnId);
-    if (column.boardId !== board.id) invalid('toColumnId', 'notOnBoard');
-    if (!Number.isInteger(req.toIndex) || req.toIndex < 0) invalid('toIndex', 'negative');
+    if (board.id === card.boardId) return this.summary(card);
     const issue = card.issue;
-    if (
-      issue !== null &&
-      card.boardId !== board.id &&
-      this.issueOnBoard(board.id, issue.repo, issue.number)
-    ) {
+    if (issue !== null && this.issueOnBoard(board.id, issue.repo, issue.number)) {
       invalid('toBoardId', 'issueAlreadyOnBoard');
     }
-    const source = this.activeCardsIn(card.columnId).filter((c) => c.id !== card.id);
-    source.forEach((c, i) => {
-      c.position = i;
-    });
-    const dest = column.id === card.columnId ? source : this.activeCardsIn(column.id);
-    dest.splice(Math.min(req.toIndex, dest.length), 0, card);
-    const boardChanged = card.boardId !== board.id;
     card.boardId = board.id;
-    card.columnId = column.id;
-    if (boardChanged && card.usesBoardRepositories && !card.hasSession) {
+    if (card.usesBoardRepositories && !card.hasSession) {
       // commands.md 4.4: the selection becomes the new board's primary repository, if any.
       const primary = this.reposOf(board.id).find((r) => r.primary);
       this.selections.set(card.id, primary ? [primary.id] : []);
       this.storedDirectories.delete(card.id);
       this.syncFollowing(card);
     }
-    dest.forEach((c, i) => {
-      c.position = i;
-    });
     this.touch(card);
     this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
     return this.summary(card);
@@ -2286,29 +2166,36 @@ export class MockCore implements CoreApi {
     const card = this.requireCard(req.cardId);
     if (isLive(card.status.state)) fail('sessionActive', 'The card has a live process');
     card.archivedAt = this.now();
-    this.activeCardsIn(card.columnId).forEach((c, i) => {
-      c.position = i;
-    });
     this.touch(card);
     this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
     return this.summary(card);
+  }
+
+  async cardsArchive(req: CardsArchiveRequest): Promise<CardSummary[]> {
+    if (req.cardIds.length === 0 || req.cardIds.length > 1_000) invalid('cardIds', 'count');
+    const cards = this.ordered(new Set(req.cardIds.map((id) => this.requireCard(id))));
+    if (cards.some((c) => isLive(c.status.state))) {
+      fail('sessionActive', 'A card has a live process');
+    }
+    const boards = new Set<BoardId>();
+    for (const card of cards) {
+      if (card.archivedAt !== null) continue;
+      card.archivedAt = this.now();
+      this.touch(card);
+      boards.add(card.boardId);
+    }
+    this.changed([
+      { entity: 'card', ids: cards.map((c) => c.id), op: 'upsert' },
+      { entity: 'board', ids: [...boards], op: 'upsert' },
+    ]);
+    return cards.map((c) => this.summary(c));
   }
 
   async cardUnarchive(req: CardUnarchiveRequest): Promise<CardSummary> {
     const card = this.requireCard(req.cardId);
     if (this.requireBoard(card.boardId).archivedAt !== null)
       fail('invalidState', "The card's board is archived; restore the board first");
-    let column: Column | undefined;
-    if (req.toColumnId !== undefined) column = this.requireColumn(req.toColumnId);
-    else {
-      const own = this.columns.get(card.columnId);
-      column = own && own.archivedAt === null ? own : this.columnsOf(card.boardId)[0];
-    }
-    if (!column) fail('notFound', 'No column to restore into');
-    card.boardId = column.boardId;
-    card.columnId = column.id;
     card.archivedAt = null;
-    card.position = this.activeCardsIn(column.id).filter((c) => c.id !== card.id).length;
     this.touch(card);
     this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
     return this.summary(card);
@@ -2328,9 +2215,6 @@ export class MockCore implements CoreApi {
     for (const w of this.worktrees.values()) {
       if (w.info.createdByCardId === card.id) w.info.createdByCardId = null;
     }
-    this.activeCardsIn(card.columnId).forEach((c, i) => {
-      c.position = i;
-    });
     this.changed([{ entity: 'card', ids: [card.id], op: 'delete' }]);
   }
 
@@ -2351,14 +2235,49 @@ export class MockCore implements CoreApi {
     return this.summary(card);
   }
 
+  async cardSetFlag(req: CardSetFlagRequest): Promise<CardSummary> {
+    const card = this.requireCard(req.cardId);
+    const message = (req.message ?? '').trim();
+    if ([...message].length > 200) invalid('message', 'tooLong');
+    if (req.flagged) {
+      card.flagged = true;
+      card.flagMessage = message === '' ? null : message;
+    } else {
+      card.flagged = false;
+      card.flagMessage = null;
+    }
+    this.touch(card);
+    const changes: DataChange[] = [{ entity: 'card', ids: [card.id], op: 'upsert' }];
+    if (req.flagged && message !== '') {
+      this.flagMessages = [message, ...this.flagMessages.filter((m) => m !== message)].slice(0, 10);
+      changes.push({ entity: 'flagMessages', ids: [], op: 'upsert' });
+    }
+    this.changed(changes);
+    return this.summary(card);
+  }
+
+  async flagMessagesList(): Promise<string[]> {
+    return [...this.flagMessages];
+  }
+
+  async flagMessageRemove(req: FlagMessageRemoveRequest): Promise<string[]> {
+    const message = req.message.trim();
+    if (this.flagMessages.includes(message)) {
+      this.flagMessages = this.flagMessages.filter((m) => m !== message);
+      this.changed([{ entity: 'flagMessages', ids: [], op: 'upsert' }]);
+    }
+    return [...this.flagMessages];
+  }
+
   async cardsSearch(req: CardsSearchRequest): Promise<CardSummary[]> {
+    checkFilter(req.filter);
     const now = this.now();
     return [...this.cards.values()]
       .filter((c) => {
         const board = this.boards.get(c.boardId);
         return matchesFilter(c, board?.archivedAt != null, req.filter, now);
       })
-      .sort(viewOrderCompare)
+      .sort(cardOrderCompare)
       .map((c) => this.summary(c));
   }
 
@@ -2418,122 +2337,44 @@ export class MockCore implements CoreApi {
 
   // ---------------------------------------------------------------- 4.6 views
 
-  private viewFilterCards(filter: View['filter']): CardSummary[] {
+  private viewFilterCards(filter: View['filter'], boardIds?: BoardId[]): CardSummary[] {
     const now = this.now();
+    const narrowed: View['filter'] =
+      boardIds && boardIds.length > 0 ? { ...filter, boardIds } : filter;
     return [...this.cards.values()]
-      .filter((c) => matchesFilter(c, this.boards.get(c.boardId)?.archivedAt != null, filter, now))
-      .sort(viewOrderCompare)
+      .filter((c) =>
+        matchesFilter(c, this.boards.get(c.boardId)?.archivedAt != null, narrowed, now),
+      )
+      .sort(cardOrderCompare)
       .map((c) => this.summary(c));
   }
 
-  private viewOut(view: View): View {
-    const count = this.viewFilterCards(view.filter).length;
+  private viewOut(id: ViewId): View {
+    const builtin = BUILTIN_FILTERS[id];
+    if (!builtin) fail('notFound', 'View not found');
+    // Counts ignore Settings.viewSpaceFilter (commands.md 4.6).
+    const count = this.viewFilterCards(builtin.filter).length;
     return {
-      ...clone(view),
+      id,
+      name: builtin.name,
+      filter: clone(builtin.filter),
+      position: builtin.position,
       count,
-      highlight: view.id === 'builtin:needsMe' && count > 0,
+      highlight: id === 'builtin:needsMe' && count > 0,
     };
   }
 
   async viewsList(): Promise<View[]> {
-    const builtins = Object.entries(BUILTIN_FILTERS)
+    return Object.entries(BUILTIN_FILTERS)
       .sort((a, b) => a[1].position - b[1].position)
-      .map(([id, b]) =>
-        this.viewOut({
-          id,
-          name: b.name,
-          builtIn: true,
-          filter: b.filter,
-          display: 'list',
-          position: b.position,
-          count: 0,
-          highlight: false,
-        }),
-      );
-    const custom = [...this.customViews.values()]
-      .sort((a, b) => a.position - b.position)
-      .map((v) => this.viewOut(v));
-    return [...builtins, ...custom];
-  }
-
-  private findView(viewId: ViewId): View {
-    const builtin = BUILTIN_FILTERS[viewId];
-    if (builtin) {
-      return {
-        id: viewId,
-        name: builtin.name,
-        builtIn: true,
-        filter: builtin.filter,
-        display: 'list',
-        position: builtin.position,
-        count: 0,
-        highlight: false,
-      };
-    }
-    const custom = this.customViews.get(viewId);
-    if (!custom) fail('notFound', 'View not found');
-    return custom;
+      .map(([id]) => this.viewOut(id));
   }
 
   async viewCards(req: ViewCardsRequest): Promise<CardSummary[]> {
-    return this.viewFilterCards(this.findView(req.viewId).filter);
-  }
-
-  async viewCreate(req: ViewCreateRequest): Promise<View> {
-    const name = cleanName(req.name, 200);
-    checkFilter(req.filter);
-    const view: View = {
-      id: this.newId(),
-      name,
-      builtIn: false,
-      filter: clone(req.filter),
-      display: req.display,
-      position: 3 + this.customViews.size,
-      count: 0,
-      highlight: false,
-    };
-    this.customViews.set(view.id, view);
-    this.changed([{ entity: 'view', ids: [view.id], op: 'upsert' }]);
-    return this.viewOut(view);
-  }
-
-  async viewUpdate(req: ViewUpdateRequest): Promise<View> {
-    const view = this.findView(req.viewId);
-    if (view.builtIn) invalid('viewId', 'builtIn');
-    // Validate everything before changing anything: a refused update leaves the view as it was.
-    const name = req.name !== undefined ? cleanName(req.name, 200) : undefined;
-    if (req.filter !== undefined) checkFilter(req.filter);
-    if (name !== undefined) view.name = name;
-    if (req.filter !== undefined) view.filter = clone(req.filter);
-    if (req.display !== undefined) view.display = req.display;
-    this.changed([{ entity: 'view', ids: [view.id], op: 'upsert' }]);
-    return this.viewOut(view);
-  }
-
-  async viewReorder(req: ViewReorderRequest): Promise<View[]> {
-    const view = this.findView(req.viewId);
-    if (view.builtIn) invalid('viewId', 'builtIn');
-    const list = [...this.customViews.values()]
-      .sort((a, b) => a.position - b.position)
-      .filter((v) => v.id !== view.id);
-    list.splice(Math.max(0, Math.min(req.toIndex, list.length)), 0, view);
-    list.forEach((v, i) => {
-      v.position = 3 + i;
-    });
-    this.changed([{ entity: 'view', ids: list.map((v) => v.id), op: 'upsert' }]);
-    return this.raw('viewsList')();
-  }
-
-  async viewDelete(req: ViewDeleteRequest): Promise<void> {
-    const view = this.findView(req.viewId);
-    if (view.builtIn) invalid('viewId', 'builtIn');
-    this.customViews.delete(view.id);
-    [...this.customViews.values()]
-      .sort((a, b) => a.position - b.position)
-      .forEach((v, i) => {
-        v.position = 3 + i;
-      });
-    this.changed([{ entity: 'view', ids: [view.id], op: 'delete' }]);
+    const builtin = BUILTIN_FILTERS[req.viewId];
+    if (!builtin) fail('notFound', 'View not found');
+    if ((req.boardIds?.length ?? 0) > 1_000) invalid('boardIds', 'tooLong');
+    return this.viewFilterCards(builtin.filter, req.boardIds);
   }
 
   // ---------------------------------------------------------------- 4.7 sessions
@@ -2674,7 +2515,10 @@ export class MockCore implements CoreApi {
   async sessionStart(req: SessionStartRequest): Promise<SessionStartResult> {
     const card = this.requireCard(req.cardId);
     const state = card.status.state;
-    if (state !== 'draft' && !(card.restartable && (state === 'ended' || state === 'failed'))) {
+    if (
+      state !== 'draft' &&
+      !(card.restartable && (state === 'ended' || state === 'stopped' || state === 'failed'))
+    ) {
       fail('invalidState', 'The card cannot be started now');
     }
     this.checkLaunchable(card);
@@ -2688,8 +2532,8 @@ export class MockCore implements CoreApi {
   async sessionResume(req: SessionResumeRequest): Promise<SessionStartResult> {
     const card = this.requireCard(req.cardId);
     const state = card.status.state;
-    if (state !== 'ended' && state !== 'failed')
-      fail('invalidState', 'The card is not ended or failed');
+    if (state !== 'ended' && state !== 'stopped' && state !== 'failed')
+      fail('invalidState', 'The card is not ended, stopped or failed');
     if (!card.resumable) fail('notResumable', 'The card is not resumable');
     for (const dir of card.directories) {
       if (!this.inspect(dir.path).exists) fail('directoryNotFound', 'Directory not found');
@@ -2998,9 +2842,9 @@ export class MockCore implements CoreApi {
       if (isLive(cards[0]?.status.state ?? 'draft')) {
         fail('sessionActive', 'The card has a live process');
       }
-    } else if (scope.kind === 'column') {
-      this.requireColumn(scope.columnId);
-      cards = this.activeCardsIn(scope.columnId);
+    } else if (scope.kind === 'cards') {
+      if (scope.cardIds.length === 0 || scope.cardIds.length > 1_000) invalid('cardIds', 'count');
+      cards = [...new Set(scope.cardIds)].map((id) => this.requireCard(id));
     } else {
       this.requireBoard(scope.boardId);
       cards = [...this.cards.values()].filter((c) => c.boardId === scope.boardId);
@@ -3042,7 +2886,11 @@ export class MockCore implements CoreApi {
     });
     if (items.length === 0) return empty();
 
-    const key = JSON.stringify(scope);
+    const key = JSON.stringify(
+      scope.kind === 'cards'
+        ? { kind: 'cards', cardIds: [...new Set(scope.cardIds)].sort() }
+        : scope,
+    );
     const now = this.now();
     const presented = req.confirmation;
     const stored = presented ? this.bulkTokens.get(presented.token) : undefined;
@@ -3128,7 +2976,7 @@ export class MockCore implements CoreApi {
         .filter((c) => c.boardId === scope.boardId && c.archivedAt === null)
         .map((c) => this.summary(c));
     } else {
-      cards = await this.raw('viewCards')({ viewId: scope.viewId });
+      cards = await this.raw('viewCards')({ viewId: scope.viewId, boardIds: scope.boardIds });
     }
     const costs = cards.map((c) => c.costUsd).filter((c): c is number => c !== null);
     const incomplete = [...this.metadata.values()].some(
@@ -3142,8 +2990,18 @@ export class MockCore implements CoreApi {
     };
   }
 
+  /** Read: a filter ID that names no non-archived board is left out (commands.md 3, Settings). */
+  private settingsOut(): Settings {
+    const out = clone(this.settings);
+    out.viewSpaceFilter = out.viewSpaceFilter.filter((id) => {
+      const b = this.boards.get(id);
+      return b !== undefined && b.archivedAt === null;
+    });
+    return out;
+  }
+
   async settingsGet(): Promise<Settings> {
-    return clone(this.settings);
+    return this.settingsOut();
   }
 
   async settingsUpdate(req: SettingsUpdateRequest): Promise<Settings> {
@@ -3190,11 +3048,21 @@ export class MockCore implements CoreApi {
       next.terminalApp = p.terminalApp;
     }
     if (p.keepAwake !== undefined) next.keepAwake = p.keepAwake;
+    if (p.cardDetail !== undefined) next.cardDetail = p.cardDetail;
+    if (p.panelCollapsed !== undefined) next.panelCollapsed = p.panelCollapsed;
+    if (p.viewSpaceFilter !== undefined) {
+      if (p.viewSpaceFilter.length > 1_000) invalid('viewSpaceFilter', 'tooLong');
+      for (const id of p.viewSpaceFilter) {
+        const b = this.boards.get(id);
+        if (!b || b.archivedAt !== null) invalid('viewSpaceFilter', 'unknownBoard');
+      }
+      next.viewSpaceFilter = [...new Set(p.viewSpaceFilter)];
+    }
     if (p.instructions !== undefined) next.instructions = this.checkInstructions(p.instructions);
     this.settings = next;
     this.changed([{ entity: 'settings', ids: ['settings'], op: 'upsert' }]);
     this.settleAwake();
-    return clone(next);
+    return this.settingsOut();
   }
 
   // ---------------------------------------------------------------- 4.14 Claude profiles
@@ -3580,19 +3448,12 @@ export class MockCore implements CoreApi {
     };
   }
 
-  private importColumnOf(boardId: BoardId): ColumnId | null {
-    const last = this.importColumns.get(boardId);
-    const column = last === undefined ? undefined : this.columns.get(last);
-    if (column && column.archivedAt === null && column.boardId === boardId) return column.id;
-    return this.columnsOf(boardId)[0]?.id ?? null;
-  }
-
   async issuesImportOptions(req: IssuesImportOptionsRequest): Promise<IssuesImportOptions> {
-    const board = this.requireBoard(req.boardId);
+    this.requireBoard(req.boardId);
     // The default is offered only while the history is empty; it is never stored.
     const templates =
       this.issueTemplates.length > 0 ? [...this.issueTemplates] : [DEFAULT_ISSUE_TEMPLATE];
-    return { templates, columnId: this.importColumnOf(board.id) };
+    return { templates };
   }
 
   async cardIssueOpen(req: CardIssueOpenRequest): Promise<void> {
@@ -3604,12 +3465,9 @@ export class MockCore implements CoreApi {
 
   async issuesImport(req: IssuesImportRequest): Promise<IssuesImportResult> {
     const board = this.requireActiveBoard(req.boardId);
-    const column = this.requireColumn(req.columnId);
     const repository = this.repositories.get(req.repositoryId);
     if (!repository || repository.boardId !== board.id)
       fail('notFound', 'Repository not on the board');
-    if (column.boardId !== board.id) invalid('columnId', 'notOnBoard');
-    if (column.archivedAt !== null) invalid('columnId', 'archived');
     if (req.issues.length === 0) invalid('issues', 'empty');
     if (req.issues.length > 100) invalid('issues', 'tooMany');
     if (!REPO_RE.test(req.repo)) invalid('repo', 'format');
@@ -3632,7 +3490,6 @@ export class MockCore implements CoreApi {
       }
       const card = this.buildCard({
         boardId: board.id,
-        columnId: column.id,
         title: importedCardTitle(issue.number, issue.title),
         model: this.settings.defaultModel,
         permissionMode: this.settings.defaultPermissionMode,
@@ -3646,7 +3503,6 @@ export class MockCore implements CoreApi {
         directories: [],
         repositoryIds: [repository.id],
         usesBoardRepositories: true,
-        position: this.activeCardsIn(column.id).length,
         agent,
         issue: { repo: req.repo, number: issue.number, url: issue.url },
       });
@@ -3654,7 +3510,6 @@ export class MockCore implements CoreApi {
       created.push(card);
     }
     this.issueTemplates = pushTemplate(this.issueTemplates, req.template);
-    this.importColumns.set(board.id, column.id);
     board.updatedAt = this.now();
     const changes: DataChange[] = [];
     if (created.length > 0) {

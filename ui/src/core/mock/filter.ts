@@ -1,21 +1,8 @@
-import type { CardDetail, CardFilter, SessionState } from '../types';
+import type { CardDetail, CardFilter } from '../types';
 
-/** commands.md section 3: order of cards in a view. */
-const STATE_RANK: Record<SessionState, number> = {
-  needsPermission: 0,
-  stuck: 1,
-  failed: 2,
-  waitingForMe: 3,
-  running: 4,
-  starting: 5,
-  ended: 6,
-  draft: 7,
-};
-
-export function viewOrderCompare(a: CardDetail, b: CardDetail): number {
-  const byState = STATE_RANK[a.status.state] - STATE_RANK[b.status.state];
-  if (byState !== 0) return byState;
-  return b.status.since - a.status.since;
+/** commands.md section 3, card order: creation time, oldest first, then id. */
+export function cardOrderCompare(a: CardDetail, b: CardDetail): number {
+  return a.createdAt - b.createdAt || a.id.localeCompare(b.id);
 }
 
 /** `CardFilter` semantics of commands.md section 3. */
@@ -58,8 +45,9 @@ export function matchesFilter(
   }
   if (filter.endedWithinMs !== undefined) {
     const state = card.status.state;
-    if (state !== 'ended' && state !== 'failed') return false;
+    if (state !== 'ended' && state !== 'stopped' && state !== 'failed') return false;
     if (now - card.status.since > filter.endedWithinMs) return false;
   }
+  if (filter.flagged !== undefined && card.flagged !== filter.flagged) return false;
   return true;
 }

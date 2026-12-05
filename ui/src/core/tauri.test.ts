@@ -36,9 +36,9 @@ describe('Tauri client wrappers (commands.md section 1)', () => {
     invoke.mockResolvedValue(null);
     const core = createTauriCore();
     await core.worktreeRemove({ worktreeId: 'w' });
-    await core.worktreesRemove({ scope: { kind: 'column', columnId: 'k' }, keepDirty: true });
+    await core.worktreesRemove({ scope: { kind: 'cards', cardIds: ['k'] }, keepDirty: true });
     expect(invoke).toHaveBeenLastCalledWith('worktrees_remove', {
-      req: { scope: { kind: 'column', columnId: 'k' }, keepDirty: true },
+      req: { scope: { kind: 'cards', cardIds: ['k'] }, keepDirty: true },
     });
     await core.cardSetDirectories({ cardId: 'c', directories: [] });
     await core.dialogPickDirectory({});
@@ -101,7 +101,7 @@ describe('command and event names against the contract', () => {
       commandsDoc.indexOf('## 5. '),
     );
     const fromContract = [...section4.matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]).sort();
-    expect(fromContract.length).toBeGreaterThan(50);
+    expect(fromContract.length).toBe(77);
     expect(Object.values(COMMAND_NAMES).sort()).toEqual(fromContract);
   });
 

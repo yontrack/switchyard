@@ -28,14 +28,11 @@ import type {
   CardSetTagsRequest,
   CardSummary,
   CardUnarchiveRequest,
+  CardsArchiveRequest,
+  CardSetFlagRequest,
+  FlagMessageRemoveRequest,
   CardUpdateRequest,
   CardsSearchRequest,
-  Column,
-  ColumnArchiveRequest,
-  ColumnCreateRequest,
-  ColumnRenameRequest,
-  ColumnReorderRequest,
-  ColumnUnarchiveRequest,
   CoreError,
   CoreEventMap,
   CoreEventName,
@@ -84,10 +81,6 @@ import type {
   TerminalFrame,
   View,
   ViewCardsRequest,
-  ViewCreateRequest,
-  ViewDeleteRequest,
-  ViewReorderRequest,
-  ViewUpdateRequest,
   WorktreeCreateRequest,
   WorktreeInfo,
   WorktreeListRequest,
@@ -141,12 +134,6 @@ export interface CoreApi {
   boardRepositorySetPrimary(req: BoardRepositorySetPrimaryRequest): Promise<Board>;
   boardSetClaudeProfile(req: BoardSetClaudeProfileRequest): Promise<Board>;
   boardSetInstructions(req: BoardSetInstructionsRequest): Promise<Board>;
-  // 4.3 Columns
-  columnCreate(req: ColumnCreateRequest): Promise<Column>;
-  columnRename(req: ColumnRenameRequest): Promise<Column>;
-  columnReorder(req: ColumnReorderRequest): Promise<Column[]>;
-  columnArchive(req: ColumnArchiveRequest): Promise<Column>;
-  columnUnarchive(req: ColumnUnarchiveRequest): Promise<Column>;
   // 4.4 Cards
   cardGet(req: CardGetRequest): Promise<CardDetail>;
   cardCreate(req: CardCreateRequest): Promise<CardDetail>;
@@ -156,6 +143,8 @@ export interface CoreApi {
   cardSetDirectories(req: CardSetDirectoriesRequest): Promise<CardDetail>;
   cardMove(req: CardMoveRequest): Promise<CardSummary>;
   cardArchive(req: CardArchiveRequest): Promise<CardSummary>;
+  cardsArchive(req: CardsArchiveRequest): Promise<CardSummary[]>;
+  cardSetFlag(req: CardSetFlagRequest): Promise<CardSummary>;
   cardUnarchive(req: CardUnarchiveRequest): Promise<CardSummary>;
   cardDelete(req: CardDeleteRequest): Promise<void>;
   cardSetTags(req: CardSetTagsRequest): Promise<CardSummary>;
@@ -169,10 +158,6 @@ export interface CoreApi {
   // 4.6 Views
   viewsList(): Promise<View[]>;
   viewCards(req: ViewCardsRequest): Promise<CardSummary[]>;
-  viewCreate(req: ViewCreateRequest): Promise<View>;
-  viewUpdate(req: ViewUpdateRequest): Promise<View>;
-  viewReorder(req: ViewReorderRequest): Promise<View[]>;
-  viewDelete(req: ViewDeleteRequest): Promise<void>;
   // 4.7 Sessions
   agentsList(): Promise<AgentInfo[]>;
   sessionStart(req: SessionStartRequest): Promise<SessionStartResult>;
@@ -209,6 +194,9 @@ export interface CoreApi {
   claudeProfileDelete(req: ClaudeProfileDeleteRequest): Promise<void>;
   // 4.15 Instructions
   instructionsPreview(req: InstructionsPreviewRequest): Promise<InstructionsPreview>;
+  // 4.16 Flags
+  flagMessagesList(): Promise<string[]>;
+  flagMessageRemove(req: FlagMessageRemoveRequest): Promise<string[]>;
   // 4.12 GitHub issues imported as cards
   githubRepositoriesList(req: GithubRepositoriesListRequest): Promise<GitHubRepository[]>;
   githubLabelsList(req: GithubLabelsListRequest): Promise<string[]>;

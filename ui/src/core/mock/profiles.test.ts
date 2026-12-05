@@ -29,7 +29,7 @@ function setup() {
 describe('claude profiles in the mocked core', () => {
   it('starts with no profile, the Default as the app default and boards following it', async () => {
     const { core } = setup();
-    const { board } = core.seedBoard('B', ['Todo']);
+    const { board } = core.seedBoard('B');
     expect(await core.claudeProfilesList()).toEqual([]);
     expect((await core.appSnapshot()).claudeProfiles).toEqual([]);
     expect((await core.settingsGet()).defaultClaudeProfileId).toBe('builtin:default');
@@ -119,8 +119,8 @@ describe('claude profiles in the mocked core', () => {
   it('refuses to delete a profile a board uses, archived boards included', async () => {
     const { core } = setup();
     const a = await core.claudeProfileCreate({ name: 'A', configDir: '/Users/demo/a' });
-    const { board } = core.seedBoard('B', ['Todo']);
-    core.seedBoard('Other', ['Todo']);
+    const { board } = core.seedBoard('B');
+    core.seedBoard('Other');
     await core.boardSetClaudeProfile({ boardId: board.id, profileId: a.id });
     const error = await rejection(core.claudeProfileDelete({ profileId: a.id }));
     expect(error.code).toBe('invalidArgument');
@@ -163,7 +163,7 @@ describe('claude profiles in the mocked core', () => {
   it('sets a board profile: a stored one, the built-in Default or null, with a board event', async () => {
     const { core, changes } = setup();
     const a = await core.claudeProfileCreate({ name: 'A', configDir: '/Users/demo/a' });
-    const { board } = core.seedBoard('B', ['Todo']);
+    const { board } = core.seedBoard('B');
     expect(
       (await core.boardSetClaudeProfile({ boardId: board.id, profileId: a.id })).claudeProfileId,
     ).toBe(a.id);
@@ -186,14 +186,11 @@ describe('claude profiles in the mocked core', () => {
   it('records the profile directory at first launch and keeps it on later board changes', async () => {
     const { core } = setup();
     const a = await core.claudeProfileCreate({ name: 'A', configDir: '/Users/demo/a' });
-    const { board, columns } = core.seedBoard('B', ['Todo']);
-    const column = columns[0];
-    if (!column) throw new Error('no column');
+    const { board } = core.seedBoard('B');
     core.seedRepository(board.id, { path: '/Users/demo/projects/shop-web', primary: true });
     await core.boardSetClaudeProfile({ boardId: board.id, profileId: a.id });
     const card = await core.cardCreate({
       boardId: board.id,
-      columnId: column.id,
       title: 'T',
       model: null,
       permissionMode: null,
