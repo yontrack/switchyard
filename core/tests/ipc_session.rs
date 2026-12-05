@@ -26,6 +26,7 @@ fn assert_event_shape(name: &str, payload: &Value) {
     match name {
         "sy:card-status" => assert_shape::<CardStatusEvent>(name, payload),
         "sy:card-notices" => assert_shape::<CardNoticesEvent>(name, payload),
+        "sy:card-remote-control" => assert_shape::<CardRemoteControlEvent>(name, payload),
         "sy:session-metadata" => assert_shape::<SessionMetadataEvent>(name, payload),
         "sy:session-exited" => assert_shape::<SessionExitedEvent>(name, payload),
         "sy:notification" => assert_shape::<NotificationEvent>(name, payload),
