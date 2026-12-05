@@ -291,14 +291,22 @@ fn replay(case: &Case, with_stop: bool, startup_fire: bool) -> (S, Vec<N>) {
                 run.feed(at, event);
             }
             Item::Hook(body) => {
-                for o in session.on_hook(&serde_json::to_vec(&body).unwrap(), at) {
+                for o in session.on_hook(
+                    &serde_json::to_vec(&body).unwrap(),
+                    &switchyard_agent::DeliveryContext::default(),
+                    at,
+                ) {
                     if let AdapterOutput::Machine(e) = o {
                         run.feed(at, e);
                     }
                 }
             }
             Item::StatusLine(body) => {
-                for o in session.on_status_line(&serde_json::to_vec(&body).unwrap(), at) {
+                for o in session.on_status_line(
+                    &serde_json::to_vec(&body).unwrap(),
+                    &switchyard_agent::DeliveryContext::default(),
+                    at,
+                ) {
                     if let AdapterOutput::Machine(e) = o {
                         run.feed(at, e);
                     }

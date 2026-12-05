@@ -48,7 +48,7 @@
       "model": null,
       "permissionMode": null
     },
-    "reason": "columns were removed (commands.md revision 19): columnId is an unknown field"
+    "reason": "columns were removed (commands.md revision 20): columnId is an unknown field"
   },
   {
     "name": "toIndex is not a field",

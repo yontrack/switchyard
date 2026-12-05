@@ -158,6 +158,7 @@ describe('settings screen', () => {
       defaultClaudeProfileId: 'builtin:default',
       terminalApp: null,
       keepAwake: false,
+      defaultRemoteControl: false,
       instructions: { text: '', source: null },
       cardDetail: 'full',
       panelCollapsed: false,

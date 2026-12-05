@@ -31,6 +31,7 @@ use std::time::Duration;
 
 use switchyard_state::EpochMs;
 
+use crate::types::DeliveryContext;
 use crate::urlenc::percent_decode;
 
 /// A hook body can hold a file (`PostToolUse` `tool_response`): 16 MiB.
@@ -56,6 +57,8 @@ pub struct Delivery {
     pub kind: DeliveryKind,
     pub body: Vec<u8>,
     pub at: EpochMs,
+    /// What the relay said besides the body (`X-Switchyard-Remote-Control`).
+    pub ctx: DeliveryContext,
 }
 
 // Written by hand: the body is a hook or status line payload (prompts, tool input, paths).
@@ -67,6 +70,7 @@ impl std::fmt::Debug for Delivery {
             .field("kind", &self.kind)
             .field("body_len", &self.body.len())
             .field("at", &self.at)
+            .field("remote_control", &self.ctx.remote_control)
             .finish()
     }
 }
@@ -295,6 +299,7 @@ struct Head {
     route: DeliveryKind,
     card_id: String,
     token: Option<String>,
+    remote_control: Option<bool>,
     content_length: Option<usize>,
     has_transfer_encoding: bool,
 }
@@ -372,7 +377,14 @@ fn handle(mut stream: TcpStream, shared: &Shared) {
         }
     }
 
-    tracing::debug!(kind, card = %short(&head.card_id), status = 204, len, "relay request");
+    tracing::debug!(
+        kind,
+        card = %short(&head.card_id),
+        status = 204,
+        len,
+        remote_control = ?head.remote_control,
+        "relay request"
+    );
     shared.count(&head.card_id, |c| c.delivered += 1);
     (shared.sink)(Delivery {
         card_id: head.card_id,
@@ -380,6 +392,9 @@ fn handle(mut stream: TcpStream, shared: &Shared) {
         kind: head.route,
         body,
         at: (shared.clock)(),
+        ctx: DeliveryContext {
+            remote_control: head.remote_control,
+        },
     });
     respond(&stream, 204, "No Content");
 }
@@ -452,7 +467,7 @@ fn parse_head(head: &[u8]) -> Result<Head, u16> {
         return Err(405);
     }
 
-    let (mut token, mut content_length, mut has_te) = (None, None, false);
+    let (mut token, mut remote_control, mut content_length, mut has_te) = (None, None, None, false);
     for line in lines {
         if line.is_empty() {
             break;
@@ -463,6 +478,13 @@ fn parse_head(head: &[u8]) -> Result<Head, u16> {
         let value = value.trim();
         if name.eq_ignore_ascii_case("x-switchyard-token") {
             token = Some(value.to_owned());
+        } else if name.eq_ignore_ascii_case("x-switchyard-remote-control") {
+            // `1` or `0`; anything else is as good as absent.
+            remote_control = match value {
+                "1" => Some(true),
+                "0" => Some(false),
+                _ => None,
+            };
         } else if name.eq_ignore_ascii_case("content-length") {
             content_length = Some(value.parse::<usize>().map_err(|_| 400u16)?);
         } else if name.eq_ignore_ascii_case("transfer-encoding") {
@@ -473,6 +495,7 @@ fn parse_head(head: &[u8]) -> Result<Head, u16> {
         route,
         card_id,
         token,
+        remote_control,
         content_length,
         has_transfer_encoding: has_te,
     })
@@ -480,6 +503,8 @@ fn parse_head(head: &[u8]) -> Result<Head, u16> {
 
 #[cfg(test)]
 mod tests {
+    use super::DeliveryContext;
+
     #[test]
     fn delivery_debug_never_shows_the_body() {
         let marker = format!("MARK-{}", uuid::Uuid::new_v4().simple());
@@ -489,6 +514,7 @@ mod tests {
             kind: super::DeliveryKind::Hook,
             body: marker.clone().into_bytes(),
             at: 1,
+            ctx: DeliveryContext::default(),
         };
         let text = format!("{delivery:?}");
         assert!(
@@ -553,5 +579,24 @@ mod tests {
             Some(400)
         );
         assert_eq!(s(b"\xff\xfe"), Some(400));
+    }
+
+    #[test]
+    fn remote_control_header_parses_one_and_zero_only() {
+        let with = |v: &str, name: &str| {
+            let raw = format!("POST /v1/hook/c HTTP/1.1\r\n{name}: {v}\r\n\r\n");
+            parse_head(raw.as_bytes()).ok().unwrap().remote_control
+        };
+        let n = "X-Switchyard-Remote-Control";
+        assert_eq!(with("1", n), Some(true));
+        assert_eq!(with("0", n), Some(false));
+        assert_eq!(with(" 1 ", "x-switchyard-remote-control"), Some(true));
+        for bad in ["", "2", "true", "yes", "01", "-1"] {
+            assert_eq!(with(bad, n), None, "{bad:?}");
+        }
+        let none = parse_head(b"POST /v1/hook/c HTTP/1.1\r\n\r\n")
+            .ok()
+            .unwrap();
+        assert_eq!(none.remote_control, None);
     }
 }

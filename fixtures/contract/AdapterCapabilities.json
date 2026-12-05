@@ -10,7 +10,8 @@
       "initialPrompt": true,
       "cost": true,
       "transcript": true,
-      "attachments": true
+      "attachments": true,
+      "remoteControl": true
     }
   },
   {
@@ -24,7 +25,8 @@
       "initialPrompt": false,
       "cost": false,
       "transcript": false,
-      "attachments": false
+      "attachments": false,
+      "remoteControl": false
     }
   }
 ]

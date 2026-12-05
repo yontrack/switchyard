@@ -245,6 +245,9 @@ pub enum CardNotice {
         fetched_at: Option<EpochMs>,
         error: String,
     },
+    /// Remote Control is requested but not connected (`commands.md` section 4.7, "Remote
+    /// Control"). Raised by the core, never by the machine.
+    RemoteControlInactive,
 }
 
 /// The input alphabet, E1 to E25 (`state-machine.md` section 4). Optional fields (`string?`)

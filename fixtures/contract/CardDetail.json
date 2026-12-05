@@ -48,7 +48,12 @@
       "directories": [],
       "usesBoardRepositories": false,
       "attachments": [],
-      "claudeConfigDir": null
+      "claudeConfigDir": null,
+      "remoteControl": {
+        "requested": false,
+        "active": false,
+        "pending": null
+      }
     }
   },
   {
@@ -156,7 +161,12 @@
       ],
       "usesBoardRepositories": false,
       "attachments": [],
-      "claudeConfigDir": "/Users/dev/.claude-work"
+      "claudeConfigDir": "/Users/dev/.claude-work",
+      "remoteControl": {
+        "requested": false,
+        "active": false,
+        "pending": null
+      }
     }
   },
   {
@@ -208,7 +218,12 @@
       "directories": [],
       "usesBoardRepositories": false,
       "attachments": [],
-      "claudeConfigDir": null
+      "claudeConfigDir": null,
+      "remoteControl": {
+        "requested": false,
+        "active": false,
+        "pending": null
+      }
     }
   },
   {
@@ -269,7 +284,12 @@
       "directories": [],
       "usesBoardRepositories": false,
       "attachments": [],
-      "claudeConfigDir": null
+      "claudeConfigDir": null,
+      "remoteControl": {
+        "requested": false,
+        "active": false,
+        "pending": null
+      }
     }
   },
   {
@@ -345,7 +365,12 @@
       ],
       "usesBoardRepositories": true,
       "attachments": [],
-      "claudeConfigDir": null
+      "claudeConfigDir": null,
+      "remoteControl": {
+        "requested": false,
+        "active": false,
+        "pending": null
+      }
     }
   },
   {
@@ -393,7 +418,12 @@
       "directories": [],
       "usesBoardRepositories": true,
       "attachments": [],
-      "claudeConfigDir": null
+      "claudeConfigDir": null,
+      "remoteControl": {
+        "requested": false,
+        "active": false,
+        "pending": null
+      }
     }
   },
   {
@@ -464,7 +494,12 @@
           "createdAt": 1764374400600
         }
       ],
-      "claudeConfigDir": null
+      "claudeConfigDir": null,
+      "remoteControl": {
+        "requested": false,
+        "active": false,
+        "pending": null
+      }
     }
   }
 ]

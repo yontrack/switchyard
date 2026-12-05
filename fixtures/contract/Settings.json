@@ -25,6 +25,7 @@
         "text": "",
         "source": null
       },
+      "defaultRemoteControl": false,
       "cardDetail": "full",
       "panelCollapsed": false,
       "viewSpaceFilter": []
@@ -60,6 +61,7 @@
           "path": "global"
         }
       },
+      "defaultRemoteControl": false,
       "cardDetail": "reduced",
       "panelCollapsed": true,
       "viewSpaceFilter": [

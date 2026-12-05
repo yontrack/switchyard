@@ -1,6 +1,6 @@
 # Contract: fake CLI, its scenario format and the end-to-end harness
 
-Status: revision 9 (the `stopped` state: `app-quit` and `app-quit-crash` end in `stopped`, row T28e, issue #26, 2026-12-05); revision 8 (scenario `background-agents` renamed `background-tasks`, expectation `backgroundTasks`, issue #25, 2026-12-05); revision 7 (`appendSystemPrompt` in the state file, issue #10, 2026-12-05); revision 6 (scenario `background-agents`, expectation `backgroundAgents`, issue #25, 2026-12-05); revision 5 (`claudeConfigDir` in the state file, issue #20, 2026-12-04); revision 4 (sidecar `promptScenarios`, issue #13, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: test-engineer (`core/crates/fake-cli`, `core/crates/e2e`, `fixtures/scenarios/`). Every automated test that needs an agent uses the fake. The real `claude` never runs in tests.
+Status: revision 10 (the `stopped` state: `app-quit` and `app-quit-crash` end in `stopped`, row T28e, issue #26, 2026-12-05); revision 9 (Remote Control: `--remote-control=<name>`, the bridge variable, the `remoteControl` step and scenario field, `CORE:` waits, the `remoteControl` and `advanceMs` expectations, issue #12, 2026-12-05); revision 8 (scenario `background-agents` renamed `background-tasks`, expectation `backgroundTasks`, issue #25, 2026-12-05); revision 7 (`appendSystemPrompt` in the state file, issue #10, 2026-12-05); revision 6 (scenario `background-agents`, expectation `backgroundAgents`, issue #25, 2026-12-05); revision 5 (`claudeConfigDir` in the state file, issue #20, 2026-12-04); revision 4 (sidecar `promptScenarios`, issue #13, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: test-engineer (`core/crates/fake-cli`, `core/crates/e2e`, `fixtures/scenarios/`). Every automated test that needs an agent uses the fake. The real `claude` never runs in tests.
 
 ## 1. What the fake is
 
@@ -10,7 +10,8 @@ It behaves like the CLI as observed in the spike:
 
 | Real CLI behaviour (evidence) | Fake |
 | --- | --- |
-| Parses `--settings`, `--session-id`/`--resume`, `--model`, `--permission-mode`, `--add-dir…`, `-n`, `--`, positional prompt (adapter.md §5.3) | Parses the same; rejects unknown flags with exit 2 so argv drift is caught |
+| Parses `--settings`, `--session-id`/`--resume`, `--model`, `--permission-mode`, `--remote-control=<name>`, `--add-dir…`, `-n`, `--`, positional prompt (adapter.md §5.3) | Parses the same; rejects unknown flags with exit 2 so argv drift is caught. `--remote-control` without `=<name>` is rejected too, since the adapter always passes the `=` form |
+| Sets `CLAUDE_CODE_BRIDGE_SESSION_ID` for hook and status line commands while Remote Control is connected (D, adapter.md §5.9) | Same, while its Remote Control flag is on (§3, `remoteControl`); the value is `fake-bridge-<cli-session-id>` |
 | `--version` prints `2.1.326 (Claude Code)` | Prints the sidecar `version` (§2), default `2.1.326` |
 | Runs every `type: "command"` hook in the settings file, exec form, payload on stdin, honours `timeout` (spike §2) | Same: spawns the configured `command` with its `args` (the real `switchyard-relay` in end-to-end tests), the body on stdin |
 | Runs `statusLine.command` through the shell with the payload on stdin and renders its stdout (spike §4) | Same, and writes the output to the terminal |
@@ -48,6 +49,7 @@ interface Scenario {
   permissionMode?: string;            // value put in hook payloads, default "auto"
   resume?: string;                    // scenario name used when this session is resumed
   signals?: { SIGTERM?: Step[]; SIGHUP?: Step[]; SIGINT?: Step[] }; // replaces the default handler; must end with exit
+  remoteControl?: 'connect' | 'unavailable'; // default 'connect': launched with --remote-control, the fake is connected from its first step; 'unavailable': it never is (until a remoteControl step)
   steps: Step[];
   expect: Expectation[];              // read by the test harness, not by the fake
 }
@@ -66,6 +68,7 @@ type Step = { id?: string; afterMs?: number; note?: string } & (   // afterMs: d
   | { do: 'exit'; code: number }
   | { do: 'killSelf'; signal: 'SIGKILL' | 'SIGTERM' | 'SIGHUP' }
   | { do: 'hang' }                                                  // wait forever (stop-by-app tests)
+  | { do: 'remoteControl'; connected: boolean }                     // sets the Remote Control flag for later hook and status line commands
 );
 
 interface Expectation {
@@ -81,8 +84,11 @@ interface Expectation {
   sessionEndReason?: string;           // CardSummary.status.exit.sessionEndReason
   resumable?: boolean;                 // CardSummary.resumable
   restartable?: boolean;               // CardSummary.restartable
+  remoteControl?: Partial<RemoteControlStatus>; // CardSummary.remoteControl, only the fields given
+  advanceMs?: number;                  // TestClock::advance by this many ms, after advanceTimer
   withinMs?: number;                   // default 1000 (badge within one second)
-  appAction?: 'stop' | 'quit' | 'resume' | 'restart' | 'typeAnswer' | 'crash' | 'relaunch'; // what the harness does at this point
+  appAction?: 'stop' | 'quit' | 'resume' | 'restart' | 'typeAnswer' | 'crash' | 'relaunch'
+    | 'remoteControlOn' | 'remoteControlOff';  // what the harness does at this point; the last two: card_update { remoteControl }
 }
 ```
 
@@ -95,6 +101,7 @@ Step semantics:
 - `hook` with `token: "previousLaunch"`: the fake does not run the relay. It POSTs the body itself to the hook URL from the settings file, with header `X-Switchyard-Token` set to the token of the previous launch of this CLI session (the second-to-last entry of `tokens` in the state file), and compares the HTTP status with `expectStatus` (default 401). On a mismatch it prints `fake-cli: expected HTTP <n>, got <m>`; if no previous token exists or the POST fails, `fake-cli: expected HTTP <n>, got none`; either way it exits 3, which fails the scenario's final expectation.
 - `transcript` appends one line; with `fixture` and `index` it takes element `index` of a fixture array (e.g. `spike/2.1.326/transcript/interrupt-and-deny-records.json`, default index 0). `record` is merged deeply into the fixture record (or is the record without a fixture). `sessionId`/`session_id`, when present, are rewritten, and `message.model`, when present, is replaced by the scenario model id.
 - **`statusLine` payload:** `session_id`, `transcript_path`, `cwd`, `session_name` (from `-n`), `cost` (`total_cost_usd`: the running total, carried across resumes; durations), `context_window`, `workspace.{current_dir, project_dir, added_dirs}` (`added_dirs` from `--add-dir`), `model` (`{id, display_name}` of the scenario), `version` (`Scenario.version`, default `2.1.326`). With a `fixture`, its body replaces the generated `session_name`, `cost` durations and `context_window`; `session_id`, `transcript_path`, `cwd`, `model`, `version`, `cost.total_cost_usd`, `workspace.current_dir` and `workspace.added_dirs` are still set over it (`workspace.project_dir` only when absent). Then `fields`, merged shallowly. The fake runs the settings file's `statusLine.command` through the shell with the payload on stdin; its stdout, with trailing line ends removed, is written to the terminal followed by CRLF, or nothing if empty.
+- **`waitInput` answered by the core:** a `waitInput` step whose `note` starts with `CORE:` waits for bytes the core types itself (Remote Control, `commands.md` §4.7). It needs no `typeAnswer`, and `afterStep` on it gives no synchronisation.
 - **`waitInput`:** bytes typed before the step starts stay buffered. Matching is on raw bytes, as a substring, in arrival order; a match consumes the buffer up to and including the matched bytes. `timeoutMs` is absent by default (wait forever).
 - **Timeouts:** a hook command with no `timeout` in the settings file is killed after 60 s; the status line command after 5 s. The run continues either way.
 - **Signals.** Without a `signals` override, SIGTERM, SIGHUP and SIGINT behave alike: if a `SessionStart` hook has been sent, send `SessionEnd` with `reason: "other"`; then exit 128 + the signal number (143, 129, 130; 130 is a choice, SIGINT was not observed). A signal that arrives before the first step is held and handled at the first step. An override runs its steps instead (it must end with `exit` or `killSelf`). `killSelf` restores the default disposition and raises the signal, so no hook runs. On Windows, `signals` overrides and the default handlers never trigger, and `killSelf` exits with 128 + the signal number.
@@ -184,6 +191,9 @@ The `readme-*` scenarios (issue #13) script the README screenshots, not state-ma
 | `stale-hook` | First launch as `happy-path` (ends cleanly); on resume, a `hook` step with `token: "previousLaunch"`, `expectStatus: 401`; the state does not change | 401, no transition |
 | `generic-shell` | Generic adapter: output bursts and pauses, exit 3 | T01b, T07, T30, T31, T28c |
 | `generic-relaunch` | Generic: exit 0, then `session_start` again (`restart`) | T01b, T52b |
+| `remote-control-launch` | Card created with `remoteControl: true`: SessionStart, status line, prompt, Stop: `active` true; `/exit`. The harness asserts the argv holds `--remote-control=<title> · <first 8 of card ID>`. Chain `remote-control-resume`: resumed, the argv holds the flag again | Remote Control, not a row |
+| `remote-control-unavailable` | `remoteControl: 'unavailable'`, card switch on: SessionStart, status line: no notice; `advanceMs: 30000`; status line: notice `remoteControlInactive`; `remoteControlOff`: notice gone | Remote Control |
+| `remote-control-mid-session` | Switch off: SessionStart, prompt, PreToolUse; `remoteControlOn` while running: `pending: 'connect'`, nothing typed; PostToolUse, Stop (`waitingForMe`); `CORE:` `waitInput` `/remote-control `, then `\r`; `remoteControl connected: true`; status line: `active` true, `pending` null; `remoteControlOff`: `CORE:` `waitInput` `/remote-control\r`; `remoteControl connected: false`; status line: `active` false; `/exit` | Remote Control |
 
 **Unit-test only** (no reliable end-to-end trigger, or a timing race): T04b, T06b, T28d, T29b, T32b, T33b, T35b (the 50 ms guard cannot be hit reliably through real processes), T39b, T39c, T44b, T44c, T47b, T47c, T48c, T49 with `toolBatchFinished`, T51e, T51f (T39b, T39c, T47c and T51f: a `Stop` with background agents in needs permission, waiting for me or stuck, which needs a CLI race), T53, T54 (stale generation), T55.
 
@@ -213,6 +223,7 @@ The fake never contacts a network service other than the loopback hook endpoint.
   | `stale-hook` | `happy-path` | `session_resume` with `prompt: "@scenario stale-hook"` |
   | `resume` | `happy-path` | `session_resume` with no prompt; the fake follows `happy-path`'s `resume` field |
   | `restart-after-decline` | `trust-declined` | `card_update` `draftPrompt: "@scenario restart-after-decline"`, then `session_start` |
+  | `remote-control-resume` | `remote-control-launch` | `session_resume` with `prompt: "@scenario remote-control-resume"` |
 
   No other scenario is a chain. A row that describes its steps "as X" (for example `late-session-start`, "as `no-hooks` until degraded mode") only repeats X's steps in its own file.
 - **Launches.** After an expectation with `appAction` `resume`, `restart` or `relaunch`, the later expectations apply to the next launch (for `relaunch`, the same card after `AppCore::open`). `afterStep` positions count from the start of the launch they apply to.

@@ -18,7 +18,8 @@
         "initialPrompt": true,
         "cost": true,
         "transcript": true,
-        "attachments": true
+        "attachments": true,
+        "remoteControl": true
       }
     }
   },
@@ -41,7 +42,8 @@
         "initialPrompt": true,
         "cost": true,
         "transcript": true,
-        "attachments": true
+        "attachments": true,
+        "remoteControl": true
       }
     }
   },
@@ -64,7 +66,8 @@
         "initialPrompt": true,
         "cost": true,
         "transcript": true,
-        "attachments": true
+        "attachments": true,
+        "remoteControl": false
       }
     }
   }

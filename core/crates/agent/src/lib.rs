@@ -40,7 +40,10 @@ mod urlenc;
 use std::ffi::OsString;
 
 pub use activity::{ActivityDetector, ActivityEdge, ECHO_GRACE_MS, QUIET_MS};
-pub use claude::{ClaudeCodeAdapter, ClaudeSession, TESTED_RANGE, parse_transcript_line};
+pub use claude::{
+    ClaudeCodeAdapter, ClaudeSession, TESTED_RANGE, parse_transcript_line,
+    remote_control_connect_input, remote_control_panel_input,
+};
 pub use generic::{GenericAdapter, GenericSession};
 pub use platform_ops::{CommandLineTooLong, PlatformOps, SystemPlatform};
 pub use relay_server::{
@@ -48,9 +51,9 @@ pub use relay_server::{
 };
 pub use traits::{AgentAdapter, AgentSession};
 pub use types::{
-    AdapterError, AdapterNotice, AdapterOutput, AgentProbe, LaunchKind, LaunchRequest, LaunchSpec,
-    MetadataSource, MetadataUpdate, ProbeContext, PtySize, RelayRegistration, SessionEvidence,
-    SettingsLookup,
+    AdapterError, AdapterNotice, AdapterOutput, AgentProbe, DeliveryContext, LaunchKind,
+    LaunchRequest, LaunchSpec, MetadataSource, MetadataUpdate, ProbeContext, PtySize,
+    RelayRegistration, SessionEvidence, SettingsLookup,
 };
 
 /// The complete child environment: `base_env` plus `TERM`, `COLORTERM` and

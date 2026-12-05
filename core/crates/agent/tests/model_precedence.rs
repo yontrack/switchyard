@@ -47,7 +47,11 @@ fn open_session(start_model: Option<&str>) -> (ClaudeSession, PathBuf) {
     if let Some(m) = start_model {
         hook["model"] = json!(m);
     }
-    s.on_hook(&serde_json::to_vec(&hook).unwrap(), 0);
+    s.on_hook(
+        &serde_json::to_vec(&hook).unwrap(),
+        &switchyard_agent::DeliveryContext::default(),
+        0,
+    );
     s.poll(1);
     (s, path)
 }
@@ -73,7 +77,11 @@ fn after_the_status_line_named_a_model_the_transcript_model_is_withheld() {
     let (mut s, path) = open_session(None);
     let status =
         json!({"session_id": SESSION, "model": {"id": "status-model", "display_name": "S"}});
-    let out = s.on_status_line(&serde_json::to_vec(&status).unwrap(), 5);
+    let out = s.on_status_line(
+        &serde_json::to_vec(&status).unwrap(),
+        &switchyard_agent::DeliveryContext::default(),
+        5,
+    );
     let m = metadata(&out);
     assert_eq!(m[0].authoritative_model().unwrap().id, "status-model");
     assert!(m[0].fallback_model().is_none());
@@ -100,21 +108,33 @@ fn a_status_line_body_without_this_launchs_session_id_is_not_evidence() {
     let model = json!({"model": {"id": "m", "display_name": "M"}});
     // No session_id: dropped.
     assert!(
-        s.on_status_line(&serde_json::to_vec(&model).unwrap(), 5)
-            .is_empty()
+        s.on_status_line(
+            &serde_json::to_vec(&model).unwrap(),
+            &switchyard_agent::DeliveryContext::default(),
+            5
+        )
+        .is_empty()
     );
     // Another session's: dropped.
     let other = json!({"session_id": "11111111-2222-4333-8444-555555555555",
         "model": {"id": "m", "display_name": "M"}});
     assert!(
-        s.on_status_line(&serde_json::to_vec(&other).unwrap(), 6)
-            .is_empty()
+        s.on_status_line(
+            &serde_json::to_vec(&other).unwrap(),
+            &switchyard_agent::DeliveryContext::default(),
+            6
+        )
+        .is_empty()
     );
     // This launch's: accepted.
     let own = json!({"session_id": SESSION, "model": {"id": "m", "display_name": "M"}});
     assert!(
-        !s.on_status_line(&serde_json::to_vec(&own).unwrap(), 7)
-            .is_empty()
+        !s.on_status_line(
+            &serde_json::to_vec(&own).unwrap(),
+            &switchyard_agent::DeliveryContext::default(),
+            7
+        )
+        .is_empty()
     );
 }
 
@@ -127,7 +147,11 @@ fn a_record_written_before_the_first_poll_is_new_not_history() {
         "session_id": SESSION, "hook_event_name": "SessionStart", "source": "startup",
         "transcript_path": path.to_str().unwrap()
     });
-    s.on_hook(&serde_json::to_vec(&hook).unwrap(), 0);
+    s.on_hook(
+        &serde_json::to_vec(&hook).unwrap(),
+        &switchyard_agent::DeliveryContext::default(),
+        0,
+    );
     // Written between the first payload and the first poll.
     append(&path, &assistant());
     let m = metadata(&s.poll(1));

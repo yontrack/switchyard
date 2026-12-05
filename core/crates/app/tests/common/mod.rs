@@ -16,8 +16,8 @@ use std::time::Duration;
 
 use switchyard_agent::{
     AdapterError, AdapterNotice, AdapterOutput, AgentAdapter, AgentProbe, AgentSession,
-    LaunchRequest, LaunchSpec, MetadataSource, MetadataUpdate, ProbeContext, RelayRegistration,
-    SessionEvidence,
+    DeliveryContext, LaunchRequest, LaunchSpec, MetadataSource, MetadataUpdate, ProbeContext,
+    RelayRegistration, SessionEvidence,
 };
 use switchyard_app::{
     AgentPolicy, AppCore, AppCoreConfig, AppDeps, ClockSource, CoreEvent, Dialogs, EventSink,
@@ -273,6 +273,8 @@ pub struct ScriptedAdapter {
     pub last_request: Mutex<Option<String>>,
     /// `LaunchRequest.instructions` of the last launch (issue #10); `None` before any launch.
     pub last_instructions: Mutex<Option<Option<String>>>,
+    /// `LaunchRequest.remote_control_name` of the last launch (issue #12); `None` before any.
+    pub last_remote_control_name: Mutex<Option<Option<String>>>,
 }
 
 impl ScriptedAdapter {
@@ -287,6 +289,7 @@ impl ScriptedAdapter {
             version_unreadable: Mutex::new(false),
             last_request: Mutex::new(None),
             last_instructions: Mutex::new(None),
+            last_remote_control_name: Mutex::new(None),
         })
     }
 
@@ -298,7 +301,7 @@ impl ScriptedAdapter {
 struct ScriptedSession;
 
 impl AgentSession for ScriptedSession {
-    fn on_hook(&mut self, body: &[u8], _at: EpochMs) -> Vec<AdapterOutput> {
+    fn on_hook(&mut self, body: &[u8], _ctx: &DeliveryContext, _at: EpochMs) -> Vec<AdapterOutput> {
         let Ok(v) = serde_json::from_slice::<serde_json::Value>(body) else {
             return Vec::new();
         };
@@ -320,6 +323,9 @@ impl AgentSession for ScriptedSession {
             Some("transcript") => out.push(AdapterOutput::Evidence(SessionEvidence::Transcript)),
             _ => {}
         }
+        if let Some(active) = v.get("remoteControl").and_then(serde_json::Value::as_bool) {
+            out.push(AdapterOutput::RemoteControl { active });
+        }
         match v.get("notice").and_then(|e| e.as_str()) {
             Some("transcriptUnavailable") => {
                 out.push(AdapterOutput::Notice(AdapterNotice::TranscriptUnavailable));
@@ -332,8 +338,13 @@ impl AgentSession for ScriptedSession {
         out
     }
 
-    fn on_status_line(&mut self, body: &[u8], at: EpochMs) -> Vec<AdapterOutput> {
-        let mut out = self.on_hook(body, at);
+    fn on_status_line(
+        &mut self,
+        body: &[u8],
+        ctx: &DeliveryContext,
+        at: EpochMs,
+    ) -> Vec<AdapterOutput> {
+        let mut out = self.on_hook(body, ctx, at);
         out.push(AdapterOutput::Machine(MachineEvent::StatusLine));
         out
     }
@@ -400,6 +411,7 @@ impl AgentAdapter for ScriptedAdapter {
             cost: true,
             transcript: true,
             attachments: true,
+            remote_control: true,
         }
     }
 
@@ -455,6 +467,7 @@ impl AgentAdapter for ScriptedAdapter {
             req.claude_config_dir,
         ));
         *self.last_instructions.lock().unwrap() = Some(req.instructions.clone());
+        *self.last_remote_control_name.lock().unwrap() = Some(req.remote_control_name.clone());
         let token_file = relay.runtime_dir.join("token");
         std::fs::write(&token_file, b"x")?;
         Ok(LaunchSpec {
@@ -672,6 +685,7 @@ impl Harness {
         use switchyard_model::{CardDirectoryInput, DirectoryMode, DirectoryRole};
         self.core()
             .card_create(CardCreateRequest {
+                remote_control: None,
                 board_id: board.id.clone(),
                 title: title.into(),
                 model: None,

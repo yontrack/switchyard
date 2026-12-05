@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use switchyard_model::{
     AgentKind, BoardRepository, CardDetail, CardDirectory, CardSummary, CoreError, DirectoryRole,
-    ExitOutcome, LaunchRecordKind, WorktreeInfo,
+    ExitOutcome, LaunchRecordKind, RemoteControlStatus, WorktreeInfo,
 };
 use switchyard_state::{SessionState, SessionStatus};
 use switchyard_store::{CardRow, DirectoryRow, Store, WorktreeRow};
@@ -244,6 +244,17 @@ impl Inner {
             resolved_model: row.resolved_model,
             status,
             notices,
+            remote_control: live.map_or(
+                RemoteControlStatus {
+                    requested: row.remote_control,
+                    active: false,
+                    pending: None,
+                },
+                |l| RemoteControlStatus {
+                    requested: row.remote_control,
+                    ..l.remote_control
+                },
+            ),
             session_started_at: row.session_started_at,
             primary_path,
             branch_name,

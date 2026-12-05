@@ -496,10 +496,14 @@ impl Inner {
             let mut machine = SessionMachine::restore(&row.status, config);
             if row.status.state.is_live() {
                 let one = self.process_lost(&row, &mut machine)?;
-                self.hub.insert(&row.id, Live::new(one.out.status.clone()));
+                self.hub.insert(
+                    &row.id,
+                    Live::new(one.out.status.clone(), row.remote_control),
+                );
                 lost.push(one);
             } else {
-                self.hub.insert(&row.id, Live::new(row.status.clone()));
+                self.hub
+                    .insert(&row.id, Live::new(row.status.clone(), row.remote_control));
             }
             lock(&self.machines).insert(row.id.clone(), machine);
         }
@@ -589,6 +593,7 @@ impl Inner {
                 })
             });
             p.touch(&card_id, seq);
+            p.reset_remote_control(&card_id, at, None);
             if let Some(exit) = out.status.exit.clone() {
                 p.emit(|seq| {
                     CoreEvent::SessionExited(SessionExitedEvent {

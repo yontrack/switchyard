@@ -107,6 +107,26 @@ describe('CardFace: flags and the reduced face (issue #26)', () => {
     expect(screen.queryByText('sy/check-billing')).toBeNull();
     expect(document.querySelector('.card--reduced')).not.toBeNull();
   });
+
+  it.each(['full', 'reduced'] as const)(
+    '%s: the Remote Control badge shows while connected (issue #12)',
+    (detail) => {
+      const connected = makeCard({
+        remoteControl: { requested: true, active: true, pending: null },
+      });
+      const { rerender } = render(<CardFace card={connected} tags={[]} now={0} detail={detail} />);
+      expect(screen.getByText('Remote Control connected')).toBeInTheDocument();
+      rerender(
+        <CardFace
+          card={{ ...connected, remoteControl: { requested: true, active: false, pending: null } }}
+          tags={[]}
+          now={0}
+          detail={detail}
+        />,
+      );
+      expect(screen.queryByText('Remote Control connected')).toBeNull();
+    },
+  );
 });
 
 describe('CardFace', () => {

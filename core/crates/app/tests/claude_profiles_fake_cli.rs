@@ -196,6 +196,7 @@ async fn the_child_environment_follows_the_recorded_profile_directory() {
         .await
         .unwrap();
     let card = |title: &str, prompt: &str| CardCreateRequest {
+        remote_control: None,
         board_id: board.id.clone(),
         title: title.into(),
         model: None,

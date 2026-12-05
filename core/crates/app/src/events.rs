@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use switchyard_model::{
-    CardNoticesEvent, CardStatusEvent, DataChangedEvent, FocusCardEvent, KeepAwakeEvent,
-    NotificationEvent, QuitRequestedEvent, SessionExitedEvent, SessionMetadataEvent, TerminalFrame,
+    CardNoticesEvent, CardRemoteControlEvent, CardStatusEvent, DataChangedEvent, FocusCardEvent,
+    KeepAwakeEvent, NotificationEvent, QuitRequestedEvent, SessionExitedEvent,
+    SessionMetadataEvent, TerminalFrame,
 };
 
 /// One variant per event of `events.md` section 3. Serialises to exactly that event's payload.
@@ -14,6 +15,7 @@ use switchyard_model::{
 pub enum CoreEvent {
     CardStatus(CardStatusEvent),
     CardNotices(CardNoticesEvent),
+    CardRemoteControl(CardRemoteControlEvent),
     SessionMetadata(SessionMetadataEvent),
     SessionExited(SessionExitedEvent),
     Notification(NotificationEvent),
@@ -29,6 +31,7 @@ impl CoreEvent {
         match self {
             CoreEvent::CardStatus(_) => "sy:card-status",
             CoreEvent::CardNotices(_) => "sy:card-notices",
+            CoreEvent::CardRemoteControl(_) => "sy:card-remote-control",
             CoreEvent::SessionMetadata(_) => "sy:session-metadata",
             CoreEvent::SessionExited(_) => "sy:session-exited",
             CoreEvent::Notification(_) => "sy:notification",

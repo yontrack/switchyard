@@ -1,4 +1,4 @@
-//! Migration 0007 (`schema.md` section 3f) and the backup before migrating (section 1): the
+//! Migration 0008 (`schema.md` section 3g) and the backup before migrating (section 1): the
 //! two tests the contract asks for, plus the backup naming and the cases with no backup.
 
 use std::path::Path;
@@ -31,7 +31,7 @@ fn rows(conn: &Connection, table: &str, columns: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// The columns 0007 keeps, per table it touches or leaves alone.
+/// The columns 0008 keeps, per table it touches or leaves alone.
 const KEPT: &[(&str, &[&str])] = &[
     (
         "boards",
@@ -71,6 +71,7 @@ const KEPT: &[(&str, &[&str])] = &[
             "issue_repo",
             "issue_number",
             "issue_url",
+            "remote_control",
         ],
     ),
     (
@@ -168,21 +169,21 @@ fn tables(conn: &Connection) -> Vec<String> {
         .collect()
 }
 
-/// A database at `user_version` 6 with two boards, active and archived columns, cards in
+/// A database at `user_version` 7 with two boards, active and archived columns, cards in
 /// several columns and states (one archived, one with an issue, one with tags, directories,
 /// repositories, attachments, sessions, launches, events and cost snapshots, one whose launch
-/// failed), custom views and a board with an import column. Written through the WAL, so the
+/// failed, one with Remote Control on), custom views and a board with an import column. Written through the WAL, so the
 /// backup must include the WAL's content.
-fn version_6_database(path: &Path) {
+fn version_7_database(path: &Path) {
     private(path).unwrap();
     let conn = Connection::open(path).unwrap();
     conn.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))
         .unwrap();
     conn.pragma_update(None, "foreign_keys", "ON").unwrap();
-    for migration in &MIGRATIONS[..6] {
+    for migration in &MIGRATIONS[..7] {
         conn.execute_batch(migration.sql).unwrap();
     }
-    conn.pragma_update(None, "user_version", 6).unwrap();
+    conn.pragma_update(None, "user_version", 7).unwrap();
     let draft = serde_json::to_string(&status(SessionState::Draft, 100)).unwrap();
     let ended = serde_json::to_string(&status(SessionState::Ended, 300)).unwrap();
     let failed = serde_json::to_string(&status(SessionState::Failed, 400)).unwrap();
@@ -207,6 +208,7 @@ fn version_6_database(path: &Path) {
                   ('k4','b1','c1',1,'Archived card','','claudeCode','draft',100,'{draft}',40,41,0),
                   ('k5','b2','c4',0,'Running elsewhere','','claudeCode','running',500,'{running}',50,51,0);
          UPDATE cards SET archived_at = 45 WHERE id = 'k4';
+         UPDATE cards SET remote_control = 1 WHERE id = 'k2';
          UPDATE cards SET issue_repo = 'o/r', issue_number = 7, issue_url = 'https://github.com/o/r/issues/7'
            WHERE id = 'k1';
          INSERT INTO card_repositories (card_id, board_repository_id) VALUES ('k1','r1');
@@ -250,10 +252,10 @@ fn version_6_database(path: &Path) {
 }
 
 #[test]
-fn a_version_6_database_migrates_to_7_after_a_backup_and_keeps_every_card_and_session() {
+fn a_version_7_database_migrates_to_8_after_a_backup_and_keeps_every_card_and_session() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("switchyard.sqlite3");
-    version_6_database(&path);
+    version_7_database(&path);
     let before = {
         let conn = Connection::open(&path).unwrap();
         snapshot(&conn)
@@ -261,8 +263,8 @@ fn a_version_6_database_migrates_to_7_after_a_backup_and_keeps_every_card_and_se
 
     let store = open(&path).unwrap();
 
-    // The backup: mode 0600, a database at version 6 holding the same rows as before.
-    let backup = dir.path().join("switchyard.sqlite3.pre-0007.bak");
+    // The backup: mode 0600, a database at version 7 holding the same rows as before.
+    let backup = dir.path().join("switchyard.sqlite3.pre-0008.bak");
     assert!(backup.is_file(), "the backup exists");
     #[cfg(unix)]
     {
@@ -272,12 +274,12 @@ fn a_version_6_database_migrates_to_7_after_a_backup_and_keeps_every_card_and_se
     }
     assert!(
         !dir.path()
-            .join("switchyard.sqlite3.pre-0007.bak.tmp")
+            .join("switchyard.sqlite3.pre-0008.bak.tmp")
             .exists()
     );
     {
         let copy = Connection::open(&backup).unwrap();
-        assert_eq!(user_version(&copy), 6);
+        assert_eq!(user_version(&copy), 7);
         assert_eq!(snapshot(&copy), before);
         let old_tables = tables(&copy);
         assert!(old_tables.contains(&"columns".to_string()));
@@ -285,8 +287,8 @@ fn a_version_6_database_migrates_to_7_after_a_backup_and_keeps_every_card_and_se
     }
 
     // The migrated database.
-    assert_eq!(store.schema_version().unwrap(), 7);
-    assert_eq!(LATEST_VERSION, 7);
+    assert_eq!(store.schema_version().unwrap(), 8);
+    assert_eq!(LATEST_VERSION, 8);
     assert_eq!(
         snapshot(&store.conn),
         before,
@@ -308,6 +310,9 @@ fn a_version_6_database_migrates_to_7_after_a_backup_and_keeps_every_card_and_se
     };
     assert_eq!(flags.len(), 5);
     assert!(flags.iter().all(|(_, f, m)| *f == 0 && m.is_none()));
+    // Migration 0007's Remote Control switch survives the rebuild of `cards`.
+    assert!(store.card_get("k2").unwrap().unwrap().remote_control);
+    assert!(!store.card_get("k1").unwrap().unwrap().remote_control);
     let dropped: i64 = store
         .conn
         .query_row(
@@ -387,7 +392,7 @@ fn a_version_6_database_migrates_to_7_after_a_backup_and_keeps_every_card_and_se
 
     // Reopening: nothing pending, no second backup.
     let again = open(&path).unwrap();
-    assert_eq!(again.schema_version().unwrap(), 7);
+    assert_eq!(again.schema_version().unwrap(), 8);
     let backups = std::fs::read_dir(dir.path())
         .unwrap()
         .filter(|e| {
@@ -405,13 +410,13 @@ fn a_version_6_database_migrates_to_7_after_a_backup_and_keeps_every_card_and_se
 fn a_failed_backup_runs_no_migration_and_changes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("switchyard.sqlite3");
-    version_6_database(&path);
+    version_7_database(&path);
     let (before, before_tables) = {
         let conn = Connection::open(&path).unwrap();
         (snapshot(&conn), tables(&conn))
     };
     // A non-empty directory where the temporary backup file goes.
-    let tmp = dir.path().join("switchyard.sqlite3.pre-0007.bak.tmp");
+    let tmp = dir.path().join("switchyard.sqlite3.pre-0008.bak.tmp");
     std::fs::create_dir(&tmp).unwrap();
     std::fs::write(tmp.join("keep"), b"x").unwrap();
 
@@ -422,10 +427,10 @@ fn a_failed_backup_runs_no_migration_and_changes_nothing() {
     assert!(core.message.contains("backup before migrating failed"));
 
     let conn = Connection::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 6);
+    assert_eq!(user_version(&conn), 7);
     assert_eq!(tables(&conn), before_tables);
     assert_eq!(snapshot(&conn), before);
-    assert!(!dir.path().join("switchyard.sqlite3.pre-0007.bak").exists());
+    assert!(!dir.path().join("switchyard.sqlite3.pre-0008.bak").exists());
     // The directory is not ours: it is left alone.
     assert!(tmp.join("keep").exists());
 }
@@ -434,26 +439,26 @@ fn a_failed_backup_runs_no_migration_and_changes_nothing() {
 fn an_existing_backup_is_never_overwritten() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("switchyard.sqlite3");
-    version_6_database(&path);
-    let first = dir.path().join("switchyard.sqlite3.pre-0007.bak");
-    let second = dir.path().join("switchyard.sqlite3.pre-0007-2.bak");
+    version_7_database(&path);
+    let first = dir.path().join("switchyard.sqlite3.pre-0008.bak");
+    let second = dir.path().join("switchyard.sqlite3.pre-0008-2.bak");
     std::fs::write(&first, b"an older backup").unwrap();
     std::fs::write(&second, b"another").unwrap();
     // A leftover temporary file from an earlier failed start is replaced.
     std::fs::write(
-        dir.path().join("switchyard.sqlite3.pre-0007-3.bak.tmp"),
+        dir.path().join("switchyard.sqlite3.pre-0008-3.bak.tmp"),
         b"junk",
     )
     .unwrap();
     open(&path).unwrap();
     assert_eq!(std::fs::read(&first).unwrap(), b"an older backup");
     assert_eq!(std::fs::read(&second).unwrap(), b"another");
-    let third = dir.path().join("switchyard.sqlite3.pre-0007-3.bak");
+    let third = dir.path().join("switchyard.sqlite3.pre-0008-3.bak");
     let copy = Connection::open(&third).unwrap();
-    assert_eq!(user_version(&copy), 6);
+    assert_eq!(user_version(&copy), 7);
     assert!(
         !dir.path()
-            .join("switchyard.sqlite3.pre-0007-3.bak.tmp")
+            .join("switchyard.sqlite3.pre-0008-3.bak.tmp")
             .exists()
     );
 }

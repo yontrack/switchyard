@@ -525,6 +525,7 @@ async fn a_generic_session_records_no_directory() {
     let card = h
         .core()
         .card_create(CardCreateRequest {
+            remote_control: None,
             board_id: board.id.clone(),
             title: "generic".into(),
             model: None,

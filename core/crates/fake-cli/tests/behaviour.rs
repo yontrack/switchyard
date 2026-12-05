@@ -1657,3 +1657,143 @@ fn a_prompt_scenarios_key_naming_an_unknown_scenario_exits_1() {
         "fake-cli: unknown scenario missing"
     );
 }
+
+// ---- Remote Control (issue #12) -----------------------------------------------------------
+
+fn bridge_values(r: &Outcome) -> Vec<Option<String>> {
+    r.events
+        .iter()
+        .map(|e| e["bridgeSessionId"].as_str().map(str::to_string))
+        .collect()
+}
+
+#[test]
+fn remote_control_flag_is_recorded_in_the_launch_argv() {
+    let env = custom_env();
+    mini(
+        &env,
+        "rc",
+        json!([{ "do": "hook", "event": "SessionStart" }]),
+    );
+    let mut o = LaunchOpts::fresh("rc");
+    o.remote_control = Some("Card title \u{b7} 1a2b3c4d".into());
+    let r = run(&env, None, &o);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let launches = env.state_file(&o.session_id)["launches"].clone();
+    let argv = launches[0]["argv"].as_array().unwrap();
+    assert!(argv.contains(&json!("--remote-control=Card title \u{b7} 1a2b3c4d")));
+}
+
+#[test]
+fn bare_remote_control_is_rejected_with_exit_2() {
+    let env = TestEnv::new();
+    for args in [
+        vec!["--remote-control", "--session-id", "abc"],
+        vec!["--remote-control", "a name", "hello"],
+        vec!["--remote-control=", "hello"],
+    ] {
+        let out = env
+            .command()
+            .args(&args)
+            .stdin(Stdio::null())
+            .output_safe()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+    }
+}
+
+#[test]
+fn bridge_variable_follows_the_connected_flag_and_never_leaks_in() {
+    let env = custom_env();
+    mini(
+        &env,
+        "rc-steps",
+        json!([
+            { "do": "hook", "event": "SessionStart" },
+            { "do": "statusLine" },
+            { "do": "remoteControl", "connected": false },
+            { "do": "hook", "event": "Stop" },
+            { "do": "statusLine" },
+            { "do": "remoteControl", "connected": true },
+            { "do": "hook", "event": "UserPromptSubmit" },
+            { "do": "statusLine" }
+        ]),
+    );
+    // Launched with the flag: connected from the first step, then off, then on again.
+    let mut o = LaunchOpts::fresh("rc-steps");
+    o.remote_control = Some("n".into());
+    let r = run(&env, None, &o);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let id = format!("fake-bridge-{}", o.session_id);
+    assert_eq!(
+        bridge_values(&r),
+        [
+            Some(id.clone()),
+            Some(id.clone()),
+            None,
+            None,
+            Some(id.clone()),
+            Some(id)
+        ]
+    );
+    // Launched without the flag: off, even when the fake's own environment carries the variable.
+    let mut o = LaunchOpts::fresh("rc-steps");
+    o.extra_env = vec![("CLAUDE_CODE_BRIDGE_SESSION_ID".into(), "leaked".into())];
+    let r = run(&env, None, &o);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let id = format!("fake-bridge-{}", o.session_id);
+    assert_eq!(
+        bridge_values(&r),
+        [None, None, None, None, Some(id.clone()), Some(id)]
+    );
+}
+
+#[test]
+fn unavailable_remote_control_never_connects_until_a_step_says_so() {
+    let env = custom_env();
+    env.write_scenario(
+        "rc-unavailable",
+        &json!({
+            "name": "rc-unavailable", "description": "test", "rows": [],
+            "remoteControl": "unavailable",
+            "steps": [
+                { "do": "hook", "event": "SessionStart" },
+                { "do": "statusLine" },
+                { "do": "remoteControl", "connected": true },
+                { "do": "statusLine" }
+            ],
+            "expect": []
+        }),
+    );
+    let mut o = LaunchOpts::fresh("rc-unavailable");
+    o.remote_control = Some("n".into());
+    let r = run(&env, None, &o);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    assert_eq!(
+        bridge_values(&r),
+        [None, None, Some(format!("fake-bridge-{}", o.session_id))]
+    );
+}
+
+#[test]
+fn the_new_expectation_fields_and_step_parse_and_bad_values_are_refused() {
+    let ok = r#"{
+        "name": "x", "description": "d", "rows": [], "remoteControl": "unavailable",
+        "steps": [{ "id": "a", "do": "remoteControl", "connected": true }],
+        "expect": [
+          { "afterStep": "a", "advanceMs": 30000, "appAction": "remoteControlOn",
+            "remoteControl": { "requested": true, "active": false, "pending": null } },
+          { "appAction": "remoteControlOff", "remoteControl": { "pending": "connect" } }
+        ]
+    }"#;
+    let sc = Scenario::parse(ok, "x").unwrap();
+    assert_eq!(sc.expect[0].advance_ms, Some(30000));
+    for bad in [
+        ok.replace("\"unavailable\"", "\"offline\""),
+        ok.replace("\"connect\"", "\"close\""),
+        ok.replace("\"connected\": true", "\"connected\": 1"),
+        ok.replace("\"active\": false", "\"live\": false"),
+    ] {
+        assert!(Scenario::parse(&bad, "x").is_err(), "{bad}");
+    }
+}

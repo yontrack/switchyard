@@ -167,6 +167,7 @@ async fn the_fake_cli_runs_through_the_real_adapter_and_relay() {
         .unwrap();
     let card = core
         .card_create(CardCreateRequest {
+            remote_control: None,
             board_id: board.id.clone(),
             title: "smoke".into(),
             model: None,

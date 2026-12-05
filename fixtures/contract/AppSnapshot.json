@@ -106,6 +106,7 @@
           "text": "",
           "source": null
         },
+        "defaultRemoteControl": false,
         "cardDetail": "full",
         "panelCollapsed": false,
         "viewSpaceFilter": []
@@ -278,6 +279,7 @@
           "text": "",
           "source": null
         },
+        "defaultRemoteControl": false,
         "cardDetail": "full",
         "panelCollapsed": false,
         "viewSpaceFilter": []
@@ -300,7 +302,8 @@
             "initialPrompt": true,
             "cost": true,
             "transcript": true,
-            "attachments": true
+            "attachments": true,
+            "remoteControl": true
           }
         }
       ],
@@ -479,6 +482,7 @@
           "text": "",
           "source": null
         },
+        "defaultRemoteControl": false,
         "cardDetail": "full",
         "panelCollapsed": false,
         "viewSpaceFilter": []
@@ -501,7 +505,8 @@
             "initialPrompt": true,
             "cost": true,
             "transcript": true,
-            "attachments": true
+            "attachments": true,
+            "remoteControl": true
           }
         }
       ],

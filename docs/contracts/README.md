@@ -6,7 +6,7 @@ Status: **draft for Gate 1, revision 3** (after the second independent review), 
 | --- | --- | --- |
 | [`commands.md`](commands.md) | UI-to-core command API, shared wire types, error envelope, the `AppCore` API without Tauri | core-engineer (UI consumes) |
 | [`events.md`](events.md) | Core-to-UI events, the live-status sequence and the terminal stream | core-engineer (UI consumes) |
-| [`schema.md`](schema.md) | SQLite schema, migrations 0001 to 0007, the backup before migrating, ordering and archive rules | core-engineer |
+| [`schema.md`](schema.md) | SQLite schema, migrations 0001 to 0008, the backup before migrating, ordering and archive rules | core-engineer |
 | [`adapter.md`](adapter.md) | Agent adapter traits, Claude Code and Generic adapters, hook relay binary, worktrees, platform and PTY rules | adapter-engineer; platform module: core-engineer |
 | [`state-machine.md`](state-machine.md) | States, input alphabet, evaluation order, full transition table, replay recipe | adapter-engineer |
 | [`fake-cli.md`](fake-cli.md) | Fake CLI, scenario format, required scenarios, end-to-end harness | test-engineer |
@@ -110,11 +110,11 @@ Rules:
 
 | Requirement | Covered by |
 | --- | --- |
-| Create, rename, reorder, archive boards (spaces in the UI), cards | commands §4.2, §4.4; schema §3, §3f (`boards`, `cards`), §4 |
+| Create, rename, reorder, archive boards (spaces in the UI), cards | commands §4.2, §4.4; schema §3, §3g (`boards`, `cards`), §4 |
 | A space's fixed columns, one per state group, cards by creation order (issue #26; replaces user columns and dragging cards) | commands §3 (`StateGroup`, card order); `BoardView` |
 | Move between boards | `card_move` (commands §4.4) |
 | Archive all ended cards of a space (issue #26) | `cards_archive` (commands §4.4) |
-| Flags with an optional message and recent messages (issue #26) | `CardSummary.flagged`, `flagMessage`, `card_set_flag`, `flag_messages_list`, `flag_message_remove` (commands §4.16); schema §3f |
+| Flags with an optional message and recent messages (issue #26) | `CardSummary.flagged`, `flagMessage`, `card_set_flag`, `flag_messages_list`, `flag_message_remove` (commands §4.16); schema §3g |
 | Tags with name and colour; several tags and one colour per card | commands §4.5, `card_set_tags`, `card_set_color`; schema `tags`, `card_tags`, `cards.color` |
 | Card face: title, badge, agent, model, tags, elapsed time | `CardSummary` (`title`, `status`, `agent`, `model`, `resolvedModel`, `tagIds`, `status.since`, `sessionStartedAt`, `status.lastSignalAt`, `status.toolInFlight`) |
 | Filter and search by text, tag, state, model, repository | `CardFilter`, `cards_search` |
@@ -163,7 +163,7 @@ A script (kept out of the repository) parses the six files and checks:
 - **Types:** each shared type name of §2 has exactly one TypeScript definition (`interface X`/`type X =`) and at most one Rust definition (`pub struct X`/`pub enum X`) across the contracts, in the file the table names.
 - **Notifications:** a re-implementation of the machine replays every sequence of `state-machine.md` §8 (rule N with the T05 and T40 exemptions) and must give the table's final state and notification list, the StartupNotice variant included.
 - **Parser constraints:** every line of `state-machine.md` that starts with `| T` is a row; the §5 table of `fake-cli.md` and its "Unit-test only" line keep the shape `core/crates/fake-cli/tests/scenarios.rs` reads, and that test passes.
-- State wire names are identical in `commands.md`, the latest `cards.state` `CHECK` constraint of `schema.md` (§3f since issue #26) and `state-machine.md`; every settings field has a default and a range; every timer the machine uses is backed by a setting.
+- State wire names are identical in `commands.md`, the latest `cards.state` `CHECK` constraint of `schema.md` (§3g since issue #26) and `state-machine.md`; every settings field has a default and a range; every timer the machine uses is backed by a setting.
 
 ## 9. Decisions to review first at Gate 1
 

@@ -33,9 +33,10 @@ use tempfile::TempDir;
 pub const TEST_PATH: &str = "/usr/bin:/bin";
 
 /// The `sy:` events of `events.md` section 3.
-pub const EVENT_NAMES: [&str; 9] = [
+pub const EVENT_NAMES: [&str; 10] = [
     "sy:card-status",
     "sy:card-notices",
+    "sy:card-remote-control",
     "sy:session-metadata",
     "sy:session-exited",
     "sy:notification",

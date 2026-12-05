@@ -472,6 +472,7 @@ async fn seed(
     let make = |board: &Board, job: &Job| {
         let repo = board.repositories.iter().map(|r| r.id.clone()).collect();
         CardCreateRequest {
+            remote_control: None,
             board_id: board.id.clone(),
             title: job.title.into(),
             model: None,

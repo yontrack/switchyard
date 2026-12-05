@@ -24,6 +24,8 @@ pub struct Launch {
     pub append_system_prompt_file: Option<String>,
     pub add_dirs: Vec<String>,
     pub name: Option<String>,
+    /// `--remote-control=<name>`: Remote Control requested at launch (adapter.md section 5.3).
+    pub remote_control: Option<String>,
     pub prompt: Option<String>,
 }
 
@@ -80,6 +82,19 @@ pub fn parse(args: &[String]) -> Result<Launch, String> {
                     }
                 }
                 "-n" | "--name" => l.name = Some(value(&mut i, a)?),
+                "--remote-control" => {
+                    return Err(
+                        "--remote-control needs the `=<name>` form (the adapter always passes it)"
+                            .into(),
+                    );
+                }
+                other if other.starts_with("--remote-control=") => {
+                    let n = &other["--remote-control=".len()..];
+                    if n.is_empty() {
+                        return Err("--remote-control= needs a name".into());
+                    }
+                    l.remote_control = Some(n.to_string());
+                }
                 other => return Err(format!("unknown option `{other}`")),
             }
         }
@@ -134,6 +149,25 @@ mod tests {
         );
         assert_eq!(l.prompt.as_deref(), Some("-dash prompt"));
         assert_eq!(l.name.as_deref(), Some("Switchyard: t"));
+    }
+
+    #[test]
+    fn remote_control_equals_form() {
+        let l = p(&[
+            "--remote-control=Fix bug \u{b7} 1a2b3c4d",
+            "--session-id",
+            "abc",
+        ])
+        .unwrap();
+        assert_eq!(l.remote_control.as_deref(), Some("Fix bug \u{b7} 1a2b3c4d"));
+        assert_eq!(p(&["--session-id", "abc"]).unwrap().remote_control, None);
+    }
+
+    #[test]
+    fn remote_control_bare_or_empty_is_rejected() {
+        assert!(p(&["--remote-control"]).is_err());
+        assert!(p(&["--remote-control", "name"]).is_err());
+        assert!(p(&["--remote-control="]).is_err());
     }
 
     #[test]

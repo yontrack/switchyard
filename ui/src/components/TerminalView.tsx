@@ -1,3 +1,4 @@
+import { RemoteBadge } from './RemoteBadge';
 import { useEffect, useRef, useState } from 'react';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
@@ -28,12 +29,15 @@ export function TerminalView({
   cardId,
   label,
   branch,
+  remoteActive = false,
   onSize,
 }: {
   cardId: CardId;
   label: string;
   /** The card's branch, shown in the header. */
   branch?: string | null;
+  /** Remote Control is connected: shows the badge in the header. */
+  remoteActive?: boolean;
   /** Called with the fitted size on mount and whenever it changes. */
   onSize?: (cols: number, rows: number) => void;
 }) {
@@ -136,9 +140,14 @@ export function TerminalView({
 
   return (
     <div className="terminal">
-      {branch != null && (
+      {(branch != null || remoteActive) && (
         <div className="terminal__header">
-          <span className="muted">Branch</span> <code>{branch}</code>
+          {branch != null && (
+            <span>
+              <span className="muted">Branch</span> <code>{branch}</code>
+            </span>
+          )}
+          {remoteActive && <RemoteBadge />}
         </div>
       )}
       <div ref={host} className="terminal__host" role="group" aria-label={`Terminal of ${label}`} />

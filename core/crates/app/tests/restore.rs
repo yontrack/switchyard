@@ -25,6 +25,7 @@ fn seq_of(e: &CoreEvent) -> u64 {
     match e {
         CoreEvent::CardStatus(x) => x.seq,
         CoreEvent::CardNotices(x) => x.seq,
+        CoreEvent::CardRemoteControl(x) => x.seq,
         CoreEvent::SessionMetadata(x) => x.seq,
         CoreEvent::SessionExited(x) => x.seq,
         CoreEvent::Notification(x) => x.seq,

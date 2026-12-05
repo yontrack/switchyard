@@ -288,6 +288,15 @@ exec '{real}' "${{args[@]}}"
 
     /// A card on the rig's board with one in-place primary directory.
     pub async fn create_card(&self, spec: CardSpec) -> CardDetail {
+        self.create_card_with(spec, None).await
+    }
+
+    /// `create_card` with the card's Remote Control switch given (`None`: the default).
+    pub async fn create_card_with(
+        &self,
+        spec: CardSpec,
+        remote_control: Option<bool>,
+    ) -> CardDetail {
         let board = self.board.as_ref().expect("board");
         self.core()
             .card_create(CardCreateRequest {
@@ -302,6 +311,7 @@ exec '{real}' "${{args[@]}}"
                 tag_ids: None,
                 repository_ids: None,
                 directories: Some(spec.directories),
+                remote_control,
             })
             .await
             .unwrap_or_else(|e| panic!("card_create failed: {e:?}"))

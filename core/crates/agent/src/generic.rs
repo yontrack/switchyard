@@ -13,8 +13,8 @@ use crate::activity::{ActivityDetector, ActivityEdge};
 use crate::platform_ops::{PlatformOps, SystemPlatform};
 use crate::traits::{AgentAdapter, AgentSession};
 use crate::types::{
-    AdapterError, AdapterOutput, AgentProbe, LaunchRequest, LaunchSpec, ProbeContext,
-    RelayRegistration,
+    AdapterError, AdapterOutput, AgentProbe, DeliveryContext, LaunchRequest, LaunchSpec,
+    ProbeContext, RelayRegistration,
 };
 
 pub struct GenericAdapter {
@@ -61,6 +61,7 @@ impl AgentAdapter for GenericAdapter {
             cost: false,
             transcript: false,
             attachments: false,
+            remote_control: false,
         }
     }
 
@@ -142,11 +143,21 @@ pub struct GenericSession {
 }
 
 impl AgentSession for GenericSession {
-    fn on_hook(&mut self, _body: &[u8], _at: EpochMs) -> Vec<AdapterOutput> {
+    fn on_hook(
+        &mut self,
+        _body: &[u8],
+        _ctx: &DeliveryContext,
+        _at: EpochMs,
+    ) -> Vec<AdapterOutput> {
         Vec::new()
     }
 
-    fn on_status_line(&mut self, _body: &[u8], _at: EpochMs) -> Vec<AdapterOutput> {
+    fn on_status_line(
+        &mut self,
+        _body: &[u8],
+        _ctx: &DeliveryContext,
+        _at: EpochMs,
+    ) -> Vec<AdapterOutput> {
         Vec::new()
     }
 

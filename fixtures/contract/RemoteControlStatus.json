@@ -1,0 +1,34 @@
+[
+  {
+    "name": "off, not live",
+    "value": {
+      "requested": false,
+      "active": false,
+      "pending": null
+    }
+  },
+  {
+    "name": "requested, connected",
+    "value": {
+      "requested": true,
+      "active": true,
+      "pending": null
+    }
+  },
+  {
+    "name": "switched on while live: connect pending",
+    "value": {
+      "requested": true,
+      "active": false,
+      "pending": "connect"
+    }
+  },
+  {
+    "name": "switched off while connected: open the panel",
+    "value": {
+      "requested": false,
+      "active": true,
+      "pending": "openPanel"
+    }
+  }
+]

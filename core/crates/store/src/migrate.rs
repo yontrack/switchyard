@@ -54,8 +54,13 @@ pub const MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 7,
+        name: "card_remote_control",
+        sql: include_str!("../migrations/0007_card_remote_control.sql"),
+    },
+    Migration {
+        version: 8,
         name: "spaces_stopped_flags",
-        sql: include_str!("../migrations/0007_spaces_stopped_flags.sql"),
+        sql: include_str!("../migrations/0008_spaces_stopped_flags.sql"),
     },
 ];
 

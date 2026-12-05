@@ -110,7 +110,12 @@
           "liveSeq": 0,
           "archivedAt": null,
           "createdAt": 1764374400000,
-          "updatedAt": 1764374401500
+          "updatedAt": 1764374401500,
+          "remoteControl": {
+            "requested": false,
+            "active": false,
+            "pending": null
+          }
         },
         {
           "id": "0190a0b0-0000-7000-8000-000000000011",
@@ -173,7 +178,12 @@
           "liveSeq": 42,
           "archivedAt": null,
           "createdAt": 1764374400000,
-          "updatedAt": 1764374401500
+          "updatedAt": 1764374401500,
+          "remoteControl": {
+            "requested": false,
+            "active": false,
+            "pending": null
+          }
         }
       ]
     }

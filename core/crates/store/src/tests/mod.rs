@@ -15,7 +15,7 @@ mod costs;
 mod events;
 mod instructions;
 mod issues;
-mod migration_0007;
+mod migration_0008;
 mod ordering;
 mod repositories;
 mod schema;
@@ -57,6 +57,7 @@ pub(crate) fn new_card(id: &str, board: &str) -> NewCard {
         permission_mode: None,
         generic_command: None,
         status: status(SessionState::Draft, 1_000),
+        remote_control: false,
         now: 1_000,
     }
 }

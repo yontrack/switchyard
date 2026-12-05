@@ -1,6 +1,6 @@
 # Contract: UI-to-core command API
 
-Status: revision 19 (spaces with fixed state columns, issue #26, 2026-12-05: the `stopped` state, `StateGroup`, creation order for cards; removed: §4.3 Columns, `Column`, `BoardView.columns`, `columnId`, `position` and `toIndex` on cards, the issue import column, custom views, `ViewDisplay`, `builtin:allRunning`, the `columnNotEmpty` error, `BoardGetRequest.includeArchived`; added: `cards_archive`, the `cards` scope of `worktrees_remove` (replacing `column`), `view_cards.boardIds`, the views `working`, `stopped`, `drafts` and `flagged`, `Settings.cardDetail`, `panelCollapsed` and `viewSpaceFilter`, flags: `CardSummary.flagged` and `flagMessage`, `CardSummary.createdAt`, `CardFilter.flagged`, `card_set_flag`, `flag_messages_list`, `flag_message_remove`, §4.16); revision 18 (`AppSnapshot.startupDialog` and the scene's `openDialog`, for the instructions screenshots, issue #10, 2026-12-05); revision 17 (`SessionStatus.backgroundAgents` renamed `backgroundTasks`, background shells count, issue #25, 2026-12-05); revision 16 (`worktrees_remove`, bulk removal of the worktrees of a card, a column or a board, the `removeWorktrees` and `removeDirtyWorktrees` confirmations and `ErrorDetails.worktrees`, issue #17, 2026-12-05); revision 15 (instructions, issue #10, 2026-12-05, amended after review: https ports, the per-URL fetch lock; §4.15, `board_set_instructions`, `instructions_preview`, `Board.instructions`, `Board.ignoreGlobalInstructions`, `Settings.instructions`, `LaunchRecord.instructions`, the `instructionsStale` notice); revision 14 (`SessionStatus.backgroundAgents`, issue #25, 2026-12-05); revision 13 (`Settings.keepAwake`, `AppSnapshot.keepAwakeSessions`, `AppCoreConfig.power` and the `PowerControl` trait, issue #11, 2026-12-05); revision 12 (the scene's `snapshot` and `webStorage`, and the non-persistent web storage in test mode, issue #23, 2026-12-05); revision 11 (`card_open_terminal`, `Settings.terminalApp`, the `pathMissing` and `openFailed` error codes and two `Dialogs` methods, issue #15, 2026-12-04; revision 10: Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
+Status: revision 20 (spaces with fixed state columns, issue #26, 2026-12-05: the `stopped` state, `StateGroup`, creation order for cards; removed: §4.3 Columns, `Column`, `BoardView.columns`, `columnId`, `position` and `toIndex` on cards, the issue import column, custom views, `ViewDisplay`, `builtin:allRunning`, the `columnNotEmpty` error, `BoardGetRequest.includeArchived`; added: `cards_archive`, the `cards` scope of `worktrees_remove` (replacing `column`), `view_cards.boardIds`, the views `working`, `stopped`, `drafts` and `flagged`, `Settings.cardDetail`, `panelCollapsed` and `viewSpaceFilter`, flags: `CardSummary.flagged` and `flagMessage`, `CardSummary.createdAt`, `CardFilter.flagged`, `card_set_flag`, `flag_messages_list`, `flag_message_remove`, §4.16); revision 19 (Remote Control per card, issue #12, 2026-12-05: `RemoteControlStatus`, `CardSummary.remoteControl`, `remoteControl` on card create and patch, `AdapterCapabilities.remoteControl`, `Settings.defaultRemoteControl`, the `remoteControlInactive` notice, §4.7 "Remote Control"); revision 18 (`AppSnapshot.startupDialog` and the scene's `openDialog`, for the instructions screenshots, issue #10, 2026-12-05); revision 17 (`SessionStatus.backgroundAgents` renamed `backgroundTasks`, background shells count, issue #25, 2026-12-05); revision 16 (`worktrees_remove`, bulk removal of the worktrees of a card, a column or a board, the `removeWorktrees` and `removeDirtyWorktrees` confirmations and `ErrorDetails.worktrees`, issue #17, 2026-12-05); revision 15 (instructions, issue #10, 2026-12-05, amended after review: https ports, the per-URL fetch lock; §4.15, `board_set_instructions`, `instructions_preview`, `Board.instructions`, `Board.ignoreGlobalInstructions`, `Settings.instructions`, `LaunchRecord.instructions`, the `instructionsStale` notice); revision 14 (`SessionStatus.backgroundAgents`, issue #25, 2026-12-05); revision 13 (`Settings.keepAwake`, `AppSnapshot.keepAwakeSessions`, `AppCoreConfig.power` and the `PowerControl` trait, issue #11, 2026-12-05); revision 12 (the scene's `snapshot` and `webStorage`, and the non-persistent web storage in test mode, issue #23, 2026-12-05); revision 11 (`card_open_terminal`, `Settings.terminalApp`, the `pathMissing` and `openFailed` error codes and two `Dialogs` methods, issue #15, 2026-12-04; revision 10: Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
 
 ## 1. Conventions
 
@@ -173,6 +173,7 @@ type CardNotice =
   | { kind: 'transcriptUnavailable' }                                  // core, from the adapter
   | { kind: 'instructionsStale'; level: 'global' | 'board'; url: string;  // core, §4.15: a repo source's fetch failed at launch;
       fetchedAt: EpochMs | null; error: string };                      // fetchedAt null: no cached copy, the source was skipped
+  | { kind: 'remoteControlInactive' };                                 // core, §4.7 "Remote Control"
 
 interface Board {
   id: BoardId; name: string; position: number;
@@ -213,6 +214,7 @@ interface CardSummary {                                // everything the card fa
   branchName: string | null;                           // the primary directory's branch (§4.4 branch rule); null when it has none
   issue: CardIssue | null;                             // the GitHub issue the card was imported from (§4.12); null for cards created by hand
   attachmentCount: number;                             // §4.13
+  remoteControl: RemoteControlStatus;                  // §4.7; always requested false for a Generic card
   repositoryPaths: string[];                           // repo roots or dirs of all card directories
   costUsd: number | null;                              // API-equivalent estimate (section 4.10 rule)
   hasSession: boolean;
@@ -222,6 +224,12 @@ interface CardSummary {                                // everything the card fa
   archivedAt: EpochMs | null;
   createdAt: EpochMs;                                  // the card's order key (card order, below); never changes
   updatedAt: EpochMs;
+}
+
+interface RemoteControlStatus {                        // §4.7 "Remote Control"
+  requested: boolean;                                  // the card's switch; applies to the next launch or resume, and to a live card through `pending`
+  active: boolean;                                     // the last hook or status line of the current live launch said Remote Control is connected; false when not live
+  pending: 'connect' | 'openPanel' | null;             // a command the core will type into the terminal once the card is waitingForMe; null when not live
 }
 
 interface CardIssue {                                  // set by issues_import only, never changed afterwards (§4.12)
@@ -356,6 +364,7 @@ interface AdapterCapabilities {   // used by adapter.md §2 and §5.1
   hooks: boolean; resume: boolean; modelSelection: boolean; permissionModes: boolean;
   additionalDirs: boolean; initialPrompt: boolean; cost: boolean; transcript: boolean;
   attachments: boolean;            // files attached to the draft prompt reach the agent (§4.13)
+  remoteControl: boolean;                                 // Claude Code true, Generic false (adapter.md §5.9)
 }
 
 interface Settings {
@@ -374,6 +383,7 @@ interface Settings {
   keepAwake: boolean;                  // default false; true: the computer does not sleep when idle while a session is
                                        // starting, running or stuck (§5 PowerControl, events.md sy:keep-awake); never for stopped
   instructions: Instructions;          // global instructions, §4.15; default { text: '', source: null }
+  defaultRemoteControl: boolean;       // default false; prefills new Claude Code cards only
   cardDetail: 'full' | 'reduced';      // default 'full'; the card face in spaces and views (issue #26)
   panelCollapsed: boolean;             // default false; the left panel shown as the icon rail (issue #26)
   viewSpaceFilter: BoardId[];          // default [] (every board); the boards the views list, shared by every view (§4.6).
@@ -392,6 +402,7 @@ interface SettingsPatch {             // tri-state per §1 for the nullable fiel
   terminalApp?: string | null;
   keepAwake?: boolean;
   instructions?: Instructions;         // replaces the whole value (§4.15)
+  defaultRemoteControl?: boolean;
   cardDetail?: 'full' | 'reduced';
   panelCollapsed?: boolean;
   viewSpaceFilter?: BoardId[];         // replaces the whole list; [] = every board
@@ -538,6 +549,7 @@ interface CardCreateRequest {          // no tri-state field (§1)
   draftPrompt?: string;                // default ''
   agent?: AgentKind;                   // default settings.defaultAgent
   genericCommand?: string[];           // required, non-empty, when agent is 'generic'; ignored otherwise
+  remoteControl?: boolean;             // default settings.defaultRemoteControl for claudeCode, false for generic; true with generic: invalidArgument
   color?: Color;                       // default none
   tagIds?: TagId[];                    // default none
   repositoryIds?: RepositoryId[];      // default: the board's primary repository, if any; every ID on boardId (notFound)
@@ -551,10 +563,11 @@ interface CardPatch {                  // tri-state per §1
   genericCommand?: string[] | null;    // no session yet
   model?: string | null;               // no live process (sessionActive); applies to the next launch or resume
   permissionMode?: PermissionMode | null; // no live process; applies to the next launch or resume
+  remoteControl?: boolean;             // any time (§4.7 "Remote Control"); true on a Generic card: invalidArgument
 }
 ```
 
-Patch rule: §1 (absent = unchanged, `null` = clear, value = set).
+Patch rule: §1 (absent = unchanged, `null` = clear, value = set). Changing `agent` to `generic` also sets `remoteControl` to false.
 
 Move semantics: `card_move` moves a card to another board (the UI offers it from the card menu); `toBoardId` equal to the card's board changes nothing and returns the card. Moving keeps the session, tags, colour, flag and `createdAt`, so the card takes its creation-time place among the destination's cards (§3). A live card can be moved. Moving never changes the state, so the card lands in the column of its state. An archived card, or an archived `toBoardId`, is `notFound`.
 
@@ -637,6 +650,15 @@ interface SessionStartResult {
 **Directory resolution for a resume** (`adapter.md` §6): each `session_directories` row with a `worktree_id` resolves to the `path` of that `worktrees` row if its `removed_at` is null; an in-place row resolves to its `effective_path`. A removed worktree does not resolve. Recreating it (`worktree_create`, §4.9) re-adds it at the **same folder path** and revives the **same `worktrees` row** (`removed_at` cleared, same ID), so `session_directories.worktree_id` needs no change, the card becomes resumable again, and the resume runs in the same working directory as the original session, where the CLI stores it (adapter.md §6). That resume is expected to work but stays unverified until the Phase 3 manual run; if the CLI refuses, the launch ends `failed` without `sessionStarted` and the card is restartable (first row above). A resolved folder missing on disk gives `directoryNotFound` at `session_resume`; `resumable` is computed from the database only.
 
 So an ended, stopped or failed card always has at least one way forward. `stopped` (issue #26: Switchyard quit or crashed) is treated exactly like `ended` by every rule of this section and by every command that accepts an ended card. `session_resume` requires `resumable` (else `notResumable`). `session_start` accepts `draft`, or `ended`/`stopped`/`failed` with `restartable` (else `invalidState`). A **restart** creates a new session record with a new CLI session ID (Claude) and launches it fresh with the card's current draft prompt, model and permission mode, and the card's directories (worktrees already created and not removed are reused; removed ones are recreated on their kept branch at their old path in step 3 of `session_start`, by the rules of §4.9 with `recreateBranch` absent). The previous session stays in `session_history`, and `costs_totals` keeps counting it (§4.10). The `launched` input is the same as for a first launch (`resume: false`), and the machine applies T52 (`state-machine.md`).
+
+**Remote Control** (issue #12, `adapter.md` §5.9). Only for adapters with the `remoteControl` capability. The card's switch is `cards.remote_control` (schema.md §3f); `RemoteControlStatus` is computed by the core:
+
+- **`requested`** is the switch. A launch or resume passes `remote_control_name` when it is on (`adapter.md` §5.9 for the name). Changing it never stops or restarts a session.
+- **`active`** is kept in the live record (events.md §2) from the adapter's `RemoteControl { active }` outputs for the current launch. It is false at each spawn and after the process exits. It follows the CLI, not the switch: it is true also when the user typed `/remote-control` themselves.
+- **`pending`**, live cards only. On `card_update` that changes `remoteControl` while the process is live: to on while not `active` → `connect`; to off while `active` → `openPanel`; any other case → null. When `active` changes, a `connect` that is now satisfied (active) or an `openPanel` that is now satisfied (inactive) is cleared. A launch, a resume and a process exit clear it.
+- **Typing it.** When the card is `waitingForMe` and `pending` is set, at the moment it is set or when the card next enters `waitingForMe`, the core writes the adapter's text to the PTY, as `session_write` would (`connect`: `remote_control_connect_input(name)`; `openPanel`: `remote_control_panel_input()`), then sets `pending` to null. It never types in any other state, so it never cuts into a turn or a permission dialog. Text the user has already typed at the prompt is not cleared (a known limit). Disconnecting is the user's: `openPanel` only opens the CLI's panel.
+- **`remoteControlInactive` notice.** Raised when, for the current live launch, `requested` is on, `active` is false, and the adapter output `RemoteControl { active: false }` arrives at least `REMOTE_CONTROL_GRACE_MS = 30_000` after the request point (the spawn, or the moment a `connect` was typed). Cleared when `active` becomes true, when the switch is turned off, and when the process exits. The UI tells the user to read the CLI's own message in the terminal.
+- Every change of `requested`, `active`, `pending` or of this notice emits `sy:card-remote-control` (and `sy:card-notices` for the notice), under the live-hub rules of events.md §2.
 
 ### 4.8 Terminal view
 
@@ -1011,7 +1033,7 @@ Rust: `CardSetFlagRequest { card_id, flagged: bool, message: Option<String> }` (
 
 - **The message** is trimmed (Rust `trim`); empty after trim means no message (`null`). Over 200 characters after trim (Unicode scalar values, Rust `chars().count()`): `invalidArgument`, nothing changed.
 - **`card_set_flag`** with `flagged: true` sets `flagged` and `flagMessage` to the trimmed message or `null`, replacing any earlier message. With `flagged: false` it clears both, and `message` is ignored (it is still length-checked). It accepts any existing card, archived or not, in any state, live included. It updates the card's `updatedAt` and nothing else on the card.
-- **Recent messages.** Global, shared by every card and board, stored in the database (`flag_messages`, `schema.md` §3f), never in web storage. `card_set_flag` with `flagged: true` and a non-empty message records it, in the same transaction: a message equal to one in the list (exact comparison after trim, case-sensitive) moves to the top; a new one is added at the top, and when that makes 11, the least recently used is dropped. An empty message is never recorded. Setting a message from the list (the UI fills the field from it) records it the same way. `flag_message_remove` removes the message equal to its trimmed `message`; one not in the list changes nothing and is not an error. Removing a message from the list never changes a card's `flagMessage`.
+- **Recent messages.** Global, shared by every card and board, stored in the database (`flag_messages`, `schema.md` §3g), never in web storage. `card_set_flag` with `flagged: true` and a non-empty message records it, in the same transaction: a message equal to one in the list (exact comparison after trim, case-sensitive) moves to the top; a new one is added at the top, and when that makes 11, the least recently used is dropped. An empty message is never recorded. Setting a message from the list (the UI fills the field from it) records it the same way. `flag_message_remove` removes the message equal to its trimmed `message`; one not in the list changes nothing and is not an error. Removing a message from the list never changes a card's `flagMessage`.
 - **What a flag never touches.** The state machine, the card's state, `status`, notifications, keep-awake, the session (nothing is sent to the agent) and the session event log (`session_events`). A flag survives every state change, archive, unarchive and `card_move`, until `card_set_flag` clears it. Deleting the card deletes it.
 - **Events.** `card_set_flag` emits one `sy:data-changed` with the `card` upsert and, when the recent list changed, a `flagMessages` upsert with `ids: []`. `flag_message_remove` emits a `flagMessages` upsert with `ids: []` when the list changed. The UI then calls `flag_messages_list`.
 - **Privacy.** Flag messages are user text: never logged (`README.md` §6).

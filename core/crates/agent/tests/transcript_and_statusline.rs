@@ -95,7 +95,11 @@ impl Harness {
             "session_id": SESSION, "hook_event_name": "SessionStart", "source": "startup",
             "transcript_path": path.to_str().unwrap()
         });
-        session.on_hook(&line(&hook), 0);
+        session.on_hook(
+            &line(&hook),
+            &switchyard_agent::DeliveryContext::default(),
+            0,
+        );
         Harness { path, session }
     }
 
@@ -450,7 +454,11 @@ fn only_jsonl_paths_are_tailed() {
         "session_id": SESSION, "hook_event_name": "SessionStart", "source": "startup",
         "transcript_path": path.to_str().unwrap()
     });
-    s.on_hook(&line(&hook), 0);
+    s.on_hook(
+        &line(&hook),
+        &switchyard_agent::DeliveryContext::default(),
+        0,
+    );
     assert!(s.poll(100).is_empty());
     assert!(s.poll(100_000).is_empty());
     drop(dir);
@@ -476,7 +484,11 @@ fn status_line_payloads_map_to_events_evidence_and_metadata() {
         let mut s = ClaudeSession::new(Some(id));
         for (n, item) in items.iter().enumerate() {
             let body = &item["body"];
-            let out = s.on_status_line(&serde_json::to_vec(body).unwrap(), n as i64);
+            let out = s.on_status_line(
+                &serde_json::to_vec(body).unwrap(),
+                &switchyard_agent::DeliveryContext::default(),
+                n as i64,
+            );
             assert_eq!(out[0], AdapterOutput::Machine(E::StatusLine));
             let has_evidence = out.contains(&AdapterOutput::Evidence(SessionEvidence::StatusLine));
             assert_eq!(has_evidence, n == 0, "evidence once per launch");
@@ -520,7 +532,10 @@ fn a_status_line_of_another_session_is_dropped() {
     let mut s = ClaudeSession::new(Some(
         Uuid::parse_str("00000000-0000-4000-8000-000000000009").unwrap(),
     ));
-    assert!(s.on_status_line(&body, 0).is_empty());
+    assert!(
+        s.on_status_line(&body, &switchyard_agent::DeliveryContext::default(), 0)
+            .is_empty()
+    );
     assert_eq!(s.dropped_count(), 1);
 }
 
@@ -532,7 +547,11 @@ fn the_status_line_starts_the_tailer_when_no_hook_did() {
     std::fs::write(&path, b"").unwrap();
     let mut s = ClaudeSession::new(Some(SESSION.parse().unwrap()));
     let body = json!({"session_id": SESSION, "transcript_path": path.to_str().unwrap()});
-    s.on_status_line(&line(&body), 0);
+    s.on_status_line(
+        &line(&body),
+        &switchyard_agent::DeliveryContext::default(),
+        0,
+    );
     assert_eq!(
         s.poll(10),
         vec![AdapterOutput::Evidence(SessionEvidence::Transcript)]

@@ -122,6 +122,7 @@ async fn lifecycle_draft_to_ended_with_events_in_order() {
         .map(|e| match e {
             CoreEvent::CardStatus(x) => x.seq,
             CoreEvent::CardNotices(x) => x.seq,
+            CoreEvent::CardRemoteControl(x) => x.seq,
             CoreEvent::SessionMetadata(x) => x.seq,
             CoreEvent::SessionExited(x) => x.seq,
             CoreEvent::Notification(x) => x.seq,
@@ -413,6 +414,7 @@ async fn the_launch_guard_and_error_codes() {
     assert_eq!(code(start("nope").await), ErrorCode::NotFound);
     let no_dir = core
         .card_create(CardCreateRequest {
+            remote_control: None,
             board_id: board.id.clone(),
             title: "no dir".into(),
             model: None,

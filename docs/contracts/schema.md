@@ -1,6 +1,6 @@
 # Contract: SQLite schema
 
-Status: revision 9 (migration 0007, spaces with fixed state columns, the `stopped` state and flags, with a backup before migrating, issue #26, 2026-12-05: columns, card positions, the import column and custom views dropped; `cards.flagged`, `cards.flag_message`, `flag_messages`; card order by creation; revision 8: instructions, issue #10, 2026-12-05; revision 7: Claude profiles, issue #20, 2026-12-04; revision 6: attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
+Status: revision 10 (migration 0008, spaces with fixed state columns, the `stopped` state and flags, with a backup before migrating, issue #26, 2026-12-05: columns, card positions, the import column and custom views dropped; `cards.flagged`, `cards.flag_message`, `flag_messages`; card order by creation); revision 9 (migration 0007, Remote Control per card, issue #12, 2026-12-05); revision 8 (instructions, issue #10, 2026-12-05; revision 7: Claude profiles, issue #20, 2026-12-04; revision 6: attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
 
 ## 1. Location, connection and migrations
 
@@ -8,10 +8,10 @@ Status: revision 9 (migration 0007, spaces with fixed state columns, the `stoppe
 - Every connection runs: `PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;`.
 - **Migrations** are plain SQL files `core/crates/store/migrations/NNNN_<name>.sql`, numbered from `0001`, forward-only, never edited once on `main`. At start-up the store applies every file whose number is above `PRAGMA user_version`, each in one transaction that ends by setting `user_version` to its number. If `user_version` is above the highest known migration (a newer app wrote it), the app refuses to open the database and shows an error, so an older app never corrupts newer data.
 - **Table rebuilds** (issue #26). A migration whose first line is exactly `-- switchyard: foreign_keys=off` rebuilds tables by SQLite's documented procedure (https://www.sqlite.org/lang_altertable.html, "Making Other Kinds Of Table Schema Changes"). The runner then, for that file only: (1) runs `PRAGMA foreign_keys = OFF` **before** `BEGIN` (the pragma is a no-op inside a transaction); (2) in the one transaction, runs the file, then `PRAGMA foreign_key_check`: if it returns any row, the transaction is rolled back and start-up fails with `storage`; else sets `user_version` and commits; (3) runs `PRAGMA foreign_keys = ON` after the commit or the rollback, whatever happened. `legacy_alter_table` stays off (its default), so `ALTER TABLE x_new RENAME TO x` leaves the other tables' `REFERENCES x` pointing at the rebuilt table. Such a file creates no view or trigger.
-- **Backup before migrating** (issue #26). When the database file existed before this start, its `user_version` is 1 or more, and at least one migration is pending, the store copies the database before applying any of them, to `<data dir>/switchyard.sqlite3.pre-<NNNN>.bak`, where `NNNN` is the four-digit number of the first pending migration (`switchyard.sqlite3.pre-0007.bak` for an upgrade to issue #26). Procedure: delete a leftover `<backup name>.tmp`; run `VACUUM INTO '<backup name>.tmp'` on the open connection (a consistent copy that includes the content of the WAL, which a plain file copy can miss); set its mode to 0600 through the platform module; rename it to the backup name. An existing backup is never overwritten: if the name is taken, `-2`, `-3`, … is inserted before `.bak` (`switchyard.sqlite3.pre-0007-2.bak`) until it is free. If any step fails, the `.tmp` file is removed, **no migration runs**, the database is left as it was, and `AppCore::open` returns `storage` with a message saying the backup before migrating failed (with the I/O error kind, never database content); the app shows it and exits, as for any storage error at start-up. A new database (`user_version` 0) gets no backup. The app never deletes a backup; the user may. Backups hold prompts like the database itself, so they stay in the data directory with mode 0600.
+- **Backup before migrating** (issue #26). When the database file existed before this start, its `user_version` is 1 or more, and at least one migration is pending, the store copies the database before applying any of them, to `<data dir>/switchyard.sqlite3.pre-<NNNN>.bak`, where `NNNN` is the four-digit number of the first pending migration (`switchyard.sqlite3.pre-0008.bak` for an upgrade to issue #26). Procedure: delete a leftover `<backup name>.tmp`; run `VACUUM INTO '<backup name>.tmp'` on the open connection (a consistent copy that includes the content of the WAL, which a plain file copy can miss); set its mode to 0600 through the platform module; rename it to the backup name. An existing backup is never overwritten: if the name is taken, `-2`, `-3`, … is inserted before `.bak` (`switchyard.sqlite3.pre-0008-2.bak`) until it is free. If any step fails, the `.tmp` file is removed, **no migration runs**, the database is left as it was, and `AppCore::open` returns `storage` with a message saying the backup before migrating failed (with the I/O error kind, never database content); the app shows it and exits, as for any storage error at start-up. A new database (`user_version` 0) gets no backup. The app never deletes a backup; the user may. Backups hold prompts like the database itself, so they stay in the data directory with mode 0600.
 - **Crate choice** is the core engineer's, within these options: `rusqlite` (bundled SQLite) with `rusqlite_migration` or a 30-line runner of the rule above; or `sqlx` with SQLite, if its migration table is kept in sync with `user_version`. The contract fixes the SQL files and the `user_version` rule, not the crate. Use bundled SQLite so the version is the same on every platform.
 - Test rule: a unit test applies all migrations to an empty database and checks the final `user_version` and `PRAGMA foreign_key_check` is empty.
-- Test rule for 0007 (issue #26): a unit test builds a database at `user_version` 6 holding two boards, active and archived columns, cards in several columns and states (one archived, one with an issue, one with tags, directories, attachments, sessions, launches, events and cost snapshots, one whose launch has `outcome` `failed`), custom views and a board with an `import_column_id`, then opens it through the store. It checks that the backup `switchyard.sqlite3.pre-0007.bak` exists with mode 0600, opens as a database at `user_version` 6 and holds the same rows; that every card, its board, state, `status_json`, `created_at`, tags, directories, repositories, attachments and sessions survive unchanged, with `flagged` 0 and `flag_message` null; that every session launch and its outcome survive; that `columns` and `views` are gone; that `PRAGMA foreign_key_check` is empty and `foreign_keys` is on afterwards; and that `user_version` is 7. A second test makes the backup fail (for example by putting a non-empty directory at the backup's `.tmp` path) and checks that `user_version` is still 6 and no table changed.
+- Test rule for 0008 (issue #26): a unit test builds a database at `user_version` 7 (migrations 0001 to 0007) holding two boards, active and archived columns, cards in several columns and states (one archived, one with an issue, one with tags, directories, attachments, sessions, launches, events and cost snapshots, one whose launch has `outcome` `failed`, one with `remote_control` 1), custom views and a board with an `import_column_id`, then opens it through the store. It checks that the backup `switchyard.sqlite3.pre-0008.bak` exists with mode 0600, opens as a database at `user_version` 7 and holds the same rows; that every card, its board, state, `status_json`, `created_at`, tags, directories, repositories, attachments, sessions and `remote_control` survive unchanged, with `flagged` 0 and `flag_message` null; that every session launch and its outcome survive; that `columns` and `views` are gone; that `PRAGMA foreign_key_check` is empty and `foreign_keys` is on afterwards; and that `user_version` is 8. A second test makes the backup fail (for example by putting a non-empty directory at the backup's `.tmp` path) and checks that `user_version` is still 7 and no table changed.
 
 ## 2. Conventions
 
@@ -220,7 +220,7 @@ CREATE TABLE settings (
 
 `cards.current_session_id` references `sessions`, which is created later in the same file. SQLite resolves foreign keys at use, so the order is valid; keep it.
 
-Migration 0007 (§3f) drops `columns`, `views`, `cards.column_id`, `cards.position` and the `cards_column` index; the text above is the file as it stays on disk.
+Migration 0008 (§3g) drops `columns`, `views`, `cards.column_id`, `cards.position` and the `cards_column` index; the text above is the file as it stays on disk.
 
 Missing `settings` rows mean the default from `commands.md` §3.
 
@@ -279,7 +279,7 @@ ALTER TABLE boards ADD COLUMN import_column_id TEXT REFERENCES columns(id) ON DE
 
 - The three `issue_*` columns are all null or all set; the store writes them only in `issues_import`, together.
 - `cards_issue` covers archived cards too, so an issue is at most once per board, whatever the cards' state (the "already on the board" rule). `card_move` to a board that has the issue fails on it, and the core maps that to `invalidArgument` (`reason: 'issueAlreadyOnBoard'`) after checking first.
-- `boards.import_column_id` was the board's last import column. Migration 0007 drops it (§3f): issues are imported as drafts, in the Draft column.
+- `boards.import_column_id` was the board's last import column. Migration 0008 drops it (§3g): issues are imported as drafts, in the Draft column.
 - The template history is the `settings` row with key `issueImportTemplates`, `value_json` a JSON array of strings. It is the one key that is not a `Settings` field, and `settings_get` ignores it.
 
 ## 3c. Migration 0004: attachments
@@ -356,14 +356,26 @@ CREATE TABLE instruction_fetches (            -- the last fetch outcome per (url
 - `boards.instructions_source` is JSON with the wire keys (`url`, `ref`, `path`).
 - `session_launches.instructions` holds the hash, the size and the source commits, never the text.
 - The bare cache repositories under `<data dir>/instruction-sources/` are the only other data kept outside the database. They hold copies of remote repositories, never credentials.
+## 3f. Migration 0007: Remote Control
 
-## 3f. Migration 0007: spaces, the `stopped` state and flags
+Issue #12 (`commands.md` §4.7). Existing cards start with the switch off. `settings.defaultRemoteControl` is a `settings` row like the others and needs no migration.
 
-Issue #26 (`commands.md` §3 state groups and card order, §4.16). The file starts with the marker of §1, so it runs with foreign keys off, in one transaction, followed by `foreign_key_check`; the backup of §1 is taken first (`switchyard.sqlite3.pre-0007.bak`). It rebuilds `boards` (to drop `import_column_id`, which references `columns`: SQLite cannot drop a column used by a foreign key), `cards` (to drop `column_id` and `position`, add the flag and allow `stopped`) and `session_launches` (to allow the `stopped` outcome), then drops `columns` and `views`. Each rebuild creates the new table, copies every row with an explicit column list, drops the old table and renames the new one; the indexes of a dropped table go with it and are created again.
+```sql
+-- 0007_card_remote_control.sql
+ALTER TABLE cards ADD COLUMN remote_control INTEGER NOT NULL DEFAULT 0
+  CHECK (remote_control IN (0,1));
+```
+
+- Never 1 for a Generic card: the store checks it on write (`CHECK (agent <> 'generic' OR remote_control = 0)` cannot be added by `ALTER TABLE`, so the core enforces it and a unit test covers it).
+- Whether Remote Control is active, and a pending command, are live state, never stored.
+
+## 3g. Migration 0008: spaces, the `stopped` state and flags
+
+Issue #26 (`commands.md` §3 state groups and card order, §4.16). The file starts with the marker of §1, so it runs with foreign keys off, in one transaction, followed by `foreign_key_check`; the backup of §1 is taken first (`switchyard.sqlite3.pre-0008.bak`). It rebuilds `boards` (to drop `import_column_id`, which references `columns`: SQLite cannot drop a column used by a foreign key), `cards` (to drop `column_id` and `position`, add the flag and allow `stopped`, keeping 0007's `remote_control`) and `session_launches` (to allow the `stopped` outcome), then drops `columns` and `views`. Each rebuild creates the new table, copies every row with an explicit column list, drops the old table and renames the new one; the indexes of a dropped table go with it and are created again.
 
 ```sql
 -- switchyard: foreign_keys=off
--- 0007_spaces_stopped_flags.sql
+-- 0008_spaces_stopped_flags.sql
 
 CREATE TABLE boards_new (
   id                         TEXT PRIMARY KEY,
@@ -406,6 +418,7 @@ CREATE TABLE cards_new (
   issue_repo              TEXT,
   issue_number            INTEGER CHECK (issue_number IS NULL OR issue_number > 0),
   issue_url               TEXT,
+  remote_control          INTEGER NOT NULL DEFAULT 0 CHECK (remote_control IN (0,1)),
   flagged                 INTEGER NOT NULL DEFAULT 0 CHECK (flagged IN (0,1)),
   flag_message            TEXT CHECK (flag_message IS NULL OR length(flag_message) BETWEEN 1 AND 200),
   CHECK (agent <> 'generic' OR generic_command IS NOT NULL),
@@ -413,10 +426,10 @@ CREATE TABLE cards_new (
 ) STRICT;
 INSERT INTO cards_new (id, board_id, title, draft_prompt, color, agent, model, permission_mode, generic_command,
                        state, state_since, status_json, current_session_id, archived_at, created_at, updated_at,
-                       uses_board_repositories, issue_repo, issue_number, issue_url)
+                       uses_board_repositories, issue_repo, issue_number, issue_url, remote_control)
   SELECT id, board_id, title, draft_prompt, color, agent, model, permission_mode, generic_command,
          state, state_since, status_json, current_session_id, archived_at, created_at, updated_at,
-         uses_board_repositories, issue_repo, issue_number, issue_url
+         uses_board_repositories, issue_repo, issue_number, issue_url, remote_control
   FROM cards;
 
 CREATE TABLE session_launches_new (

@@ -26,6 +26,7 @@ mod hub;
 mod inner;
 mod instructions;
 pub mod logging;
+mod remote_control;
 mod screen;
 mod session;
 mod timers;
@@ -43,3 +44,4 @@ pub use events::{
     CoreEvent, Dialogs, EventSink, FrameSink, FrameSinkClosed, PowerControl, SystemNotifier,
 };
 pub use github::{GhRunner, GitHubError, GitHubIssueData, GitHubOps, IssueFilter, MilestoneFilter};
+pub use remote_control::REMOTE_CONTROL_GRACE_MS;

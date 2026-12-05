@@ -374,6 +374,7 @@ impl Ctx {
         let card = self
             .core()
             .card_create(CardCreateRequest {
+                remote_control: None,
                 board_id: self.sget("board").unwrap_or_default(),
                 title: title.to_owned(),
                 model: Some("haiku".into()),

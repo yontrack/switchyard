@@ -50,8 +50,18 @@ fn typing_echo_is_not_busy_and_hooks_and_status_lines_are_ignored() {
     assert!(s.poll(5_100).is_empty());
     s.on_pty_output(3, 5_400);
     assert_eq!(machine(&s.poll(5_400)), vec![E::TerminalBusy]);
-    assert!(s.on_hook(b"{\"hook_event_name\":\"Stop\"}", 1).is_empty());
-    assert!(s.on_status_line(b"{}", 1).is_empty());
+    assert!(
+        s.on_hook(
+            b"{\"hook_event_name\":\"Stop\"}",
+            &switchyard_agent::DeliveryContext::default(),
+            1
+        )
+        .is_empty()
+    );
+    assert!(
+        s.on_status_line(b"{}", &switchyard_agent::DeliveryContext::default(), 1)
+            .is_empty()
+    );
 }
 
 #[test]
@@ -76,7 +86,11 @@ fn claude_poll_orders_transcript_events_then_activity_then_detector_edges() {
         "session_id": id, "hook_event_name": "SessionStart", "source": "startup",
         "transcript_path": path.to_str().unwrap()
     });
-    s.on_hook(&serde_json::to_vec(&hook).unwrap(), 0);
+    s.on_hook(
+        &serde_json::to_vec(&hook).unwrap(),
+        &switchyard_agent::DeliveryContext::default(),
+        0,
+    );
     s.poll(100); // opens the file
 
     s.on_pty_output(10, 1_000);

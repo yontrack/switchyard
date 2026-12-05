@@ -6,6 +6,7 @@ use switchyard_state::{
     SessionStatus,
 };
 
+use crate::entities::RemoteControlStatus;
 use crate::ids::{CardId, LaunchId, SessionId};
 use crate::types::SessionMetadata;
 
@@ -50,6 +51,15 @@ pub struct CardNoticesEvent {
     pub at: EpochMs,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardRemoteControlEvent {
+    pub seq: u64,
+    pub card_id: CardId,
+    pub remote_control: RemoteControlStatus,
+    pub at: EpochMs,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionMetadataEvent {
@@ -68,7 +78,7 @@ pub enum ExitOutcome {
 
 impl ExitOutcome {
     /// The outcome of a launch whose card is now in `state` (`events.md` `sy:session-exited`,
-    /// `schema.md` section 3f): `failed`, `stopped`, else `ended`.
+    /// `schema.md` section 3g): `failed`, `stopped`, else `ended`.
     pub fn of_state(state: switchyard_state::SessionState) -> ExitOutcome {
         match state {
             switchyard_state::SessionState::Failed => ExitOutcome::Failed,

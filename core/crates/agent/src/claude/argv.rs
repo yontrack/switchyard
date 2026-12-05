@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! --settings <file>  (--session-id <uuid> | --resume <uuid>)  [--model <m>]
-//! [--permission-mode <mode>]  [--append-system-prompt-file <file>]
+//! [--permission-mode <mode>]  [--append-system-prompt-file <file>]  [--remote-control=<name>]
 //! [--add-dir <d1> <d2> ...]  -n <name>  [--] [<prompt>]
 //! ```
 //!
@@ -28,6 +28,8 @@ pub struct ArgvInput<'a> {
     pub permission_mode: Option<PermissionMode>,
     /// The per-launch instructions file (`commands.md` section 4.15); `None`: no flag.
     pub instructions_file: Option<&'a Path>,
+    /// `Some` iff the card's Remote Control switch is on (`adapter.md` section 5.9).
+    pub remote_control_name: Option<&'a str>,
     pub add_dirs: &'a [std::path::PathBuf],
     pub card_title: &'a str,
     pub prompt: Option<&'a str>,
@@ -41,6 +43,13 @@ pub fn session_name(card_title: &str) -> String {
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     format!("{NAME_PREFIX}{title}")
+}
+
+/// Control characters (a newline, Enter, an escape) become spaces: the name is one line.
+pub(crate) fn single_line(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
 }
 
 pub fn build_args(a: &ArgvInput) -> Vec<OsString> {
@@ -62,6 +71,11 @@ pub fn build_args(a: &ArgvInput) -> Vec<OsString> {
         // its file form would replace the CLI's own prompt; this one appends to it.
         args.push("--append-system-prompt-file".into());
         args.push(file.as_os_str().to_owned());
+    }
+    if let Some(name) = a.remote_control_name {
+        // Always the `=` form: the flag's value is optional, so a separate argument could be
+        // taken for the prompt, and a title starting with `-` for a flag (section 5.3).
+        args.push(format!("--remote-control={}", single_line(name)).into());
     }
     if !a.add_dirs.is_empty() {
         // One flag, all directories: the option is variadic, so `-n` below ends it.
@@ -99,6 +113,7 @@ mod tests {
             model: None,
             permission_mode: None,
             instructions_file: None,
+            remote_control_name: None,
             add_dirs: dirs,
             card_title: "Fix the bug",
             prompt: None,
@@ -178,6 +193,53 @@ mod tests {
     fn no_instructions_file_means_no_flag() {
         let a = s(&build_args(&base(&[])));
         assert!(!a.iter().any(|x| x.contains("system-prompt")));
+    }
+
+    #[test]
+    fn remote_control_name_goes_after_permission_mode_and_before_add_dir() {
+        let dirs = [PathBuf::from("/a")];
+        let mut i = base(&dirs);
+        i.model = Some("m");
+        i.permission_mode = Some(PermissionMode::Plan);
+        i.remote_control_name = Some("Fix login · 3f9a1c2e");
+        i.prompt = Some("go");
+        assert_eq!(
+            s(&build_args(&i)),
+            [
+                "--settings",
+                "/run/l1/settings.json",
+                "--session-id",
+                "11111111-2222-4333-8444-555555555555",
+                "--model",
+                "m",
+                "--permission-mode",
+                "plan",
+                "--remote-control=Fix login · 3f9a1c2e",
+                "--add-dir",
+                "/a",
+                "-n",
+                "Switchyard: Fix the bug",
+                "go"
+            ]
+        );
+    }
+
+    #[test]
+    fn remote_control_is_absent_without_a_name_and_one_argument_with_a_dash_title() {
+        let a = s(&build_args(&base(&[])));
+        assert!(!a.iter().any(|x| x.starts_with("--remote-control")));
+        let mut i = base(&[]);
+        i.remote_control_name = Some("-rf --help · 3f9a1c2e");
+        i.resume = true;
+        let a = s(&build_args(&i));
+        let at = a
+            .iter()
+            .position(|x| x.starts_with("--remote-control"))
+            .unwrap();
+        assert_eq!(a[at], "--remote-control=-rf --help · 3f9a1c2e");
+        assert!(a.iter().filter(|x| x.contains("remote-control")).count() == 1);
+        i.remote_control_name = Some("a\r\nb");
+        assert!(s(&build_args(&i)).contains(&"--remote-control=a  b".to_owned()));
     }
 
     #[test]

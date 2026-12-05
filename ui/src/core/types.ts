@@ -152,7 +152,9 @@ export type CardNotice =
   | { kind: 'sharedWorkingDirectory'; path: string; otherCardIds: CardId[] }
   | { kind: 'cliVersionUntested'; found: string; testedRange: string }
   | { kind: 'transcriptUnavailable' }
-  | InstructionsStaleNotice;
+  | InstructionsStaleNotice
+  /** Remote Control requested but not active (commands.md 4.7 "Remote Control"). */
+  | { kind: 'remoteControlInactive' };
 
 /** A repo source's fetch failed at launch (commands.md 4.15). `fetchedAt` null: no cached copy, skipped. */
 export interface InstructionsStaleNotice {
@@ -232,6 +234,8 @@ export interface CardSummary {
   issue: CardIssue | null;
   /** Attachments on the draft prompt (commands.md 4.13). */
   attachmentCount: number;
+  /** Remote Control (commands.md 4.7); always requested false for a Generic card. */
+  remoteControl: RemoteControlStatus;
   repositoryPaths: string[];
   costUsd: number | null;
   hasSession: boolean;
@@ -418,6 +422,16 @@ export interface View {
   highlight: boolean;
 }
 
+/** commands.md 4.7 "Remote Control". */
+export interface RemoteControlStatus {
+  /** The card's switch; applies to the next launch or resume, and to a live card through `pending`. */
+  requested: boolean;
+  /** The CLI says Remote Control is connected for the current live launch; false when not live. */
+  active: boolean;
+  /** A command the core types once the card is waitingForMe; null when not live. */
+  pending: 'connect' | 'openPanel' | null;
+}
+
 export interface AdapterCapabilities {
   hooks: boolean;
   resume: boolean;
@@ -429,6 +443,8 @@ export interface AdapterCapabilities {
   transcript: boolean;
   /** Files attached to the draft prompt reach the agent (commands.md 4.13). */
   attachments: boolean;
+  /** Claude Code true, Generic false. */
+  remoteControl: boolean;
 }
 
 export interface AgentInfo {
@@ -461,6 +477,8 @@ export interface Settings {
   keepAwake: boolean;
   /** Global instructions (4.15); default { text: '', source: null }. */
   instructions: Instructions;
+  /** Default false; prefills new Claude Code cards only. */
+  defaultRemoteControl: boolean;
   /** Default 'full'; the card face in spaces and views. */
   cardDetail: CardDetailMode;
   /** Default false; the left panel shown as the icon rail. */
@@ -494,6 +512,7 @@ export interface SettingsPatch {
   keepAwake?: boolean;
   /** Replaces the whole value (4.15). */
   instructions?: Instructions;
+  defaultRemoteControl?: boolean;
   cardDetail?: CardDetailMode;
   panelCollapsed?: boolean;
   /** Replaces the whole list; [] is every board. */
@@ -574,6 +593,8 @@ export interface CardCreateRequest {
   repositoryIds?: RepositoryId[];
   /** Legacy explicit directories, not offered by the UI; with it, repositoryIds must be absent. */
   directories?: CardDirectoryInput[];
+  /** Default settings.defaultRemoteControl for claudeCode, false for generic; true with generic: invalidArgument. */
+  remoteControl?: boolean;
 }
 
 export interface CardPatch {
@@ -583,6 +604,8 @@ export interface CardPatch {
   genericCommand?: string[] | null;
   model?: string | null;
   permissionMode?: PermissionMode | null;
+  /** Any time; true on a Generic card: invalidArgument. */
+  remoteControl?: boolean;
 }
 
 export interface SessionStartResult {
@@ -1008,6 +1031,12 @@ export interface CardNoticesEvent {
   notices: CardNotice[];
   at: EpochMs;
 }
+export interface CardRemoteControlEvent {
+  seq: number;
+  cardId: CardId;
+  remoteControl: RemoteControlStatus;
+  at: EpochMs;
+}
 export interface SessionMetadataEvent {
   seq: number;
   metadata: SessionMetadata;
@@ -1061,6 +1090,7 @@ export interface QuitRequestedEvent {
 export interface CoreEventMap {
   'sy:card-status': CardStatusEvent;
   'sy:card-notices': CardNoticesEvent;
+  'sy:card-remote-control': CardRemoteControlEvent;
   'sy:session-metadata': SessionMetadataEvent;
   'sy:session-exited': SessionExitedEvent;
   'sy:notification': NotificationEvent;

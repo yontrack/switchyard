@@ -278,6 +278,10 @@ pub struct LaunchOpts {
     pub model: Option<String>,
     pub permission_mode: Option<String>,
     pub add_dirs: Vec<String>,
+    /// `--remote-control=<name>` (adapter.md section 5.9).
+    pub remote_control: Option<String>,
+    /// Extra environment for the fake itself (the harness otherwise starts it with a clean one).
+    pub extra_env: Vec<(String, String)>,
     pub generic_scenario: Option<String>,
     pub hook_timeout: Option<f64>,
     pub extra_hook_args: Vec<String>,
@@ -366,6 +370,9 @@ pub fn build_args(env: &TestEnv, o: &LaunchOpts) -> Vec<String> {
     if !o.add_dirs.is_empty() {
         a.push("--add-dir".into());
         a.extend(o.add_dirs.iter().cloned());
+    }
+    if let Some(n) = &o.remote_control {
+        a.push(format!("--remote-control={n}"));
     }
     a.extend(["-n".into(), "Switchyard: test card".into()]);
     if let Some(p) = &o.prompt {
@@ -614,6 +621,7 @@ pub fn run(env: &TestEnv, scenario: Option<&Scenario>, o: &LaunchOpts) -> Outcom
         command.env("CLAUDE_CONFIG_DIR", dir);
     }
     let mut child = command
+        .envs(o.extra_env.iter().cloned())
         .args(&args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

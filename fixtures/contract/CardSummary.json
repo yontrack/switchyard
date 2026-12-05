@@ -37,7 +37,12 @@
       "liveSeq": 0,
       "archivedAt": null,
       "createdAt": 1764374400000,
-      "updatedAt": 1764374401500
+      "updatedAt": 1764374401500,
+      "remoteControl": {
+        "requested": false,
+        "active": false,
+        "pending": null
+      }
     }
   },
   {
@@ -107,7 +112,12 @@
       "liveSeq": 42,
       "archivedAt": null,
       "createdAt": 1764374400000,
-      "updatedAt": 1764374401500
+      "updatedAt": 1764374401500,
+      "remoteControl": {
+        "requested": false,
+        "active": false,
+        "pending": null
+      }
     }
   },
   {
@@ -161,7 +171,12 @@
       "liveSeq": 42,
       "archivedAt": null,
       "createdAt": 1764374400000,
-      "updatedAt": 1764374401500
+      "updatedAt": 1764374401500,
+      "remoteControl": {
+        "requested": false,
+        "active": false,
+        "pending": null
+      }
     }
   },
   {
@@ -215,7 +230,12 @@
       "liveSeq": 42,
       "archivedAt": 1764374401500,
       "createdAt": 1764374400000,
-      "updatedAt": 1764374401500
+      "updatedAt": 1764374401500,
+      "remoteControl": {
+        "requested": false,
+        "active": false,
+        "pending": null
+      }
     }
   },
   {
@@ -269,7 +289,12 @@
       "liveSeq": 42,
       "archivedAt": null,
       "createdAt": 1764374400000,
-      "updatedAt": 1764374401500
+      "updatedAt": 1764374401500,
+      "remoteControl": {
+        "requested": false,
+        "active": false,
+        "pending": null
+      }
     }
   }
 ]

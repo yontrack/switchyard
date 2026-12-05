@@ -78,6 +78,8 @@ pub struct LaunchRequest {
     pub attachments_dir: Option<PathBuf>,
     pub model: Option<String>,
     pub permission_mode: Option<PermissionMode>,
+    /// `Some` iff the card's Remote Control switch is on (`adapter.md` section 5.9).
+    pub remote_control_name: Option<String>,
     pub generic_command: Option<Vec<String>>,
     pub size: PtySize,
     pub base_env: Vec<(OsString, OsString)>,
@@ -104,6 +106,7 @@ impl std::fmt::Debug for LaunchRequest {
             .field("additional_dirs", &self.additional_dirs.len())
             .field("model", &self.model)
             .field("permission_mode", &self.permission_mode)
+            .field("remote_control", &self.remote_control_name.is_some())
             .field(
                 "generic_command_args",
                 &self.generic_command.as_ref().map(Vec::len),
@@ -219,6 +222,13 @@ impl MetadataUpdate {
     }
 }
 
+/// What the relay said about a delivery besides its body (`adapter.md` section 4).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DeliveryContext {
+    /// Header `X-Switchyard-Remote-Control`: `1` or `0`. `None` when absent or malformed.
+    pub remote_control: Option<bool>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionEvidence {
     SessionStart,
@@ -231,9 +241,15 @@ pub enum SessionEvidence {
 pub enum AdapterOutput {
     Machine(MachineEvent),
     Metadata(MetadataUpdate),
-    CliSessionIdChanged { new_id: Uuid },
+    CliSessionIdChanged {
+        new_id: Uuid,
+    },
     Evidence(SessionEvidence),
     Notice(AdapterNotice),
+    /// Remote Control connected or not, as last seen by a hook or status line (section 5.9).
+    RemoteControl {
+        active: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -298,6 +314,7 @@ mod tests {
             attachments_dir: None,
             model: None,
             permission_mode: None,
+            remote_control_name: Some(secret.clone()),
             generic_command: Some(vec![secret.clone()]),
             size: PtySize { cols: 80, rows: 24 },
             base_env: vec![(OsString::from("K"), OsString::from(&secret))],

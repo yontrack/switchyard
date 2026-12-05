@@ -10,6 +10,7 @@ import {
 import type { CardDetailMode, CardNotice, CardSummary, Tag } from '../core/types';
 import { Icon } from './icons';
 import { IssueChip } from './IssueChip';
+import { RemoteBadge } from './RemoteBadge';
 import { StateBadge } from './StateBadge';
 
 export function TagChip({ tag }: { tag: Tag }) {
@@ -40,7 +41,8 @@ interface CardFaceProps {
   boardName?: string;
   /**
    * 'full' (the default) is the whole face; 'reduced' keeps the title, the space name in views,
-   * the state badge and the flag icon (Settings.cardDetail).
+   * the state badge, the Remote Control badge while connected, and the flag icon
+   * (Settings.cardDetail).
    */
   detail?: CardDetailMode;
   /**
@@ -96,6 +98,7 @@ export function CardFace({
   const status = (
     <div className="card__status">
       <StateBadge state={card.status.state} backgroundTasks={card.status.backgroundTasks} />
+      {card.remoteControl.active && <RemoteBadge />}
     </div>
   );
   if (detail === 'reduced') {

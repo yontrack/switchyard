@@ -110,5 +110,11 @@
       "panelCollapsed": false,
       "viewSpaceFilter": []
     }
+  },
+  {
+    "name": "default Remote Control",
+    "value": {
+      "defaultRemoteControl": true
+    }
   }
 ]

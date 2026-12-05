@@ -428,3 +428,38 @@ fn shutdown_stops_accepting() {
     };
     assert!(refused);
 }
+
+/// A POST with an extra header line (the helper above sends none).
+fn post_with_header(f: &Fixture, header: Option<&str>) -> u16 {
+    let addr = f.server.local_addr();
+    let body = b"{}";
+    let extra = header.map(|h| format!("{h}\r\n")).unwrap_or_default();
+    let req = format!(
+        "POST /v1/hook/card-1 HTTP/1.1\r\nHost: {addr}\r\nX-Switchyard-Token: {TOKEN}\r\n{extra}\
+         Content-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(IO_LIMIT)).unwrap();
+    s.write_all(req.as_bytes()).unwrap();
+    s.write_all(body).unwrap();
+    let mut out = String::new();
+    let _ = s.read_to_string(&mut out);
+    out.split_whitespace().nth(1).unwrap().parse().unwrap()
+}
+
+#[test]
+fn the_remote_control_header_reaches_the_delivery_context() {
+    let f = start();
+    f.registry.register("card-1", "l1", TOKEN);
+    for (header, want) in [
+        (Some("X-Switchyard-Remote-Control: 1"), Some(true)),
+        (Some("X-Switchyard-Remote-Control: 0"), Some(false)),
+        (Some("X-Switchyard-Remote-Control: maybe"), None),
+        (None, None),
+    ] {
+        assert_eq!(post_with_header(&f, header), 204);
+        let got = f.got.lock().unwrap();
+        assert_eq!(got.last().unwrap().ctx.remote_control, want, "{header:?}");
+    }
+}

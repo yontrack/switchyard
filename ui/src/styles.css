@@ -1333,9 +1333,33 @@ div.toast__main {
   color: var(--text-dim);
 }
 .terminal__header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 4px 10px;
   font-size: 12px;
   border-bottom: 1px solid var(--line);
+}
+.card__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.remote-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 7px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--accent-soft);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+.remote-badge .icon {
+  width: 12px;
+  height: 12px;
 }
 
 /* ---- GitHub issues imported as cards (issue #14) ---- */

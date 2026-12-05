@@ -130,6 +130,16 @@ impl AppCore {
         } else {
             None
         };
+        if agent == AgentKind::Generic && req.remote_control == Some(true) {
+            return Err(invalid(
+                "remoteControl",
+                "a generic card cannot use Remote Control",
+            ));
+        }
+        let remote_control = agent != AgentKind::Generic
+            && req
+                .remote_control
+                .unwrap_or(settings.default_remote_control);
         if let Some(color) = &req.color {
             check_color(color, "color")?;
         }
@@ -181,13 +191,16 @@ impl AppCore {
             permission_mode: req.permission_mode,
             generic_command,
             status: machine.status(),
+            remote_control,
             now,
         };
         let card = inner.db(|s| match &directories {
             Some(directories) => s.card_create_full(&new, &tag_ids, directories),
             None => s.card_create_following(&new, &tag_ids, &repository_ids),
         })?;
-        inner.hub.insert(&id, Live::new(machine.status()));
+        inner
+            .hub
+            .insert(&id, Live::new(machine.status(), card.remote_control));
         lock(&inner.machines).insert(id.clone(), machine);
         inner.data_changed(vec![change(DataEntity::Card, &[&id], DataChangeOp::Upsert)]);
         let _ = card;
@@ -240,12 +253,25 @@ impl AppCore {
         if agent != AgentKind::Generic && patch.generic_command.is_some() {
             applied.generic_command = Some(None);
         }
-        inner.db(|s| s.card_apply_patch(&card.id, &applied, inner.now()))?;
+        if agent == AgentKind::Generic {
+            if patch.remote_control == Some(true) {
+                return Err(invalid(
+                    "remoteControl",
+                    "a generic card cannot use Remote Control",
+                ));
+            }
+            // Changing the agent to generic switches it off.
+            applied.remote_control = Some(false);
+        }
+        let row = inner.db(|s| s.card_apply_patch(&card.id, &applied, inner.now()))?;
         inner.data_changed(vec![change(
             DataEntity::Card,
             &[&card.id],
             DataChangeOp::Upsert,
         )]);
+        if row.remote_control != card.remote_control {
+            inner.remote_control_switched(&card.id, row.remote_control);
+        }
         inner.detail_of(&card.id)
     }
 

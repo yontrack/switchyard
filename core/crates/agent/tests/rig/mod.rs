@@ -122,6 +122,8 @@ pub struct RunLog {
     pub rows: Vec<&'static str>,
     pub evidence: Vec<SessionEvidence>,
     pub metadata: Vec<MetadataUpdate>,
+    /// `RemoteControl { active }` outputs, in order.
+    pub remote_control: Vec<bool>,
     /// Hook and status line bodies the relay server handed over.
     pub hooks: usize,
     pub status_lines: usize,
@@ -165,6 +167,7 @@ pub struct LaunchParams {
     pub model: Option<String>,
     pub permission_mode: Option<switchyard_model::PermissionMode>,
     pub additional_dirs: Vec<PathBuf>,
+    pub remote_control_name: Option<String>,
     pub generic_command: Option<Vec<String>>,
 }
 
@@ -177,6 +180,7 @@ impl LaunchParams {
             model: None,
             permission_mode: None,
             additional_dirs: Vec::new(),
+            remote_control_name: None,
             generic_command: None,
         }
     }
@@ -298,6 +302,7 @@ impl Rig {
             attachments_dir: None,
             model: p.model.clone(),
             permission_mode: p.permission_mode,
+            remote_control_name: p.remote_control_name.clone(),
             generic_command: p.generic_command.clone(),
             size: PtySize {
                 cols: 100,
@@ -430,11 +435,11 @@ impl Rig {
                     let outs = match d.kind {
                         DeliveryKind::Hook => {
                             run.log.hooks += 1;
-                            run.session.on_hook(&d.body, d.at)
+                            run.session.on_hook(&d.body, &d.ctx, d.at)
                         }
                         DeliveryKind::StatusLine => {
                             run.log.status_lines += 1;
-                            run.session.on_status_line(&d.body, d.at)
+                            run.session.on_status_line(&d.body, &d.ctx, d.at)
                         }
                     };
                     run.apply(d.at, outs, &mut react);
@@ -532,6 +537,7 @@ impl Running {
                 AdapterOutput::Machine(e) => self.feed(at, e, react),
                 AdapterOutput::Evidence(k) => self.log.evidence.push(k),
                 AdapterOutput::Metadata(m) => self.log.metadata.push(m),
+                AdapterOutput::RemoteControl { active } => self.log.remote_control.push(active),
                 AdapterOutput::CliSessionIdChanged { .. } | AdapterOutput::Notice(_) => {}
             }
         }

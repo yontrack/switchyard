@@ -60,6 +60,7 @@ fn request(e: &Env, kind: LaunchKind) -> LaunchRequest {
         attachments_dir: None,
         model: None,
         permission_mode: None,
+        remote_control_name: None,
         generic_command: None,
         size: PtySize {
             cols: 100,

@@ -530,3 +530,65 @@ fn card_create_full_is_all_or_nothing() {
     assert_eq!(store.card_tag_ids("k1").unwrap(), vec!["t1".to_string()]);
     assert_eq!(store.card_directories("k1").unwrap().len(), 1);
 }
+
+/// The Remote Control switch (migration 0007): stored, patched, and never set on a generic card.
+#[test]
+fn the_remote_control_switch_is_stored_and_never_set_on_a_generic_card() {
+    let (_dir, mut store) = seeded();
+    let mut on = new_card("k1", "b1");
+    on.remote_control = true;
+    assert!(store.card_create(&on).unwrap().remote_control);
+    assert!(store.card_get("k1").unwrap().unwrap().remote_control);
+    assert!(
+        !store
+            .card_create(&new_card("k2", "b1"))
+            .unwrap()
+            .remote_control,
+        "off by default"
+    );
+
+    let off = CardPatch {
+        remote_control: Some(false),
+        ..Default::default()
+    };
+    assert!(
+        !store
+            .card_apply_patch("k1", &off, 5)
+            .unwrap()
+            .remote_control
+    );
+    let on_again = CardPatch {
+        remote_control: Some(true),
+        ..Default::default()
+    };
+    assert!(
+        store
+            .card_apply_patch("k1", &on_again, 6)
+            .unwrap()
+            .remote_control
+    );
+
+    // A generic card is refused at creation and by a patch; changing the agent clears it.
+    let mut generic = new_card("k3", "b1");
+    generic.agent = AgentKind::Generic;
+    generic.generic_command = Some(vec!["sh".into()]);
+    generic.remote_control = true;
+    assert!(matches!(
+        store.card_create(&generic),
+        Err(StoreError::Invalid(_))
+    ));
+    generic.remote_control = false;
+    store.card_create(&generic).unwrap();
+    assert!(matches!(
+        store.card_apply_patch("k3", &on_again, 7),
+        Err(StoreError::Invalid(_))
+    ));
+    assert!(!store.card_get("k3").unwrap().unwrap().remote_control);
+    let to_generic = CardPatch {
+        agent: Some(AgentKind::Generic),
+        generic_command: Some(Some(vec!["sh".into()])),
+        ..Default::default()
+    };
+    let card = store.card_apply_patch("k1", &to_generic, 8).unwrap();
+    assert!(card.agent == AgentKind::Generic && !card.remote_control);
+}

@@ -1,5 +1,5 @@
 -- switchyard: foreign_keys=off
--- 0007_spaces_stopped_flags.sql
+-- 0008_spaces_stopped_flags.sql
 
 CREATE TABLE boards_new (
   id                         TEXT PRIMARY KEY,
@@ -42,6 +42,7 @@ CREATE TABLE cards_new (
   issue_repo              TEXT,
   issue_number            INTEGER CHECK (issue_number IS NULL OR issue_number > 0),
   issue_url               TEXT,
+  remote_control          INTEGER NOT NULL DEFAULT 0 CHECK (remote_control IN (0,1)),
   flagged                 INTEGER NOT NULL DEFAULT 0 CHECK (flagged IN (0,1)),
   flag_message            TEXT CHECK (flag_message IS NULL OR length(flag_message) BETWEEN 1 AND 200),
   CHECK (agent <> 'generic' OR generic_command IS NOT NULL),
@@ -49,10 +50,10 @@ CREATE TABLE cards_new (
 ) STRICT;
 INSERT INTO cards_new (id, board_id, title, draft_prompt, color, agent, model, permission_mode, generic_command,
                        state, state_since, status_json, current_session_id, archived_at, created_at, updated_at,
-                       uses_board_repositories, issue_repo, issue_number, issue_url)
+                       uses_board_repositories, issue_repo, issue_number, issue_url, remote_control)
   SELECT id, board_id, title, draft_prompt, color, agent, model, permission_mode, generic_command,
          state, state_since, status_json, current_session_id, archived_at, created_at, updated_at,
-         uses_board_repositories, issue_repo, issue_number, issue_url
+         uses_board_repositories, issue_repo, issue_number, issue_url, remote_control
   FROM cards;
 
 CREATE TABLE session_launches_new (

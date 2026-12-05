@@ -42,5 +42,17 @@
       "model": "sonnet",
       "permissionMode": null
     }
+  },
+  {
+    "name": "Remote Control on",
+    "value": {
+      "remoteControl": true
+    }
+  },
+  {
+    "name": "Remote Control off",
+    "value": {
+      "remoteControl": false
+    }
   }
 ]

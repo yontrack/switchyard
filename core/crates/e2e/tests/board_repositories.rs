@@ -40,6 +40,7 @@ async fn board_and_card(
     let card = rig
         .core()
         .card_create(CardCreateRequest {
+            remote_control: None,
             board_id: board.id.clone(),
             title: title.into(),
             model: None,

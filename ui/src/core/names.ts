@@ -104,6 +104,7 @@ export const NO_REQUEST_COMMANDS: readonly CommandMethod[] = [
 export const EVENT_NAMES = {
   'sy:card-status': true,
   'sy:card-notices': true,
+  'sy:card-remote-control': true,
   'sy:session-metadata': true,
   'sy:session-exited': true,
   'sy:notification': true,

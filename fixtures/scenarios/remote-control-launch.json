@@ -1,0 +1,22 @@
+{
+  "name": "remote-control-launch",
+  "description": "Remote Control on at launch. The harness creates a card titled \"Remote Control card\" with remoteControl true and checks the argv holds `--remote-control=Remote Control card · <first 8 of card ID>`. The fake is connected from its first step (CLAUDE_CODE_BRIDGE_SESSION_ID set for hooks and status lines): SessionStart, status line, prompt, Stop, /exit. Followed by remote-control-resume as a chain. Not a state-machine row.",
+  "rows": [],
+  "resume": "remote-control-resume",
+  "steps": [
+    {"id": "started", "do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"id": "status", "do": "statusLine", "afterMs": 20},
+    {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"id": "stopped", "do": "hook", "afterMs": 40, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"id": "ended", "do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "started", "remoteControl": {"requested": true, "active": true, "pending": null}},
+    {"afterStep": "status", "remoteControl": {"active": true}},
+    {"afterStep": "stopped", "state": "waitingForMe", "remoteControl": {"requested": true, "active": true, "pending": null}, "appAction": "typeAnswer"},
+    {"state": "ended", "resumable": true, "remoteControl": {"requested": true, "active": false, "pending": null}}
+  ]
+}

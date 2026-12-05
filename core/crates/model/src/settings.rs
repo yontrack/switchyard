@@ -102,6 +102,8 @@ pub struct Settings {
     /// Default `false`: while on, the computer does not sleep when idle as long as a session is
     /// `starting`, `running` or `stuck`.
     pub keep_awake: bool,
+    /// Default `false`; prefills new Claude Code cards only.
+    pub default_remote_control: bool,
     /// Global instructions (`commands.md` section 4.15); default no text, no source.
     pub instructions: Instructions,
     /// Default `full` (issue #26).
@@ -139,6 +141,7 @@ impl Default for Settings {
             default_claude_profile_id: BUILTIN_DEFAULT_PROFILE.to_string(),
             terminal_app: None,
             keep_awake: false,
+            default_remote_control: false,
             instructions: Instructions::default(),
             card_detail: CardDetailMode::Full,
             panel_collapsed: false,
@@ -195,6 +198,8 @@ pub struct SettingsPatch {
     pub terminal_app: Option<Option<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep_awake: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_remote_control: Option<bool>,
     /// Replaces the whole value (`commands.md` section 4.15).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<Instructions>,
@@ -305,6 +310,9 @@ impl Settings {
         }
         if let Some(v) = patch.keep_awake {
             next.keep_awake = v;
+        }
+        if let Some(v) = patch.default_remote_control {
+            next.default_remote_control = v;
         }
         if let Some(v) = &patch.instructions {
             next.instructions = v.clone();

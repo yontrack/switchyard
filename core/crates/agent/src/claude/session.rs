@@ -15,7 +15,7 @@ use super::statusline::parse_status_line;
 use super::transcript::{Tailer, empty_update};
 use crate::activity::{ActivityDetector, ActivityEdge};
 use crate::traits::AgentSession;
-use crate::types::{AdapterOutput, MetadataSource, SessionEvidence};
+use crate::types::{AdapterOutput, DeliveryContext, MetadataSource, SessionEvidence};
 
 pub struct ClaudeSession {
     cli_session_id: Option<Uuid>,
@@ -80,7 +80,20 @@ impl ClaudeSession {
         }
     }
 
-    fn hook_outputs(&mut self, p: ParsedHook, at: EpochMs) -> Vec<AdapterOutput> {
+    /// Emit `RemoteControl` for every accepted body whose relay flag is known, repeats included
+    /// (`adapter.md` section 5.9).
+    fn note_remote_control(&mut self, ctx: &DeliveryContext, out: &mut Vec<AdapterOutput>) {
+        if let Some(active) = ctx.remote_control {
+            out.push(AdapterOutput::RemoteControl { active });
+        }
+    }
+
+    fn hook_outputs(
+        &mut self,
+        p: ParsedHook,
+        ctx: &DeliveryContext,
+        at: EpochMs,
+    ) -> Vec<AdapterOutput> {
         let mut out = Vec::new();
         let body_id = p
             .session_id
@@ -133,6 +146,7 @@ impl ClaudeSession {
                 out.push(AdapterOutput::Metadata(m));
             }
         }
+        self.note_remote_control(ctx, &mut out);
         out
     }
 }
@@ -154,9 +168,9 @@ fn drop_transcript_models(out: &mut Vec<AdapterOutput>) {
 }
 
 impl AgentSession for ClaudeSession {
-    fn on_hook(&mut self, body: &[u8], at: EpochMs) -> Vec<AdapterOutput> {
+    fn on_hook(&mut self, body: &[u8], ctx: &DeliveryContext, at: EpochMs) -> Vec<AdapterOutput> {
         match parse_hook(body) {
-            Some(p) => self.hook_outputs(p, at),
+            Some(p) => self.hook_outputs(p, ctx, at),
             None => {
                 self.dropped += 1;
                 Vec::new()
@@ -164,7 +178,12 @@ impl AgentSession for ClaudeSession {
         }
     }
 
-    fn on_status_line(&mut self, body: &[u8], at: EpochMs) -> Vec<AdapterOutput> {
+    fn on_status_line(
+        &mut self,
+        body: &[u8],
+        ctx: &DeliveryContext,
+        at: EpochMs,
+    ) -> Vec<AdapterOutput> {
         let Some(p) = parse_status_line(body) else {
             self.dropped += 1;
             return Vec::new();
@@ -192,6 +211,7 @@ impl AgentSession for ClaudeSession {
         }
         self.model_given |= p.update.model.is_some();
         out.push(AdapterOutput::Metadata(p.update));
+        self.note_remote_control(ctx, &mut out);
         out
     }
 

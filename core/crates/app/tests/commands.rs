@@ -14,6 +14,7 @@ fn code(result: Result<impl std::fmt::Debug, CoreError>) -> ErrorCode {
 
 fn card_req(board: &Board, title: &str) -> CardCreateRequest {
     CardCreateRequest {
+        remote_control: None,
         board_id: board.id.clone(),
         title: title.into(),
         model: None,
