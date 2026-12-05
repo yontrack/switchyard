@@ -27,7 +27,7 @@ export const PERMISSION_MODES: readonly PermissionMode[] = [
  * CONTRACT-GAP (commands.md section 4.7, `ModelInfo`): no command lists the models the CLI
  * offers, so the model is free text. These are suggestions only, not a model list.
  */
-export const MODEL_SUGGESTIONS = ['sonnet', 'opus', 'haiku'];
+export const MODEL_SUGGESTIONS = ['haiku', 'sonnet', 'opus', 'fable'];
 
 interface Props {
   boardId: BoardId;

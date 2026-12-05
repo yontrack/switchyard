@@ -460,3 +460,6 @@ The owner settled the design in a grilling session (issue #11). Contract revisio
 - **No screenshot was retaken.** No README screenshot shows Settings, and the seeded scenes keep the setting off, so the sidebar in `board.png` is unchanged.
 - **Local test runs in a git worktree under a path with a space, on Node 23.7**, hit two problems that CI (Node 24, a normal checkout) does not. jsdom 31 pulls in undici 8, which needs `zlib.createZstdDecompress` (Node ≥ 22.15/23.8). Vite 8 also allows only `ui/` for `?raw` imports, because a worktree's `.git` is a file, so the root is not found. Locally, the UI suite was run with a scratch shim and config. Nothing in the repository was changed for this.
 
+## 2026-12-05: `fable` in the model suggestions
+
+`fable` joins the suggestions for a card's model, now ordered `haiku`, `sonnet`, `opus`, `fable` (the owner's choice), so it shows in the new card dialog, the card panel and the Settings default. `claude --help` on CLI 2.1.326 names `fable` as an alias for `--model`. It stays a suggestion: the field is still free text, and no model ID is hard-coded.
