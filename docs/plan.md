@@ -37,7 +37,7 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## In progress
 
-- Nothing.
+- Issue #12, Remote Control per card (2026-12-05): contract revisions written (`adapter.md` 7, `commands.md` 19, `events.md` 5, `schema.md` 9 (migration 0007), `fake-cli.md` 9; `docs/decisions.md`). Next: adapter and fake CLI, then the core, then the UI and the end-to-end tests, then the gate's manual check with the real CLI (adapter.md §5.9).
 
 ## Next
 

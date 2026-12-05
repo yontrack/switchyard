@@ -1,6 +1,6 @@
 # Contract: core-to-UI event protocol
 
-Status: draft for Gate 1, revision 4 (`sy:keep-awake`, issue #11, 2026-12-05). Owner of the code: core-engineer (`core/crates/app` produces `CoreEvent` values through `EventSink`, `commands.md` §5; `core/src/events/` is the Tauri `EventSink`). Consumer: ui-engineer. Types and wire conventions: `commands.md` §1 and §3.
+Status: draft for Gate 1, revision 5 (`sy:card-remote-control`, issue #12, 2026-12-05); revision 4 (`sy:keep-awake`, issue #11, 2026-12-05). Owner of the code: core-engineer (`core/crates/app` produces `CoreEvent` values through `EventSink`, `commands.md` §5; `core/src/events/` is the Tauri `EventSink`). Consumer: ui-engineer. Types and wire conventions: `commands.md` §1 and §3.
 
 ## 1. Two transports
 
@@ -61,6 +61,14 @@ interface CardNoticesEvent { seq: number; cardId: CardId; notices: CardNotice[];
 ```
 
 Shared working directory rule: when a card enters a live state, and whenever a live card's process exits, the core recomputes, for every live card, the set of effective in-place directories (primary and additional with `mode: 'inPlace'`, canonicalised by the platform module). Two live cards that share one such path both get a `sharedWorkingDirectory` notice naming the path and the other cards. Worktree directories never conflict. The notice disappears when the overlap ends.
+
+### `sy:card-remote-control`
+
+The card's `RemoteControlStatus` (`commands.md` §3, §4.7) changed. It replaces the previous value. Same `seq` and `liveSeq` rules as `sy:card-notices` (§2): the live record holds it, and a card DTO carries it with its `liveSeq`.
+
+```ts
+interface CardRemoteControlEvent { seq: number; cardId: CardId; remoteControl: RemoteControlStatus; at: EpochMs }
+```
 
 ### `sy:session-metadata`
 

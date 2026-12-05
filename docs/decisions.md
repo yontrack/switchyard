@@ -536,3 +536,17 @@ Contract revision `commands.md` 18: `AppSnapshot.startupDialog` and the scene's 
 - **Dialogs no longer give initial focus to an element with `tabindex="-1"`.** The first focus landed on an unselected tab, which showed a focus ring on General while Instructions was selected. Every dialog uses the same rule.
 - **Each shot's temporary directory is `/tmp/sy-XXXXXX`**, falling back to the system temporary directory, so the `file://` URLs shown stay short. It is still fresh per shot and deleted afterwards.
 - The seeder makes a local `handbook` repository with `file://` sources (the only scheme test mode fetches) and fetches them through `instructions_preview` before the app starts, so the shots show real commits.
+## 2026-12-05: Remote Control per card (issue #12)
+
+The owner settled the design in a grilling session (issue #12). Contract revisions: `adapter.md` 7, `commands.md` 19, `events.md` 5, `schema.md` 9 (migration 0007), `fake-cli.md` 9. CLI checked: 2.1.326 (`claude --help`, `claude remote-control --help`) and https://code.claude.com/docs/en/remote-control, read 2026-12-05.
+
+- **Approved exception to the scope of version 1.** `BUILD_PROMPT.md` §2 lists "remote sessions" as out of scope. The owner ruled that this feature is different: the session still runs locally, in Switchyard's terminal, and can also be reached from claude.ai/code or the Claude app.
+- **The launch flag and the in-session command only.** The `claude remote-control` server mode spawns sessions that no card owns, so it is not used.
+- **Turning it on for a live card types `/remote-control <name>`** into the terminal, only while the card is waiting for me, so it never cuts into a turn. **Turning it off only opens the CLI's panel**, because the CLI has no plain off command and a resume reconnects by itself.
+- **The relay reports whether `CLAUDE_CODE_BRIDGE_SESSION_ID` is set**, never its value, in a header, from both hooks and the status line. The status line matters because typing a slash command may fire no hook. The badge comes from this and not from the switch, so a `/rc` typed by hand shows too.
+- **The flag is passed as `--remote-control=<name>`**, because its value is optional and a separate argument could swallow the prompt. Unverified until the gate's manual run.
+- **"Requested but not active" waits 30 s** after the spawn or the typed command, then shows at the next hook or status line. Switchyard does not try to find the cause: the CLI prints it in the terminal.
+- **Known limits.** The badge lags until the next hook or status line. Text already typed at the prompt is not cleared before the command is typed.
+- **The gate's manual run with the real CLI must confirm** that hooks fire for prompts sent from the phone or web, that hook commands see the bridge variable, the `=` form of the flag, Enter after the typed commands, and what the flag does on a resume. If hooks do not fire for remote prompts, the work stops and is reported before it ships.
+- **Control characters in the Remote Control name become spaces**, in the launch flag and in the typed command, so a card title cannot type an early Enter or other keys into the session (adapter engineer's choice, kept).
+- **`remote-control-resume` belongs to the `remote-control-launch` row** of `fake-cli.md` §5, as the later scenario of its chain.

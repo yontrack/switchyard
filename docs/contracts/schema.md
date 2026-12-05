@@ -1,6 +1,6 @@
 # Contract: SQLite schema
 
-Status: revision 8 (instructions, issue #10, 2026-12-05; revision 7: Claude profiles, issue #20, 2026-12-04; revision 6: attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
+Status: revision 9 (Remote Control per card, issue #12, 2026-12-05); revision 8 (instructions, issue #10, 2026-12-05; revision 7: Claude profiles, issue #20, 2026-12-04; revision 6: attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
 
 ## 1. Location, connection and migrations
 
@@ -351,6 +351,18 @@ CREATE TABLE instruction_fetches (            -- the last fetch outcome per (url
 - `boards.instructions_source` is JSON with the wire keys (`url`, `ref`, `path`).
 - `session_launches.instructions` holds the hash, the size and the source commits, never the text.
 - The bare cache repositories under `<data dir>/instruction-sources/` are the only other data kept outside the database. They hold copies of remote repositories, never credentials.
+## 3f. Migration 0007: Remote Control
+
+Issue #12 (`commands.md` §4.7). Existing cards start with the switch off. `settings.defaultRemoteControl` is a `settings` row like the others and needs no migration.
+
+```sql
+-- 0007_card_remote_control.sql
+ALTER TABLE cards ADD COLUMN remote_control INTEGER NOT NULL DEFAULT 0
+  CHECK (remote_control IN (0,1));
+```
+
+- Never 1 for a Generic card: the store checks it on write (`CHECK (agent <> 'generic' OR remote_control = 0)` cannot be added by `ALTER TABLE`, so the core enforces it and a unit test covers it).
+- Whether Remote Control is active, and a pending command, are live state, never stored.
 
 ## 4. Ordering, archive and delete semantics
 

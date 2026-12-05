@@ -1,6 +1,6 @@
 # Contract: agent adapters, hook relay, worktrees and the session rules
 
-Status: revision 6 (instructions, issue #10, 2026-12-05: `LaunchRequest.instructions`, the per-launch instructions file, §5.3, §6, §10); revision 5 (Claude profiles, issue #20, 2026-12-04: `LaunchRequest.claude_config_dir`, §5.4, §5.7, §6, §9); revision 4 (attachments, issue #6, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: adapter-engineer (`core/crates/agent`, `core/crates/relay`, `core/crates/worktree`). The core engineer calls these interfaces from `switchyard-app` and implements the platform module (§9). Evidence: `docs/spike-report.md` (cited as "spike §n") and `fixtures/spike/**`. Tested CLI points: **2.1.273 and 2.1.326**, macOS arm64 only.
+Status: revision 7 (Remote Control, issue #12, 2026-12-05: `LaunchRequest.remote_control_name`, `DeliveryContext`, `AdapterOutput::RemoteControl`, the relay header, §5.9); revision 6 (instructions, issue #10, 2026-12-05: `LaunchRequest.instructions`, the per-launch instructions file, §5.3, §6, §10); revision 5 (Claude profiles, issue #20, 2026-12-04: `LaunchRequest.claude_config_dir`, §5.4, §5.7, §6, §9); revision 4 (attachments, issue #6, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: adapter-engineer (`core/crates/agent`, `core/crates/relay`, `core/crates/worktree`). The core engineer calls these interfaces from `switchyard-app` and implements the platform module (§9). Evidence: `docs/spike-report.md` (cited as "spike §n") and `fixtures/spike/**`. Tested CLI points: **2.1.273 and 2.1.326**, macOS arm64 only.
 
 Marking: **O** observed in the spike, **D** docs only, **U** unverified (a design assumption to check in the Phase 3 manual run).
 
@@ -61,6 +61,7 @@ pub struct LaunchRequest {
                                        // has the `attachments` capability (commands.md §4.13); fresh and resume
     pub model: Option<String>,
     pub permission_mode: Option<PermissionMode>, // resolved by the core, §6
+    pub remote_control_name: Option<String>,     // Some iff the card's Remote Control switch is on (§5.9); Claude only
     pub generic_command: Option<Vec<String>>,
     pub size: PtySize,
     pub base_env: Vec<(OsString, OsString)>,     // allowlisted env from platform::env (§9)
@@ -112,7 +113,11 @@ pub struct MetadataUpdate {            // every field optional: only what this s
     pub observed_permission_mode: Option<PermissionMode>,
 }
 
-pub enum SessionEvidence { SessionStart, Hook, StatusLine, Transcript }   // commands.md §4.7 "Session evidence"
+pub enum SessionEvidence { SessionStart, Hook, StatusLine, Transcript }
+
+pub struct DeliveryContext {
+    pub remote_control: Option<bool>,      // header X-Switchyard-Remote-Control (§4); None when absent (older relay, or a test POST)
+}   // commands.md §4.7 "Session evidence"
 
 pub enum AdapterOutput {
     Machine(MachineEvent),                 // state-machine.md §4
@@ -120,6 +125,7 @@ pub enum AdapterOutput {
     CliSessionIdChanged { new_id: Uuid },  // D: /clear and in-session /resume (untested)
     Evidence(SessionEvidence),             // first time each kind is seen in this launch
     Notice(AdapterNotice),
+    RemoteControl { active: bool },        // §5.9: Remote Control connected or not, as last seen by a hook or status line
 }
 
 #[derive(Serialize)] #[serde(rename_all = "camelCase")]
@@ -158,8 +164,9 @@ pub trait AgentAdapter: Send + Sync + 'static {
 
 pub trait AgentSession: Send {
     /// A body delivered by the relay server for this card's current launch.
-    fn on_hook(&mut self, body: &[u8], at: EpochMs) -> Vec<AdapterOutput>;
-    fn on_status_line(&mut self, body: &[u8], at: EpochMs) -> Vec<AdapterOutput>;
+    /// `ctx` carries what the relay saw outside the body (§4, §5.9).
+    fn on_hook(&mut self, body: &[u8], ctx: &DeliveryContext, at: EpochMs) -> Vec<AdapterOutput>;
+    fn on_status_line(&mut self, body: &[u8], ctx: &DeliveryContext, at: EpochMs) -> Vec<AdapterOutput>;
     /// PTY traffic, sizes only, for the activity detector.
     fn on_pty_output(&mut self, len: usize, at: EpochMs);
     fn on_pty_input(&mut self, at: EpochMs);
@@ -178,7 +185,8 @@ The core drives each live launch from one task: relay deliveries, PTY activity, 
 - One HTTP/1.1 server per `AppCore`, bound to `127.0.0.1` on a port chosen by the OS (port 0). Never `0.0.0.0`, never IPv6 any. Implementation crate is the adapter engineer's.
 - Routes: `POST /v1/hook/{cardId}` and `POST /v1/statusline/{cardId}`. Anything else: 404.
 - Auth: header `X-Switchyard-Token` must equal the token registered for `cardId`'s current launch (constant-time compare). Missing, wrong or stale (an earlier launch): 401, body not read. O: wrong token got 401 (spike §2).
-- Body: `Content-Type: application/json`, at most 16 MiB (a `PostToolUse` `tool_response` can hold a file). Over the limit: 413. The server answers **204 immediately** after reading the body, then hands `(cardId, launchId, kind, body, at)` to the core over a channel.
+- Body: `Content-Type: application/json`, at most 16 MiB (a `PostToolUse` `tool_response` can hold a file). Over the limit: 413. The server answers **204 immediately** after reading the body, then hands `(cardId, launchId, kind, body, at, DeliveryContext)` to the core over a channel.
+- Header `X-Switchyard-Remote-Control`: `1` or `0`, set by the relay (below). Parsed into `DeliveryContext.remote_control`; absent or any other value: `None`. Logged as its parsed value only.
 - Registry: `TokenRegistry::register(card_id, launch_id, token)` before spawn, `unregister(card_id, launch_id)` after exit.
 - Logged: route kind, card ID, status code, body length. Never the body, never the token.
 
@@ -197,6 +205,7 @@ switchyard-relay hook       --url http://127.0.0.1:<port>/v1/hook/<cardId>      
 switchyard-relay statusline --url http://127.0.0.1:<port>/v1/statusline/<cardId> --token-file <runtime_dir>/token [--chain-file <runtime_dir>/statusline-chain.json]
 ```
 
+- Both modes send `X-Switchyard-Remote-Control: 1` when the environment variable `CLAUDE_CODE_BRIDGE_SESSION_ID` is set and non-empty, else `0` (§5.9). The value of the variable is never sent, logged or stored: only whether it is set.
 - `hook`: read stdin to EOF, read the token file, POST with `X-Switchyard-Token`, connect and total timeout 1 s. **Always exit 0 with empty stdout and stderr** on success, so the hook never makes a decision (D: "Exit code 0 with no output means the hook has no decision to report"). On failure, one line on stderr, exit 0.
 - `statusline`: read stdin to EOF; POST as above with a 500 ms timeout, errors ignored; then, if a chain file exists, run the user's status line command (§5.7) through `platform::process::run_inherit` with the same stdin bytes and the inherited environment, copy its stdout to stdout and exit with its code; otherwise print nothing and exit 0. O: chaining (spike §2, §4, `spike/statusline.py`).
 - The token is read from the 0600 file, never from argv or the environment (spike §7). Threat model (spike §2): the file protects against other local users, not against the session's own tools; a prompt-injected session could forge events for its own card. Impact: wrong card state only. Accepted.
@@ -245,7 +254,7 @@ When `req.instructions` is `Some`, `build_launch` writes it as UTF-8 to `<runtim
 
 ### 5.1 Capabilities
 
-`hooks, resume, model_selection, permission_modes, additional_dirs, initial_prompt, cost, transcript, attachments`: all `true`.
+`hooks, resume, model_selection, permission_modes, additional_dirs, initial_prompt, cost, transcript, attachments, remote_control`: all `true`. The Generic adapter has `remote_control: false`.
 
 ### 5.2 Probe and version range
 
@@ -264,6 +273,7 @@ Order is fixed (U for the `--` rule; the rest O):
   [--model <model>]
   [--permission-mode <mode>]
   [--append-system-prompt-file <runtime_dir>/instructions.md]
+  [--remote-control=<name>]       (§5.9)
   [--add-dir <dir1> <dir2> …]     (one flag, all dirs; variadic)
   -n <name>
   [--] [<prompt>]
@@ -272,6 +282,7 @@ Order is fixed (U for the `--` rule; the rest O):
 - `--session-id` on a fresh launch with the UUID the core chose for the session; `--resume` on a resume (O, spike §6).
 - `--add-dir` is variadic (O with one directory; two or more: U), so `-n <name>` always follows it, separating the prompt (O, spike §5).
 - The `--add-dir` list is `additional_dirs` in order, then `attachments_dir` when set. The flag is present when the list is not empty. The prompt already names the attached files (`commands.md` §4.13): the adapter adds nothing to it. The CLI's Read tool returns PNG, JPEG, GIF and WebP as images and reads PDFs, and reads inside `--add-dir` directories need no permission (D: code.claude.com/docs tools-reference and permissions pages). Whether the real CLI reads an attached image with no prompt: U, checked at the next gate's manual run.
+- `--remote-control=<name>` only when `req.remote_control_name` is `Some`. Always the `=` form, with a name: the flag's value is optional (`--help`: `--remote-control [name]`), so a separate argument could be taken for the prompt, and a title starting with `-` for a flag (U: the `=` form, checked in the gate's manual run).
 - `<name>`: `Switchyard: ` + card title truncated to 60 characters. It shows in `ps`; the title is less sensitive than the prompt.
 - `<prompt>`: the draft prompt on a fresh launch, or the optional resume prompt. Omitted when empty. If it starts with `-`, `--` is inserted before it (U: commander-style end of options, not tested). O: positional prompt submitted as the first turn (spike §1).
 - **`--permission-mode` strings passed, exactly:** the `PermissionMode` wire value, one of `default`, `acceptEdits`, `auto`, `bypassPermissions`, `dontAsk`, `plan`. `--help` on 2.1.326 lists `acceptEdits`, `auto`, `bypassPermissions`, `manual`, `dontAsk`, `plan`; `default` is not listed but was accepted and reported back as `permission_mode: "default"` (O, spike "Recheck"), and the docs name `default` the mode and `manual` its alias (D). Switchyard never passes `manual`. When parsing `permission_mode` from payloads, `manual` maps to `default`.
@@ -361,6 +372,17 @@ No other path is read: in particular `platform::paths::home_dir()` is never call
 - Model: status line `model.id` and `display_name`; `SessionStart` `model` on a fresh start. No model ID is ever hard-coded (decision 2026-11-29, flag B).
 - Every cost shown is an API-equivalent estimate (D: `total_cost_usd` is "computed client-side at list price").
 
+### 5.9 Remote Control
+
+Issue #12. Remote Control lets the user watch and drive the card's local session from claude.ai/code or the Claude mobile app (D: https://code.claude.com/docs/en/remote-control, read 2026-12-05). The session keeps running in Switchyard's pseudo-terminal; nothing else changes. Switchyard never uses the `claude remote-control` server mode, never writes a Remote Control setting, and never runs `/config`.
+
+- **Name.** The core sets `remote_control_name` to the card title truncated to 60 characters, then ` · `, then the first 8 characters of the card ID, e.g. `Fix login · 3f9a1c2e`. The CLI shows it in claude.ai (D: a name passed to `--remote-control` or `/remote-control` comes first).
+- **At launch.** `--remote-control=<name>` (§5.3), on a fresh launch and on a resume when the card's switch is on (§6).
+- **In a running session.** The CLI command `/remote-control [name]` (alias `/rc`) turns it on and keeps the conversation (D). Run again, it opens a status panel from which the user can disconnect (D); there is no plain "off" command. The core types these commands into the terminal (`commands.md` §4.7, "Remote Control"); the adapter only provides the text: `remote_control_connect_input(name) -> Vec<u8>` = `/remote-control <name>` followed by `\r`, and `remote_control_panel_input() -> Vec<u8>` = `/remote-control\r` (U: Enter is not taken by the command menu, checked in the gate's manual run).
+- **Detection.** The CLI sets `CLAUDE_CODE_BRIDGE_SESSION_ID` to the Remote Control session ID while a connection is active (D: hooks docs, CLI 2.1.199 and later; U: that hook and status line commands see it, checked in the gate's manual run). The relay reports only whether it is set (§4). For every hook or status line body it accepts (its `session_id` is the launch's), `AgentSession` emits `RemoteControl { active }` when `ctx.remote_control` is `Some` and differs from the last value it emitted in this launch, or is the first. A dropped body emits nothing. The value lags until the next hook or status line: disconnecting in the panel shows only at the next one.
+- **Unavailable.** The CLI starts with Remote Control off, and says why in the terminal, under an API key or long-lived token, Bedrock, Vertex or Foundry, a non-Anthropic `ANTHROPIC_BASE_URL`, `disableRemoteControl`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, ZDR or HIPAA, or a Team or Enterprise organisation that has not enabled it (D). Switchyard does not try to detect the cause; the core raises `remoteControlInactive` (`commands.md` §4.7).
+- **Not known (U, gate manual run):** whether hooks fire for a prompt sent from the phone or the web (if not, card state drifts while driven remotely; stop and report); what passing `--remote-control` on a resume of a session that already had it does.
+
 ## 6. Resume and restart
 
 The core builds the resume `LaunchRequest` from the session record, not from the card's current editable fields, except model and permission mode:
@@ -375,6 +397,7 @@ The core builds the resume `LaunchRequest` from the session record, not from the
 | `--settings` | always, a new file with a new token | O |
 | `--append-system-prompt-file` | composed again from the **current** global and board instructions at each resume (commands.md §4.15), a new file; omitted when empty | U: that a resumed session takes the new text |
 | `CLAUDE_CONFIG_DIR` | always the session's recorded `sessions.claude_config_dir` (set when the session record was created, `commands.md` §4.14), never the board's current profile: the transcript and the login live in that directory | D |
+| `--remote-control=<name>` | when `card.remoteControl` is on (§5.9) | D: a resume reconnects the Remote Control session recorded in the conversation by itself; passing the flag again: U |
 | prompt | only if the user typed one in the resume dialog | O |
 
 **Resolving the session's directories** (`commands.md` §4.7, schema.md `session_directories`). For each `session_directories` row in (role, position) order: if `worktree_id` is null (an in-place directory), the path is `effective_path`; otherwise it is the `path` of the `worktrees` row named by `worktree_id`. If that row is removed (`removed_at` set) the session is not resumable (`commands.md` §4.7). Recreating it (`worktree_create`) re-adds the worktree at the **same path** and revives the same row (decided at Gate 1, 2026-11-29; schema.md §4, §8), so `session_directories` is untouched and the resume runs in the same working directory. The CLI stores a session under a folder derived from its working directory (the recorded `transcript_path` values are `~/.claude/projects/<cwd slug>/<id>.jsonl`), so the same path gives the same slug and `--resume` is **expected to find the session; unverified until the Phase 3 manual run**. If it answers "No conversation found", the launch ends `failed` without `sessionStarted`, which makes the card restartable (`commands.md` §4.7).
@@ -503,4 +526,4 @@ Additional session rules: the reader runs on its own thread and never blocks on 
 
 ## 11. Unverified, to check in the Phase 3 manual run
 
-Exec-form hooks for the eleven events other than `SessionStart`, and the relay timing budget (§4); `PermissionDenied` and `StopFailure` payloads; `agent_id` on hooks fired inside a subagent, including `PermissionRequest`; `--add-dir` with two directories; `--` before a prompt starting with `-`; trust of a worktree under `<app data>/worktrees/`; the bundle location of `switchyard-relay`; Esc while text streams; `/clear` changing the session ID; the project settings lookup for chaining (§5.7) and status lines set by MDM, registry or server-managed settings; the proxy and certificate env pass-through; `--append-system-prompt-file` with the real CLI on a fresh launch and on `--resume` (issue #10); a session under a Claude profile directory with the real CLI (its status line chaining, its transcript path and its login, issue #20); `--resume` from a worktree recreated at the same path (§6; expected to work); everything on Linux and Windows. No longer open: a status line payload can arrive before `SessionStart` (O: `sequences/failed-sighup.jsonl` with `statusline/failed-sighup.json`, status line at 525 ms, `SessionStart` at 527 ms).
+Exec-form hooks for the eleven events other than `SessionStart`, and the relay timing budget (§4); `PermissionDenied` and `StopFailure` payloads; `agent_id` on hooks fired inside a subagent, including `PermissionRequest`; `--add-dir` with two directories; `--` before a prompt starting with `-`; trust of a worktree under `<app data>/worktrees/`; the bundle location of `switchyard-relay`; Esc while text streams; `/clear` changing the session ID; the project settings lookup for chaining (§5.7) and status lines set by MDM, registry or server-managed settings; the proxy and certificate env pass-through; `--append-system-prompt-file` with the real CLI on a fresh launch and on `--resume` (issue #10); a session under a Claude profile directory with the real CLI (its status line chaining, its transcript path and its login, issue #20); `--resume` from a worktree recreated at the same path (§6; expected to work); Remote Control (§5.9, issue #12): hooks for remote prompts, `CLAUDE_CODE_BRIDGE_SESSION_ID` seen by hook and status line commands, the `--remote-control=<name>` form, Enter after the typed slash commands, and the flag on resume; everything on Linux and Windows. No longer open: a status line payload can arrive before `SessionStart` (O: `sequences/failed-sighup.jsonl` with `statusline/failed-sighup.json`, status line at 525 ms, `SessionStart` at 527 ms).
