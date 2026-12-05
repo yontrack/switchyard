@@ -286,9 +286,12 @@ export function RepositoryList({
 /** Board settings: the repositories of one board, every change applied at once. */
 export function BoardSettingsDialog({
   boardId,
+  openPreview = false,
   onClose,
 }: {
   boardId: BoardId;
+  /** Opens "Preview effective instructions" at once (the start-up scene, issue #10). */
+  openPreview?: boolean;
   onClose: () => void;
 }) {
   const core = useCore();
@@ -345,6 +348,7 @@ export function BoardSettingsDialog({
         {board && (
           <BoardInstructionsSection
             board={board}
+            openPreviewOnMount={openPreview}
             onSaved={async (saved) => {
               setLocal(saved);
               await actions.refresh();

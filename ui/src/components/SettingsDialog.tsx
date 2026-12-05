@@ -60,7 +60,14 @@ function AgentRow({ agent }: { agent: AgentInfo }) {
 }
 
 /** Every field of the contract's `Settings`, saved with patch semantics through `settings_update`. */
-export function SettingsDialog({ onClose }: { onClose: () => void }) {
+export function SettingsDialog({
+  initialTab,
+  onClose,
+}: {
+  /** The tab to show first; by default the last one used. */
+  initialTab?: SettingsTabId;
+  onClose: () => void;
+}) {
   const core = useCore();
   const { state, dispatch } = useApp();
   const initial = state.settings;
@@ -70,7 +77,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [agents, setAgents] = useState<AgentInfo[] | null>(null);
   const [agentsError, setAgentsError] = useState<string | null>(null);
   const [probing, setProbing] = useState(false);
-  const [tab, setTabState] = useState<SettingsTabId>(loadSettingsTab);
+  const [tab, setTabState] = useState<SettingsTabId>(() => initialTab ?? loadSettingsTab());
   const globalPreview = useInstructionsPreview(null);
   const uid = useId();
   const fieldId = (name: string) => `${uid}-${name}`;
@@ -457,7 +464,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Dialog title="Settings" onClose={onClose} size="wide">
+    <Dialog title="Settings" onClose={onClose} size="large">
       <form onSubmit={submit}>
         <div className="dialog__body form settings">
           <Tabs

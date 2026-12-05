@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 use switchyard_app::AgentPolicy;
-use switchyard_model::CardId;
+use switchyard_model::{CardId, StartupDialog};
 
 /// What the environment chooses.
 #[derive(Debug, PartialEq, Eq)]
@@ -27,12 +27,36 @@ pub struct Scene {
     pub start: Vec<CardId>,
     #[serde(default)]
     pub open_card: Option<CardId>,
+    /// The dialog the UI opens after `openCard` (issue #10). Its `boardId`, if any, must name a
+    /// board: checked once the core is open ([`Scene::check_boards`]).
+    #[serde(default)]
+    pub open_dialog: Option<StartupDialog>,
     /// Render the main web view to a PNG, then quit (issue #23).
     #[serde(default)]
     pub snapshot: Option<SnapshotSpec>,
     /// Entries written into the web view's `localStorage` before the page's scripts run.
     #[serde(default)]
     pub web_storage: BTreeMap<String, String>,
+}
+
+impl Scene {
+    /// Refuses a scene whose `openDialog` names a board that is not among `boards`
+    /// (`commands.md` section 5: the scene is then invalid, exit code 2).
+    ///
+    /// # Errors
+    ///
+    /// The refusal, when the board is unknown.
+    pub fn check_boards<'a>(
+        &self,
+        mut boards: impl Iterator<Item = &'a switchyard_model::BoardId>,
+    ) -> Result<(), StartupRefused> {
+        match self.open_dialog.as_ref().and_then(StartupDialog::board_id) {
+            Some(id) if !boards.any(|b| b == id) => Err(StartupRefused(
+                "SWITCHYARD_SCENE openDialog names a board that does not exist",
+            )),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Limits of the scene's `webStorage` (`commands.md` section 5).
@@ -244,6 +268,38 @@ mod tests {
     }
 
     #[test]
+    fn the_open_dialog_is_parsed_and_its_board_checked() {
+        let scene =
+            parse_scene(r#"{"openDialog":{"kind":"settings","tab":"instructions"}}"#).unwrap();
+        assert_eq!(
+            scene.open_dialog,
+            Some(StartupDialog::Settings {
+                tab: switchyard_model::SettingsTab::Instructions
+            })
+        );
+        assert!(scene.check_boards(std::iter::empty()).is_ok());
+        let scene =
+            parse_scene(r#"{"openDialog":{"kind":"instructionsPreview","boardId":"b1"}}"#).unwrap();
+        let b1: switchyard_model::BoardId = "b1".into();
+        let b2: switchyard_model::BoardId = "b2".into();
+        assert!(scene.check_boards([&b2, &b1].into_iter()).is_ok());
+        assert!(scene.check_boards([&b2].into_iter()).is_err());
+        let scene =
+            parse_scene(r#"{"openDialog":{"kind":"boardSettings","boardId":"b1"}}"#).unwrap();
+        assert!(scene.check_boards(std::iter::empty()).is_err());
+        assert!(Scene::default().check_boards(std::iter::empty()).is_ok());
+        for bad in [
+            r#"{"openDialog":{"kind":"settings","tab":"nope"}}"#,
+            r#"{"openDialog":{"kind":"settings"}}"#,
+            r#"{"openDialog":{"kind":"boardSettings","boardId":"b1","extra":1}}"#,
+            r#"{"openDialog":{"kind":"other"}}"#,
+            r#"{"openDialog":"settings"}"#,
+        ] {
+            assert!(parse_scene(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn production_is_the_default() {
         let s = startup_from_env(env(&[])).unwrap();
         assert_eq!(
@@ -341,6 +397,7 @@ mod tests {
             Scene {
                 start: vec!["c1".into(), "c2".into()],
                 open_card: Some("c2".into()),
+                open_dialog: None,
                 snapshot: None,
                 web_storage: BTreeMap::new(),
             }

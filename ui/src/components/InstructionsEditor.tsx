@@ -255,7 +255,7 @@ export function InstructionsPreviewDialog({
 }) {
   const now = useNow();
   return (
-    <Dialog title={title} onClose={onClose} size="wide">
+    <Dialog title={title} onClose={onClose} size="large">
       <div className="dialog__body form">
         <p className="muted">
           {preview.bytes === 0 ? '0 bytes' : formatBytes(preview.bytes)}. The text is sent after the

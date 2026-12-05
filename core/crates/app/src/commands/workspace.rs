@@ -188,6 +188,7 @@ impl AppCore {
             claude_profiles,
             agents: inner.agents().await,
             startup_card: None,
+            startup_dialog: None,
             keep_awake_sessions: u32::try_from(ctx.awake_sessions).unwrap_or(u32::MAX),
         })
     }

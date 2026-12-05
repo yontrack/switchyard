@@ -490,6 +490,27 @@ const costScope = union<T.CostScope>({
   board: obj<Variant<T.CostScope, 'board'>>({ kind: lit('board'), boardId: id }),
   view: obj<Variant<T.CostScope, 'view'>>({ kind: lit('view'), viewId }),
 });
+const startupSettingsTab = enumOf<T.StartupSettingsTab>({
+  general: true,
+  profiles: true,
+  instructions: true,
+  notifications: true,
+  tools: true,
+});
+const startupDialog = union<T.StartupDialog>({
+  settings: obj<Variant<T.StartupDialog, 'settings'>>({
+    kind: lit('settings'),
+    tab: startupSettingsTab,
+  }),
+  boardSettings: obj<Variant<T.StartupDialog, 'boardSettings'>>({
+    kind: lit('boardSettings'),
+    boardId: id,
+  }),
+  instructionsPreview: obj<Variant<T.StartupDialog, 'instructionsPreview'>>({
+    kind: lit('instructionsPreview'),
+    boardId: id,
+  }),
+});
 
 // ---- structs ----
 
@@ -840,6 +861,7 @@ const appSnapshot = obj<T.AppSnapshot>({
   claudeProfiles: arr(claudeProfile),
   agents: arr(agentInfo),
   startupCard: nullable(id),
+  startupDialog: nullable(startupDialog),
   keepAwakeSessions: int,
 });
 const boardView = obj<T.BoardView>({
@@ -1202,6 +1224,7 @@ const unionSchemas: Record<string, UnionInfo> = {
   ErrorDetails: errorDetails,
   WorktreesScope: worktreesScope,
   CostScope: costScope,
+  StartupDialog: startupDialog,
   TerminalFrame: terminalFrame,
   AttachmentSource: attachmentSource,
 };

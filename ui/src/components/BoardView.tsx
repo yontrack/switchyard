@@ -265,6 +265,15 @@ export function BoardView() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [overColumn, setOverColumn] = useState<string | null>(null);
 
+  // The start-up scene's Board settings of this board, with its instructions preview open for
+  // `instructionsPreview`, show until closed (commands.md 4.1, issue #10).
+  const startup =
+    state.startupDialog &&
+    state.startupDialog.kind !== 'settings' &&
+    state.startupDialog.boardId === board?.id
+      ? state.startupDialog
+      : null;
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, {
@@ -567,8 +576,15 @@ export function BoardView() {
           onClose={() => setSavingView(false)}
         />
       )}
-      {settingsOpen && (
-        <BoardSettingsDialog boardId={board.id} onClose={() => setSettingsOpen(false)} />
+      {(settingsOpen || startup) && (
+        <BoardSettingsDialog
+          boardId={board.id}
+          openPreview={startup?.kind === 'instructionsPreview'}
+          onClose={() => {
+            setSettingsOpen(false);
+            if (startup) dispatch({ type: 'startupDialogShown' });
+          }}
+        />
       )}
       {importing && (
         <ImportIssuesDialog

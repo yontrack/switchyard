@@ -87,3 +87,32 @@ fn the_seeder_opens_the_permission_card_or_none() {
             .unwrap();
     assert!(scene.get("openCard").is_none());
 }
+
+#[test]
+fn the_seeder_prepares_the_instructions_shots_with_a_fetched_source() {
+    let Some((tmp, _)) = run_seeder("instructions-preview") else {
+        return;
+    };
+    let out = tmp.path().join("shot").canonicalize().unwrap();
+    assert!(out.join("handbook/.git").exists());
+    // The seeder fetched the source: one cache repository for the handbook URL.
+    let caches: Vec<_> = std::fs::read_dir(out.join("data/instruction-sources"))
+        .unwrap()
+        .collect();
+    assert_eq!(caches.len(), 1);
+    let scene: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(out.join("scene.json")).unwrap()).unwrap();
+    assert_eq!(scene["openDialog"]["kind"], "instructionsPreview");
+    assert!(scene["openDialog"]["boardId"].is_string());
+    assert_eq!(scene["start"].as_array().unwrap().len(), 1);
+    let Some((tmp, _)) = run_seeder("settings-instructions") else {
+        return;
+    };
+    let scene: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(tmp.path().join("shot/scene.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        scene["openDialog"],
+        serde_json::json!({ "kind": "settings", "tab": "instructions" })
+    );
+}

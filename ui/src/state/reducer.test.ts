@@ -218,6 +218,7 @@ describe('ordering rules for live status (events.md section 2)', () => {
         claudeProfiles: [],
         agents: [],
         startupCard: null,
+        startupDialog: null,
         keepAwakeSessions: 0,
       },
     });

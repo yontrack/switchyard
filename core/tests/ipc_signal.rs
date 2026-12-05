@@ -1,4 +1,5 @@
-//! SIGTERM is a clean quit (`commands.md` section 5), and the start-up scene's `openCard`.
+//! SIGTERM is a clean quit (`commands.md` section 5), and the start-up scene's `openCard` and
+//! `openDialog`.
 //!
 //! The signal is raised at this test process, so this file holds one signal test and nothing
 //! else that could be hit by it. The mock runtime's exit is a recorded call, so what is tested
@@ -26,17 +27,25 @@ fn sigterm_exits_the_app_with_code_zero_and_a_second_one_is_ignored() {
 }
 
 #[test]
-fn the_snapshot_carries_the_scenes_open_card_and_a_failing_start_is_skipped() {
+fn the_snapshot_carries_the_scenes_open_card_and_dialog_and_a_failing_start_is_skipped() {
     let h = Harness::new();
     assert_eq!(h.ok0("app_snapshot")["startupCard"], json!(null));
+    assert_eq!(h.ok0("app_snapshot")["startupDialog"], json!(null));
     drop(h);
     let h = Harness::with_scene(Scene {
         start: vec!["no-such-card".into()],
         open_card: Some("card-1".into()),
+        open_dialog: Some(switchyard_model::StartupDialog::Settings {
+            tab: switchyard_model::SettingsTab::Instructions,
+        }),
         snapshot: None,
         ..Default::default()
     });
     assert_eq!(h.ok0("app_snapshot")["startupCard"], json!("card-1"));
+    assert_eq!(
+        h.ok0("app_snapshot")["startupDialog"],
+        json!({"kind": "settings", "tab": "instructions"})
+    );
     // The failed start did not stop the app.
     h.assert_no_exit();
 }

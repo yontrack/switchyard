@@ -134,7 +134,8 @@ macro_rules! command {
 }
 
 // 4.1 App
-/// `app_snapshot`: the core's snapshot, with `startupCard` from the start-up scene (test mode).
+/// `app_snapshot`: the core's snapshot, with `startupCard` and `startupDialog` from the start-up
+/// scene (test mode).
 #[tauri::command]
 pub async fn app_snapshot(
     core: State<'_, AppCore>,
@@ -142,6 +143,7 @@ pub async fn app_snapshot(
 ) -> Result<AppSnapshot, CoreError> {
     let mut snapshot = core.app_snapshot().await?;
     snapshot.startup_card.clone_from(&scene.open_card);
+    snapshot.startup_dialog.clone_from(&scene.open_dialog);
     Ok(snapshot)
 }
 

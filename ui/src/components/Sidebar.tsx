@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { View } from '../core/types';
 import { customViews } from '../domain/views';
+import type { SettingsTabId } from '../domain/settingsTabs';
 import type { Selection } from '../state/reducer';
 import { useApp } from '../state/AppProvider';
 import { ArchivedDialog } from './ArchivedDialog';
@@ -60,10 +61,13 @@ function KeepAwakeIndicator({ sessions }: { sessions: number }) {
 
 /** Boards with counts, then the cross-board views (Needs me highlighted), then New board. */
 export function Sidebar() {
-  const { state, actions } = useApp();
+  const { state, dispatch, actions } = useApp();
   const [creating, setCreating] = useState(false);
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // The start-up scene's Settings dialog shows, on its tab, until it is closed (commands.md 4.1).
+  const startup = state.startupDialog?.kind === 'settings' ? state.startupDialog : null;
+  const startupTab: SettingsTabId | undefined = startup?.tab;
   const selection = state.selection;
   const custom = customViews(state.views);
 
@@ -120,7 +124,15 @@ export function Sidebar() {
       <button type="button" className="new-board" onClick={() => setSettingsOpen(true)}>
         Settings
       </button>
-      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+      {(settingsOpen || startup) && (
+        <SettingsDialog
+          initialTab={startupTab}
+          onClose={() => {
+            setSettingsOpen(false);
+            if (startup) dispatch({ type: 'startupDialogShown' });
+          }}
+        />
+      )}
       {archivedOpen && <ArchivedDialog onClose={() => setArchivedOpen(false)} />}
       {creating && <NewBoardDialog onClose={() => setCreating(false)} />}
     </nav>

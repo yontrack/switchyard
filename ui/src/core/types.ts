@@ -513,6 +513,17 @@ export type DataEntity =
 
 // ---- Commands (commands.md section 4) ----
 
+/** A tab of the Settings dialog, as the start-up scene names it (commands.md 4.1). */
+export type StartupSettingsTab =
+  'general' | 'profiles' | 'instructions' | 'notifications' | 'tools';
+
+/** The dialog the UI opens once the snapshot is applied (commands.md 4.1, issue #10). */
+export type StartupDialog =
+  | { kind: 'settings'; tab: StartupSettingsTab }
+  | { kind: 'boardSettings'; boardId: BoardId }
+  /** Board settings with its "Preview effective instructions" open. */
+  | { kind: 'instructionsPreview'; boardId: BoardId };
+
 export interface AppSnapshot {
   seq: number;
   boards: Board[];
@@ -524,6 +535,8 @@ export interface AppSnapshot {
   agents: AgentInfo[];
   /** The card to open once the snapshot is applied. Null except in test mode with a scene. */
   startupCard: CardId | null;
+  /** The dialog to open after `startupCard`. Null except in test mode with a scene. */
+  startupDialog: StartupDialog | null;
   /** Sessions keeping the computer awake now (Settings.keepAwake); 0 while it is off. */
   keepAwakeSessions: number;
 }

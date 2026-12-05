@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { toCoreError } from '../core/api';
 import type { Board, InstructionsPreview } from '../core/types';
 import { userMessage } from '../domain/errors';
@@ -21,9 +21,12 @@ import {
 /** The Instructions section of Board settings (commands.md 4.15), saved with its own button. */
 export function BoardInstructionsSection({
   board,
+  openPreviewOnMount = false,
   onSaved,
 }: {
   board: Board;
+  /** Opens the effective instructions preview once, when mounted (the start-up scene). */
+  openPreviewOnMount?: boolean;
   /** Gets the board the core returned. */
   onSaved: (board: Board) => void | Promise<void>;
 }) {
@@ -82,6 +85,15 @@ export function BoardInstructionsSection({
     if (current) setShown(current);
     else setShowError('The preview could not be loaded.');
   }
+
+  const previewOpenedOnMount = useRef(false);
+  useEffect(() => {
+    if (!openPreviewOnMount || previewOpenedOnMount.current) return;
+    previewOpenedOnMount.current = true;
+    void openPreview();
+    // Once, on mount: `openPreview` changes with every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openPreviewOnMount]);
 
   return (
     <form

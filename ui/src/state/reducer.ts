@@ -10,6 +10,7 @@ import type {
   CardNotice,
   CardNoticesEvent,
   CardStatusEvent,
+  StartupDialog,
   CardSummary,
   Column,
   ColumnId,
@@ -78,6 +79,8 @@ export interface AppState {
   quitRequest: QuitRequestedEvent | null;
   /** Sessions keeping the computer awake (Settings.keepAwake); 0 while it is off. */
   keepAwakeSessions: number;
+  /** The start-up scene's dialog, until the component that shows it has opened it. */
+  startupDialog: StartupDialog | null;
 }
 
 export const initialState: AppState = {
@@ -104,6 +107,7 @@ export const initialState: AppState = {
   nextToastId: 1,
   quitRequest: null,
   keepAwakeSessions: 0,
+  startupDialog: null,
 };
 
 export type Action =
@@ -130,6 +134,7 @@ export type Action =
   | { type: 'dataChanged' }
   | { type: 'quitRequested'; event: QuitRequestedEvent }
   | { type: 'keepAwake'; sessions: number }
+  | { type: 'startupDialogShown' }
   | { type: 'quitDismissed' }
   | { type: 'error'; message: string }
   | { type: 'info'; title: string; message: string }
@@ -224,8 +229,11 @@ function reduceMain(state: AppState, action: Action): AppState {
         claudeProfiles: s.claudeProfiles,
         agents: s.agents,
         keepAwakeSessions: s.keepAwakeSessions,
+        startupDialog: s.startupDialog,
       };
     }
+    case 'startupDialogShown':
+      return { ...state, startupDialog: null };
     case 'boardsLoaded':
       return { ...state, boards: action.boards };
     case 'viewsLoaded':

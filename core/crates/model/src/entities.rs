@@ -541,6 +541,52 @@ pub enum CostScope {
     View { view_id: ViewId },
 }
 
+/// A tab of the Settings dialog, as the start-up scene names it (`commands.md` section 4.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SettingsTab {
+    General,
+    Profiles,
+    Instructions,
+    Notifications,
+    Tools,
+}
+
+/// The dialog the UI opens once the snapshot is applied (`commands.md` section 4.1, issue #10).
+/// Test mode only, from the start-up scene's `openDialog`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum StartupDialog {
+    Settings {
+        tab: SettingsTab,
+    },
+    BoardSettings {
+        board_id: BoardId,
+    },
+    /// Board settings with its "Preview effective instructions" dialog open.
+    InstructionsPreview {
+        board_id: BoardId,
+    },
+}
+
+impl StartupDialog {
+    /// The board the dialog names, if any.
+    #[must_use]
+    pub fn board_id(&self) -> Option<&BoardId> {
+        match self {
+            Self::Settings { .. } => None,
+            Self::BoardSettings { board_id } | Self::InstructionsPreview { board_id } => {
+                Some(board_id)
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSnapshot {
@@ -558,6 +604,9 @@ pub struct AppSnapshot {
     /// The card the UI opens once the snapshot is applied. `AppCore` always answers `None`; the
     /// app binary fills it from the test-mode start-up scene (`commands.md` section 5).
     pub startup_card: Option<CardId>,
+    /// The dialog the UI opens after `startup_card`. `AppCore` always answers `None`; the app
+    /// binary fills it from the test-mode start-up scene's `openDialog` (`commands.md` section 5).
+    pub startup_dialog: Option<StartupDialog>,
     /// Sessions keeping the computer awake now (`Settings.keepAwake`); `0` while it is off.
     pub keep_awake_sessions: u32,
 }

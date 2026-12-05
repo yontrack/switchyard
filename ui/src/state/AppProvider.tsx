@@ -324,7 +324,13 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
         const snapshot = await core.appSnapshot();
         if (cancelled) return;
         dispatch({ type: 'snapshot', snapshot });
-        const first = snapshot.boards[0];
+        // A start-up dialog of a board shows that board; otherwise the first one.
+        const dialog = snapshot.startupDialog;
+        const named =
+          dialog && dialog.kind !== 'settings'
+            ? snapshot.boards.find((b) => b.id === dialog.boardId)
+            : undefined;
+        const first = named ?? snapshot.boards[0];
         dispatch({
           type: 'select',
           selection: first ? { kind: 'board', boardId: first.id } : null,

@@ -5,13 +5,18 @@
 //! nothing is written outside `--out`.
 //!
 //! ```text
-//! seed-screenshots --out <empty dir> --shot <board|terminal|permission|attachments> \
+//! seed-screenshots --out <empty dir> \
+//!     --shot <board|terminal|permission|attachments|settings-instructions|instructions-preview> \
 //!     --fake-cli <switchyard-fake-cli> --relay <switchyard-relay> \
 //!     [--snapshot <absolute .png path> [--settle-ms <0..120000>]]
 //! ```
 //!
 //! With `--snapshot` the scene carries `"snapshot"` (issue #23): the app renders its own web view
 //! to that PNG, off screen, then quits.
+//!
+//! The two instructions shots (issue #10) also give the global level and the Storefront board
+//! instructions from a local `file://` repository and fetch it, so the dialog the scene opens
+//! (`openDialog`) shows a commit.
 //!
 //! It prints `SWITCHYARD_DATA_DIR=`, `SWITCHYARD_FAKE_CLI=` and `SWITCHYARD_SCENE=` lines, plus
 //! `HOME=` and `TMPDIR=` lines the launched app needs so that its children stay inside `--out`.
@@ -87,6 +92,44 @@ const DRAFTS: [Job; 3] = [
     },
 ];
 
+/// The shots, in the order `--shot` lists them.
+const SHOTS: [&str; 6] = [
+    "board",
+    "terminal",
+    "permission",
+    "attachments",
+    "settings-instructions",
+    "instructions-preview",
+];
+
+/// The team handbook repository the instructions shots point at (issue #10).
+const HANDBOOK: [(&str, &str); 4] = [
+    (
+        "README.md",
+        "# Team handbook\n\nThe rules our coding sessions follow.\n",
+    ),
+    (
+        "team-rules/style.md",
+        "- TypeScript in strict mode, no `any`.\n\
+         - Name things after the domain: `cartTotal`, not `calc`.\n",
+    ),
+    (
+        "team-rules/testing.md",
+        "- Every bug fix starts with a failing test.\n\
+         - No network in tests: use the fakes in `test/fakes`.\n",
+    ),
+    (
+        "backend.md",
+        "# Backend\n\n\
+         - Money is a whole number of pence. Never use floating point for prices.\n\
+         - Every API change updates `openapi.yaml` in the same commit.\n\
+         - Schema changes go through a migration in `db/migrations`.\n",
+    ),
+];
+const GLOBAL_INSTRUCTIONS: &str =
+    "Answer in British English. Keep commits small, one logical change each.\n";
+const BOARD_INSTRUCTIONS: &str = "The shop runs on Node 22. Ask before adding a dependency.\n";
+
 /// A one-page PDF with no content, for the spec attachment.
 const MINIMAL_PDF: &[u8] = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n\
 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n\
@@ -95,9 +138,10 @@ trailer<</Root 1 0 R>>\n%%EOF\n";
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: seed-screenshots --out <empty dir> --shot <board|terminal|permission|attachments> \
+        "usage: seed-screenshots --out <empty dir> --shot <{}> \
          --fake-cli <path> --relay <path> \
-         [--snapshot <absolute .png path> [--settle-ms <n>]]"
+         [--snapshot <absolute .png path> [--settle-ms <n>]]",
+        SHOTS.join("|")
     );
     ExitCode::from(2)
 }
@@ -135,7 +179,7 @@ async fn main() -> ExitCode {
         return usage();
     }
     let snapshot = snapshot.map(|path| (path, settle_ms));
-    if !["board", "terminal", "permission", "attachments"].contains(&shot.as_str()) {
+    if !SHOTS.contains(&shot.as_str()) {
         return usage();
     }
     match seed(&out, &shot, &fake, &relay, snapshot.as_ref()).await {
@@ -509,6 +553,11 @@ async fn seed(
     for card in &ended {
         wait_ended(&core, &card.id).await?;
     }
+    let instructions_shot = shot == "settings-instructions" || shot == "instructions-preview";
+    if instructions_shot {
+        // At the root of `--out`, so the `file://` URL on screen stays short.
+        seed_instructions(&core, &out, &home, &board.id).await?;
+    }
     core.app_quit(AppQuitRequest { confirmed: true })
         .await
         .map_err(api("app_quit"))?;
@@ -520,9 +569,9 @@ async fn seed(
         "attachments" => Some(drafts[0].id.clone()),
         _ => None,
     };
-    // The attachments shot starts only the running card: the notifications of the others would
-    // cover the strip.
-    let start = if shot == "attachments" {
+    // The attachments and instructions shots start only the running card: the notifications of
+    // the others would cover the strip or the dialog.
+    let start = if shot == "attachments" || instructions_shot {
         json!([running.id])
     } else {
         json!([running.id, permission.id, waiting.id])
@@ -530,6 +579,15 @@ async fn seed(
     let mut scene = json!({ "start": start });
     if let Some(id) = open_card {
         scene["openCard"] = json!(id);
+    }
+    match shot {
+        "settings-instructions" => {
+            scene["openDialog"] = json!({ "kind": "settings", "tab": "instructions" });
+        }
+        "instructions-preview" => {
+            scene["openDialog"] = json!({ "kind": "instructionsPreview", "boardId": board.id });
+        }
+        _ => {}
     }
     // The fake CLI's longest line is about 111 columns. The card panel opens at 560 px by default,
     // about 70 columns, so the terminal shots set the panel's width (`STORAGE_KEY` in
@@ -558,4 +616,63 @@ async fn seed(
     ];
     lines.extend(ids);
     Ok(lines)
+}
+
+/// The instructions shots (issue #10): the global level takes the handbook's `team-rules` folder
+/// and inline text, the board its `backend.md` and a line of its own. The preview with
+/// `refresh` fetches the `file://` source, as test mode allows, so the cache holds a commit and
+/// a fetch time before the app starts.
+async fn seed_instructions(
+    core: &AppCore,
+    root: &Path,
+    home: &Path,
+    board_id: &str,
+) -> Result<(), String> {
+    let api = |what: &'static str| move |e: CoreError| format!("{what}: {e:?}");
+    let handbook = sample_repo(root, home, "handbook", &HANDBOOK)?;
+    let url = format!("file://{}", handbook.display());
+    let source = |path: &str| InstructionSource {
+        url: url.clone(),
+        r#ref: None,
+        path: path.to_owned(),
+    };
+    core.settings_update(SettingsUpdateRequest {
+        patch: SettingsPatch {
+            instructions: Some(Instructions {
+                text: GLOBAL_INSTRUCTIONS.to_owned(),
+                source: Some(source("team-rules")),
+            }),
+            ..Default::default()
+        },
+    })
+    .await
+    .map_err(api("settings_update"))?;
+    core.board_set_instructions(BoardSetInstructionsRequest {
+        board_id: board_id.to_owned(),
+        instructions: Instructions {
+            text: BOARD_INSTRUCTIONS.to_owned(),
+            source: Some(source("backend.md")),
+        },
+        ignore_global_instructions: false,
+    })
+    .await
+    .map_err(api("board_set_instructions"))?;
+    let preview = core
+        .instructions_preview(InstructionsPreviewRequest {
+            board_id: Some(board_id.to_owned()),
+            refresh: Some(true),
+        })
+        .await
+        .map_err(api("instructions_preview"))?;
+    match preview
+        .sources
+        .iter()
+        .find(|s| s.commit.is_none() || s.error.is_some())
+    {
+        Some(bad) => Err(format!(
+            "the instructions source {} was not fetched: {:?}",
+            bad.path, bad.error
+        )),
+        None => Ok(()),
+    }
 }

@@ -517,6 +517,16 @@ pub fn build_app<R: Runtime>(
                     e.message
                 )),
             };
+            // The scene's `openDialog` must name an existing board (`commands.md` section 5).
+            if scene.open_dialog.as_ref().and_then(switchyard_model::StartupDialog::board_id).is_some() {
+                let boards = tauri::async_runtime::block_on(core.app_snapshot())
+                    .map(|s| s.boards)
+                    .unwrap_or_default();
+                if let Err(refused) = scene.check_boards(boards.iter().map(|b| &b.id)) {
+                    eprintln!("switchyard: {}", refused.0);
+                    std::process::exit(EXIT_REFUSED);
+                }
+            }
             app.manage(core);
             app.manage(scene.clone());
             // The windows are created now, after the core is open, with the web storage script.

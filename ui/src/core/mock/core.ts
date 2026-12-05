@@ -98,6 +98,7 @@ import type {
   SessionStopRequest,
   SessionWriteRequest,
   Settings,
+  StartupDialog,
   SettingsUpdateRequest,
   ClaudeProfile,
   ClaudeProfileCreateRequest,
@@ -196,6 +197,8 @@ export interface MockCoreOptions {
   stopDelayMs?: number;
   /** The card `app_snapshot` names as `startupCard`. Default null. */
   startupCard?: CardId | null;
+  /** The dialog `app_snapshot` names as `startupDialog`. Default null. */
+  startupDialog?: StartupDialog | null;
 }
 
 type Step =
@@ -529,6 +532,8 @@ export class MockCore implements CoreApi {
   private readonly agents: AgentInfo[] = clone(MOCK_AGENTS);
   /** Settable by tests before the UI starts; returned by `appSnapshot`. */
   startupCard: CardId | null;
+  /** Settable by tests before the UI starts; returned by `appSnapshot`. */
+  startupDialog: StartupDialog | null;
   private readonly sessions = new Map<CardId, SessionRecord[]>();
   private readonly metadata = new Map<CardId, SessionMetadata>();
   private readonly sessionCost = new Map<SessionId, number>();
@@ -582,6 +587,7 @@ export class MockCore implements CoreApi {
     this.delayMs = options.delayMs ?? {};
     this.stopDelayMs = options.stopDelayMs ?? 0;
     this.startupCard = options.startupCard ?? null;
+    this.startupDialog = options.startupDialog ?? null;
     this.makeCommandsAsynchronous();
     options.seed?.(this);
   }
@@ -1649,6 +1655,7 @@ export class MockCore implements CoreApi {
       claudeProfiles: this.sortedProfiles(),
       agents: clone(this.agents),
       startupCard: this.startupCard,
+      startupDialog: clone(this.startupDialog),
       keepAwakeSessions: this.countAwake(),
     };
   }

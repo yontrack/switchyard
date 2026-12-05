@@ -367,7 +367,7 @@ fn totals_scopes_snapshot_and_small_results() {
             "claudePath": "/c", "defaultClaudeProfileId": "p1", "terminalApp": null, "keepAwake": false, "instructions": {"text": "", "source": null}
         },
         "claudeProfiles": [{"id": "p1", "name": "Work", "configDir": "/p/work", "createdAt": 1, "updatedAt": 2}],
-        "agents": [], "startupCard": null, "keepAwakeSessions": 0
+        "agents": [], "startupCard": null, "startupDialog": null, "keepAwakeSessions": 0
     }));
     rt::<AppSnapshot>(json!({
         "seq": 7, "boards": [], "views": [], "tags": [],
@@ -380,7 +380,8 @@ fn totals_scopes_snapshot_and_small_results() {
             "claudePath": "/c", "defaultClaudeProfileId": "builtin:default", "terminalApp": null, "keepAwake": false, "instructions": {"text": "", "source": null}
         },
         "claudeProfiles": [],
-        "agents": [], "startupCard": "c1", "keepAwakeSessions": 2
+        "agents": [], "startupCard": "c1",
+        "startupDialog": {"kind": "instructionsPreview", "boardId": "b1"}, "keepAwakeSessions": 2
     }));
     rt::<SessionStartResult>(json!({
         "sessionId": "s1", "launchId": "l1",

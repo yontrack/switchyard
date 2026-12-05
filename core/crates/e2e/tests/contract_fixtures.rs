@@ -182,6 +182,7 @@ fn mapping() -> Vec<(&'static str, RoundTrip)> {
         entry!(SettingsPatch),
         entry!(SettingsUpdateRequest),
         entry!(SignalMode),
+        entry!(StartupDialog),
         entry!(StatusCause),
         entry!(StopRequester),
         entry!(StuckReason),

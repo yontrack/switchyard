@@ -13,7 +13,8 @@
 // snapshot failed. On a timeout the script sends SIGTERM and fails. The temporary directory is
 // deleted. No click or keystroke is sent to the desktop.
 //
-// Shots: board, terminal, permission, attachments (default: all four).
+// Shots: board, terminal, permission, attachments, settings-instructions, instructions-preview
+// (default: all of them).
 import './rust-path.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
@@ -27,6 +28,8 @@ const SHOTS = {
   terminal: 'card-terminal.png',
   permission: 'needs-permission.png',
   attachments: 'draft-attachments.png',
+  'settings-instructions': 'settings-instructions.png',
+  'instructions-preview': 'instructions-preview.png',
 };
 
 const args = process.argv.slice(2);
@@ -51,6 +54,9 @@ function run(cmd, cmdArgs, options = {}) {
   }
   return r.stdout ?? '';
 }
+
+// `/tmp` keeps the paths on screen short; the per-user temporary directory is the fallback.
+const shortTmp = existsSync('/tmp') ? '/tmp' : tmpdir();
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -94,7 +100,8 @@ async function waitForExit(child, timeoutMs) {
 }
 
 async function takeShot(shot) {
-  const out = mkdtempSync(join(tmpdir(), 'switchyard-shot-'));
+  // A short directory: the instructions shots show `file://` URLs under it.
+  const out = mkdtempSync(join(shortTmp, 'sy-'));
   let child = null;
   try {
     const env = {};
