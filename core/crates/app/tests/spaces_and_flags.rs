@@ -215,7 +215,7 @@ async fn card_unarchive_restores_the_place_and_refuses_while_the_board_is_archiv
         .await
         .expect_err("the board is archived");
     assert_eq!(error.code, ErrorCode::InvalidState);
-    assert!(error.message.contains("restore the board"), "{error:?}");
+    assert!(error.message.contains("restore the space"), "{error:?}");
 
     core.board_unarchive(BoardUnarchiveRequest {
         board_id: board.id.clone(),
@@ -513,6 +513,44 @@ async fn recent_flag_messages_keep_ten_distinct_ones_most_recent_first() {
         changes(&h)
             .iter()
             .all(|c| c.entity != DataEntity::FlagMessages)
+    );
+    h.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_space_filter_write_keeps_the_archived_spaces() {
+    let h = Harness::new().await;
+    let a = board_named(&h, "A").await;
+    let b = board_named(&h, "B").await;
+    let c = board_named(&h, "C").await;
+    let set = |ids: &[&Board]| SettingsUpdateRequest {
+        patch: SettingsPatch {
+            view_space_filter: Some(ids.iter().map(|x| x.id.clone()).collect()),
+            ..Default::default()
+        },
+    };
+    h.core().settings_update(set(&[&a, &b])).await.unwrap();
+    h.core()
+        .board_archive(BoardArchiveRequest {
+            board_id: b.id.clone(),
+        })
+        .await
+        .unwrap();
+    let read = h.core().settings_update(set(&[&a, &c])).await.unwrap();
+    assert_eq!(read.view_space_filter, [a.id.clone(), c.id.clone()]);
+    assert_eq!(
+        h.core().settings_get().await.unwrap().view_space_filter,
+        [a.id.clone(), c.id.clone()]
+    );
+    h.core()
+        .board_unarchive(BoardUnarchiveRequest {
+            board_id: b.id.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        h.core().settings_get().await.unwrap().view_space_filter,
+        [a.id.clone(), c.id.clone(), b.id.clone()]
     );
     h.finish().await;
 }

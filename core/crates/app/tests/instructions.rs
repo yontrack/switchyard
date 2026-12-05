@@ -331,7 +331,7 @@ async fn a_preview_without_refresh_never_fetches_and_with_refresh_does() {
     let cold = preview(&h, Some(&board), false).await;
     assert_eq!(
         cold.text,
-        "## Board instructions \u{2014} Board\n\nInline.\n"
+        "## Space instructions \u{2014} Board\n\nInline.\n"
     );
     assert_eq!(cold.sources.len(), 1);
     assert_eq!(
@@ -352,7 +352,7 @@ async fn a_preview_without_refresh_never_fetches_and_with_refresh_does() {
     assert_eq!(
         warm.text,
         format!(
-            "## Board instructions \u{2014} Board\n\n\
+            "## Space instructions \u{2014} Board\n\n\
              Source: {} @ default branch ({}), rules/a.md\n\nRepo rule.\n\nInline.\n",
             url(&dir),
             &head[..12]
@@ -395,7 +395,7 @@ async fn the_global_level_alone_and_an_ignored_global_level() {
         .await
         .unwrap();
     let p = preview(&h, Some(&board), false).await;
-    assert_eq!(p.text, "## Board instructions \u{2014} Board\n\nBoard.\n");
+    assert_eq!(p.text, "## Space instructions \u{2014} Board\n\nBoard.\n");
     assert!(p.sources.is_empty());
     let missing = h
         .core()
@@ -560,9 +560,9 @@ async fn a_launch_composes_passes_and_records_and_a_resume_composes_again() {
     let started = start_with_evidence_and_stop(&h, &card.id).await;
     let head = git(&h, &dir, &["rev-parse", "HEAD"]);
     let expected = format!(
-        "Board instructions override global instructions where they conflict.\n\n\
+        "Space instructions override global instructions where they conflict.\n\n\
          ## Global instructions\n\nSource: {} @ default branch ({}), g.md\n\nRepo global.\n\n\
-         Global inline.\n\n## Board instructions \u{2014} Board\n\nBoard inline.\n",
+         Global inline.\n\n## Space instructions \u{2014} Board\n\nBoard inline.\n",
         url(&dir),
         &head[..12]
     );
@@ -820,7 +820,7 @@ async fn a_content_error_gives_the_same_notice_with_the_error() {
     assert!(notices[0].2.is_some(), "the cached copy has a date");
     assert_eq!(
         last_instructions(&h).as_deref(),
-        Some("## Board instructions \u{2014} Board\n\nInline.\n")
+        Some("## Space instructions \u{2014} Board\n\nInline.\n")
     );
     h.finish().await;
 }

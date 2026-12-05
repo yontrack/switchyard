@@ -22,7 +22,7 @@ pub struct LevelInput<'a> {
     pub content: Option<&'a SourceContent>,
 }
 
-const OVERRIDE_LINE: &str = "Board instructions override global instructions where they conflict.";
+const OVERRIDE_LINE: &str = "Space instructions override global instructions where they conflict.";
 
 /// The blocks of one level, without its heading. Empty when the level has nothing.
 fn level_blocks(level: &LevelInput<'_>) -> Vec<String> {
@@ -78,7 +78,7 @@ pub fn compose(
     }
     if !board_blocks.is_empty() {
         let name = board.map_or("", |(name, _)| name);
-        blocks.push(format!("## Board instructions \u{2014} {name}"));
+        blocks.push(format!("## Space instructions \u{2014} {name}"));
         blocks.extend(board_blocks);
     }
     if blocks.is_empty() {
@@ -138,7 +138,7 @@ mod tests {
     fn a_whitespace_only_level_leaves_the_other_one_alone() {
         assert_eq!(
             compose(&inline(" \n"), Some(("B", &inline("Be kind."))), false),
-            "## Board instructions \u{2014} B\n\nBe kind.\n"
+            "## Space instructions \u{2014} B\n\nBe kind.\n"
         );
     }
 
@@ -154,7 +154,7 @@ mod tests {
     fn the_board_alone_has_no_override_line() {
         assert_eq!(
             compose(&NONE, Some(("Backlog", &inline("Use make."))), false),
-            "## Board instructions \u{2014} Backlog\n\nUse make.\n"
+            "## Space instructions \u{2014} Backlog\n\nUse make.\n"
         );
     }
 
@@ -166,9 +166,9 @@ mod tests {
                 Some(("Backlog", &inline("Board."))),
                 false
             ),
-            "Board instructions override global instructions where they conflict.\n\n\
+            "Space instructions override global instructions where they conflict.\n\n\
              ## Global instructions\n\nGlobal.\n\n\
-             ## Board instructions \u{2014} Backlog\n\nBoard.\n"
+             ## Space instructions \u{2014} Backlog\n\nBoard.\n"
         );
     }
 
@@ -183,7 +183,7 @@ mod tests {
         };
         assert_eq!(
             compose(&global, Some(("B", &inline("Board."))), true),
-            "## Board instructions \u{2014} B\n\nBoard.\n"
+            "## Space instructions \u{2014} B\n\nBoard.\n"
         );
         assert_eq!(compose(&global, Some(("B", &NONE)), true), "");
         assert_eq!(compose(&global, None, true), "");
@@ -209,9 +209,9 @@ mod tests {
                 Some(("Backlog \u{1F4CB}", &board)),
                 false
             ),
-            "Board instructions override global instructions where they conflict.\n\n\
+            "Space instructions override global instructions where they conflict.\n\n\
              ## Global instructions\n\nAnswer in British English.\n\n\
-             ## Board instructions \u{2014} Backlog \u{1F4CB}\n\n\
+             ## Space instructions \u{2014} Backlog \u{1F4CB}\n\n\
              Source: git@github.com:acme/ai-rules.git @ main (3b18e512dba7), \
              switchyard/backend.md\n\nUse the repository's Makefile.\n"
         );
@@ -245,7 +245,7 @@ mod tests {
         };
         assert_eq!(
             compose(&NONE, Some(("B", &level)), false),
-            "## Board instructions \u{2014} B\n\n\
+            "## Space instructions \u{2014} B\n\n\
              Source: file:///r @ v1 (3b18e512dba7), a\n\nRepo.\n\nInline.\n"
         );
     }

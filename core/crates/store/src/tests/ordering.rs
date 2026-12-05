@@ -306,6 +306,25 @@ fn flags_survive_archive_unarchive_move_and_state_changes() {
 }
 
 #[test]
+fn flag_message_reuse_moves_to_the_top_in_the_same_millisecond_or_after_a_backward_clock() {
+    let (_dir, mut store) = open_temp();
+    one_board(&mut store, "b1");
+    store.card_create(&new_card("k1", "b1")).unwrap();
+    for m in ["a", "b", "c"] {
+        store.card_set_flag("k1", true, Some(m), 500).unwrap();
+    }
+    assert_eq!(store.flag_messages_list().unwrap(), ["c", "b", "a"]);
+    // Same millisecond as the newest.
+    store.card_set_flag("k1", true, Some("a"), 500).unwrap();
+    assert_eq!(store.flag_messages_list().unwrap(), ["a", "c", "b"]);
+    // The clock went backwards.
+    store.card_set_flag("k1", true, Some("b"), 10).unwrap();
+    assert_eq!(store.flag_messages_list().unwrap(), ["b", "a", "c"]);
+    store.card_set_flag("k1", true, Some("c"), 10).unwrap();
+    assert_eq!(store.flag_messages_list().unwrap(), ["c", "b", "a"]);
+}
+
+#[test]
 fn recent_flag_messages_keep_the_ten_most_recent_distinct_ones() {
     let (_dir, mut store) = open_temp();
     one_board(&mut store, "b1");

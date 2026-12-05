@@ -10,7 +10,15 @@ pub(crate) fn err(code: ErrorCode, message: impl Into<String>) -> CoreError {
 }
 
 pub(crate) fn not_found(what: &str) -> CoreError {
-    err(ErrorCode::NotFound, format!("{what} not found"))
+    err(
+        ErrorCode::NotFound,
+        format!("{} not found", user_noun(what)),
+    )
+}
+
+/// What the user calls an entity: a board is a space.
+pub(crate) fn user_noun(what: &str) -> &str {
+    if what == "board" { "space" } else { what }
 }
 
 /// `invalidArgument` with `details.kind = 'validation'`.

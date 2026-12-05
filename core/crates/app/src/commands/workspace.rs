@@ -464,6 +464,31 @@ impl AppCore {
                     return Err(invalid("defaultClaudeProfileId", "unknownProfile"));
                 }
             }
+            // Reads leave archived boards out, so a write keeps the stored IDs of the boards
+            // archived now: the request's list, then those (`commands.md` section 3).
+            if let Some(ids) = &req.patch.view_space_filter
+                && ids.len() <= switchyard_model::VIEW_SPACE_FILTER_MAX
+            {
+                let stored = store
+                    .settings_get()
+                    .map_err(CoreError::from)?
+                    .view_space_filter;
+                let archived: Vec<String> = store
+                    .boards_list(true)
+                    .map_err(CoreError::from)?
+                    .into_iter()
+                    .filter(|b| b.archived_at.is_some())
+                    .map(|b| b.id)
+                    .collect();
+                let mut merged = ids.clone();
+                for id in stored {
+                    if archived.contains(&id) && !merged.contains(&id) {
+                        merged.push(id);
+                    }
+                }
+                merged.truncate(switchyard_model::VIEW_SPACE_FILTER_MAX);
+                req.patch.view_space_filter = Some(merged);
+            }
             store
                 .settings_update(&req.patch, inner.now())
                 .map_err(CoreError::from)?

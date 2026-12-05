@@ -258,10 +258,17 @@ pub fn normalize_flag_message(message: Option<&str>) -> Option<String> {
 
 /// Puts `message` at the top of the recent flag messages and keeps the 10 most recent.
 fn record_flag_message(conn: &Connection, message: &str, now: EpochMs) -> Result<()> {
+    // Strictly above every stored use, so reuse moves to the top even when two uses share a
+    // millisecond or the wall clock went backwards.
+    let newest: Option<i64> =
+        conn.query_row("SELECT MAX(last_used_at) FROM flag_messages", [], |r| {
+            r.get(0)
+        })?;
+    let stamp = newest.map_or(now, |n| now.max(n.saturating_add(1)));
     conn.execute(
         "INSERT INTO flag_messages (message, last_used_at) VALUES (?1, ?2) \
          ON CONFLICT(message) DO UPDATE SET last_used_at = excluded.last_used_at",
-        params![message, now],
+        params![message, stamp],
     )?;
     // Ties on `last_used_at` (two flags in one millisecond) keep the one just used.
     conn.execute(

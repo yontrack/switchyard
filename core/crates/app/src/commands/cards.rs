@@ -402,7 +402,7 @@ impl AppCore {
         if card.archived_at.is_some() && board.is_some_and(|b| b.archived_at.is_some()) {
             return Err(err(
                 ErrorCode::InvalidState,
-                "the card's board is archived; restore the board first",
+                "the card's space is archived; restore the space first",
             ));
         }
         let row = inner.db(|s| s.card_unarchive(&req.card_id, inner.now()))?;

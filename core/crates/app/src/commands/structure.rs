@@ -101,7 +101,7 @@ impl AppCore {
         if cards.iter().any(|c| self.inner.is_live(c)) {
             return Err(err(
                 ErrorCode::SessionActive,
-                "a card on the board has a live process",
+                "a card in the space has a live process",
             ));
         }
         let board = self

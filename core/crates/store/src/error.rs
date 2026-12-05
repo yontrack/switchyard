@@ -65,7 +65,14 @@ impl From<serde_json::Error> for StoreError {
 impl From<StoreError> for CoreError {
     fn from(e: StoreError) -> CoreError {
         match &e {
-            StoreError::NotFound(_) => CoreError::new(ErrorCode::NotFound, e.to_string()),
+            StoreError::NotFound(what) => CoreError::new(
+                ErrorCode::NotFound,
+                // A board is a space to the user.
+                format!(
+                    "not found: {}",
+                    if *what == "board" { "space" } else { what }
+                ),
+            ),
             StoreError::Constraint(_) | StoreError::Invalid(_) => {
                 CoreError::new(ErrorCode::InvalidArgument, e.to_string())
             }
