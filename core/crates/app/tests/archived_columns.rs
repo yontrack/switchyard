@@ -16,6 +16,7 @@ fn column_req(board: &Board, name: &str) -> ColumnCreateRequest {
 
 fn card_req(board: &Board, column: &Column, title: &str) -> CardCreateRequest {
     CardCreateRequest {
+        remote_control: None,
         board_id: board.id.clone(),
         column_id: column.id.clone(),
         title: title.into(),

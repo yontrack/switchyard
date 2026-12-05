@@ -666,6 +666,7 @@ async fn generic_cards_get_no_instructions_and_no_fetch() {
     let card = h
         .core()
         .card_create(CardCreateRequest {
+            remote_control: None,
             board_id: board.id.clone(),
             column_id: column.id.clone(),
             title: "generic".into(),

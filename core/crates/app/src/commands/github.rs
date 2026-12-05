@@ -370,6 +370,7 @@ impl AppCore {
                     permission_mode: settings.default_permission_mode,
                     generic_command: None,
                     status: machine.status(),
+                    remote_control: settings.default_remote_control,
                     now,
                 };
                 machines.push((id, machine));
@@ -396,7 +397,10 @@ impl AppCore {
         let created: Vec<&str> = outcome.created.iter().map(|c| c.id.as_str()).collect();
         for (id, machine) in machines {
             if created.contains(&id.as_str()) {
-                inner.hub.insert(&id, Live::new(machine.status()));
+                inner.hub.insert(
+                    &id,
+                    Live::new(machine.status(), settings.default_remote_control),
+                );
                 lock(&inner.machines).insert(id, machine);
             }
         }

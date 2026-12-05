@@ -24,10 +24,10 @@ pub use settings::{
 
 pub use error::{ConfirmationKind, CoreError, ErrorCode, ErrorDetails, GitHubProblem};
 pub use events::{
-    CardNoticesEvent, CardStatusEvent, CauseSource, DataChange, DataChangeOp, DataChangedEvent,
-    DataEntity, DetachReason, ExitOutcome, FocusCardEvent, FocusReason, KeepAwakeEvent,
-    NotificationEvent, QuitRequestedEvent, SessionExitedEvent, SessionMetadataEvent, StatusCause,
-    TerminalFrame,
+    CardNoticesEvent, CardRemoteControlEvent, CardStatusEvent, CauseSource, DataChange,
+    DataChangeOp, DataChangedEvent, DataEntity, DetachReason, ExitOutcome, FocusCardEvent,
+    FocusReason, KeepAwakeEvent, NotificationEvent, QuitRequestedEvent, SessionExitedEvent,
+    SessionMetadataEvent, StatusCause, TerminalFrame,
 };
 pub use ids::{
     AttachmentId, BUILTIN_DEFAULT_PROFILE, BoardId, CardId, ClaudeProfileId, Color, ColumnId,

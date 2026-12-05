@@ -57,6 +57,7 @@ fn repo_dir(h: &Harness, name: &str) -> PathBuf {
 async fn new_card(h: &Harness, board: &Board, column: &Column, title: &str) -> CardDetail {
     h.core()
         .card_create(CardCreateRequest {
+            remote_control: None,
             board_id: board.id.clone(),
             column_id: column.id.clone(),
             title: title.into(),
@@ -522,6 +523,7 @@ async fn a_new_card_checks_the_primary_and_its_directories_are_computed() {
 
 fn new_card_req(board: &Board, column: &Column) -> CardCreateRequest {
     CardCreateRequest {
+        remote_control: None,
         board_id: board.id.clone(),
         column_id: column.id.clone(),
         title: "t".into(),

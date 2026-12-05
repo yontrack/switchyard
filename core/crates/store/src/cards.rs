@@ -50,6 +50,8 @@ pub struct CardRow {
     pub issue: Option<CardIssue>,
     /// How many attachments the card has (`schema.md` section 3c).
     pub attachment_count: u32,
+    /// The Remote Control switch (`schema.md` section 3f); never set for a generic card.
+    pub remote_control: bool,
 }
 
 // Written by hand: the title, the draft prompt and the generic command are user content.
@@ -87,6 +89,8 @@ pub struct NewCard {
     pub generic_command: Option<Vec<String>>,
     /// The initial `draft` status.
     pub status: SessionStatus,
+    /// Never `true` for a generic card (`StoreError::Invalid`).
+    pub remote_control: bool,
     pub now: EpochMs,
 }
 
@@ -119,7 +123,8 @@ const CARD_SELECT: &str = "SELECT k.id, k.board_id, k.column_id, k.position, k.t
      (SELECT s.model_display_name FROM sessions s WHERE s.id = k.current_session_id), \
      (SELECT MIN(l.spawned_at) FROM session_launches l WHERE l.session_id = k.current_session_id), \
      k.uses_board_repositories, k.issue_repo, k.issue_number, k.issue_url, \
-     (SELECT COUNT(*) FROM card_attachments a WHERE a.card_id = k.id) \
+     (SELECT COUNT(*) FROM card_attachments a WHERE a.card_id = k.id), \
+     k.remote_control \
      FROM cards k";
 
 fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
@@ -173,6 +178,7 @@ fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
                 _ => return Err(StoreError::Corrupt("partial card issue".into())),
             },
             attachment_count: to_u32(attachment_count)?,
+            remote_control: row.get(25)?,
         })
     };
     Ok(build())
@@ -214,11 +220,16 @@ pub(crate) fn insert_card(tx: &rusqlite::Transaction<'_>, new: &NewCard) -> Resu
         return Err(StoreError::Invalid("column is not on the board".into()));
     }
     let generic_command = new.generic_command.as_ref().map(json_text).transpose()?;
+    if new.remote_control && new.agent == AgentKind::Generic {
+        return Err(StoreError::Invalid(
+            "a generic card cannot use Remote Control".into(),
+        ));
+    }
     tx.execute(
         "INSERT INTO cards (id, board_id, column_id, position, title, draft_prompt, color, \
          agent, model, permission_mode, generic_command, state, state_since, status_json, \
-         current_session_id, archived_at, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, NULL, NULL, ?15, ?15)",
+         current_session_id, archived_at, created_at, updated_at, remote_control) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, NULL, NULL, ?15, ?15, ?16)",
         params![
             new.id,
             new.board_id,
@@ -235,6 +246,7 @@ pub(crate) fn insert_card(tx: &rusqlite::Transaction<'_>, new: &NewCard) -> Resu
             new.status.since,
             json_text(&new.status)?,
             new.now,
+            i64::from(new.remote_control),
         ],
     )?;
     place(
@@ -392,12 +404,26 @@ impl Store {
             sets.push("permission_mode = ?");
             values.push(nullable(opt_enum_str(mode)));
         }
+        if let Some(on) = patch.remote_control {
+            sets.push("remote_control = ?");
+            values.push(Value::Integer(i64::from(on)));
+        }
+        // Changing the agent to generic clears the switch (`commands.md` section 4.4), unless
+        // the same patch sets it, which the final check below refuses.
+        if patch.agent == Some(AgentKind::Generic) && patch.remote_control.is_none() {
+            sets.push("remote_control = 0");
+        }
         sets.push("updated_at = ?");
         values.push(Value::Integer(now));
         values.push(text(id));
         let sql = format!("UPDATE cards SET {} WHERE id = ?", sets.join(", "));
         tx.execute(&sql, rusqlite::params_from_iter(values))?;
         let card = require_card(&tx, id)?;
+        if card.remote_control && card.agent == AgentKind::Generic {
+            return Err(StoreError::Invalid(
+                "a generic card cannot use Remote Control".into(),
+            ));
+        }
         tx.commit()?;
         Ok(card)
     }

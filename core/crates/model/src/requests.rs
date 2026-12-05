@@ -204,6 +204,10 @@ pub struct CardCreateRequest {
     /// absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub directories: Option<Vec<CardDirectoryInput>>,
+    /// Absent = `settings.defaultRemoteControl` for Claude Code, false for Generic; true with
+    /// Generic is `invalidArgument`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_control: Option<bool>,
 }
 
 impl fmt::Debug for CardCreateRequest {
@@ -255,6 +259,9 @@ pub struct CardPatch {
         with = "crate::serde_helpers::double_option"
     )]
     pub permission_mode: Option<Option<PermissionMode>>,
+    /// Any time (`commands.md` section 4.7); true on a Generic card is `invalidArgument`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_control: Option<bool>,
 }
 
 impl fmt::Debug for CardPatch {
@@ -265,6 +272,7 @@ impl fmt::Debug for CardPatch {
             .field("agent", &self.agent)
             .field("model", &self.model)
             .field("permission_mode", &self.permission_mode)
+            .field("remote_control", &self.remote_control)
             .finish_non_exhaustive()
     }
 }

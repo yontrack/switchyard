@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use switchyard_agent::{
-    AdapterOutput, AgentAdapter, ClaudeCodeAdapter, LaunchKind, LaunchRequest, LaunchSpec, PtySize,
-    SettingsLookup, parse_transcript_line,
+    AdapterOutput, AgentAdapter, ClaudeCodeAdapter, DeliveryContext, LaunchKind, LaunchRequest,
+    LaunchSpec, PtySize, SettingsLookup, parse_transcript_line,
 };
 use switchyard_state::{
     Effect, MachineConfig, MachineEvent, MachineInput, NotificationKind as NK, SessionMachine,
@@ -182,6 +182,7 @@ fn replay(spec: &Spec) -> Outcome {
         },
         claude_config_dir: None,
         instructions: None,
+        remote_control_name: None,
     };
     let launch = LaunchSpec {
         program: PathBuf::from("claude"),
@@ -305,9 +306,9 @@ fn replay(spec: &Spec) -> Outcome {
             Kind::Hook | Kind::StatusLine => {
                 let bytes = serde_json::to_vec(&item.body).unwrap();
                 let outputs = if item.kind == Kind::Hook {
-                    session.on_hook(&bytes, item.at)
+                    session.on_hook(&bytes, &DeliveryContext::default(), item.at)
                 } else {
-                    session.on_status_line(&bytes, item.at)
+                    session.on_status_line(&bytes, &DeliveryContext::default(), item.at)
                 };
                 for o in outputs {
                     if let AdapterOutput::Machine(e) = o {

@@ -80,6 +80,7 @@ pub struct AdapterCapabilities {
     pub cost: bool,
     pub transcript: bool,
     pub attachments: bool,
+    pub remote_control: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

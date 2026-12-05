@@ -4,8 +4,8 @@ use switchyard_model::{AdapterCapabilities, AgentKind};
 use switchyard_state::EpochMs;
 
 use crate::types::{
-    AdapterError, AdapterOutput, AgentProbe, LaunchRequest, LaunchSpec, ProbeContext,
-    RelayRegistration,
+    AdapterError, AdapterOutput, AgentProbe, DeliveryContext, LaunchRequest, LaunchSpec,
+    ProbeContext, RelayRegistration,
 };
 
 pub trait AgentAdapter: Send + Sync + 'static {
@@ -29,8 +29,13 @@ pub trait AgentAdapter: Send + Sync + 'static {
 }
 
 pub trait AgentSession: Send {
-    fn on_hook(&mut self, body: &[u8], at: EpochMs) -> Vec<AdapterOutput>;
-    fn on_status_line(&mut self, body: &[u8], at: EpochMs) -> Vec<AdapterOutput>;
+    fn on_hook(&mut self, body: &[u8], ctx: &DeliveryContext, at: EpochMs) -> Vec<AdapterOutput>;
+    fn on_status_line(
+        &mut self,
+        body: &[u8],
+        ctx: &DeliveryContext,
+        at: EpochMs,
+    ) -> Vec<AdapterOutput>;
     fn on_pty_output(&mut self, len: usize, at: EpochMs);
     fn on_pty_input(&mut self, at: EpochMs);
     /// Called by the core every 200 ms. Tails the transcript and runs the activity detector.

@@ -32,6 +32,7 @@ fn summary_json() -> Value {
         "resolvedModel": {"id": "claude-opus-4", "displayName": "Opus 4"},
         "status": status_json(),
         "notices": [{"kind": "degradedMode"}],
+        "remoteControl": {"requested": true, "active": false, "pending": "connect"},
         "sessionStartedAt": 1700000000500i64,
         "primaryPath": "/work/repo", "branchName": "sy/fix-the-build", "issue": null, "attachmentCount": 0, "repositoryPaths": ["/work/repo", "/work/other"],
         "costUsd": 0.0105, "hasSession": true, "resumable": false, "restartable": false,
@@ -305,7 +306,7 @@ fn agents_and_capabilities() {
         "capabilities": {"hooks": true, "resume": true, "modelSelection": true,
                          "permissionModes": true, "additionalDirs": true,
                          "initialPrompt": true, "cost": true, "transcript": true,
-                         "attachments": true}
+                         "attachments": true, "remoteControl": true}
     }));
 }
 
@@ -317,7 +318,7 @@ fn settings_and_patch_wire_forms() {
         "notifications": {"needsPermission": true, "waitingForMe": true, "stuck": false,
                           "failed": true, "answerPrompt": true},
         "defaultAgent": "claudeCode", "defaultModel": null, "defaultPermissionMode": "plan",
-        "claudePath": null, "defaultClaudeProfileId": "builtin:default", "terminalApp": "iTerm", "keepAwake": true, "instructions": {"text": "Be kind.", "source": {"url": "file:///r", "ref": null, "path": ""}}
+        "claudePath": null, "defaultClaudeProfileId": "builtin:default", "terminalApp": "iTerm", "keepAwake": true, "defaultRemoteControl": false, "instructions": {"text": "Be kind.", "source": {"url": "file:///r", "ref": null, "path": ""}}
     }));
     // Empty patch: every field unchanged.
     let empty: SettingsPatch = rt(json!({}));
@@ -364,7 +365,7 @@ fn totals_scopes_snapshot_and_small_results() {
             "notifications": {"needsPermission": true, "waitingForMe": true, "stuck": true,
                               "failed": true, "answerPrompt": true},
             "defaultAgent": "generic", "defaultModel": "haiku", "defaultPermissionMode": null,
-            "claudePath": "/c", "defaultClaudeProfileId": "p1", "terminalApp": null, "keepAwake": false, "instructions": {"text": "", "source": null}
+            "claudePath": "/c", "defaultClaudeProfileId": "p1", "terminalApp": null, "keepAwake": false, "defaultRemoteControl": false, "instructions": {"text": "", "source": null}
         },
         "claudeProfiles": [{"id": "p1", "name": "Work", "configDir": "/p/work", "createdAt": 1, "updatedAt": 2}],
         "agents": [], "startupCard": null, "startupDialog": null, "keepAwakeSessions": 0
@@ -377,7 +378,7 @@ fn totals_scopes_snapshot_and_small_results() {
             "notifications": {"needsPermission": true, "waitingForMe": true, "stuck": true,
                               "failed": true, "answerPrompt": true},
             "defaultAgent": "generic", "defaultModel": "haiku", "defaultPermissionMode": null,
-            "claudePath": "/c", "defaultClaudeProfileId": "builtin:default", "terminalApp": null, "keepAwake": false, "instructions": {"text": "", "source": null}
+            "claudePath": "/c", "defaultClaudeProfileId": "builtin:default", "terminalApp": null, "keepAwake": false, "defaultRemoteControl": false, "instructions": {"text": "", "source": null}
         },
         "claudeProfiles": [],
         "agents": [], "startupCard": "c1",
@@ -425,7 +426,8 @@ fn event_payloads() {
         "notices": [{"kind": "answerPromptInTerminal"},
                     {"kind": "permissionDenied", "toolName": "Bash", "reason": null, "at": 5},
                     {"kind": "turnError", "error": "rate_limit", "at": 6},
-                    {"kind": "transcriptUnavailable"}],
+                    {"kind": "transcriptUnavailable"},
+                    {"kind": "remoteControlInactive"}],
         "at": 7
     }));
     rt::<SessionMetadataEvent>(json!({
@@ -669,6 +671,7 @@ fn requests_with_prompt_or_terminal_text_never_print_it() {
         tag_ids: None,
         directories: None,
         repository_ids: None,
+        remote_control: None,
     };
     let patch = CardPatch {
         title: Some("TITLE-TEXT".into()),

@@ -1,5 +1,6 @@
 //! Starting, resuming, stopping and quitting sessions (`commands.md` sections 4.1 and 4.7).
 
+use crate::remote_control::remote_control_name;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -684,6 +685,8 @@ impl Inner {
             },
             claude_config_dir: plan.claude_config_dir.clone(),
             instructions: plan.instructions.text.clone(),
+            remote_control_name: (capabilities.remote_control && plan.card.remote_control)
+                .then(|| remote_control_name(&plan.card.title, card_id)),
         };
 
         // (4) build the launch spec.
@@ -752,6 +755,15 @@ impl Inner {
             Arc::clone(counter)
         };
         lock(&self.meta).remove(card_id);
+        // Remote Control is not active at a spawn; the grace period of the notice starts now
+        // when the switch is on.
+        self.hub.publish(|p| {
+            let since = p
+                .live(card_id)
+                .is_some_and(|l| l.remote_control.requested && capabilities.remote_control)
+                .then_some(spawned_at);
+            p.reset_remote_control(card_id, spawned_at, since);
+        });
 
         // The process can now be stopped without the task (`session_stop`, `app_quit`).
         let _ = handle.pty.set(Arc::clone(&pty));

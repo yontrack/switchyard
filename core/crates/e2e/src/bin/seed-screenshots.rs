@@ -452,6 +452,7 @@ async fn seed(
     let make = |board: &Board, column: &str, job: &Job| {
         let repo = board.repositories.iter().map(|r| r.id.clone()).collect();
         CardCreateRequest {
+            remote_control: None,
             board_id: board.id.clone(),
             column_id: column.to_owned(),
             title: job.title.into(),

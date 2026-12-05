@@ -23,6 +23,7 @@ async fn card_with(h: &Harness, path: &Path, mode: DirectoryMode) -> CardDetail 
     let (board, column) = h.board().await;
     h.core()
         .card_create(CardCreateRequest {
+            remote_control: None,
             board_id: board.id,
             column_id: column.id,
             title: "t".into(),

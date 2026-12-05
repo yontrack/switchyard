@@ -6,6 +6,7 @@ use switchyard_state::{
     SessionStatus,
 };
 
+use crate::entities::RemoteControlStatus;
 use crate::ids::{CardId, LaunchId, SessionId};
 use crate::types::SessionMetadata;
 
@@ -47,6 +48,15 @@ pub struct CardNoticesEvent {
     pub seq: u64,
     pub card_id: CardId,
     pub notices: Vec<CardNotice>,
+    pub at: EpochMs,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardRemoteControlEvent {
+    pub seq: u64,
+    pub card_id: CardId,
+    pub remote_control: RemoteControlStatus,
     pub at: EpochMs,
 }
 

@@ -11,7 +11,10 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use switchyard_model::{CardNoticesEvent, DataChange, DataChangedEvent, KeepAwakeEvent};
+use switchyard_model::{
+    CardNoticesEvent, CardRemoteControlEvent, DataChange, DataChangedEvent, KeepAwakeEvent,
+    RemoteControlStatus,
+};
 use switchyard_state::{CardNotice, EpochMs, SessionStatus};
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -30,15 +33,27 @@ pub(crate) struct Live {
     pub core_notices: Vec<CardNotice>,
     /// `seq` of the last `sy:card-status` or `sy:card-notices` of this card in this run.
     pub live_seq: u64,
+    /// Remote Control (`commands.md` section 4.7): `requested` mirrors the card's switch,
+    /// `active` and `pending` are live state.
+    pub remote_control: RemoteControlStatus,
+    /// The request point of the grace period of the `remoteControlInactive` notice: the spawn,
+    /// or the moment a `connect` was typed. `None` until there is one.
+    pub remote_control_since: Option<EpochMs>,
 }
 
 impl Live {
-    pub fn new(status: SessionStatus) -> Live {
+    pub fn new(status: SessionStatus, remote_control_requested: bool) -> Live {
         Live {
             status,
             machine_notices: Vec::new(),
             core_notices: Vec::new(),
             live_seq: 0,
+            remote_control: RemoteControlStatus {
+                requested: remote_control_requested,
+                active: false,
+                pending: None,
+            },
+            remote_control_since: None,
         }
     }
 
@@ -107,6 +122,47 @@ impl Publisher<'_> {
         if let Some(live) = self.state.cards.get_mut(card_id) {
             live.live_seq = seq;
         }
+    }
+
+    /// Edits the card's Remote Control status (`sy:card-remote-control` when it changed) and
+    /// returns the live record's request point, which the closure may also move.
+    pub fn edit_remote_control(
+        &mut self,
+        card_id: &str,
+        at: EpochMs,
+        edit: impl FnOnce(&mut RemoteControlStatus, &mut Option<EpochMs>),
+    ) {
+        let Some(live) = self.state.cards.get_mut(card_id) else {
+            return;
+        };
+        let before = live.remote_control;
+        edit(&mut live.remote_control, &mut live.remote_control_since);
+        let after = live.remote_control;
+        if before == after {
+            return;
+        }
+        let seq = self.emit(|seq| {
+            CoreEvent::CardRemoteControl(CardRemoteControlEvent {
+                seq,
+                card_id: card_id.to_string(),
+                remote_control: after,
+                at,
+            })
+        });
+        self.touch(card_id, seq);
+    }
+
+    /// The process is gone or about to start: not active, nothing pending, no notice, and a
+    /// request point only when `since` is given.
+    pub fn reset_remote_control(&mut self, card_id: &str, at: EpochMs, since: Option<EpochMs>) {
+        self.edit_remote_control(card_id, at, |rc, point| {
+            rc.active = false;
+            rc.pending = None;
+            *point = since;
+        });
+        self.edit_core_notices(card_id, at, |list| {
+            list.retain(|n| *n != CardNotice::RemoteControlInactive);
+        });
     }
 
     /// Edits the core-owned notices in place (`sy:card-notices` when the list changed).

@@ -32,6 +32,7 @@ async fn fixture(branch: &str) -> Fixture {
     let card = h
         .core()
         .card_create(CardCreateRequest {
+            remote_control: None,
             board_id: board.id.clone(),
             column_id: column.id.clone(),
             title: "wt".into(),
@@ -246,6 +247,7 @@ async fn two_cards_on_one_repository_get_separate_worktrees() {
     let second = h
         .core()
         .card_create(CardCreateRequest {
+            remote_control: None,
             board_id: f.board.id.clone(),
             column_id: f.column.id.clone(),
             title: "two".into(),

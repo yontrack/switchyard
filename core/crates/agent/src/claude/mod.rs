@@ -6,6 +6,7 @@
 
 mod argv;
 mod hooks;
+mod remote_control;
 mod session;
 mod settings;
 mod statusline;
@@ -26,6 +27,7 @@ use crate::types::{
 
 pub use argv::{ArgvInput, NAME_TITLE_CHARS, build_args, session_name};
 pub use hooks::{parse_permission_mode, permission_mode_arg};
+pub use remote_control::{remote_control_connect_input, remote_control_panel_input};
 pub use session::ClaudeSession;
 pub use settings::{
     CHAIN_FILE, HOOK_TIMEOUT_SECS, INSTRUCTIONS_FILE, REGISTERED_EVENTS, SETTINGS_FILE,
@@ -117,6 +119,7 @@ impl AgentAdapter for ClaudeCodeAdapter {
             cost: true,
             transcript: true,
             attachments: true,
+            remote_control: true,
         }
     }
 
@@ -241,6 +244,7 @@ impl AgentAdapter for ClaudeCodeAdapter {
                 .as_deref()
                 .is_some_and(|t| !t.is_empty())
                 .then_some(instructions_file.as_path()),
+            remote_control_name: req.remote_control_name.as_deref(),
             add_dirs: &add_dirs,
             card_title: &req.card_title,
             prompt,

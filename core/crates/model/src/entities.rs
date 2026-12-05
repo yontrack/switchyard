@@ -237,6 +237,26 @@ pub struct BoardView {
     pub cards: Vec<CardSummary>,
 }
 
+/// A command the core will type once the card waits for me (`commands.md` section 4.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RemoteControlPending {
+    Connect,
+    OpenPanel,
+}
+
+/// Remote Control as computed by the core (`commands.md` section 4.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteControlStatus {
+    /// The card's switch.
+    pub requested: bool,
+    /// The CLI said Remote Control is connected; false when not live.
+    pub active: bool,
+    /// Live cards only.
+    pub pending: Option<RemoteControlPending>,
+}
+
 /// Everything the card face and filters need.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -256,6 +276,8 @@ pub struct CardSummary {
     pub status: SessionStatus,
     /// Machine notices and core notices.
     pub notices: Vec<CardNotice>,
+    /// Remote Control (`commands.md` section 4.7).
+    pub remote_control: RemoteControlStatus,
     /// First launch of the current session.
     pub session_started_at: Option<EpochMs>,
     /// The effective working directory.

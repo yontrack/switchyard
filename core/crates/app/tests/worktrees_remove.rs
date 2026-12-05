@@ -46,6 +46,7 @@ async fn card_with_worktree(f: &Fx, column: &Column, branch: &str) -> (CardDetai
     let core = f.h.core();
     let card = core
         .card_create(CardCreateRequest {
+            remote_control: None,
             board_id: f.board.id.clone(),
             column_id: column.id.clone(),
             title: branch.into(),
@@ -188,6 +189,7 @@ async fn no_worktree_returns_at_once_without_confirmation() {
     let c =
         f.h.core()
             .card_create(CardCreateRequest {
+                remote_control: None,
                 board_id: f.board.id.clone(),
                 column_id: f.todo.id.clone(),
                 title: "later".into(),

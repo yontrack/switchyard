@@ -760,6 +760,7 @@ async fn import_creates_draft_cards_at_the_bottom_in_request_order() {
     let existing = s
         .core()
         .card_create(CardCreateRequest {
+            remote_control: None,
             board_id: s.board.id.clone(),
             column_id: s.todo.id.clone(),
             title: "#5 Made by hand".into(),
@@ -1164,6 +1165,7 @@ async fn card_issue_open_opens_the_url_through_the_dialogs() {
     let hand = s
         .core()
         .card_create(CardCreateRequest {
+            remote_control: None,
             board_id: s.board.id.clone(),
             column_id: s.todo.id.clone(),
             title: "#7 T".into(),
@@ -1422,6 +1424,7 @@ async fn a_card_created_by_hand_launches_with_its_draft_prompt_only() {
     let card = s
         .core()
         .card_create(CardCreateRequest {
+            remote_control: None,
             board_id: s.board.id.clone(),
             column_id: s.todo.id.clone(),
             title: "#14 Importing issues".into(),

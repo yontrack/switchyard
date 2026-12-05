@@ -9,7 +9,7 @@ use crate::{LATEST_VERSION, MIGRATIONS, StoreError};
 fn migration_from_empty_reaches_the_latest_version_with_no_dangling_foreign_keys() {
     let (_dir, store) = open_temp();
     assert_eq!(store.schema_version().unwrap(), LATEST_VERSION);
-    assert_eq!(LATEST_VERSION, 6);
+    assert_eq!(LATEST_VERSION, 7);
     assert_eq!(store.foreign_key_violations().unwrap(), 0);
     let mut stmt = store
         .conn
@@ -896,5 +896,49 @@ fn strict_tables_refuse_values_of_the_wrong_type() {
     rejects(
         &store,
         &insert_sql("boards", BOARD, &[("position", "'first'")]),
+    );
+}
+
+/// Migration 0007 is the contract's DDL, byte for byte.
+#[test]
+fn migration_0007_is_the_ddl_of_the_contract() {
+    let contract = include_str!("../../../../../docs/contracts/schema.md");
+    let start = contract
+        .find("```sql\n-- 0007_card_remote_control.sql")
+        .expect("contract DDL")
+        + "```sql\n".len();
+    let end = start + contract[start..].find("```").expect("end of DDL block");
+    assert_eq!(MIGRATIONS[6].sql, &contract[start..end]);
+}
+
+/// A database at version 6 with a card migrates: the card has the switch off.
+#[test]
+fn a_version_6_database_migrates_and_its_cards_have_remote_control_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db.sqlite3");
+    {
+        let conn = Connection::open(&path).unwrap();
+        for migration in &MIGRATIONS[..6] {
+            conn.execute_batch(migration.sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 6).unwrap();
+        let status = serde_json::to_string(&status(SessionState::Draft, 0)).unwrap();
+        conn.execute_batch(&format!(
+            "INSERT INTO boards (id, name, position, created_at, updated_at) VALUES ('b1','B',0,0,0);
+             INSERT INTO columns (id, board_id, name, position, created_at, updated_at) VALUES ('c1','b1','C',0,0,0);
+             INSERT INTO cards (id, board_id, column_id, position, title, agent, state_since, status_json, created_at, updated_at, uses_board_repositories)
+               VALUES ('k1','b1','c1',0,'Old card','claudeCode',0,'{status}',0,0,1);"
+        ))
+        .unwrap();
+    }
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.schema_version().unwrap(), LATEST_VERSION);
+    assert!(!store.card_get("k1").unwrap().unwrap().remote_control);
+    // The column refuses anything but 0 and 1.
+    assert!(
+        store
+            .conn
+            .execute("UPDATE cards SET remote_control = 2", [])
+            .is_err()
     );
 }

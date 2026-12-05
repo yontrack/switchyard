@@ -159,6 +159,7 @@ async fn exit_summary_says_whether_the_launch_reached_its_session_start() {
 
     let new_card = |scenario: &'static str| {
         let req = CardCreateRequest {
+            remote_control: None,
             board_id: board.id.clone(),
             column_id: column.id.clone(),
             title: scenario.into(),

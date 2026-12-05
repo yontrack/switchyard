@@ -151,7 +151,11 @@ fn every_recorded_hook_maps_to_the_expected_event() {
             let body = &wrapper["body"];
             let bytes = serde_json::to_vec(body).unwrap();
             let want = expected(body, &mut seen);
-            let out = session.on_hook(&bytes, 1_000 + i as i64);
+            let out = session.on_hook(
+                &bytes,
+                &switchyard_agent::DeliveryContext::default(),
+                1_000 + i as i64,
+            );
             assert_eq!(
                 machine_of(&out),
                 vec![want],
@@ -176,7 +180,11 @@ fn anchored_expectations_written_by_hand() {
         .parse()
         .unwrap();
     let mut s = ClaudeSession::new(Some(id));
-    let out = s.on_hook(&serde_json::to_vec(&start["body"]).unwrap(), 5);
+    let out = s.on_hook(
+        &serde_json::to_vec(&start["body"]).unwrap(),
+        &switchyard_agent::DeliveryContext::default(),
+        5,
+    );
     assert_eq!(
         out[0],
         AdapterOutput::Machine(E::SessionStarted {
@@ -195,7 +203,11 @@ fn anchored_expectations_written_by_hand() {
 
     // The prompt that follows: first hook evidence, and the observed permission mode.
     let prompt = read_json(&dir.join("02-UserPromptSubmit.json"));
-    let out = s.on_hook(&serde_json::to_vec(&prompt["body"]).unwrap(), 6);
+    let out = s.on_hook(
+        &serde_json::to_vec(&prompt["body"]).unwrap(),
+        &switchyard_agent::DeliveryContext::default(),
+        6,
+    );
     assert_eq!(
         out[0],
         AdapterOutput::Machine(E::PromptSubmitted { subagent: false })
@@ -207,12 +219,20 @@ fn anchored_expectations_written_by_hand() {
     });
     assert_eq!(observed, Some(PermissionMode::Auto));
     // Evidence is reported once per launch.
-    let out = s.on_hook(&serde_json::to_vec(&prompt["body"]).unwrap(), 7);
+    let out = s.on_hook(
+        &serde_json::to_vec(&prompt["body"]).unwrap(),
+        &switchyard_agent::DeliveryContext::default(),
+        7,
+    );
     assert!(!out.iter().any(|o| matches!(o, AdapterOutput::Evidence(_))));
 
     // Tool start with its id and name.
     let pre = read_json(&dir.join("03-PreToolUse-Bash.json"));
-    let out = s.on_hook(&serde_json::to_vec(&pre["body"]).unwrap(), 8);
+    let out = s.on_hook(
+        &serde_json::to_vec(&pre["body"]).unwrap(),
+        &switchyard_agent::DeliveryContext::default(),
+        8,
+    );
     assert_eq!(
         out[0],
         AdapterOutput::Machine(E::ToolStarted {
@@ -225,12 +245,20 @@ fn anchored_expectations_written_by_hand() {
     // Idle prompt, and the subagent stop that is not registered in production.
     let idle = read_json(&dir.join("09-Notification-idle_prompt.json"));
     assert_eq!(
-        machine_of(&s.on_hook(&serde_json::to_vec(&idle["body"]).unwrap(), 9)),
+        machine_of(&s.on_hook(
+            &serde_json::to_vec(&idle["body"]).unwrap(),
+            &switchyard_agent::DeliveryContext::default(),
+            9
+        )),
         vec![E::IdlePrompt]
     );
     let sub = read_json(&dir.join("08-SubagentStop.json"));
     assert_eq!(
-        machine_of(&s.on_hook(&serde_json::to_vec(&sub["body"]).unwrap(), 10)),
+        machine_of(&s.on_hook(
+            &serde_json::to_vec(&sub["body"]).unwrap(),
+            &switchyard_agent::DeliveryContext::default(),
+            10
+        )),
         vec![E::OtherHook {
             name: "SubagentStop".into(),
             subagent: true
@@ -248,7 +276,11 @@ fn a_rejected_call_in_a_batch_is_counted_only_without_a_pre_tool_use() {
         .parse()
         .unwrap();
     let mut s = ClaudeSession::new(Some(id));
-    let out = s.on_hook(&serde_json::to_vec(&batch["body"]).unwrap(), 1);
+    let out = s.on_hook(
+        &serde_json::to_vec(&batch["body"]).unwrap(),
+        &switchyard_agent::DeliveryContext::default(),
+        1,
+    );
     assert_eq!(
         machine_of(&out),
         vec![E::ToolBatchFinished {
@@ -265,8 +297,16 @@ fn a_rejected_call_in_a_batch_is_counted_only_without_a_pre_tool_use() {
         "session_id": id.to_string(), "hook_event_name": "PreToolUse",
         "tool_name": "Bash", "tool_use_id": call_id
     });
-    s.on_hook(&serde_json::to_vec(&pre).unwrap(), 1);
-    let out = s.on_hook(&serde_json::to_vec(&batch["body"]).unwrap(), 2);
+    s.on_hook(
+        &serde_json::to_vec(&pre).unwrap(),
+        &switchyard_agent::DeliveryContext::default(),
+        1,
+    );
+    let out = s.on_hook(
+        &serde_json::to_vec(&batch["body"]).unwrap(),
+        &switchyard_agent::DeliveryContext::default(),
+        2,
+    );
     assert_eq!(
         machine_of(&out),
         vec![E::ToolBatchFinished {
@@ -282,7 +322,11 @@ fn session_end_is_never_evidence_and_a_refused_resume_stays_a_session_end() {
     let end = read_json(&fixtures().join("hooks/failed-bad-resume/00-SessionEnd-other.json"));
     let id: Uuid = end["body"]["session_id"].as_str().unwrap().parse().unwrap();
     let mut s = ClaudeSession::new(Some(id));
-    let out = s.on_hook(&serde_json::to_vec(&end["body"]).unwrap(), 1);
+    let out = s.on_hook(
+        &serde_json::to_vec(&end["body"]).unwrap(),
+        &switchyard_agent::DeliveryContext::default(),
+        1,
+    );
     assert_eq!(
         machine_of(&out),
         vec![E::SessionEnded {
@@ -297,11 +341,22 @@ fn a_hook_of_another_cli_session_is_dropped_and_counted() {
     let start = read_json(&fixtures().join("2.1.326/hooks/main/02-UserPromptSubmit.json"));
     let other = Uuid::parse_str("00000000-0000-4000-8000-000000000001").unwrap();
     let mut s = ClaudeSession::new(Some(other));
-    let out = s.on_hook(&serde_json::to_vec(&start["body"]).unwrap(), 1);
+    let out = s.on_hook(
+        &serde_json::to_vec(&start["body"]).unwrap(),
+        &switchyard_agent::DeliveryContext::default(),
+        1,
+    );
     assert!(out.is_empty());
     assert_eq!(s.dropped_count(), 1);
     // Garbage is dropped too.
-    assert!(s.on_hook(b"not json", 2).is_empty());
+    assert!(
+        s.on_hook(
+            b"not json",
+            &switchyard_agent::DeliveryContext::default(),
+            2
+        )
+        .is_empty()
+    );
     assert_eq!(s.dropped_count(), 2);
 }
 
@@ -314,7 +369,11 @@ fn a_session_start_with_a_new_id_after_clear_resume_or_fork_changes_the_session(
         let body = serde_json::json!({
             "session_id": new.to_string(), "hook_event_name": "SessionStart", "source": source
         });
-        let out = s.on_hook(&serde_json::to_vec(&body).unwrap(), 1);
+        let out = s.on_hook(
+            &serde_json::to_vec(&body).unwrap(),
+            &switchyard_agent::DeliveryContext::default(),
+            1,
+        );
         assert_eq!(
             out[0],
             AdapterOutput::CliSessionIdChanged { new_id: new },
@@ -335,7 +394,14 @@ fn a_session_start_with_a_new_id_after_clear_resume_or_fork_changes_the_session(
         let body = serde_json::json!({
             "session_id": new.to_string(), "hook_event_name": "SessionStart", "source": source
         });
-        assert!(s.on_hook(&serde_json::to_vec(&body).unwrap(), 1).is_empty());
+        assert!(
+            s.on_hook(
+                &serde_json::to_vec(&body).unwrap(),
+                &switchyard_agent::DeliveryContext::default(),
+                1
+            )
+            .is_empty()
+        );
         assert_eq!(s.dropped_count(), 1);
     }
 }
@@ -361,7 +427,11 @@ fn replaying_a_whole_recorded_session_gives_the_expected_event_stream() {
         ) {
             continue;
         }
-        let out = s.on_hook(&serde_json::to_vec(&w["body"]).unwrap(), i as i64);
+        let out = s.on_hook(
+            &serde_json::to_vec(&w["body"]).unwrap(),
+            &switchyard_agent::DeliveryContext::default(),
+            i as i64,
+        );
         names.extend(machine_of(&out).into_iter().map(|e| match e {
             E::SessionStarted { .. } => "sessionStarted",
             E::PromptSubmitted { .. } => "promptSubmitted",

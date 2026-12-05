@@ -292,6 +292,7 @@ async fn a_generic_session_ending_leaves_an_empty_working_directory_alone() {
     let card = h
         .core()
         .card_create(CardCreateRequest {
+            remote_control: None,
             board_id: board.id.clone(),
             column_id: column.id.clone(),
             title: "generic".into(),

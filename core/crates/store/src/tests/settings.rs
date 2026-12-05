@@ -152,3 +152,20 @@ fn unknown_rows_are_ignored_and_a_broken_known_row_is_reported() {
     ));
     let _ = &mut store;
 }
+
+#[test]
+fn the_default_remote_control_setting_is_off_and_persists() {
+    let (_dir, mut store) = open_temp();
+    assert!(!store.settings_get().unwrap().default_remote_control);
+    let patch = SettingsPatch {
+        default_remote_control: Some(true),
+        ..Default::default()
+    };
+    assert!(
+        store
+            .settings_update(&patch, 1)
+            .unwrap()
+            .default_remote_control
+    );
+    assert!(store.settings_get().unwrap().default_remote_control);
+}

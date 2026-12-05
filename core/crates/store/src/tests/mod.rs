@@ -58,6 +58,7 @@ pub(crate) fn new_card(id: &str, board: &str, column: &str) -> NewCard {
         permission_mode: None,
         generic_command: None,
         status: status(SessionState::Draft, 1_000),
+        remote_control: false,
         now: 1_000,
     }
 }

@@ -16,8 +16,8 @@ use switchyard_agent::{
 };
 use switchyard_model::{
     CardNoticesEvent, CardStatusEvent, CauseSource, DetachReason, ErrorCode, EvidenceKind,
-    ExitOutcome, NotificationEvent, SessionExitedEvent, SessionMetadataEvent, StatusCause,
-    TerminalAttachResult,
+    ExitOutcome, NotificationEvent, RemoteControlPending, SessionExitedEvent, SessionMetadataEvent,
+    StatusCause, TerminalAttachResult,
 };
 use switchyard_platform::process::{ExitInfo, terminate};
 use switchyard_platform::pty::{PtySession, PtySize};
@@ -37,6 +37,7 @@ use super::{SessionHandle, SessionMsg};
 use crate::error::err;
 use crate::events::CoreEvent;
 use crate::inner::{Inner, lock, new_id};
+use crate::remote_control::REMOTE_CONTROL_GRACE_MS;
 use crate::screen::ScreenModel;
 
 /// Signal-only status refreshes are emitted at most this often per card (`events.md` section 3).
@@ -390,8 +391,13 @@ impl Task {
                 if delivery.launch_id == self.launch_id {
                     let at = delivery.at;
                     let outputs = match delivery.kind {
-                        DeliveryKind::Hook => self.session.on_hook(&delivery.body, at),
-                        DeliveryKind::StatusLine => self.session.on_status_line(&delivery.body, at),
+                        DeliveryKind::Hook => {
+                            self.session.on_hook(&delivery.body, &delivery.ctx, at)
+                        }
+                        DeliveryKind::StatusLine => {
+                            self.session
+                                .on_status_line(&delivery.body, &delivery.ctx, at)
+                        }
                     };
                     self.handle_outputs(outputs, at);
                 }
@@ -817,6 +823,7 @@ impl Task {
                 });
             }
             if let Some((outcome, exit, (resumable, restartable))) = exited {
+                p.reset_remote_control(&card_id, at, None);
                 p.emit(|seq| {
                     CoreEvent::SessionExited(SessionExitedEvent {
                         seq,
@@ -831,6 +838,10 @@ impl Task {
                 });
             }
         });
+        // The card entered waitingForMe: a pending Remote Control command is typed now.
+        if out.status.state == SessionState::WaitingForMe {
+            self.inner.remote_control_type_pending(&self.card_id);
+        }
         if out.changed {
             self.last_emit_ms = at;
             self.signal_dirty = None;
@@ -895,6 +906,7 @@ impl Task {
                     };
                     let _ = self.inner.db(|s| s.session_confirm(&self.session_id, by));
                 }
+                AdapterOutput::RemoteControl { active } => self.remote_control_output(active, at),
                 AdapterOutput::Notice(notice) => {
                     let card_id = self.card_id.clone();
                     self.inner.hub.publish(|p| {
@@ -912,6 +924,38 @@ impl Task {
                 }
             }
         }
+    }
+
+    /// `RemoteControl { active }` from the adapter (`commands.md` section 4.7).
+    fn remote_control_output(&mut self, active: bool, at: EpochMs) {
+        let card_id = self.card_id.clone();
+        self.inner.hub.publish(|p| {
+            let Some(live) = p.live(&card_id) else {
+                return;
+            };
+            let requested = live.remote_control.requested;
+            let raise = !active
+                && requested
+                && live
+                    .remote_control_since
+                    .is_some_and(|since| at - since >= REMOTE_CONTROL_GRACE_MS);
+            p.edit_remote_control(&card_id, at, |rc, _| {
+                rc.active = active;
+                // A command that is now satisfied is not typed any more.
+                match (active, rc.pending) {
+                    (true, Some(RemoteControlPending::Connect))
+                    | (false, Some(RemoteControlPending::OpenPanel)) => rc.pending = None,
+                    _ => {}
+                }
+            });
+            p.edit_core_notices(&card_id, at, |list| {
+                if active || !requested {
+                    list.retain(|n| *n != CardNotice::RemoteControlInactive);
+                } else if raise && !list.contains(&CardNotice::RemoteControlInactive) {
+                    list.push(CardNotice::RemoteControlInactive);
+                }
+            });
+        });
     }
 
     fn apply_metadata(&mut self, update: &switchyard_agent::MetadataUpdate, at: EpochMs) {

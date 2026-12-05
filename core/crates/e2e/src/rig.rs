@@ -317,6 +317,7 @@ exec '{real}' "${{args[@]}}"
                 tag_ids: None,
                 repository_ids: None,
                 directories: Some(spec.directories),
+                remote_control: None,
             })
             .await
             .unwrap_or_else(|e| panic!("card_create failed: {e:?}"))
