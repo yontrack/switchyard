@@ -1,12 +1,12 @@
 //! Seeds one isolated data directory for the README screenshots (issue #13), headless: sample
 //! git repositories, a copy of the fake CLI whose sidecar maps realistic prompts to the
-//! `readme-*` scenarios, two boards with cards in several states, and the start-up scene the
+//! `readme-*` scenarios, two spaces (boards) with cards in every column, one of them stopped and one flagged, and the start-up scene the
 //! app reads (`commands.md` section 5). Only the fake CLI runs; the real `claude` never does and
 //! nothing is written outside `--out`.
 //!
 //! ```text
 //! seed-screenshots --out <empty dir> \
-//!     --shot <board|terminal|permission|attachments|settings-instructions|instructions-preview> \
+//!     --shot <space|rail|terminal|permission|attachments|settings-instructions|instructions-preview> \
 //!     --fake-cli <switchyard-fake-cli> --relay <switchyard-relay> \
 //!     [--snapshot <absolute .png path> [--settle-ms <0..120000>]]
 //! ```
@@ -59,6 +59,14 @@ const WAITING: Job = Job {
     scenario: Some("readme-waiting"),
     tag: Some("tests"),
 };
+/// Started headless, then stopped by the seeder's own `app_quit`: Switchyard caused the end, so
+/// the card is `stopped` (state machine T28e), resumable. No database write of state.
+const STOPPED: Job = Job {
+    title: "Migrate the checkout form",
+    prompt: "Migrate the checkout form to the new payment API",
+    scenario: Some("readme-running"),
+    tag: Some("feature"),
+};
 const ENDED_1: Job = Job {
     title: "Speed up the product search",
     prompt: "Speed up the product search",
@@ -93,8 +101,9 @@ const DRAFTS: [Job; 3] = [
 ];
 
 /// The shots, in the order `--shot` lists them.
-const SHOTS: [&str; 6] = [
-    "board",
+const SHOTS: [&str; 7] = [
+    "space",
+    "rail",
     "terminal",
     "permission",
     "attachments",
@@ -277,6 +286,30 @@ async fn wait_ended(core: &AppCore, card_id: &str) -> Result<CardDetail, String>
     }
 }
 
+async fn wait_state(core: &AppCore, card_id: &str, want: &str) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let card = core
+            .card_get(CardGetRequest {
+                card_id: card_id.to_owned(),
+            })
+            .await
+            .map_err(|e| format!("card_get: {e:?}"))?;
+        let state = serde_json::to_value(card.status.state).unwrap_or_default();
+        if state == want {
+            return Ok(());
+        }
+        if Instant::now() > deadline {
+            return Err(format!("card {card_id} is {state}, expected {want}"));
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn wait_running(core: &AppCore, card_id: &str) -> Result<(), String> {
+    wait_state(core, card_id, "running").await
+}
+
 async fn seed(
     out: &Path,
     shot: &str,
@@ -315,7 +348,14 @@ async fn seed(
         std::env::consts::EXE_SUFFIX
     ));
     std::fs::copy(fake_src, &fake).map_err(|e| format!("copy the fake: {e}"))?;
-    let jobs = [&RUNNING, &PERMISSION, &WAITING, &ENDED_1, &ENDED_2];
+    let jobs = [
+        &RUNNING,
+        &PERMISSION,
+        &WAITING,
+        &STOPPED,
+        &ENDED_1,
+        &ENDED_2,
+    ];
     let prompt_scenarios: serde_json::Map<String, serde_json::Value> = jobs
         .iter()
         .filter_map(|j| Some((j.prompt.to_owned(), json!(j.scenario?))))
@@ -481,6 +521,7 @@ async fn seed(
     let running = create(&RUNNING).await.map_err(api("card_create"))?;
     let permission = create(&PERMISSION).await.map_err(api("card_create"))?;
     let waiting = create(&WAITING).await.map_err(api("card_create"))?;
+    let stopped = create(&STOPPED).await.map_err(api("card_create"))?;
     let ended = [
         create(&ENDED_1).await.map_err(api("card_create"))?,
         create(&ENDED_2).await.map_err(api("card_create"))?,
@@ -500,6 +541,7 @@ async fn seed(
         ("running", &running),
         ("permission", &permission),
         ("waiting", &waiting),
+        ("stopped", &stopped),
         ("ended-1", &ended[0]),
         ("ended-2", &ended[1]),
     ] {
@@ -519,6 +561,33 @@ async fn seed(
     for card in &ended {
         wait_ended(&core, &card.id).await?;
     }
+    // The stopped card: run it until it is running, then the quit below stops it.
+    core.session_start(SessionStartRequest {
+        card_id: stopped.id.clone(),
+        cols: 100,
+        rows: 30,
+    })
+    .await
+    .map_err(api("session_start"))?;
+    wait_running(&core, &stopped.id).await?;
+    // The flagged card: a message, shown on its face (issue #26 decision 8).
+    core.card_set_flag(CardSetFlagRequest {
+        card_id: waiting.id.clone(),
+        flagged: true,
+        message: Some("Check the edge cases before merging".into()),
+    })
+    .await
+    .map_err(api("card_set_flag"))?;
+    if shot == "rail" {
+        core.settings_update(SettingsUpdateRequest {
+            patch: SettingsPatch {
+                panel_collapsed: Some(true),
+                ..Default::default()
+            },
+        })
+        .await
+        .map_err(api("settings_update"))?;
+    }
     let instructions_shot = shot == "settings-instructions" || shot == "instructions-preview";
     if instructions_shot {
         // At the root of `--out`, so the `file://` URL on screen stays short.
@@ -527,6 +596,7 @@ async fn seed(
     core.app_quit(AppQuitRequest { confirmed: true })
         .await
         .map_err(api("app_quit"))?;
+    wait_state(&core, &stopped.id, "stopped").await?;
     drop(core);
 
     let open_card = match shot {
