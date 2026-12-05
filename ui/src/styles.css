@@ -567,6 +567,7 @@ textarea {
 }
 .drawer__header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 10px;
 }
@@ -997,11 +998,15 @@ div.toast__main {
 .drawer__info {
   overflow-x: hidden;
 }
+/* The title column keeps a readable width: the buttons go to their own line, and wrap, before
+   the title, its state and its flag message are squeezed. */
 .drawer__header > div:first-child {
-  flex: 1 1 0;
+  flex: 1 1 240px;
 }
 .drawer__buttons {
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 /* ---------- archived dialog ---------- */
@@ -1897,6 +1902,11 @@ div.toast__main {
   margin-top: 6px;
 }
 .drawer__flag-message {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-height: 5.8em; /* four lines; a longer message scrolls */
+  overflow-y: auto;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--text);
 }
