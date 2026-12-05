@@ -1,6 +1,6 @@
 # Contract: UI-to-core command API
 
-Status: revision 14 (`SessionStatus.backgroundAgents`, issue #25, 2026-12-05); revision 13 (`Settings.keepAwake`, `AppSnapshot.keepAwakeSessions`, `AppCoreConfig.power` and the `PowerControl` trait, issue #11, 2026-12-05); revision 12 (the scene's `snapshot` and `webStorage`, and the non-persistent web storage in test mode, issue #23, 2026-12-05); revision 11 (`card_open_terminal`, `Settings.terminalApp`, the `pathMissing` and `openFailed` error codes and two `Dialogs` methods, issue #15, 2026-12-04; revision 10: Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
+Status: revision 15 (instructions, issue #10, 2026-12-05: §4.15, `board_set_instructions`, `instructions_preview`, `Board.instructions`, `Board.ignoreGlobalInstructions`, `Settings.instructions`, `LaunchRecord.instructions`, the `instructionsStale` notice); revision 14 (`SessionStatus.backgroundAgents`, issue #25, 2026-12-05); revision 13 (`Settings.keepAwake`, `AppSnapshot.keepAwakeSessions`, `AppCoreConfig.power` and the `PowerControl` trait, issue #11, 2026-12-05); revision 12 (the scene's `snapshot` and `webStorage`, and the non-persistent web storage in test mode, issue #23, 2026-12-05); revision 11 (`card_open_terminal`, `Settings.terminalApp`, the `pathMissing` and `openFailed` error codes and two `Dialogs` methods, issue #15, 2026-12-04; revision 10: Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
 
 ## 1. Conventions
 
@@ -163,7 +163,9 @@ type CardNotice =
   | { kind: 'turnError'; error: string; at: EpochMs }                  // machine, T19
   | { kind: 'sharedWorkingDirectory'; path: string; otherCardIds: CardId[] } // core
   | { kind: 'cliVersionUntested'; found: string; testedRange: string } // core, from the adapter probe
-  | { kind: 'transcriptUnavailable' };                                 // core, from the adapter
+  | { kind: 'transcriptUnavailable' }                                  // core, from the adapter
+  | { kind: 'instructionsStale'; level: 'global' | 'board'; url: string;  // core, §4.15: a repo source's fetch failed at launch;
+      fetchedAt: EpochMs | null; error: string };                      // fetchedAt null: no cached copy, the source was skipped
 
 interface Board {
   id: BoardId; name: string; position: number;
@@ -171,6 +173,8 @@ interface Board {
   cardCount: number;                                   // non-archived cards
   repositories: BoardRepository[];                     // by position (§4.2)
   claudeProfileId: ClaudeProfileId | null;             // null: the app default (Settings.defaultClaudeProfileId), §4.14
+  instructions: Instructions;                          // §4.15
+  ignoreGlobalInstructions: boolean;                   // §4.15; true: Settings.instructions is not used for this board's sessions
 }
 
 interface BoardRepository {
@@ -311,6 +315,7 @@ interface LaunchRecord {
   id: LaunchId; kind: 'fresh' | 'resume';
   spawnedAt: EpochMs; sessionStartAt: EpochMs | null; exitedAt: EpochMs | null;
   exit: ExitSummary | null; degraded: boolean; cliVersion: string | null;
+  instructions: LaunchInstructions | null;             // §4.15; null: no instructions were passed (or a launch before revision 13)
 }
 
 interface CardFilter {
@@ -365,6 +370,7 @@ interface Settings {
   terminalApp: string | null;          // card_open_terminal's application, a name or a bundle ID; default null (Terminal)
   keepAwake: boolean;                  // default false; true: the computer does not sleep when idle while a session is
                                        // starting, running or stuck (§5 PowerControl, events.md sy:keep-awake)
+  instructions: Instructions;          // global instructions, §4.15; default { text: '', source: null }
 }
 
 interface CostTotal { usd: number; cardCount: number; cardsWithCost: number; incomplete: boolean }
@@ -378,6 +384,7 @@ interface SettingsPatch {             // tri-state per §1 for the nullable fiel
   defaultClaudeProfileId?: ClaudeProfileId;
   terminalApp?: string | null;
   keepAwake?: boolean;
+  instructions?: Instructions;         // replaces the whole value (§4.15)
 }
 
 type DataEntity = 'board' | 'column' | 'card' | 'tag' | 'view' | 'settings' | 'worktree' | 'claudeProfile';
@@ -442,6 +449,7 @@ Quit flow: closing the main window or the platform quit action (Cmd-Q) is interc
 | `board_repository_reorder` | `{ repositoryId, toIndex: number }` | `Board` | `notFound` |
 | `board_set_claude_profile` | `{ boardId, profileId: ClaudeProfileId \| null }` (null: follow the app default) | `Board` | `notFound` (the board, or a profile ID that is neither `builtin:default` nor a stored profile) |
 | `board_repository_set_primary` | `{ boardId, repositoryId: RepositoryId \| null }` (null: no primary) | `Board` | `notFound` (also: the repository is not on the board) |
+| `board_set_instructions` | `{ boardId, instructions: Instructions, ignoreGlobalInstructions: boolean }` | `Board` | `notFound`, `invalidArgument` (§4.15 validation) |
 
 ```ts
 interface BoardView { seq: number; board: Board; columns: Column[]; cards: CardSummary[] } // cards: non-archived, by column then position
@@ -568,8 +576,8 @@ Tags are global, shared by all boards.
 | Command | Request | Result | Errors |
 | --- | --- | --- | --- |
 | `agents_list` | none | `AgentInfo[]` (probes again) | |
-| `session_start` | `{ cardId, cols: number, rows: number }` | `SessionStartResult` | `invalidState` (the card is not `draft` and not restartable), `invalidArgument` (`field: 'directories'`, `reason: 'noPrimaryDirectory'`: the card has no primary directory, also when it follows a board with no repository or has none selected; `field: 'branchName'`: a computed branch name is not valid; `field: 'genericCommand'`: generic with no command), `agentUnavailable`, `directoryNotFound`, `notAGitRepository`, `branchExists`, `branchNotFound`, `worktreePathOccupied` (both from recreating a removed worktree in step 3, §4.9), `gitFailed`, `promptTooLong`, `spawnFailed` |
-| `session_resume` | `{ cardId, cols, rows, prompt?: string }` | `SessionStartResult` | `invalidState` (not `ended`/`failed`), `notResumable`, `agentUnavailable`, `directoryNotFound`, `promptTooLong`, `spawnFailed` |
+| `session_start` | `{ cardId, cols: number, rows: number }` | `SessionStartResult` | `invalidState` (the card is not `draft` and not restartable), `invalidArgument` (`field: 'directories'`, `reason: 'noPrimaryDirectory'`: the card has no primary directory, also when it follows a board with no repository or has none selected; `field: 'branchName'`: a computed branch name is not valid; `field: 'genericCommand'`: generic with no command), `agentUnavailable`, `directoryNotFound`, `notAGitRepository`, `branchExists`, `branchNotFound`, `worktreePathOccupied` (both from recreating a removed worktree in step 3, §4.9), `gitFailed`, `promptTooLong`, `spawnFailed`, `invalidArgument` (`field: 'instructions'`, `reason: 'tooLarge'`, §4.15) |
+| `session_resume` | `{ cardId, cols, rows, prompt?: string }` | `SessionStartResult` | `invalidState` (not `ended`/`failed`), `notResumable`, `agentUnavailable`, `directoryNotFound`, `promptTooLong`, `spawnFailed`, `invalidArgument` (`field: 'instructions'`, `reason: 'tooLarge'`, §4.15) |
 | `session_stop` | `{ cardId }` | `void` (resolves once the stop signal is sent; the final state arrives as `sy:card-status`) | `sessionNotLive` |
 | `session_write` | `{ cardId, data: string }` (base64 bytes, as produced by xterm.js `onData`/`onBinary`) | `void` | `sessionNotLive` |
 | `session_resize` | `{ cardId, cols, rows }` (1..1000 each) | `void` | `sessionNotLive`, `invalidArgument` |
@@ -580,11 +588,11 @@ Tags are global, shared by all boards.
 interface SessionStartResult {
   sessionId: SessionId; launchId: LaunchId;
   status: SessionStatus;          // 'starting'
-  warnings: CardNotice[];         // sharedWorkingDirectory, cliVersionUntested; also delivered by sy:card-notices
+  warnings: CardNotice[];         // sharedWorkingDirectory, cliVersionUntested, instructionsStale; also delivered by sy:card-notices
 }
 ```
 
-`session_start` order of work, all before it resolves: (1) validate the request and the card (state, primary directory, generic command, directories exist); (2) probe the agent (`agentUnavailable` stops here, before anything is created); (3) for a card that follows its board and has no session, store its computed directories with each branch made free (§4.4, collisions), replacing any stored before; then create pending worktrees (§4.9); (4) build the launch spec; (5) spawn; (6) feed `launched`. If any step fails, the card stays in its state, worktrees created by this call are kept (they hold no work yet and are listed), and the error is returned. `session_resume` follows the same order without step 3, and passes the session's directories, the card's model and permission mode (`adapter.md` §6). Both also check the session's Claude profile directory in step 1 (§4.14).
+`session_start` order of work, all before it resolves: (1) validate the request and the card (state, primary directory, generic command, directories exist); (2) probe the agent (`agentUnavailable` stops here, before anything is created); (3) for a card that follows its board and has no session, store its computed directories with each branch made free (§4.4, collisions), replacing any stored before; then create pending worktrees (§4.9); (4) build the launch spec; (5) spawn; (6) feed `launched`. If any step fails, the card stays in its state, worktrees created by this call are kept (they hold no work yet and are listed), and the error is returned. `session_resume` follows the same order without step 3, and passes the session's directories, the card's model and permission mode (`adapter.md` §6). Both also check the session's Claude profile directory in step 1 (§4.14). For a Claude Code card, both compose the instructions between steps 3 and 4 (§4.15): an over-limit composition stops the launch there with `invalidArgument` (`field: 'instructions'`, `reason: 'tooLarge'`).
 
 **Session evidence.** A session has evidence that the CLI created it once any launch of it produced one of: a `sessionStarted` (hooks); any other hook except `SessionEnd` carrying its CLI session ID (a lost `SessionStart`, row T04; `SessionEnd` does not count because a refused `--resume` sends it, `adapter.md` §5.5); a status line payload carrying its CLI session ID (the CLI shows no status line before the trust dialog is accepted, D; it can arrive before `SessionStart`, O: `sequences/failed-sighup.jsonl`); or the transcript file at the `transcript_path` named by a payload was opened by the tailer. The core records the first kind in `sessions.cli_session_confirmed_by` (schema.md) from the adapter's `Evidence` output.
 
@@ -677,9 +685,9 @@ Rule: a card's cost is the sum, over its distinct CLI session IDs, of the latest
 | Command | Request | Result | Errors |
 | --- | --- | --- | --- |
 | `settings_get` | none | `Settings` | |
-| `settings_update` | `{ patch: SettingsPatch }` (§3) | `Settings` | `invalidArgument` (range, `degradedAfterSeconds < startupNoticeSeconds`, `claudePath` not an executable file, or not the fake under the test-mode guard; `field: 'defaultClaudeProfileId'`, `reason: 'unknownProfile'`: neither `builtin:default` nor a stored profile, `terminalApp` blank or not installed per `Dialogs::app_exists`) |
+| `settings_update` | `{ patch: SettingsPatch }` (§3) | `Settings` | `invalidArgument` (`instructions` per §4.15 validation; range, `degradedAfterSeconds < startupNoticeSeconds`, `claudePath` not an executable file, or not the fake under the test-mode guard; `field: 'defaultClaudeProfileId'`, `reason: 'unknownProfile'`: neither `builtin:default` nor a stored profile, `terminalApp` blank or not installed per `Dialogs::app_exists`) |
 
-Rust: `SettingsUpdateRequest { patch: SettingsPatch }`, where `SettingsPatch` has every non-nullable `Settings` field as `Option<T>`, the nullable fields (`defaultModel`, `defaultPermissionMode`, `claudePath`, `terminalApp`) as `Option<Option<T>>` (§1), and `notifications: Option<NotificationSwitchesPatch>`.
+Rust: `SettingsUpdateRequest { patch: SettingsPatch }`, where `SettingsPatch` has every non-nullable `Settings` field as `Option<T>`, the nullable fields (`defaultModel`, `defaultPermissionMode`, `claudePath`, `terminalApp`) as `Option<Option<T>>` (§1), `notifications: Option<NotificationSwitchesPatch>`, and `instructions: Option<Instructions>`.
 
 ```rust
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -863,6 +871,73 @@ Rust: `ClaudeProfileUpdateRequest { profile_id, patch: ClaudeProfilePatch }`; `C
 - **Missing directory at launch.** In step 1 of `session_start` and `session_resume`, a recorded or resolved directory that no longer exists, or is not a directory, gives `directoryNotFound`. Its message names the profile (or the path, when no profile has that directory any more). The card stays as it was.
 - **Login.** Switchyard does nothing about it. A profile that has never been logged in shows the CLI's own login flow in the card's terminal. Switchyard never reads, stores or passes credentials.
 - **Events.** Every profile command emits `sy:data-changed` with a `claudeProfile` upsert or delete. `board_set_claude_profile` emits a `board` upsert. A change of `defaultClaudeProfileId` emits `settings`.
+
+### 4.15 Instructions
+
+Issue #10. **Instructions** are text added to the system prompt of every Claude Code session that Switchyard launches or resumes. They are set at two levels, **global** (`Settings.instructions`) and **board** (`Board.instructions`), each from a git repository source, from inline text, or both. The adapter passes the composed text with `--append-system-prompt-file` (`adapter.md` §5.3), after the CLI's default system prompt; nothing is written to the worktree, `~/.claude` or any settings file. There is no card level. Generic sessions get none.
+
+| Command | Request | Result | Errors |
+| --- | --- | --- | --- |
+| `instructions_preview` | `{ boardId: BoardId \| null, refresh?: boolean }` (null: the global level alone) | `InstructionsPreview` | `notFound` |
+
+`board_set_instructions` (§4.2) and `settings_update` (§4.11) set the two levels.
+
+```ts
+interface Instructions {
+  text: string;                        // inline Markdown; '' when none. Stored as given (not trimmed), at most 262144 UTF-8 bytes
+  source: InstructionSource | null;    // a git repository source, or none
+}
+interface InstructionSource {
+  url: string;                         // trimmed. https://host/…, ssh://…, scp-style user@host:path, or file:///abs/path
+  ref: string | null;                  // a branch or tag name; null: the remote's default branch (its HEAD)
+  path: string;                        // relative to the repository root, '/'-separated; '' is the root. A file, or a folder
+}
+interface InstructionsPreview {
+  text: string;                        // exactly what a launch on this board (or, for boardId null, of the global level alone) would pass now; '' when nothing
+  bytes: number;                       // UTF-8 length of text
+  overWarning: boolean;                // bytes > 32768
+  overLimit: boolean;                  // bytes > 262144: a launch would be refused
+  sources: InstructionSourceStatus[];  // one per repo source taking part, global first; an ignored global level is left out
+}
+interface InstructionSourceStatus {
+  level: 'global' | 'board';
+  url: string; ref: string | null; path: string;
+  commit: string | null;               // full SHA of the cached copy used; null: no cached copy
+  fetchedAt: EpochMs | null;           // the last successful fetch of (url, ref)
+  error: string | null;                // the last fetch's error, or a content error of the cached copy (path missing, not UTF-8); null: none
+}
+interface LaunchInstructions {         // recorded per launch; the text itself is not stored
+  sha256: string;                      // lowercase hex of the composed text's UTF-8 bytes
+  bytes: number;
+  sources: { level: 'global' | 'board'; url: string; ref: string | null; path: string; commit: string | null }[];
+}
+```
+
+Rust: `BoardSetInstructionsRequest { board_id, instructions, ignore_global_instructions }`, `InstructionsPreviewRequest { board_id: Option<BoardId>, refresh: Option<bool> }`. `InstructionSource.ref` is `r#ref` in Rust, `ref` on the wire.
+
+- **Validation** (both commands; `invalidArgument` with `field` `'instructions.text'`, `'instructions.source.url'`, `'instructions.source.ref'` or `'instructions.source.path'`):
+  - `text` over 262144 UTF-8 bytes: `reason: 'tooLong'`.
+  - `url`: trimmed, not empty, at most 2048 bytes, no whitespace or control character, and one of: `https://<host>/…`; `ssh://[user@]<host>[:port]/…`; scp-style `[user@]<host>:<path>` (no `://`, the host before the first `:` has no `/`); `file:///<absolute path>`. Anything else, including `http://`, `git://` and `ext::`: `reason: 'unsupportedScheme'`. An `https://` or `ssh://` URL with a password (`user:secret@`): `reason: 'credentialsInUrl'`, because Switchyard never stores credentials. A URL starting with `-`: `reason: 'unsupportedScheme'`.
+  - `ref`: null, or trimmed and accepted by the rules of `git check-ref-format --allow-onelevel` and not starting with `-`; else `reason: 'invalidRef'`. An empty string is stored as null.
+  - `path`: trimmed; leading and trailing `/` removed; no `..` or `.` component, no `\\`, no control character; else `reason: 'invalidPath'`.
+- **Fetch** (the core, through the system `git`; the code lives apart from the worktree crate, which never talks to a remote):
+  - One **bare cache repository per URL**: `<data dir>/instruction-sources/<first 32 hex of sha256(url)>.git`, created with `git init --bare` on first use. Every level and board using that URL shares it. Each ref is fetched with `git fetch --depth 1 --no-tags --no-recurse-submodules -- <url> +<ref or HEAD>:refs/switchyard/<first 32 hex of sha256(ref or "HEAD")>`. No working tree is checked out; files are read with `git ls-tree` and `git cat-file` on that ref.
+  - Environment: the child allowlist (`adapter.md` §9) plus `SSH_AUTH_SOCK` when set, `GIT_TERMINAL_PROMPT=0`, `GIT_ASKPASS=` unset, `LC_ALL=C`, no stdin. Authentication is whatever the user's git already has (SSH agent, credential helper, `gh auth setup-git`). Switchyard never reads, stores or passes a credential; a fetch that would need a prompt fails.
+  - **Timeout 10 s per fetch**; the process is killed at the timeout. The fetches of one launch or preview run in parallel, so a launch waits at most about 10 s.
+  - The outcome is recorded per (url, ref) in `instruction_fetches` (`schema.md` §3e): `fetchedAt` and `commit` on success, `error` (git's first stderr line, any `user:secret@` removed, at most 500 characters; or `'timed out after 10 s'`) on failure. A failure keeps the previous commit and `fetchedAt`.
+  - **When:** for each repo source taking part, at every `session_start` and `session_resume` of a Claude Code card, and at `instructions_preview` with `refresh: true`. The UI calls the latter after saving a source and on **Refresh**. `instructions_preview` without `refresh` never touches the network.
+  - **Test mode** (`AgentPolicy::TestOnly`): only `file://` URLs are fetched; any other fails with `error: 'network fetch disabled in test mode'`, so no test reaches the network.
+  - **Garbage collection:** after `settings_update`, `board_set_instructions` and at app start, a cache repository whose URL no board (archived ones included) or the global level uses is deleted, with its `instruction_fetches` rows.
+- **Reading a source** from its cached ref: the entry at `path` (the root tree when `path` is `''`). A blob: that file, whatever its name. A tree: every blob directly in it whose name ends in `.md` (case-sensitive), not recursive, sorted by name as bytes, joined with one blank line. Symbolic links and submodules are skipped. A missing path, an empty folder or a file that is not UTF-8 gives a content error (`InstructionSourceStatus.error`) and the source contributes nothing.
+- **Composition** (a pure function in the core, unit-tested): inputs are the global `Instructions`, the board's `Instructions`, the board name, `ignoreGlobalInstructions`, and each source's content and commit. Parts, in this order: global repo, global inline, board repo, board inline. With `ignoreGlobalInstructions`, the two global parts are dropped. A repo part is empty when it has no content; an inline part is empty when `text.trim()` is empty. Output, each block separated by one blank line, the whole ending with exactly one `\n`, and `''` when every part is empty:
+  1. When both a global part and a board part are present, the line `Board instructions override global instructions where they conflict.`
+  2. When a global part is present: `## Global instructions`; then, for the repo part, `Source: <url> @ <ref, or "default branch"> (<first 12 of commit>), <path, or "/">` followed by the content with trailing whitespace trimmed; then the inline text trimmed.
+  3. When a board part is present: `## Board instructions — <board name>`, then the same two blocks for the board level.
+- **Size:** over 32768 bytes, `overWarning` (the UI warns in the editor and the preview). Over 262144 bytes, `session_start` and `session_resume` fail with `invalidArgument` (`field: 'instructions'`, `reason: 'tooLarge'`, message with the size), before anything is spawned.
+- **At launch** (`session_start`, `session_resume`, Claude Code only): the core fetches, composes from what each source's cache holds after the fetch, and passes the text as `LaunchRequest.instructions` (`adapter.md` §2), `None` when it is `''`. For each source whose fetch failed: the notice `instructionsStale` with `fetchedAt` of the cached copy used, or null when there was none and the source was skipped. A content error gives the same notice with the content error as `error`. These notices are core notices of the launch: the next launch of the card replaces them. The launch record stores `LaunchInstructions` (`schema.md` §3e). A running session keeps what it started with; a resume composes again from the current instructions.
+- **Trust:** anyone who can push to a source repository steers the sessions that use it. That is the user's choice; there is no pinning or approval step. Pointing `ref` at a tag gives stability.
+- **Privacy:** the composed text and the source contents are never logged. The text is not stored per launch, only its hash, its size and the source commits.
+- **Events.** `board_set_instructions` emits a `board` upsert; a change of `Settings.instructions` emits `settings`. `instructions_preview` emits nothing.
 
 ## 5. The core API without Tauri (`switchyard-app`)
 

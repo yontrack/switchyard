@@ -34,7 +34,7 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## In progress
 
-- Nothing.
+- Issue #10, global and board instructions (`--append-system-prompt-file`, inline or from a git repository), and Settings in tabs: contracts revised 2026-12-05 (`commands.md` 13, `adapter.md` 6, `schema.md` 8, `fake-cli.md` 6). Core, adapter, fake CLI, UI and README to do.
 
 ## Next
 

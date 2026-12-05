@@ -480,3 +480,17 @@ The main agent's `Stop` fires as soon as it hands work to background agents (`Ag
 - **No screenshot is retaken**: none of the README images shows a card waiting on background agents.
 - **Local UI tests need Node 22.22+ or 24.15+** since the jsdom 31 bump; this machine has Node 23.7, so they were run with `npx -p node@24` and `LC_ALL=en_US.UTF-8` (two tests format numbers with the system locale). CI uses Node 24.
 
+## 2026-12-05: instructions at global and board level (issue #10)
+
+The owner settled the design in a grilling session on issue #10, which absorbs #8 and #9. Contract revisions: `commands.md` 15 (§4.15), `adapter.md` 6, `schema.md` 8 (migration 0006), `fake-cli.md` 7.
+
+- **`--append-system-prompt-file`, not CLAUDE.md and not `--system-prompt`.** It keeps the CLI's own prompt and its CLAUDE.md loading, leaves the worktree clean, and follows the rule that per-session configuration goes in through flags. A file, not `--append-system-prompt <text>`, so the text never shows in `ps` and never meets the command-line limit.
+- **Composed again at every resume**, from the instructions as they are then. A running session keeps what it started with.
+- **Layered, global then board, each repo then inline**, with a per-board "Ignore global instructions" switch. One header line tells the model that board instructions win on conflict.
+- **A bare cache repository per URL, a ref per branch or tag.** `git fetch --depth 1` into `refs/switchyard/<hash>` and reads with `git ls-tree`/`git cat-file`: no working tree to keep clean, and two levels pointing at the same URL with different refs share one clone. This is the first remote git access in Switchyard; it lives apart from the worktree crate, which stays local-only.
+- **Credentials stay with git.** System `git`, `GIT_TERMINAL_PROMPT=0`, no stdin, `SSH_AUTH_SOCK` passed through for the SSH agent. URLs with a password are refused. Only `https`, `ssh`, scp-style and `file` URLs are accepted; `http`, `git://` and `ext::` are not.
+- **10 s per fetch, in parallel, then the cached copy.** A failure gives the `instructionsStale` notice; with no cache the source is skipped. In test mode only `file://` is fetched, so tests never reach the network.
+- **Limits:** a warning over 32 KB, a refused launch over 256 KB.
+- **Recorded per launch, not per session**, because a resume can carry different instructions: the SHA-256 of the text, its size and each source's commit. The text itself is not stored.
+- **No feature flag**, by the owner's decision: the feature ships enabled.
+- **The Settings dialog moves to tabs** at the same time, by the owner's request, because it had become too long.

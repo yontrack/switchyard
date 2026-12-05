@@ -1,6 +1,6 @@
 # Contract: SQLite schema
 
-Status: revision 7 (Claude profiles, issue #20, 2026-12-04; revision 6: attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
+Status: revision 8 (instructions, issue #10, 2026-12-05; revision 7: Claude profiles, issue #20, 2026-12-04; revision 6: attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
 
 ## 1. Location, connection and migrations
 
@@ -323,6 +323,34 @@ ALTER TABLE sessions ADD COLUMN claude_config_dir TEXT; -- recorded when the ses
 - The app default is the `settings` row with key `defaultClaudeProfileId` (a `Settings` field), absent = `builtin:default`.
 - `sessions.claude_config_dir` is a copy of the path, not a profile reference: editing or deleting a profile never changes a recorded session. It is written once, in the `INSERT` of the session row, and never updated.
 - Profiles are listed by `lower(name)`; there is no `position`.
+
+## 3e. Migration 0006: instructions
+
+Issue #10 (`commands.md` §4.15). Schema only: existing boards get no instructions and use the global ones; existing launches have none recorded.
+
+```sql
+-- 0006_instructions.sql
+ALTER TABLE boards ADD COLUMN instructions_text TEXT NOT NULL DEFAULT '';
+ALTER TABLE boards ADD COLUMN instructions_source TEXT;  -- JSON InstructionSource {url, ref, path}, or NULL
+ALTER TABLE boards ADD COLUMN ignore_global_instructions INTEGER NOT NULL DEFAULT 0
+  CHECK (ignore_global_instructions IN (0,1));
+ALTER TABLE session_launches ADD COLUMN instructions TEXT; -- JSON LaunchInstructions, or NULL: none passed
+
+CREATE TABLE instruction_fetches (            -- the last fetch outcome per (url, ref), commands.md §4.15
+  url          TEXT NOT NULL,
+  ref          TEXT NOT NULL,                 -- '' for the remote's default branch (InstructionSource.ref null)
+  commit_sha   TEXT,                          -- the cached ref's commit after the last successful fetch
+  fetched_at   INTEGER,                       -- last success
+  attempted_at INTEGER NOT NULL,
+  error        TEXT,                          -- last attempt's error; NULL when it succeeded
+  PRIMARY KEY (url, ref)
+) STRICT;
+```
+
+- The global instructions are the `settings` row with key `instructions` (a `Settings` field), absent = `{ "text": "", "source": null }`.
+- `boards.instructions_source` is JSON with the wire keys (`url`, `ref`, `path`).
+- `session_launches.instructions` holds the hash, the size and the source commits, never the text.
+- The bare cache repositories under `<data dir>/instruction-sources/` are the only other data kept outside the database. They hold copies of remote repositories, never credentials.
 
 ## 4. Ordering, archive and delete semantics
 

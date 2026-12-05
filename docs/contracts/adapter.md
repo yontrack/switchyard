@@ -1,6 +1,6 @@
 # Contract: agent adapters, hook relay, worktrees and the session rules
 
-Status: revision 5 (Claude profiles, issue #20, 2026-12-04: `LaunchRequest.claude_config_dir`, §5.4, §5.7, §6, §9); revision 4 (attachments, issue #6, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: adapter-engineer (`core/crates/agent`, `core/crates/relay`, `core/crates/worktree`). The core engineer calls these interfaces from `switchyard-app` and implements the platform module (§9). Evidence: `docs/spike-report.md` (cited as "spike §n") and `fixtures/spike/**`. Tested CLI points: **2.1.273 and 2.1.326**, macOS arm64 only.
+Status: revision 6 (instructions, issue #10, 2026-12-05: `LaunchRequest.instructions`, the per-launch instructions file, §5.3, §6, §10); revision 5 (Claude profiles, issue #20, 2026-12-04: `LaunchRequest.claude_config_dir`, §5.4, §5.7, §6, §9); revision 4 (attachments, issue #6, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: adapter-engineer (`core/crates/agent`, `core/crates/relay`, `core/crates/worktree`). The core engineer calls these interfaces from `switchyard-app` and implements the platform module (§9). Evidence: `docs/spike-report.md` (cited as "spike §n") and `fixtures/spike/**`. Tested CLI points: **2.1.273 and 2.1.326**, macOS arm64 only.
 
 Marking: **O** observed in the spike, **D** docs only, **U** unverified (a design assumption to check in the Phase 3 manual run).
 
@@ -68,6 +68,8 @@ pub struct LaunchRequest {
     pub claude_config_dir: Option<PathBuf>,      // the session's Claude profile directory (commands.md §4.14), absolute;
                                                  // None: the built-in Default profile, no CLAUDE_CONFIG_DIR. Claude only;
                                                  // the Generic adapter ignores it. Fresh and resume (§6)
+    pub instructions: Option<String>,            // composed instructions (commands.md §4.15), never empty when Some;
+                                                 // None: no flag. Claude only; the Generic adapter ignores it. Fresh and resume (§6)
 }
 
 pub struct SettingsLookup {
@@ -229,6 +231,10 @@ switchyard-relay statusline --url http://127.0.0.1:<port>/v1/statusline/<cardId>
 - `statusLine.command` is a shell string (O). The platform module quotes paths for the platform shell (§9).
 - **Never** set `disableAllHooks` (D1). Never write any other key.
 
+### Per-launch instructions file
+
+When `req.instructions` is `Some`, `build_launch` writes it as UTF-8 to `<runtime_dir>/instructions.md` (0600), adds the path to `files_written`, and passes `--append-system-prompt-file <runtime_dir>/instructions.md` (§5.3). The text is never logged. D: `claude --help` on 2.1.326 lists `--append-system-prompt[-file]`, "Add text to the end of the default system prompt"; whether it applies on `--resume` is U (§11).
+
 **Registered events (D2, amended):** `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `PostToolBatch`, `PermissionRequest`, `PermissionDenied`, `Notification`, `Stop`, `StopFailure`, `SessionEnd`. Twelve events, one relay spawn each.
 
 **Not registered:** `SubagentStart`, `SubagentStop`, `InstructionsLoaded`, `MessageDisplay`, `PreCompact`, `PostCompact`, `PostModelSwitch`, `CwdChanged` and every other event. Reasons: no state (O: `InstructionsLoaded` and `MessageDisplay` on 2.1.326; `SubagentStop` from a background `prompt_suggestion` after every turn), and a spawn per event.
@@ -257,6 +263,7 @@ Order is fixed (U for the `--` rule; the rest O):
   --session-id <uuid>            | --resume <uuid>
   [--model <model>]
   [--permission-mode <mode>]
+  [--append-system-prompt-file <runtime_dir>/instructions.md]
   [--add-dir <dir1> <dir2> …]     (one flag, all dirs; variadic)
   -n <name>
   [--] [<prompt>]
@@ -268,6 +275,7 @@ Order is fixed (U for the `--` rule; the rest O):
 - `<name>`: `Switchyard: ` + card title truncated to 60 characters. It shows in `ps`; the title is less sensitive than the prompt.
 - `<prompt>`: the draft prompt on a fresh launch, or the optional resume prompt. Omitted when empty. If it starts with `-`, `--` is inserted before it (U: commander-style end of options, not tested). O: positional prompt submitted as the first turn (spike §1).
 - **`--permission-mode` strings passed, exactly:** the `PermissionMode` wire value, one of `default`, `acceptEdits`, `auto`, `bypassPermissions`, `dontAsk`, `plan`. `--help` on 2.1.326 lists `acceptEdits`, `auto`, `bypassPermissions`, `manual`, `dontAsk`, `plan`; `default` is not listed but was accepted and reported back as `permission_mode: "default"` (O, spike "Recheck"), and the docs name `default` the mode and `manual` its alias (D). Switchyard never passes `manual`. When parsing `permission_mode` from payloads, `manual` maps to `default`.
+- `--append-system-prompt-file` only when `req.instructions` is `Some` (commands.md §4.15). Never `--system-prompt` or `--system-prompt-file`, which would replace the CLI's own prompt, and never `--append-system-prompt` with the text inline (it would show in `ps`).
 - No `--debug`, no `--debug-file` in production.
 - Command-line length: `build_launch` calls `platform::process::check_command_line(program, args)` and maps its error to `PromptTooLong` (§9).
 - The argv is never logged (spike §1).
@@ -365,6 +373,7 @@ The core builds the resume `LaunchRequest` from the session record, not from the
 | `--model` | `card.model` if set; otherwise **omitted** | O: without `--model` a resume kept the session's saved model (2.1.326) |
 | `--permission-mode` | `card.permissionMode` if set; else `sessions.permission_mode_observed` if any; else omitted | Decision 2026-11-29; O: a resume without the flag kept the previous mode |
 | `--settings` | always, a new file with a new token | O |
+| `--append-system-prompt-file` | composed again from the **current** global and board instructions at each resume (commands.md §4.15), a new file; omitted when empty | U: that a resumed session takes the new text |
 | `CLAUDE_CONFIG_DIR` | always the session's recorded `sessions.claude_config_dir` (set when the session record was created, `commands.md` §4.14), never the board's current profile: the transcript and the login live in that directory | D |
 | prompt | only if the user typed one in the resume dialog | O |
 
@@ -488,10 +497,10 @@ Additional session rules: the reader runs on its own thread and never blocks on 
 
 ## 10. Cleanup
 
-- After process exit: `unregister` the token, `cleanup(spec)` removes `settings.json`, `token`, `statusline-chain.json` and the runtime dir.
+- After process exit: `unregister` the token, `cleanup(spec)` removes `settings.json`, `token`, `statusline-chain.json`, `instructions.md` and the runtime dir.
 - At app start: remove every leftover `<data>/run/*` directory (a crash leaves them).
 - Never removes worktrees, transcripts, anything under `~/.claude` or anything inside a Claude profile directory.
 
 ## 11. Unverified, to check in the Phase 3 manual run
 
-Exec-form hooks for the eleven events other than `SessionStart`, and the relay timing budget (§4); `PermissionDenied` and `StopFailure` payloads; `agent_id` on hooks fired inside a subagent, including `PermissionRequest`; `--add-dir` with two directories; `--` before a prompt starting with `-`; trust of a worktree under `<app data>/worktrees/`; the bundle location of `switchyard-relay`; Esc while text streams; `/clear` changing the session ID; the project settings lookup for chaining (§5.7) and status lines set by MDM, registry or server-managed settings; the proxy and certificate env pass-through; a session under a Claude profile directory with the real CLI (its status line chaining, its transcript path and its login, issue #20); `--resume` from a worktree recreated at the same path (§6; expected to work); everything on Linux and Windows. No longer open: a status line payload can arrive before `SessionStart` (O: `sequences/failed-sighup.jsonl` with `statusline/failed-sighup.json`, status line at 525 ms, `SessionStart` at 527 ms).
+Exec-form hooks for the eleven events other than `SessionStart`, and the relay timing budget (§4); `PermissionDenied` and `StopFailure` payloads; `agent_id` on hooks fired inside a subagent, including `PermissionRequest`; `--add-dir` with two directories; `--` before a prompt starting with `-`; trust of a worktree under `<app data>/worktrees/`; the bundle location of `switchyard-relay`; Esc while text streams; `/clear` changing the session ID; the project settings lookup for chaining (§5.7) and status lines set by MDM, registry or server-managed settings; the proxy and certificate env pass-through; `--append-system-prompt-file` with the real CLI on a fresh launch and on `--resume` (issue #10); a session under a Claude profile directory with the real CLI (its status line chaining, its transcript path and its login, issue #20); `--resume` from a worktree recreated at the same path (§6; expected to work); everything on Linux and Windows. No longer open: a status line payload can arrive before `SessionStart` (O: `sequences/failed-sighup.jsonl` with `statusline/failed-sighup.json`, status line at 525 ms, `SessionStart` at 527 ms).
