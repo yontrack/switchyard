@@ -1,12 +1,12 @@
 # Contracts
 
-Status: **draft for Gate 1, revision 3** (after the second independent review), 2026-11-29. Only the orchestrator changes a contract after the gate. An engineer who finds one wrong stops and reports it.
+Status: **draft for Gate 1, revision 3** (after the second independent review), 2026-11-29; amended for issue #26 on 2026-12-05 (§2 `StateGroup`, §6, §7, §11). Only the orchestrator changes a contract after the gate. An engineer who finds one wrong stops and reports it.
 
 | File | Contract | Code owner |
 | --- | --- | --- |
 | [`commands.md`](commands.md) | UI-to-core command API, shared wire types, error envelope, the `AppCore` API without Tauri | core-engineer (UI consumes) |
 | [`events.md`](events.md) | Core-to-UI events, the live-status sequence and the terminal stream | core-engineer (UI consumes) |
-| [`schema.md`](schema.md) | SQLite schema, migration 0001, ordering and archive rules | core-engineer |
+| [`schema.md`](schema.md) | SQLite schema, migrations 0001 to 0007, the backup before migrating, ordering and archive rules | core-engineer |
 | [`adapter.md`](adapter.md) | Agent adapter traits, Claude Code and Generic adapters, hook relay binary, worktrees, platform and PTY rules | adapter-engineer; platform module: core-engineer |
 | [`state-machine.md`](state-machine.md) | States, input alphabet, evaluation order, full transition table, replay recipe | adapter-engineer |
 | [`fake-cli.md`](fake-cli.md) | Fake CLI, scenario format, required scenarios, end-to-end harness | test-engineer |
@@ -58,7 +58,7 @@ Only `switchyard` depends on `tauri`. The binaries `switchyard-relay` and `switc
 
 | Types | Rust crate | Contract section |
 | --- | --- | --- |
-| `EpochMs`, `SessionState`, `SignalMode`, `StopRequester`, `StuckReason`, `ExitSummary`, `SessionStatus`, `CardNotice`, `NotificationKind`, `TimerKind`, `MachineEvent`, `MachineEventType` | `switchyard-state` (re-exported by `switchyard-model`) | TS: `commands.md` §3 (`MachineEventType`: `events.md` §3); Rust and alphabet: `state-machine.md` §3, §4 |
+| `EpochMs`, `SessionState`, `StateGroup`, `SignalMode`, `StopRequester`, `StuckReason`, `ExitSummary`, `SessionStatus`, `CardNotice`, `NotificationKind`, `TimerKind`, `MachineEvent`, `MachineEventType` | `switchyard-state` (re-exported by `switchyard-model`) | TS: `commands.md` §3 (`MachineEventType`: `events.md` §3); Rust and alphabet: `state-machine.md` §3, §4 |
 | `AgentKind`, `PermissionMode`, `ModelInfo`, `TokenCounts`, `AdapterCapabilities`, `CostEstimate`, `CardSummary`, `CardDetail`, `CardDirectory`, `CardFilter`, `SessionMetadata`, `WorktreeInfo`, `WorktreeStatus`, `Settings`, `SettingsPatch`, `CoreError` and every other request/response type | `switchyard-model` | `commands.md` §2, §3, §4 |
 | Event payloads, `TerminalFrame` | `switchyard-model` | `events.md` §3, §4 |
 | `ToolInFlight` | `switchyard-state` | `commands.md` §1 (inline types) |
@@ -102,7 +102,7 @@ Rules:
 ## 6. Logging
 
 - `tracing` in Rust, to a file in `<data dir>/logs` (`platform::paths`), rotated at 5 MB, 5 files kept. The UI logs through a core command only if needed (none in version 1).
-- **Never logged:** prompts and draft prompts, card titles, terminal bytes, hook bodies, status line bodies, transcript records or any field of them, tool inputs and outputs, `last_assistant_message`, permission denial reasons, launch argv, environment values, tokens (hook tokens and worktree confirmation tokens), settings file contents, the user's status line command.
+- **Never logged:** prompts and draft prompts, card titles, flag messages, terminal bytes, hook bodies, status line bodies, transcript records or any field of them, tool inputs and outputs, `last_assistant_message`, permission denial reasons, launch argv, environment values, tokens (hook tokens and worktree confirmation tokens), settings file contents, the user's status line command.
 - Allowed: IDs (card, session, launch), event and state names, row IDs, timer kinds, exit codes and signals, durations, byte counts, error codes, CLI version, git exit codes and the first stderr line of git (it names paths and branches, not content).
 - `CoreError.message` follows the same rules.
 
@@ -110,13 +110,16 @@ Rules:
 
 | Requirement | Covered by |
 | --- | --- |
-| Create, rename, reorder, archive boards, columns, cards | commands §4.2 to §4.4; schema §3 (`boards`, `columns`, `cards`), §4 |
-| Drag cards between columns, move between boards | `card_move` (commands §4.4) |
+| Create, rename, reorder, archive boards (spaces in the UI), cards | commands §4.2, §4.4; schema §3, §3f (`boards`, `cards`), §4 |
+| A space's fixed columns, one per state group, cards by creation order (issue #26; replaces user columns and dragging cards) | commands §3 (`StateGroup`, card order); `BoardView` |
+| Move between boards | `card_move` (commands §4.4) |
+| Archive all ended cards of a space (issue #26) | `cards_archive` (commands §4.4) |
+| Flags with an optional message and recent messages (issue #26) | `CardSummary.flagged`, `flagMessage`, `card_set_flag`, `flag_messages_list`, `flag_message_remove` (commands §4.16); schema §3f |
 | Tags with name and colour; several tags and one colour per card | commands §4.5, `card_set_tags`, `card_set_color`; schema `tags`, `card_tags`, `cards.color` |
 | Card face: title, badge, agent, model, tags, elapsed time | `CardSummary` (`title`, `status`, `agent`, `model`, `resolvedModel`, `tagIds`, `status.since`, `sessionStartedAt`, `status.lastSignalAt`, `status.toolInFlight`) |
 | Filter and search by text, tag, state, model, repository | `CardFilter`, `cards_search` |
-| Sidebar: boards with counts, views with highlighted Needs me count, New board | `Board.cardCount`, `View.count`, `View.highlight`, `board_create`, `views_list` |
-| Board: title, tag filters, search, New card, columns side by side | `board_get` (`BoardView`), `cards_search`, `card_create` |
+| Sidebar: boards with counts, views with highlighted Needs me count, New board; collapsible to an icon rail (issue #26) | `Board.cardCount`, `View.count`, `View.highlight`, `board_create`, `views_list`, `Settings.panelCollapsed` |
+| Board: title, tag filters, search, New card, columns side by side; Full or Reduced card face (issue #26) | `board_get` (`BoardView`), `cards_search`, `card_create`, `Settings.cardDetail` |
 | Drawer: title, badge, model, start time, estimated cost, repositories with worktrees, live terminal | `card_get` (`CardDetail.directories[].worktree`), `session_metadata`, `terminal_attach` |
 | Drawer resizable and full window; dark theme | UI only; no contract needed |
 | Draft state with no process, prompt refined freely | state `draft`; `card_update` `draftPrompt`; schema `cards.draft_prompt` |
@@ -131,7 +134,8 @@ Rules:
 | State Waiting for me (Stop, transcript interrupt or denial) | T17, T19, T20, T21, T30, T34, T36, T39, and every row of state-machine §5.3.6 (T45, T46, T47, T47b, T31) |
 | State Stuck (silence, tool timeout, repeated failures, rate limit) | T13c, T14c, T18, T24, T25, and every row of state-machine §5.3.7 (T51, T51b, T51c, T51e, T49, T49b, T50, T48, T48b, T48c) |
 | State Failed | T28a, T28c, T28d |
-| State Ended (session end, clean exit, app stop) | T28, T28b, T29 |
+| State Ended (session end, clean exit, the user's stop) | T28, T28b |
+| State Stopped (app quit, or the process lost in a crash; issue #26) | T28e, T29 |
 | Badge within one second | events §2 |
 | Notification on Needs permission, Waiting for me, Stuck, Failed, switchable per state | state §6; `Settings.notifications`; `sy:notification`; `sy:focus-card` |
 | Cost details on demand: model, start time, active duration, tokens, cost | `session_metadata` (`SessionMetadata`); adapter §5.6 to §5.8; schema `cost_snapshots` |
@@ -142,8 +146,9 @@ Rules:
 | Several cards in different worktrees of one repository | schema `worktrees.path UNIQUE`; adapter §8 location rule |
 | Warn when two active cards share a directory without worktrees | notice `sharedWorkingDirectory`; events §3 rule |
 | Worktree removal confirmation, second confirmation when dirty | `worktree_remove` token protocol (commands §4.9) |
-| Built-in views All running, Needs me, Recently ended | commands §3 built-in views table |
-| Custom views from any filter, as a list or a board by state | `view_create`, `ViewDisplay` |
+| Built-in views Needs me, Working, Stopped, Recently ended, Drafts, Flagged (issue #26; replaces All running) | commands §3 built-in views table, `views_list`, `view_cards` |
+| One space filter shared by every view, remembered (issue #26) | `view_cards.boardIds`, `Settings.viewSpaceFilter` |
+| Custom views | Removed by issue #26 (owner's decision, 2026-12-05) |
 | Adapter interface | adapter §2, §3 |
 | Claude Code adapter complete; Generic terminal adapter on process and terminal activity | adapter §5; adapter §7; state activity-mode rows T07, T30, T31, T34 |
 
@@ -158,7 +163,7 @@ A script (kept out of the repository) parses the six files and checks:
 - **Types:** each shared type name of §2 has exactly one TypeScript definition (`interface X`/`type X =`) and at most one Rust definition (`pub struct X`/`pub enum X`) across the contracts, in the file the table names.
 - **Notifications:** a re-implementation of the machine replays every sequence of `state-machine.md` §8 (rule N with the T05 and T40 exemptions) and must give the table's final state and notification list, the StartupNotice variant included.
 - **Parser constraints:** every line of `state-machine.md` that starts with `| T` is a row; the §5 table of `fake-cli.md` and its "Unit-test only" line keep the shape `core/crates/fake-cli/tests/scenarios.rs` reads, and that test passes.
-- State wire names are identical in `commands.md`, `schema.md` `CHECK` constraints and `state-machine.md`; every settings field has a default and a range; every timer the machine uses is backed by a setting.
+- State wire names are identical in `commands.md`, the latest `cards.state` `CHECK` constraint of `schema.md` (§3f since issue #26) and `state-machine.md`; every settings field has a default and a range; every timer the machine uses is backed by a setting.
 
 ## 9. Decisions to review first at Gate 1
 
@@ -261,3 +266,13 @@ Rulings by the orchestrator on points the skeleton work found. They override the
 45. `ExitSummary` has `reachedSessionStart: boolean` (state-machine.md section 5.3, exit record): false when the launch exited while still `starting` with no hook, status line or transcript signal, typically after the trust question was answered "No"; true otherwise, and for statuses persisted before the field existed. The UI explains a failed or ended card with it, not with a heuristic. A launch record read from the history derives it from `session_start_at`, which is narrower than the card status.
 46. Errata 33 resolved. `BoardGetRequest` has `includeArchived?: boolean` (default false): `BoardView.columns` then also holds the archived columns after the active ones, newest archive first, with no cards and `cardCount` 0; `column_unarchive` appends the column last among the active ones and does not restore archived cards; `card_unarchive` returns `invalidState` while the card's board is archived.
 47. Issue #25: `turnStopped` carries `backgroundTasks` (`adapter.md` §5.5), and `SessionStatus` carries `backgroundTasks` (0 outside `running`; statuses persisted before it read as 0). A `Stop` with background tasks in flight (subagents, workflows, shells) keeps the card running without a notification (T17b, reached from needs permission, waiting for me and stuck through T39b, T47c and T51f; a dialog raised by a background agent stays up, T39c). The event log allows the `backgroundTasks` key.
+
+## 11. Issue #26: spaces with fixed state columns (2026-12-05)
+
+Decided with the owner in issue #26 and recorded in `docs/decisions.md`. It overrides the text above where they differ:
+
+- Errata 33 and 46 no longer apply: there are no columns, so no archived columns, and `BoardGetRequest.includeArchived` is removed. `card_unarchive` still returns `invalidState` while the card's board is archived.
+- Errata 20: "a move into an archived column" no longer applies; a move of an archived card, or into an archived board, is still `notFound`.
+- Positions now exist only for boards and board repositories; cards are ordered by creation (`commands.md` §3, `schema.md` §4).
+- Item 22 of §9: All running is replaced by the six built-in views of `commands.md` §3; Recently ended now holds `ended` cards only (failed cards are in Needs me, stopped ones in Stopped); boards are archived, never deleted.
+- The UI calls a board a **space**; every identifier keeps `board` (`commands.md` §1).

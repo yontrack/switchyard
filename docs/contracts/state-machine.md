@@ -1,6 +1,6 @@
 # Contract: session state machine
 
-Status: draft for Gate 1, revision 4 (`turnStopped.backgroundTasks`, rows T17b, T39b, T39c, T47c, T51f, issue #25, 2026-12-05); revision 3 was after the second contract review. Owner of the code: adapter-engineer (`core/crates/state`, crate `switchyard-state`). Tested CLI points: 2.1.273 and 2.1.326 (see `README.md`).
+Status: draft for Gate 1, revision 5 (the `stopped` state: rows T28 and T28e split on the stop's requester, T29 goes to `stopped`, T27 keeps a user's stop, `StateGroup`, issue #26, 2026-12-05); revision 4 (`turnStopped.backgroundTasks`, rows T17b, T39b, T39c, T47c, T51f, issue #25, 2026-12-05); revision 3 was after the second contract review. Owner of the code: adapter-engineer (`core/crates/state`, crate `switchyard-state`). Tested CLI points: 2.1.273 and 2.1.326 (see `README.md`).
 
 One pure, deterministic machine per card session is the only writer of card state. The core feeds it inputs, keeps its output in memory, emits it, persists it and applies its effects. It never reads a clock, a file or a socket.
 
@@ -13,7 +13,7 @@ One pure, deterministic machine per card session is the only writer of card stat
 
 ## 2. States
 
-Exactly the states of `BUILD_PROMPT.md` section 2. Wire names (camelCase) are used in every contract.
+The states of `BUILD_PROMPT.md` section 2, plus `stopped` (issue #26). Wire names (camelCase) are used in every contract.
 
 | State | Wire name | Live process | Meaning |
 | --- | --- | --- | --- |
@@ -24,9 +24,12 @@ Exactly the states of `BUILD_PROMPT.md` section 2. Wire names (camelCase) are us
 | Waiting for me | `waitingForMe` | yes | Turn finished, input expected. |
 | Stuck | `stuck` | yes | Running but silent, failing or rate limited. Carries a `StuckReason`. |
 | Failed | `failed` | no | Process exited with an error Switchyard did not cause. |
-| Ended | `ended` | no | Session closed normally, or Switchyard stopped it. |
+| Ended | `ended` | no | Session closed by the user's decision: the Stop button (`stopRequested{by: user}`), `/exit`, or a normal close by the CLI. |
+| Stopped | `stopped` | no | Switchyard caused the end: an app quit (`stopRequested{by: appQuit}`, T28e) or a process found gone at start-up after a crash (`processLost`, T29). Resumable or restartable exactly like `ended` (`commands.md` §4.7). Never notifies. |
 
-State groups used in the tables: **live** = `starting`, `running`, `needsPermission`, `waitingForMe`, `stuck`. **inactive** = `draft`, `ended`, `failed`. **Needs me** (views, `commands.md` §3) = `needsPermission`, `waitingForMe`, `stuck`, `failed`.
+State groups used in the tables: **live** = `starting`, `running`, `needsPermission`, `waitingForMe`, `stuck`. **inactive** = `draft`, `ended`, `stopped`, `failed`. **exited** = `ended`, `stopped`, `failed` (inactive after a launch). **Needs me** (views, `commands.md` §3) = `needsPermission`, `waitingForMe`, `stuck`, `failed`; `stopped` is not in it.
+
+**State groups of the UI** (`StateGroup`, `commands.md` §3: the five fixed columns of a space) are not used by the machine. `switchyard-state` defines them next to `SessionState`, with `SessionState::group() -> StateGroup`, so the core and the UI share one mapping.
 
 Signal modes: **hooks** (state from hook events) and **activity** (state from the terminal activity detector). `needsPermission` and `stuck` occur only in hooks mode. `starting` occurs in activity mode only for adapters without hooks (Generic).
 
@@ -195,13 +198,14 @@ Evidence column: **O** = observed, with the fixture (paths relative to `fixtures
 
 | # | States | Mode | Event | Guard | New state | Effects and context | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T29 | live | any | `processLost` | — | ended | clear; rmStart; `session_end_reason = "appExited"` unless set; exit = `{code: null, signal: null, stopRequestedBy: stop_requested, sessionEndReason, at}`; `restored = false` | X |
+| T29 | live | any | `processLost` | — | stopped | clear; rmStart; `session_end_reason = "appExited"` unless set; exit = `{code: null, signal: null, stopRequestedBy: stop_requested, sessionEndReason, at}`; `restored = false` | X |
 | T29b | live | any | `*−{processLost}` | `restored` | unchanged | none (the core feeds `processLost` first) | X |
 | T54 | any | any | `timerFired` | not current (§1) | unchanged | none | X |
 | T53 | inactive | any | `*−{launched}` | — | unchanged | none (late hooks after exit land here) | X |
 | T55 | live | any | `launched` | — | unchanged | none (the core never launches a live card; logged as a bug) | X |
-| T27 | live | any | `stopRequested` | — | unchanged | `stop_requested = by` | X (app action) |
-| T28 | live | any | `processExited` | `stop_requested` set | ended | clear; rmStart; exit from the fields | O: `sequences/failed-sigterm.jsonl` (143) and `sequences/failed-sighup.jsonl` (129) as app-initiated stops |
+| T27 | live | any | `stopRequested` | — | unchanged | `stop_requested = by`, except that a `user` value is never replaced by `appQuit` (the user's Stop stays the cause when the app quits before the process has exited) | X (app action) |
+| T28 | live | any | `processExited` | `stop_requested == user` | ended | clear; rmStart; exit from the fields | O: `sequences/failed-sigterm.jsonl` (143) and `sequences/failed-sighup.jsonl` (129) as app-initiated stops |
+| T28e | live | any | `processExited` | `stop_requested == appQuit` | stopped | clear; rmStart; exit from the fields; no N | X (app quit; same exits as T28) |
 | T28a | live | any | `processExited` | no stop; `signal` set | failed | clear; rmStart; exit; N(failed) | O: `sequences/failed-sigkill.jsonl` (signal 9) |
 | T28b | live | any | `processExited` | no stop; no signal; `code == 0` | ended | clear; rmStart; exit | O: `2.1.326/sequences/main.jsonl` |
 | T28c | live | any | `processExited` | no stop; no signal; `code != 0` | failed | clear; rmStart; exit; N(failed) | O: `sequences/failed-bad-resume.jsonl` (1), `sequences/failed-sigterm.jsonl` (143, no app request) |
@@ -213,14 +217,14 @@ Evidence column: **O** = observed, with the fixture (paths relative to `fixtures
 
 `exit` is `ExitSummary { code, signal, stopRequestedBy: stop_requested, sessionEndReason: session_end_reason, reachedSessionStart, at }`, where `reachedSessionStart = last_signal_at is set || !hooks_expected || the state before the exit is not starting` (a launch that exited while still starting with no hook, status line or transcript signal never started; an activity-only agent has no evidence to wait for). The launch history reads it from `session_launches.session_start_at` (a `SessionStart` was seen), which is narrower; the card's status is the authority. `SessionEnd` alone never ends the card (T08, T26): a failed resume fires `SessionEnd` and then exits 1.
 
-#### 5.3.2 Draft, Ended, Failed
+#### 5.3.2 Draft, Ended, Stopped, Failed
 
 | # | States | Mode | Event | Guard | New state | Effects and context | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T01 | draft | any | `launched` | `hooksExpected` | starting | mode = hooks; `hooks_expected`, `initial_prompt` from the event; StartTimer StartupNotice (`startup_notice_ms`) and Degraded (`degraded_after_ms`) | O: every `sequences/*.jsonl` is a launch with hooks |
 | T01b | draft | any | `launched` | `!hooksExpected` | starting | mode = activity; no timer | X (Generic adapter) |
-| T52 | ended, failed | any | `launched` | `hooksExpected` | starting | reset every field except `config` and the timer generations; remove every machine notice; then as T01 | O: `sequences/resume.jsonl`, `2.1.326/sequences/resume-adddir.jsonl` |
-| T52b | ended, failed | any | `launched` | `!hooksExpected` | starting | reset as T52; then as T01b | X (Generic relaunch) |
+| T52 | ended, stopped, failed | any | `launched` | `hooksExpected` | starting | reset every field except `config` and the timer generations; remove every machine notice; then as T01 | O: `sequences/resume.jsonl`, `2.1.326/sequences/resume-adddir.jsonl` |
+| T52b | ended, stopped, failed | any | `launched` | `!hooksExpected` | starting | reset as T52; then as T01b | X (Generic relaunch) |
 
 The machine does not decide whether a launch is allowed (resume, restart, relaunch). The core checks that before it spawns (`commands.md` §4.7) and feeds `launched` only after a successful spawn.
 
@@ -327,14 +331,14 @@ Anything else in Stuck falls to D0 and stays Stuck: for example a status line wh
 1. **Which rows request.** `Notify` is requested only by these rows: T05 (`answerPrompt`); T13c, T14c, T18, T24, T25 (`stuck`); T15, T40, T46, T51b (`needsPermission`); T17, T19, T20, T21, T30 (only with its guard), T34, T36, T39, T51, T51c (`waitingForMe`); T28a, T28c, T28d (`failed`).
 2. **Re-scans.** A **running→** row (T04, T04b, T37, T38, T39b, T41, T42, T43, T47c, T48, T49b, T50, T51e, T51f) requests nothing itself; the request of the second row applies (T04b reaches T15, so a permission request in Starting notifies `needsPermission`). A T33 re-scan likewise takes the request of the row it finds: a late `turnStopped` in degraded Running reaches T17 and notifies `waitingForMe`; a late `permissionRequested` reaches T15 or T46 and notifies `needsPermission`. T33's own `sessionStarted` branch never notifies.
 3. **Drop rule.** A request is dropped when the state after the step equals the state before it, except for **T05** (the card stays Starting, and the user must answer a dialog in the terminal) and **T40** (a new permission request). The only other same-state case in the list is T18 reached through T51e (`rate_limit` while already Stuck), which is dropped.
-4. **Never** on T03, T06, T06b, T33's `sessionStarted` branch, or any row not listed in item 1 (the user just started the card, or nothing new needs them).
+4. **Never** on T03, T06, T06b, T33's `sessionStarted` branch, or any row not listed in item 1 (the user just started the card, or nothing new needs them). In particular `stopped` never notifies (T28e, T29): Switchyard caused the end.
 5. The core then applies the per-kind switch from `Settings.notifications` (`commands.md` §3).
 
 ## 7. Derived status and notices
 
-`status()` returns `SessionStatus` (`commands.md` §3): `state`; `since`; `toolInFlight` (`{toolName, since: in_flight_since}` of the newest entry when `in_flight` is non-empty); `stuckReason`; `mode`; `lastSignalAt` (= `last_signal_at`); `stopRequestedBy`; `exit` (set by T28, T28a, T28b, T28c, T28d and T29); `backgroundTasks` (= `background_tasks` while the state is `running`, else 0). `since` changes only when `state` changes.
+`status()` returns `SessionStatus` (`commands.md` §3): `state`; `since`; `toolInFlight` (`{toolName, since: in_flight_since}` of the newest entry when `in_flight` is non-empty); `stuckReason`; `mode`; `lastSignalAt` (= `last_signal_at`); `stopRequestedBy`; `exit` (set by T28, T28a, T28b, T28c, T28d, T28e and T29; so non-null in every exited state after a launch); `backgroundTasks` (= `background_tasks` while the state is `running`, else 0). `since` changes only when `state` changes.
 
-`notices()` returns the machine-owned notices in this order of kinds: `answerPromptInTerminal` (added by T05), `degradedMode` (T06, T06b), `permissionDenied` (T16; only the latest is kept), `turnError` (T19). Removal: `answerPromptInTerminal` and `degradedMode` by rmStart (T02, T03, T04, T04b, T28, T28a, T28b, T28c, T28d, T29, T33); `permissionDenied` and `turnError` by T10, T45, T32 and the `launched` reset (T52, T52b). `StepOutput.notices_changed` is true when the list changed. The core merges these with its own notices (`commands.md` §3, `CardNotice`) into `CardSummary.notices`. Machine notices are not persisted: after `restore` they are empty.
+`notices()` returns the machine-owned notices in this order of kinds: `answerPromptInTerminal` (added by T05), `degradedMode` (T06, T06b), `permissionDenied` (T16; only the latest is kept), `turnError` (T19). Removal: `answerPromptInTerminal` and `degradedMode` by rmStart (T02, T03, T04, T04b, T28, T28a, T28b, T28c, T28d, T28e, T29, T33); `permissionDenied` and `turnError` by T10, T45, T32 and the `launched` reset (T52, T52b). `StepOutput.notices_changed` is true when the list changed. The core merges these with its own notices (`commands.md` §3, `CardNotice`) into `CardSummary.notices`. Machine notices are not persisted: after `restore` they are empty.
 
 ## 8. Required unit tests
 
@@ -342,7 +346,7 @@ Owners and places:
 
 | Items | Owner | Where |
 | --- | --- | --- |
-| 1 to 3 | test-engineer | `core/crates/state/tests/` (depends on `switchyard-state` only) |
+| 1 to 3, 6 | test-engineer | `core/crates/state/tests/` (depends on `switchyard-state` only) |
 | 4, fixture replay | test-engineer | `core/crates/e2e/tests/replay.rs`: `switchyard-e2e` has `switchyard-agent` and `switchyard-state` as dev-dependencies (`README.md` §2). `switchyard-state` cannot depend on `switchyard-agent`, which depends on it. |
 | 5, event-log replay | core-engineer | `core/crates/app/tests/` (needs the store and the machine) |
 | Row-level unit tests of the implementation | adapter-engineer | `#[cfg(test)]` in `core/crates/state/src/` |
@@ -383,3 +387,11 @@ Owners and places:
 Items are zero-based. A pair is the `tool_result` record then the marker record. If the replay produces a different final state or notification list, the contract or the adapter is wrong: report it, do not edit the expectation.
 
 5. **Event-log replay:** for a card whose whole history happened in one app run (created as a draft, launched, possibly resumed or restarted, no app restart in between), a test replays every `session_events` row of the card (schema.md §5), all its sessions, in `id` order, into `SessionMachine::new_draft(card.created_at, config)` with the `MachineConfig` in force during the run, and checks that the final `status()` equals the persisted `cards.status_json` **with `lastSignalAt` removed from both sides**: `status_json` is rewritten for a signal-only step at most every 15 s (schema.md §4), so its `lastSignalAt` may be older. Every other field is written with the step that changed it and must match exactly. The settings must not change during the recorded run.
+
+6. **The `stopped` state** (issue #26), from synthetic inputs, each asserting the state, `status().exit`, the effects and that no `Notify` is requested:
+   - from each live state, `stopRequested{by: appQuit}` then `processExited` (with a code, with a signal, with neither) gives `stopped` (T28e) with `exit.stopRequestedBy = appQuit`; the same with `by: user` gives `ended` (T28);
+   - `stopRequested{by: user}`, then `stopRequested{by: appQuit}`, then `processExited` gives `ended`, with `exit.stopRequestedBy = user` (T27); in the other order, `stopped` with `appQuit`;
+   - `restore` of each live state, then `processLost`, gives `stopped` (T29) with `exit.sessionEndReason = "appExited"` (or the reason a `SessionEnd` set before), also when a `stopRequested{by: user}` was persisted;
+   - `restore` of a `stopped` status behaves as inactive: every input except `launched` is ignored (T53); `launched` with and without `hooksExpected` gives `starting` (T52, T52b) with every machine notice removed and `exit` null;
+   - `SessionState::group()` maps every state to the group of `commands.md` §3, `stopped` to `stopped`;
+   - a `stopped` status round-trips through `serde_json`, with the state serialised as `"stopped"`.

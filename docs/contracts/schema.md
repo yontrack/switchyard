@@ -1,14 +1,17 @@
 # Contract: SQLite schema
 
-Status: revision 8 (instructions, issue #10, 2026-12-05; revision 7: Claude profiles, issue #20, 2026-12-04; revision 6: attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
+Status: revision 9 (migration 0007, spaces with fixed state columns, the `stopped` state and flags, with a backup before migrating, issue #26, 2026-12-05: columns, card positions, the import column and custom views dropped; `cards.flagged`, `cards.flag_message`, `flag_messages`; card order by creation; revision 8: instructions, issue #10, 2026-12-05; revision 7: Claude profiles, issue #20, 2026-12-04; revision 6: attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
 
 ## 1. Location, connection and migrations
 
 - File: `<data dir>/switchyard.sqlite3`. The data dir is `AppCoreConfig.data_dir` (`commands.md` §5): in the app, `SWITCHYARD_DATA_DIR` if set, else the per-user app data dir from the platform module for identifier `io.github.yontrack.switchyard` (on macOS `~/Library/Application Support/io.github.yontrack.switchyard/`); in tests, a temporary directory, never the per-user one. Created with mode 0600 on Unix.
 - Every connection runs: `PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;`.
 - **Migrations** are plain SQL files `core/crates/store/migrations/NNNN_<name>.sql`, numbered from `0001`, forward-only, never edited once on `main`. At start-up the store applies every file whose number is above `PRAGMA user_version`, each in one transaction that ends by setting `user_version` to its number. If `user_version` is above the highest known migration (a newer app wrote it), the app refuses to open the database and shows an error, so an older app never corrupts newer data.
+- **Table rebuilds** (issue #26). A migration whose first line is exactly `-- switchyard: foreign_keys=off` rebuilds tables by SQLite's documented procedure (https://www.sqlite.org/lang_altertable.html, "Making Other Kinds Of Table Schema Changes"). The runner then, for that file only: (1) runs `PRAGMA foreign_keys = OFF` **before** `BEGIN` (the pragma is a no-op inside a transaction); (2) in the one transaction, runs the file, then `PRAGMA foreign_key_check`: if it returns any row, the transaction is rolled back and start-up fails with `storage`; else sets `user_version` and commits; (3) runs `PRAGMA foreign_keys = ON` after the commit or the rollback, whatever happened. `legacy_alter_table` stays off (its default), so `ALTER TABLE x_new RENAME TO x` leaves the other tables' `REFERENCES x` pointing at the rebuilt table. Such a file creates no view or trigger.
+- **Backup before migrating** (issue #26). When the database file existed before this start, its `user_version` is 1 or more, and at least one migration is pending, the store copies the database before applying any of them, to `<data dir>/switchyard.sqlite3.pre-<NNNN>.bak`, where `NNNN` is the four-digit number of the first pending migration (`switchyard.sqlite3.pre-0007.bak` for an upgrade to issue #26). Procedure: delete a leftover `<backup name>.tmp`; run `VACUUM INTO '<backup name>.tmp'` on the open connection (a consistent copy that includes the content of the WAL, which a plain file copy can miss); set its mode to 0600 through the platform module; rename it to the backup name. An existing backup is never overwritten: if the name is taken, `-2`, `-3`, … is inserted before `.bak` (`switchyard.sqlite3.pre-0007-2.bak`) until it is free. If any step fails, the `.tmp` file is removed, **no migration runs**, the database is left as it was, and `AppCore::open` returns `storage` with a message saying the backup before migrating failed (with the I/O error kind, never database content); the app shows it and exits, as for any storage error at start-up. A new database (`user_version` 0) gets no backup. The app never deletes a backup; the user may. Backups hold prompts like the database itself, so they stay in the data directory with mode 0600.
 - **Crate choice** is the core engineer's, within these options: `rusqlite` (bundled SQLite) with `rusqlite_migration` or a 30-line runner of the rule above; or `sqlx` with SQLite, if its migration table is kept in sync with `user_version`. The contract fixes the SQL files and the `user_version` rule, not the crate. Use bundled SQLite so the version is the same on every platform.
 - Test rule: a unit test applies all migrations to an empty database and checks the final `user_version` and `PRAGMA foreign_key_check` is empty.
+- Test rule for 0007 (issue #26): a unit test builds a database at `user_version` 6 holding two boards, active and archived columns, cards in several columns and states (one archived, one with an issue, one with tags, directories, attachments, sessions, launches, events and cost snapshots, one whose launch has `outcome` `failed`), custom views and a board with an `import_column_id`, then opens it through the store. It checks that the backup `switchyard.sqlite3.pre-0007.bak` exists with mode 0600, opens as a database at `user_version` 6 and holds the same rows; that every card, its board, state, `status_json`, `created_at`, tags, directories, repositories, attachments and sessions survive unchanged, with `flagged` 0 and `flag_message` null; that every session launch and its outcome survive; that `columns` and `views` are gone; that `PRAGMA foreign_key_check` is empty and `foreign_keys` is on afterwards; and that `user_version` is 7. A second test makes the backup fail (for example by putting a non-empty directory at the backup's `.tmp` path) and checks that `user_version` is still 6 and no table changed.
 
 ## 2. Conventions
 
@@ -217,6 +220,8 @@ CREATE TABLE settings (
 
 `cards.current_session_id` references `sessions`, which is created later in the same file. SQLite resolves foreign keys at use, so the order is valid; keep it.
 
+Migration 0007 (§3f) drops `columns`, `views`, `cards.column_id`, `cards.position` and the `cards_column` index; the text above is the file as it stays on disk.
+
 Missing `settings` rows mean the default from `commands.md` §3.
 
 ## 3a. Migration 0002: board repositories
@@ -274,7 +279,7 @@ ALTER TABLE boards ADD COLUMN import_column_id TEXT REFERENCES columns(id) ON DE
 
 - The three `issue_*` columns are all null or all set; the store writes them only in `issues_import`, together.
 - `cards_issue` covers archived cards too, so an issue is at most once per board, whatever the cards' state (the "already on the board" rule). `card_move` to a board that has the issue fails on it, and the core maps that to `invalidArgument` (`reason: 'issueAlreadyOnBoard'`) after checking first.
-- `boards.import_column_id` is the board's last import column; an archived column there is ignored on read.
+- `boards.import_column_id` was the board's last import column. Migration 0007 drops it (§3f): issues are imported as drafts, in the Draft column.
 - The template history is the `settings` row with key `issueImportTemplates`, `value_json` a JSON array of strings. It is the one key that is not a `Settings` field, and `settings_get` ignores it.
 
 ## 3c. Migration 0004: attachments
@@ -352,14 +357,128 @@ CREATE TABLE instruction_fetches (            -- the last fetch outcome per (url
 - `session_launches.instructions` holds the hash, the size and the source commits, never the text.
 - The bare cache repositories under `<data dir>/instruction-sources/` are the only other data kept outside the database. They hold copies of remote repositories, never credentials.
 
+## 3f. Migration 0007: spaces, the `stopped` state and flags
+
+Issue #26 (`commands.md` §3 state groups and card order, §4.16). The file starts with the marker of §1, so it runs with foreign keys off, in one transaction, followed by `foreign_key_check`; the backup of §1 is taken first (`switchyard.sqlite3.pre-0007.bak`). It rebuilds `boards` (to drop `import_column_id`, which references `columns`: SQLite cannot drop a column used by a foreign key), `cards` (to drop `column_id` and `position`, add the flag and allow `stopped`) and `session_launches` (to allow the `stopped` outcome), then drops `columns` and `views`. Each rebuild creates the new table, copies every row with an explicit column list, drops the old table and renames the new one; the indexes of a dropped table go with it and are created again.
+
+```sql
+-- switchyard: foreign_keys=off
+-- 0007_spaces_stopped_flags.sql
+
+CREATE TABLE boards_new (
+  id                         TEXT PRIMARY KEY,
+  name                       TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 200),
+  position                   INTEGER NOT NULL,
+  archived_at                INTEGER,
+  created_at                 INTEGER NOT NULL,
+  updated_at                 INTEGER NOT NULL,
+  claude_profile_id          TEXT,
+  instructions_text          TEXT NOT NULL DEFAULT '',
+  instructions_source        TEXT,
+  ignore_global_instructions INTEGER NOT NULL DEFAULT 0 CHECK (ignore_global_instructions IN (0,1))
+) STRICT;
+INSERT INTO boards_new (id, name, position, archived_at, created_at, updated_at, claude_profile_id,
+                        instructions_text, instructions_source, ignore_global_instructions)
+  SELECT id, name, position, archived_at, created_at, updated_at, claude_profile_id,
+         instructions_text, instructions_source, ignore_global_instructions
+  FROM boards;
+
+CREATE TABLE cards_new (
+  id                      TEXT PRIMARY KEY,
+  board_id                TEXT NOT NULL REFERENCES boards(id) ON DELETE RESTRICT,
+  title                   TEXT NOT NULL CHECK (length(trim(title)) BETWEEN 1 AND 500),
+  draft_prompt            TEXT NOT NULL DEFAULT '',
+  color                   TEXT CHECK (color IS NULL OR color GLOB '#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'),
+  agent                   TEXT NOT NULL CHECK (agent IN ('claudeCode','generic')),
+  model                   TEXT,
+  permission_mode         TEXT CHECK (permission_mode IS NULL OR permission_mode IN
+                            ('default','acceptEdits','auto','bypassPermissions','dontAsk','plan')),
+  generic_command         TEXT,
+  state                   TEXT NOT NULL DEFAULT 'draft' CHECK (state IN
+                            ('draft','starting','running','needsPermission','waitingForMe','stuck','failed','ended','stopped')),
+  state_since             INTEGER NOT NULL,
+  status_json             TEXT NOT NULL,
+  current_session_id      TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+  archived_at             INTEGER,
+  created_at              INTEGER NOT NULL,     -- the card order key, with id (commands.md §3)
+  updated_at              INTEGER NOT NULL,
+  uses_board_repositories INTEGER NOT NULL DEFAULT 0 CHECK (uses_board_repositories IN (0,1)),
+  issue_repo              TEXT,
+  issue_number            INTEGER CHECK (issue_number IS NULL OR issue_number > 0),
+  issue_url               TEXT,
+  flagged                 INTEGER NOT NULL DEFAULT 0 CHECK (flagged IN (0,1)),
+  flag_message            TEXT CHECK (flag_message IS NULL OR length(flag_message) BETWEEN 1 AND 200),
+  CHECK (agent <> 'generic' OR generic_command IS NOT NULL),
+  CHECK (flagged = 1 OR flag_message IS NULL)
+) STRICT;
+INSERT INTO cards_new (id, board_id, title, draft_prompt, color, agent, model, permission_mode, generic_command,
+                       state, state_since, status_json, current_session_id, archived_at, created_at, updated_at,
+                       uses_board_repositories, issue_repo, issue_number, issue_url)
+  SELECT id, board_id, title, draft_prompt, color, agent, model, permission_mode, generic_command,
+         state, state_since, status_json, current_session_id, archived_at, created_at, updated_at,
+         uses_board_repositories, issue_repo, issue_number, issue_url
+  FROM cards;
+
+CREATE TABLE session_launches_new (
+  id                 TEXT PRIMARY KEY,
+  session_id         TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  kind               TEXT NOT NULL CHECK (kind IN ('fresh','resume')),
+  spawned_at         INTEGER NOT NULL,
+  session_start_at   INTEGER,
+  exited_at          INTEGER,
+  exit_code          INTEGER,
+  exit_signal        INTEGER,
+  stop_requested_by  TEXT CHECK (stop_requested_by IS NULL OR stop_requested_by IN ('user','appQuit')),
+  session_end_reason TEXT,
+  outcome            TEXT CHECK (outcome IS NULL OR outcome IN ('ended','stopped','failed')),
+  degraded           INTEGER NOT NULL DEFAULT 0 CHECK (degraded IN (0,1)),
+  cli_version        TEXT,
+  instructions       TEXT
+) STRICT;
+INSERT INTO session_launches_new (id, session_id, kind, spawned_at, session_start_at, exited_at, exit_code,
+                                  exit_signal, stop_requested_by, session_end_reason, outcome, degraded,
+                                  cli_version, instructions)
+  SELECT id, session_id, kind, spawned_at, session_start_at, exited_at, exit_code,
+         exit_signal, stop_requested_by, session_end_reason, outcome, degraded,
+         cli_version, instructions
+  FROM session_launches;
+
+DROP TABLE views;
+DROP TABLE cards;
+DROP TABLE session_launches;
+DROP TABLE boards;
+DROP TABLE columns;
+
+ALTER TABLE boards_new RENAME TO boards;
+ALTER TABLE cards_new RENAME TO cards;
+ALTER TABLE session_launches_new RENAME TO session_launches;
+
+CREATE INDEX cards_board ON cards(board_id, archived_at, created_at, id);
+CREATE INDEX cards_state ON cards(state, state_since);
+CREATE UNIQUE INDEX cards_issue ON cards(board_id, lower(issue_repo), issue_number)
+  WHERE issue_number IS NOT NULL;
+CREATE INDEX session_launches_session ON session_launches(session_id, spawned_at);
+
+CREATE TABLE flag_messages (                    -- the recent flag messages, commands.md §4.16
+  message      TEXT PRIMARY KEY CHECK (length(message) BETWEEN 1 AND 200),  -- trimmed, as stored on the card
+  last_used_at INTEGER NOT NULL
+) STRICT;
+```
+
+- **No data is converted.** Every card keeps its state: a card that ended through an app quit or a crash before this version stays `ended`, because only the state machine writes card state (`state-machine.md`); from this version on, those cases end `stopped`. Cards keep their `created_at`, which every card already has (0001), so no back-fill is needed; their old column and position are dropped.
+- `session_launches.outcome` is the card's state after the launch's exit: `ended`, `stopped` (T28e, and a launch closed by `processLost`, T29) or `failed`.
+- `flag_messages` holds at most 10 rows: the store inserts or updates the row (`last_used_at` = the command's time) and deletes the rows beyond the 10 most recent in the same transaction as the card update (`commands.md` §4.16). `flag_messages_list` reads them by `last_used_at` descending, then `message` ascending.
+- `cards.flag_message` is null when `flagged` is 0. Its length is in characters (SQLite `length` of `TEXT`), as `commands.md` §4.16 counts them.
+- The new `Settings` fields `cardDetail`, `panelCollapsed` and `viewSpaceFilter` are `settings` rows with their field names as keys, like the others; an absent row is the default (`commands.md` §3), so no schema change is needed.
+
 ## 4. Ordering, archive and delete semantics
 
-- **Ordering.** `position` is a dense integer from 0 among the non-archived siblings: boards globally, columns per board, cards per column, views globally. A reorder or move renumbers the affected siblings in one transaction (source and destination column for a card move). Archived rows keep their last position and are excluded from numbering. On unarchive, the row is appended last. Ties never exist after a committed transaction; a unit test checks it. Dense renumbering is chosen over fractional keys because columns hold tens of cards, not thousands, and it keeps the state easy to assert.
-- **Archive** sets `archived_at`. It hides the row from lists, views, counts and totals (`includeArchived` shows it). Archiving a board hides its columns and cards with it, without touching their own `archived_at`. Archiving is refused for any card with a live process, a board holding one (`sessionActive`), and a column holding non-archived cards (`columnNotEmpty`).
-- **Delete** exists for cards (`card_delete`), tags and custom views only. Boards and columns are archived, never deleted, in version 1.
+- **Ordering.** Two kinds of rows are positioned, and only these (issue #26): boards globally, and board repositories per board. Their `position` is a dense integer from 0 among the non-archived siblings. A reorder renumbers the affected siblings in one transaction. Archived boards keep their last position and are excluded from numbering. On unarchive, the board is appended last. Ties never exist after a committed transaction; a unit test checks it. Dense renumbering is chosen over fractional keys because the lists are short and it keeps the state easy to assert. (`card_directories.position` and `card_attachments.position` are the order within one card, not user-ordered siblings.)
+- **Cards are not positioned.** They are ordered by `created_at` ascending, then `id` ascending (`commands.md` §3), in every list; nothing reorders them, and archive, unarchive and move keep `created_at`.
+- **Archive** sets `archived_at`. It hides the row from lists, views, counts and totals (`includeArchived` shows it). Archiving a board hides its cards with it, without touching their own `archived_at`. Archiving is refused for any card with a live process and for a board holding one (`sessionActive`).
+- **Delete** exists for cards (`card_delete`) and tags only. Boards are archived, never deleted, in version 1.
 - **Card state** columns (`state`, `state_since`, `status_json`) are written only by the session task from `StepOutput.status`, in the same transaction as the `session_events` row of that step. They serve the next start-up (`SessionMachine::restore`); live reads come from memory (events.md §2). A step with only `signal_changed` updates `status_json` at most once per 15 s.
 - **Session directories on resume.** A resume passes, per `session_directories` row, the `path` of the `worktrees` row named by `worktree_id`, or `effective_path` when `worktree_id` is null (`commands.md` §4.7, `adapter.md` §6). **Recreating a removed worktree** (decided at Gate 1, 2026-11-29; `commands.md` §4.9) re-adds it at the same `path` and revives the same row: `UPDATE worktrees SET removed_at = NULL WHERE id = :id`, nothing else. No `worktrees` row is inserted, and neither `card_directories.worktree_id` nor `session_directories.worktree_id` is rewritten, so a resume resolves to the same folder as before. `effective_path` is never rewritten. A `worktrees` row is never deleted by the app, so a removed row keeps its `path` reserved under `UNIQUE`.
-- **Board and column of a card** always agree: the composite foreign key `(column_id, board_id)` makes a card whose column is on another board impossible; `card_move` updates both columns in one statement.
 
 ## 5. What is not stored
 

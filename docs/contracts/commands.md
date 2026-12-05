@@ -1,6 +1,6 @@
 # Contract: UI-to-core command API
 
-Status: revision 18 (`AppSnapshot.startupDialog` and the scene's `openDialog`, for the instructions screenshots, issue #10, 2026-12-05); revision 17 (`SessionStatus.backgroundAgents` renamed `backgroundTasks`, background shells count, issue #25, 2026-12-05); revision 16 (`worktrees_remove`, bulk removal of the worktrees of a card, a column or a board, the `removeWorktrees` and `removeDirtyWorktrees` confirmations and `ErrorDetails.worktrees`, issue #17, 2026-12-05); revision 15 (instructions, issue #10, 2026-12-05, amended after review: https ports, the per-URL fetch lock; §4.15, `board_set_instructions`, `instructions_preview`, `Board.instructions`, `Board.ignoreGlobalInstructions`, `Settings.instructions`, `LaunchRecord.instructions`, the `instructionsStale` notice); revision 14 (`SessionStatus.backgroundAgents`, issue #25, 2026-12-05); revision 13 (`Settings.keepAwake`, `AppSnapshot.keepAwakeSessions`, `AppCoreConfig.power` and the `PowerControl` trait, issue #11, 2026-12-05); revision 12 (the scene's `snapshot` and `webStorage`, and the non-persistent web storage in test mode, issue #23, 2026-12-05); revision 11 (`card_open_terminal`, `Settings.terminalApp`, the `pathMissing` and `openFailed` error codes and two `Dialogs` methods, issue #15, 2026-12-04; revision 10: Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
+Status: revision 19 (spaces with fixed state columns, issue #26, 2026-12-05: the `stopped` state, `StateGroup`, creation order for cards; removed: §4.3 Columns, `Column`, `BoardView.columns`, `columnId`, `position` and `toIndex` on cards, the issue import column, custom views, `ViewDisplay`, `builtin:allRunning`, the `columnNotEmpty` error, `BoardGetRequest.includeArchived`; added: `cards_archive`, the `cards` scope of `worktrees_remove` (replacing `column`), `view_cards.boardIds`, the views `working`, `stopped`, `drafts` and `flagged`, `Settings.cardDetail`, `panelCollapsed` and `viewSpaceFilter`, flags: `CardSummary.flagged` and `flagMessage`, `CardSummary.createdAt`, `CardFilter.flagged`, `card_set_flag`, `flag_messages_list`, `flag_message_remove`, §4.16); revision 18 (`AppSnapshot.startupDialog` and the scene's `openDialog`, for the instructions screenshots, issue #10, 2026-12-05); revision 17 (`SessionStatus.backgroundAgents` renamed `backgroundTasks`, background shells count, issue #25, 2026-12-05); revision 16 (`worktrees_remove`, bulk removal of the worktrees of a card, a column or a board, the `removeWorktrees` and `removeDirtyWorktrees` confirmations and `ErrorDetails.worktrees`, issue #17, 2026-12-05); revision 15 (instructions, issue #10, 2026-12-05, amended after review: https ports, the per-URL fetch lock; §4.15, `board_set_instructions`, `instructions_preview`, `Board.instructions`, `Board.ignoreGlobalInstructions`, `Settings.instructions`, `LaunchRecord.instructions`, the `instructionsStale` notice); revision 14 (`SessionStatus.backgroundAgents`, issue #25, 2026-12-05); revision 13 (`Settings.keepAwake`, `AppSnapshot.keepAwakeSessions`, `AppCoreConfig.power` and the `PowerControl` trait, issue #11, 2026-12-05); revision 12 (the scene's `snapshot` and `webStorage`, and the non-persistent web storage in test mode, issue #23, 2026-12-05); revision 11 (`card_open_terminal`, `Settings.terminalApp`, the `pathMissing` and `openFailed` error codes and two `Dialogs` methods, issue #15, 2026-12-04; revision 10: Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
 
 ## 1. Conventions
 
@@ -8,8 +8,9 @@ These apply to every command, event and type in `commands.md` and `events.md`.
 
 - **Transport.** Tauri 2 commands (`#[tauri::command]`), called from the UI with `invoke` from `@tauri-apps/api/core`.
 - **Command names** are `snake_case`, `<noun>_<verb>` (`card_create`). The list in section 4 is exhaustive: the core registers exactly these and the mock core implements exactly these.
+- **Board and space** (issue #26). The UI calls a board a **space**, everywhere the user sees it. Commands, types, fields, events and database names keep `board` (`board_get`, `BoardId`, `boardIds`, `boards`); there is no `space` identifier in the contracts.
 - **One request object.** Every command with input takes a single argument named `req`. JS: `invoke('card_create', { req: {...} })`. Rust: `fn card_create(req: CardCreateRequest, ...)`. The only exception is `terminal_attach`, which also takes the channel `onFrame` (section 4.8). Commands without input take no argument.
-- **Type names, derivable for every command.** The request type of a command with input is the command name in PascalCase plus `Request`: `board_get` → `BoardGetRequest`, `cards_search` → `CardsSearchRequest`, `session_start` → `SessionStartRequest`, `worktree_status` → `WorktreeStatusRequest`, `costs_totals` → `CostsTotalsRequest`. Its fields are the request column of section 4, in that order. The result type is the one named in the result column, mapped as: `void` → `()` (serialised `null`), `T[]` → `Vec<T>`, `T | null` → `Option<T>`, `string` → `String`. The one inline result, of `terminal_attach`, is named `TerminalAttachResult`. Commands without input (`app_snapshot`, `tags_list`, `views_list`, `agents_list`, `settings_get`) have no request type.
+- **Type names, derivable for every command.** The request type of a command with input is the command name in PascalCase plus `Request`: `board_get` → `BoardGetRequest`, `cards_search` → `CardsSearchRequest`, `session_start` → `SessionStartRequest`, `worktree_status` → `WorktreeStatusRequest`, `costs_totals` → `CostsTotalsRequest`. Its fields are the request column of section 4, in that order. The result type is the one named in the result column, mapped as: `void` → `()` (serialised `null`), `T[]` → `Vec<T>`, `T | null` → `Option<T>`, `string` → `String`. The one inline result, of `terminal_attach`, is named `TerminalAttachResult`. Commands without input (`app_snapshot`, `tags_list`, `views_list`, `agents_list`, `settings_get`, `claude_profiles_list`, `flag_messages_list`) have no request type.
 - **Names of inline types.** A TypeScript field typed inline gets this Rust name, defined in the same crate as the type holding it:
 
   | Field | Rust type |
@@ -22,6 +23,7 @@ These apply to every command, event and type in `commands.md` and `events.md`.
   | `SessionRecord.cliSessionConfirmedBy` | `EvidenceKind` |
   | `LaunchRecord.kind` | `LaunchRecordKind` |
   | `CardFilter.tagMode` | `TagMode` |
+  | `Settings.cardDetail`, `SettingsPatch.cardDetail` | `CardDetailMode` |
   | `Settings.notifications`, `SettingsPatch.notifications` | `NotificationSwitches`, `NotificationSwitchesPatch` (§4.11) |
   | `WorktreeRemoveConfirmation.kind` | `WorktreeConfirmationKind` |
   | `WorktreesRemoveConfirmation.kind` | `WorktreesConfirmationKind` |
@@ -38,7 +40,7 @@ These apply to every command, event and type in `commands.md` and `events.md`.
 - **Field names on the wire are camelCase.** Every Rust struct is `#[serde(rename_all = "camelCase")]`. Every Rust enum of plain values is `#[serde(rename_all = "camelCase")]` and serialises to a string. Every tagged union is `#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]` (TypeScript: a discriminated union on `kind`). The state-machine input enum uses `type` as its tag instead (`state-machine.md` §4).
 - **Optional fields.** TS `field?: T` ⇔ Rust `#[serde(default, skip_serializing_if = "Option::is_none")] field: Option<T>`. TS `field: T | null` ⇔ Rust `Option<T>` always serialised (as `null`). Responses use `T | null`, never `?`. Requests use `?: T` (absent = the stated default) or `: T | null` (required, null meaningful), never both on one field. **The only tri-state fields** (`?: T | null`: absent = unchanged, `null` = clear, value = set) are in types whose name ends in `Patch` (`CardPatch`, `SettingsPatch`, `BoardRepositoryPatch`); Rust uses `Option<Option<T>>` with `#[serde(default, with = "::serde_with::rust::double_option")]` or an equivalent.
 - **Unknown fields** in requests are rejected (`#[serde(deny_unknown_fields)]`) with `invalidArgument`.
-- **IDs** are lowercase UUID strings generated by the core (UUID v7 for entities, so they sort by creation). The CLI session ID is a UUID v4 (`--session-id` "must be a valid UUID", spike report §6).
+- **IDs** are lowercase UUID strings generated by the core (UUID v7 for entities, so they sort by creation). The generator is monotonic within the process: an ID created later, also in the same millisecond, sorts after every earlier one, so (`createdAt`, `id`) follows creation order (§3, card order). The CLI session ID is a UUID v4 (`--session-id` "must be a valid UUID", spike report §6).
 - **Time** is `EpochMs`: integer milliseconds since the Unix epoch, UTC (`i64` in Rust, `number` in TS). Durations are integer milliseconds, suffixed `Ms`.
 - **Money** is `number` USD (`f64`). Every cost value is an API-equivalent estimate; the UI must label it "API-equivalent estimate" and never as a bill.
 - **Bytes** (terminal input and output) are base64 strings (RFC 4648, with padding).
@@ -71,7 +73,6 @@ type ErrorCode =
   | 'branchNotFound'         // recreating a removed worktree: its kept branch no longer exists (§4.9)
   | 'worktreePathOccupied'   // recreating a removed worktree: its folder holds something else (§4.9)
   | 'worktreeInUse'          // the worktree belongs to a card with a live process
-  | 'columnNotEmpty'         // archiving a column that still holds active cards
   | 'promptTooLong'          // the draft prompt exceeds the platform's command-line limit
   | 'tooManyAttachments'     // a card would hold more than 20 attachments; details.kind = 'limit' (§4.13)
   | 'attachmentTooLarge'     // a file is over 20 MiB; details.kind = 'limit' (§4.13)
@@ -115,8 +116,8 @@ TypeScript is canonical for shape. The Rust type has the same name and the same 
 
 ```ts
 type EpochMs = number;
-type BoardId = string; type ColumnId = string; type CardId = string; type TagId = string;
-type ViewId = string;     // custom: UUID; built-in: 'builtin:allRunning' | 'builtin:needsMe' | 'builtin:recentlyEnded'
+type BoardId = string; type CardId = string; type TagId = string;
+type ViewId = string;     // one of the six built-in IDs below ('builtin:needsMe', …); any other value is notFound
 type SessionId = string;  // Switchyard's session record
 type LaunchId = string;   // one process run
 type WorktreeId = string;
@@ -126,7 +127,9 @@ type AttachmentId = string;
 type ClaudeProfileId = string; // a UUID, or the built-in 'builtin:default' (§4.14)
 type Color = string;      // '#rrggbb', lowercase hex
 
-type SessionState = 'draft' | 'starting' | 'running' | 'needsPermission' | 'waitingForMe' | 'stuck' | 'failed' | 'ended';
+type SessionState = 'draft' | 'starting' | 'running' | 'needsPermission' | 'waitingForMe' | 'stuck' | 'failed' | 'ended' | 'stopped';
+                          // stopped: Switchyard caused the end (app quit, or the process found gone after a crash); state-machine.md §2
+type StateGroup = 'draft' | 'working' | 'needsMe' | 'stopped' | 'ended'; // the five columns of a space, table below; not on the wire
 type AgentKind = 'claudeCode' | 'generic';
 type PermissionMode = 'default' | 'acceptEdits' | 'auto' | 'bypassPermissions' | 'dontAsk' | 'plan';
 type NotificationKind = 'needsPermission' | 'waitingForMe' | 'stuck' | 'failed' | 'answerPrompt';
@@ -147,7 +150,7 @@ interface SessionStatus {
   mode: SignalMode;
   lastSignalAt: EpochMs | null;                        // last hook, status line or transcript signal: "silent for N min"
   stopRequestedBy: StopRequester | null;
-  exit: ExitSummary | null;                            // non-null iff state is 'ended' or 'failed' after a launch
+  exit: ExitSummary | null;                            // non-null iff state is 'ended', 'stopped' or 'failed' after a launch
   backgroundTasks: number;                            // background tasks (subagents, workflows, shells) still running after the main agent stopped; 0 outside 'running' (issue #25)
 }
 
@@ -191,18 +194,15 @@ interface BoardRepository {
   primary: boolean;                                    // at most one per board
 }
 
-interface Column {
-  id: ColumnId; boardId: BoardId; name: string; position: number;
-  archivedAt: EpochMs | null; cardCount: number;
-}
-
 interface Tag { id: TagId; name: string; color: Color }
 
 interface ModelInfo { id: string; displayName: string | null }   // from CLI data; never hard-coded
 
 interface CardSummary {                                // everything the card face and filters need
-  id: CardId; boardId: BoardId; columnId: ColumnId; position: number;
+  id: CardId; boardId: BoardId;
   title: string; color: Color | null; tagIds: TagId[];
+  flagged: boolean;                                    // §4.16; never changed by the state machine, archive, unarchive or move
+  flagMessage: string | null;                          // §4.16; null when not flagged or flagged without a message
   agent: AgentKind;
   model: string | null;                                // requested alias or ID; null = CLI default
   resolvedModel: ModelInfo | null;                     // last seen from the CLI
@@ -217,9 +217,10 @@ interface CardSummary {                                // everything the card fa
   costUsd: number | null;                              // API-equivalent estimate (section 4.10 rule)
   hasSession: boolean;
   resumable: boolean;                                  // §4.7
-  restartable: boolean;                                // §4.7; for an ended or failed card, resumable || restartable
+  restartable: boolean;                                // §4.7; for an ended, stopped or failed card, resumable || restartable
   liveSeq: number;                                     // seq of the last sy:card-status or sy:card-notices for this card in this app run; 0 if none (events.md §2)
   archivedAt: EpochMs | null;
+  createdAt: EpochMs;                                  // the card's order key (card order, below); never changes
   updatedAt: EpochMs;
 }
 
@@ -260,7 +261,6 @@ interface CardDetail extends CardSummary {
   usesBoardRepositories: boolean;                      // false: explicit directories (cards created before revision 4)
   attachments: CardAttachment[];                       // §4.13, in the order they were added
   claudeConfigDir: string | null;                      // the current session's recorded profile directory (§4.14); null: no session, or the Default profile
-  createdAt: EpochMs;
 }
 
 interface WorktreeInfo {
@@ -330,17 +330,16 @@ interface CardFilter {
   models?: string[];             // matches card.model or resolvedModel.id, exact, case-insensitive
   repositories?: string[];       // matches any of card.repositoryPaths, exact path
   boardIds?: BoardId[];
-  endedWithinMs?: number;        // only ended/failed cards whose status.since is within this window
+  endedWithinMs?: number;        // only ended, stopped or failed cards whose status.since is within this window
+  flagged?: boolean;             // true: flagged cards only; false: unflagged cards only; absent: both (§4.16)
   includeArchived?: boolean;     // default false; archived boards' cards count as archived
 }
 
-type ViewDisplay = 'list' | 'boardByState';
-
-interface View {
-  id: ViewId; name: string; builtIn: boolean;
-  filter: CardFilter; display: ViewDisplay; position: number;
-  count: number;                 // cards matching now
-  highlight: boolean;            // true for builtin:needsMe when count > 0
+interface View {                 // every view is built in and shown as a list (§4.6)
+  id: ViewId; name: string;
+  filter: CardFilter; position: number;
+  count: number;                 // cards matching now, over every board (never limited by Settings.viewSpaceFilter)
+  highlight: boolean;            // true for builtin:needsMe when count > 0; false otherwise
 }
 
 interface AgentInfo {
@@ -373,8 +372,12 @@ interface Settings {
   defaultClaudeProfileId: ClaudeProfileId; // default 'builtin:default'; the profile of boards whose claudeProfileId is null (§4.14)
   terminalApp: string | null;          // card_open_terminal's application, a name or a bundle ID; default null (Terminal)
   keepAwake: boolean;                  // default false; true: the computer does not sleep when idle while a session is
-                                       // starting, running or stuck (§5 PowerControl, events.md sy:keep-awake)
+                                       // starting, running or stuck (§5 PowerControl, events.md sy:keep-awake); never for stopped
   instructions: Instructions;          // global instructions, §4.15; default { text: '', source: null }
+  cardDetail: 'full' | 'reduced';      // default 'full'; the card face in spaces and views (issue #26)
+  panelCollapsed: boolean;             // default false; the left panel shown as the icon rail (issue #26)
+  viewSpaceFilter: BoardId[];          // default [] (every board); the boards the views list, shared by every view (§4.6).
+                                       // Read: IDs that name no non-archived board are left out, so [] can result
 }
 
 interface CostTotal { usd: number; cardCount: number; cardsWithCost: number; incomplete: boolean }
@@ -389,20 +392,38 @@ interface SettingsPatch {             // tri-state per §1 for the nullable fiel
   terminalApp?: string | null;
   keepAwake?: boolean;
   instructions?: Instructions;         // replaces the whole value (§4.15)
+  cardDetail?: 'full' | 'reduced';
+  panelCollapsed?: boolean;
+  viewSpaceFilter?: BoardId[];         // replaces the whole list; [] = every board
 }
 
-type DataEntity = 'board' | 'column' | 'card' | 'tag' | 'view' | 'settings' | 'worktree' | 'claudeProfile';
+type DataEntity = 'board' | 'card' | 'tag' | 'settings' | 'worktree' | 'claudeProfile' | 'flagMessages';
 ```
 
-Built-in views (fixed IDs, not stored, `builtIn: true`, `display: 'list'`, positions 0 to 2):
+`settings_update` validates `viewSpaceFilter`: at most 1,000 entries, each the ID of an existing non-archived board (`invalidArgument`, `field: 'viewSpaceFilter'`, `reason: 'unknownBoard'`); duplicates are dropped, the first occurrence kept. A board archived later stays in the stored list but is left out of every read; unarchiving it brings it back.
 
-| ID | Name | Filter |
-| --- | --- | --- |
-| `builtin:needsMe` | Needs me | `states: ['needsPermission','waitingForMe','stuck','failed']` |
-| `builtin:allRunning` | All running | `states: ['starting','running','needsPermission','waitingForMe','stuck']` (every live process) |
-| `builtin:recentlyEnded` | Recently ended | `states: ['ended','failed']`, `endedWithinMs: 86_400_000` |
+**State groups** (issue #26). A space (a board, §1) shows exactly five columns, always in this order, and every non-archived card sits in the column of its `status.state`. The UI does the grouping from `BoardView.cards`; the core never stores a column. Rust: `StateGroup` in `switchyard-state` (`#[serde(rename_all = "camelCase")]`), with `SessionState::group()`.
 
-Card order in a view: `needsPermission`, `stuck`, `failed`, `waitingForMe`, `running`, `starting`, `ended`, `draft`; then `status.since` descending.
+| Order | `StateGroup` | Label | States |
+| --- | --- | --- | --- |
+| 0 | `draft` | Draft | `draft` |
+| 1 | `working` | Working | `starting`, `running` |
+| 2 | `needsMe` | Needs me | `needsPermission`, `waitingForMe`, `stuck`, `failed` |
+| 3 | `stopped` | Stopped | `stopped` |
+| 4 | `ended` | Ended | `ended` |
+
+Built-in views (fixed IDs, not stored, positions 0 to 5, in this order; there are no other views). Each spans every board; `view_cards` narrows it to the boards of `Settings.viewSpaceFilter` when the UI passes them (§4.6):
+
+| Position | ID | Name | Filter | Highlight |
+| --- | --- | --- | --- | --- |
+| 0 | `builtin:needsMe` | Needs me | `states: ['needsPermission','waitingForMe','stuck','failed']` | count > 0 |
+| 1 | `builtin:working` | Working | `states: ['starting','running']` | never |
+| 2 | `builtin:stopped` | Stopped | `states: ['stopped']` | never |
+| 3 | `builtin:recentlyEnded` | Recently ended | `states: ['ended']`, `endedWithinMs: 86_400_000` | never |
+| 4 | `builtin:drafts` | Drafts | `states: ['draft']` | never |
+| 5 | `builtin:flagged` | Flagged | `flagged: true` (any state) | never |
+
+**Card order, everywhere** (issue #26): `createdAt` ascending (oldest first), then `id` ascending. It applies to `BoardView.cards`, `view_cards`, `cards_search`, `issues_import` results and every other card list, and replaces the earlier view order by state then `status.since`. Inside a column of a space and inside a view, a card never changes place: a state change only moves it to another column, at its creation-time place. There is no manual order.
 
 ## 4. Commands
 
@@ -427,7 +448,7 @@ type StartupDialog =
 interface AppSnapshot {
   seq: number;                 // last event seq assigned before the snapshot (events.md §2)
   boards: Board[];             // non-archived, by position
-  views: View[];               // built-ins first, then custom by position
+  views: View[];               // the six built-ins of §3, by position, counts over every board
   tags: Tag[];
   settings: Settings;
   agents: AgentInfo[];
@@ -441,15 +462,15 @@ interface AppSnapshot {
 }
 ```
 
-Quit flow: closing the main window or the platform quit action (Cmd-Q) is intercepted by the core (`WindowEvent::CloseRequested` with `prevent_close`, `RunEvent::ExitRequested` with `prevent_exit`). With no live session, the app exits. Otherwise the core emits `sy:quit-requested` (events.md) and the UI asks, then calls `app_quit { confirmed: true }`. The core then feeds `stopRequested{by:'appQuit'}` to every live session, stops them (`adapter.md` §9), waits up to 6 s in total, and exits. Sessions stopped this way end as `ended` (T28) and are resumable when they have session evidence (§4.7), restartable otherwise. In `AppCore` this flow is `request_quit` and `app_quit` (§5); the Tauri wrapper exits the process after `app_quit` resolves.
+Quit flow: closing the main window or the platform quit action (Cmd-Q) is intercepted by the core (`WindowEvent::CloseRequested` with `prevent_close`, `RunEvent::ExitRequested` with `prevent_exit`). With no live session, the app exits. Otherwise the core emits `sy:quit-requested` (events.md) and the UI asks, then calls `app_quit { confirmed: true }`. The core then feeds `stopRequested{by:'appQuit'}` to every live session, stops them (`adapter.md` §9), waits up to 6 s in total, and exits. Sessions stopped this way end as `stopped` (T28e; a card whose user had already pressed Stop ends `ended`, T27) and are resumable when they have session evidence (§4.7), restartable otherwise. In `AppCore` this flow is `request_quit` and `app_quit` (§5); the Tauri wrapper exits the process after `app_quit` resolves.
 
 ### 4.2 Boards
 
 | Command | Request | Result | Errors |
 | --- | --- | --- | --- |
 | `boards_list` | `{ includeArchived?: boolean }` | `Board[]` | |
-| `board_get` | `{ boardId, includeArchived?: boolean }` | `BoardView` | `notFound` (also when the board is archived) |
-| `board_create` | `{ name: string, repositories?: BoardRepositoryInput[] }` | `Board` (appended last, with no columns) | `invalidArgument`, `directoryNotFound`, `notAGitRepository` |
+| `board_get` | `{ boardId }` | `BoardView` | `notFound` (also when the board is archived) |
+| `board_create` | `{ name: string, repositories?: BoardRepositoryInput[] }` | `Board` (appended last) | `invalidArgument`, `directoryNotFound`, `notAGitRepository` |
 | `board_rename` | `{ boardId, name }` | `Board` | `notFound`, `invalidArgument` |
 | `board_reorder` | `{ boardId, toIndex: number }` | `Board[]` | `notFound`, `invalidArgument` |
 | `board_archive` | `{ boardId }` | `Board` | `notFound`, `sessionActive` (a card on it has a live process) |
@@ -463,9 +484,10 @@ Quit flow: closing the main window or the platform quit action (Cmd-Q) is interc
 | `board_set_instructions` | `{ boardId, instructions: Instructions, ignoreGlobalInstructions: boolean }` | `Board` | `notFound`, `invalidArgument` (§4.15 validation) |
 
 ```ts
-interface BoardView { seq: number; board: Board; columns: Column[]; cards: CardSummary[] } // cards: non-archived, by column then position
-// columns: the active ones by position; with `includeArchived: true` (default false) the board's archived columns follow, newest archive first, each with `archivedAt` set. An archived column returns no cards and its `cardCount` is 0: `column_archive` refuses a column that holds non-archived cards, and `column_unarchive` restores the column only (its archived cards stay archived).
+interface BoardView { seq: number; board: Board; cards: CardSummary[] } // cards: the board's non-archived cards, in card order (§3)
 ```
+
+The UI groups `cards` into the five columns of §3 (state groups), keeping their order.
 
 Names: trimmed, 1 to 200 characters, any Unicode. Duplicates allowed.
 
@@ -486,39 +508,33 @@ interface BoardRepositoryPatch {       // tri-state per §1
 
 A change to a board's repositories applies to its **draft cards that follow the board** (§4.4) at their next read: settings, order and primary flag change their computed directories, and a removed repository is unchecked on them. A card that has a session keeps the directories it launched with; removing a repository never fails because of it (its `CardDirectory.boardRepositoryId` becomes null). Every board repository command emits `sy:data-changed` with the `board` and, for the board's cards that follow it and have no session, `card` upserts.
 
-### 4.3 Columns
+### 4.3 Columns (removed)
 
-| Command | Request | Result | Errors |
-| --- | --- | --- | --- |
-| `column_create` | `{ boardId, name, toIndex?: number }` (default last) | `Column` | `notFound`, `invalidArgument` |
-| `column_rename` | `{ columnId, name }` | `Column` | `notFound`, `invalidArgument` |
-| `column_reorder` | `{ columnId, toIndex }` | `Column[]` (the board's) | `notFound`, `invalidArgument` |
-| `column_archive` | `{ columnId }` | `Column` | `notFound`, `columnNotEmpty` |
-| `column_unarchive` | `{ columnId }` | `Column` (appended last) | `notFound` |
+Removed by issue #26: `column_create`, `column_rename`, `column_reorder`, `column_archive`, `column_unarchive` and the `Column` type. A space's columns are the fixed state groups of §3. The section number is kept so the others do not move.
 
 ### 4.4 Cards
 
 | Command | Request | Result | Errors |
 | --- | --- | --- | --- |
 | `card_get` | `{ cardId }` | `CardDetail` | `notFound` |
-| `card_create` | `CardCreateRequest` | `CardDetail` (state `draft`) | `notFound`, `invalidArgument` (also: `columnId` not on `boardId`; `agent: 'generic'` without a non-empty `genericCommand`), `directoryNotFound`, `notAGitRepository` |
+| `card_create` | `CardCreateRequest` | `CardDetail` (state `draft`; last in card order, §3) | `notFound`, `invalidArgument` (also: `agent: 'generic'` without a non-empty `genericCommand`), `directoryNotFound`, `notAGitRepository` |
 | `card_update` | `{ cardId, patch: CardPatch }` | `CardDetail` | `notFound`, `invalidArgument` (also: the card would be `generic` with no non-empty command), `invalidState`, `sessionActive` |
 | `card_set_repositories` | `{ cardId, repositoryIds: RepositoryId[] }` | `CardDetail` (the card follows its board from now on) | `notFound` (also: a repository is not on the card's board), `invalidState` (card has a session) |
 | `card_set_directories` | `{ cardId, directories: CardDirectoryInput[] }` (legacy, not offered by the UI) | `CardDetail` (the card uses explicit directories) | `invalidState` (card has a session), `invalidArgument`, `directoryNotFound`, `notAGitRepository` |
-| `card_move` | `{ cardId, toBoardId, toColumnId, toIndex }` | `CardSummary` | `notFound`, `invalidArgument` (also `field: 'toBoardId'`, `reason: 'issueAlreadyOnBoard'`: the card has an issue that a card of the destination board, archived included, already has, §4.12) |
+| `card_move` | `{ cardId, toBoardId }` | `CardSummary` | `notFound`, `invalidArgument` (also `field: 'toBoardId'`, `reason: 'issueAlreadyOnBoard'`: the card has an issue that a card of the destination board, archived included, already has, §4.12) |
 | `card_archive` | `{ cardId }` | `CardSummary` | `notFound`, `sessionActive` |
-| `card_unarchive` | `{ cardId, toColumnId?: ColumnId }` (default: its column if active, else the board's first) | `CardSummary` | `notFound`, `invalidState` (the card's board is archived: restore the board first) |
+| `cards_archive` | `{ cardIds: CardId[] }` (1 to 1,000 IDs) | `CardSummary[]` (the cards, archived, in card order) | `notFound` (an ID names no card), `invalidArgument` (empty, or more than 1,000), `sessionActive` (a card has a live process; `details: null`, nothing archived) |
+| `card_unarchive` | `{ cardId }` | `CardSummary` | `notFound`, `invalidState` (the card's board is archived: restore the board first) |
 | `card_delete` | `{ cardId, confirmed: boolean }` | `void` | `notFound`, `sessionActive`, `confirmationRequired` (`deleteCardWithSession`) when the card has any session and `confirmed` is false |
 | `card_set_tags` | `{ cardId, tagIds: TagId[] }` | `CardSummary` | `notFound` |
 | `card_set_color` | `{ cardId, color: Color \| null }` | `CardSummary` | `notFound`, `invalidArgument` |
-| `cards_search` | `{ filter: CardFilter }` | `CardSummary[]` (view order, §3) | `invalidArgument` |
+| `cards_search` | `{ filter: CardFilter }` | `CardSummary[]` (card order, §3) | `invalidArgument` |
 
 ```ts
 interface CardCreateRequest {          // no tri-state field (§1)
-  boardId: BoardId; columnId: ColumnId; title: string;
+  boardId: BoardId; title: string;
   model: string | null;                // required; null = CLI default. The UI prefills settings.defaultModel
   permissionMode: PermissionMode | null; // required; null = CLI default. The UI prefills settings.defaultPermissionMode
-  toIndex?: number;                    // default last
   draftPrompt?: string;                // default ''
   agent?: AgentKind;                   // default settings.defaultAgent
   genericCommand?: string[];           // required, non-empty, when agent is 'generic'; ignored otherwise
@@ -530,7 +546,7 @@ interface CardCreateRequest {          // no tri-state field (§1)
 
 interface CardPatch {                  // tri-state per §1
   title?: string;                      // any time
-  draftPrompt?: string;                // draft, or ended/failed and restartable (§4.7); else invalidState
+  draftPrompt?: string;                // draft, or ended/stopped/failed and restartable (§4.7); else invalidState
   agent?: AgentKind;                   // no session yet, else invalidState
   genericCommand?: string[] | null;    // no session yet
   model?: string | null;               // no live process (sessionActive); applies to the next launch or resume
@@ -540,7 +556,11 @@ interface CardPatch {                  // tri-state per §1
 
 Patch rule: §1 (absent = unchanged, `null` = clear, value = set).
 
-Move semantics: `toColumnId` must belong to `toBoardId` (`invalidArgument`); the store also enforces it (schema.md, `cards` foreign key on `(column_id, board_id)`). `toIndex` is the position among the destination column's non-archived cards after removal from the source (0 = top; greater than the count = last). Moving between boards keeps the session, tags and colour. A live card can be moved. The column is the user's; moving never changes the state.
+Move semantics: `card_move` moves a card to another board (the UI offers it from the card menu); `toBoardId` equal to the card's board changes nothing and returns the card. Moving keeps the session, tags, colour, flag and `createdAt`, so the card takes its creation-time place among the destination's cards (§3). A live card can be moved. Moving never changes the state, so the card lands in the column of its state. An archived card, or an archived `toBoardId`, is `notFound`.
+
+Flags: `card_set_flag` (§4.16).
+
+Archive semantics: `card_archive` and `cards_archive` keep everything on the card (session, tags, colour, flag, attachments); `card_unarchive` restores it in its creation-time place. `cards_archive` serves the Ended column's **Archive all** (the UI asks first and gives the count): it checks every ID first and archives all of them in one transaction, or none. A card already archived is left as it is and returned. Duplicate IDs count once. One `sy:data-changed` carries the `card` upserts and the `board` upsert (its `cardCount`).
 
 Delete semantics: deletes the card, its tags links, sessions, launches, events, cost snapshots and attachments (rows, then its attachments folder after the commit, §4.13). It never removes worktrees: their `createdByCardId` becomes `null` and they stay listed in `worktree_list`.
 
@@ -573,14 +593,12 @@ Tags are global, shared by all boards.
 
 | Command | Request | Result | Errors |
 | --- | --- | --- | --- |
-| `views_list` | none | `View[]` with live counts | |
-| `view_cards` | `{ viewId }` | `CardSummary[]` (view order) | `notFound` |
-| `view_create` | `{ name, filter: CardFilter, display: ViewDisplay }` | `View` (appended last) | `invalidArgument` |
-| `view_update` | `{ viewId, name?, filter?, display? }` | `View` | `notFound`, `invalidArgument` (built-in) |
-| `view_reorder` | `{ viewId, toIndex }` | `View[]` | `notFound`, `invalidArgument` (built-in) |
-| `view_delete` | `{ viewId }` | `void` | `notFound`, `invalidArgument` (built-in) |
+| `views_list` | none | `View[]` (the six built-ins of §3, by position) with live counts over every board | |
+| `view_cards` | `{ viewId, boardIds?: BoardId[] }` | `CardSummary[]` (card order, §3) | `notFound` (unknown `viewId`), `invalidArgument` (more than 1,000 `boardIds`) |
 
-`boardByState` display groups `view_cards` by `status.state` in the order of §3; the grouping is done by the UI.
+Issue #26 removed custom views: `view_create`, `view_update`, `view_reorder`, `view_delete`, `ViewDisplay` and the `boardByState` display. Every view is a built-in list.
+
+**The space filter.** `boardIds` narrows the view to those boards: the view's filter with `boardIds` added. Absent or empty means every board; an ID that names no board, or an archived board, matches nothing and is not an error. The UI passes `Settings.viewSpaceFilter`, one list shared by every view and saved with `settings_update`. `views_list` counts ignore it, so the panel badges, and the Needs me highlight, always count every board. The other filters of the view header (search, model, repository, tags, flagged) are applied by the UI to the `view_cards` result, as before.
 
 ### 4.7 Sessions
 
@@ -588,7 +606,7 @@ Tags are global, shared by all boards.
 | --- | --- | --- | --- |
 | `agents_list` | none | `AgentInfo[]` (probes again) | |
 | `session_start` | `{ cardId, cols: number, rows: number }` | `SessionStartResult` | `invalidState` (the card is not `draft` and not restartable), `invalidArgument` (`field: 'directories'`, `reason: 'noPrimaryDirectory'`: the card has no primary directory, also when it follows a board with no repository or has none selected; `field: 'branchName'`: a computed branch name is not valid; `field: 'genericCommand'`: generic with no command), `agentUnavailable`, `directoryNotFound`, `notAGitRepository`, `branchExists`, `branchNotFound`, `worktreePathOccupied` (both from recreating a removed worktree in step 3, §4.9), `gitFailed`, `promptTooLong`, `spawnFailed`, `invalidArgument` (`field: 'instructions'`, `reason: 'tooLarge'`, §4.15) |
-| `session_resume` | `{ cardId, cols, rows, prompt?: string }` | `SessionStartResult` | `invalidState` (not `ended`/`failed`), `notResumable`, `agentUnavailable`, `directoryNotFound`, `promptTooLong`, `spawnFailed`, `invalidArgument` (`field: 'instructions'`, `reason: 'tooLarge'`, §4.15) |
+| `session_resume` | `{ cardId, cols, rows, prompt?: string }` | `SessionStartResult` | `invalidState` (not `ended`/`stopped`/`failed`), `notResumable`, `agentUnavailable`, `directoryNotFound`, `promptTooLong`, `spawnFailed`, `invalidArgument` (`field: 'instructions'`, `reason: 'tooLarge'`, §4.15) |
 | `session_stop` | `{ cardId }` | `void` (resolves once the stop signal is sent; the final state arrives as `sy:card-status`) | `sessionNotLive` |
 | `session_write` | `{ cardId, data: string }` (base64 bytes, as produced by xterm.js `onData`/`onBinary`) | `void` | `sessionNotLive` |
 | `session_resize` | `{ cardId, cols, rows }` (1..1000 each) | `void` | `sessionNotLive`, `invalidArgument` |
@@ -611,14 +629,14 @@ interface SessionStartResult {
 
 | Card | `resumable` | `restartable` |
 | --- | --- | --- |
-| Claude Code, `ended`/`failed`, current session has a `cliSessionId` and evidence, and every directory resolves (below) | true | true only if the last launch was a resume that ended `failed` without `sessionStarted` (the CLI refused the ID, `sequences/failed-bad-resume.jsonl`); else false |
-| Claude Code, `ended`/`failed`, evidence, but a worktree directory of the session does not resolve (its worktree is removed and not yet recreated) | false | true |
-| Claude Code, `ended`/`failed`, no evidence (declined trust dialog, hooks and status line disabled with no transcript, crash before start) | false | true |
-| Generic, `ended`/`failed` | false | true |
+| Claude Code, `ended`/`stopped`/`failed`, current session has a `cliSessionId` and evidence, and every directory resolves (below) | true | true only if the last launch was a resume that ended `failed` without `sessionStarted` (the CLI refused the ID, `sequences/failed-bad-resume.jsonl`); else false |
+| Claude Code, `ended`/`stopped`/`failed`, evidence, but a worktree directory of the session does not resolve (its worktree is removed and not yet recreated) | false | true |
+| Claude Code, `ended`/`stopped`/`failed`, no evidence (declined trust dialog, hooks and status line disabled with no transcript, crash before start) | false | true |
+| Generic, `ended`/`stopped`/`failed` | false | true |
 
 **Directory resolution for a resume** (`adapter.md` §6): each `session_directories` row with a `worktree_id` resolves to the `path` of that `worktrees` row if its `removed_at` is null; an in-place row resolves to its `effective_path`. A removed worktree does not resolve. Recreating it (`worktree_create`, §4.9) re-adds it at the **same folder path** and revives the **same `worktrees` row** (`removed_at` cleared, same ID), so `session_directories.worktree_id` needs no change, the card becomes resumable again, and the resume runs in the same working directory as the original session, where the CLI stores it (adapter.md §6). That resume is expected to work but stays unverified until the Phase 3 manual run; if the CLI refuses, the launch ends `failed` without `sessionStarted` and the card is restartable (first row above). A resolved folder missing on disk gives `directoryNotFound` at `session_resume`; `resumable` is computed from the database only.
 
-So an ended or failed card always has at least one way forward. `session_resume` requires `resumable` (else `notResumable`). `session_start` accepts `draft`, or `ended`/`failed` with `restartable` (else `invalidState`). A **restart** creates a new session record with a new CLI session ID (Claude) and launches it fresh with the card's current draft prompt, model and permission mode, and the card's directories (worktrees already created and not removed are reused; removed ones are recreated on their kept branch at their old path in step 3 of `session_start`, by the rules of §4.9 with `recreateBranch` absent). The previous session stays in `session_history`, and `costs_totals` keeps counting it (§4.10). The `launched` input is the same as for a first launch (`resume: false`), and the machine applies T52 (`state-machine.md`).
+So an ended, stopped or failed card always has at least one way forward. `stopped` (issue #26: Switchyard quit or crashed) is treated exactly like `ended` by every rule of this section and by every command that accepts an ended card. `session_resume` requires `resumable` (else `notResumable`). `session_start` accepts `draft`, or `ended`/`stopped`/`failed` with `restartable` (else `invalidState`). A **restart** creates a new session record with a new CLI session ID (Claude) and launches it fresh with the card's current draft prompt, model and permission mode, and the card's directories (worktrees already created and not removed are reused; removed ones are recreated on their kept branch at their old path in step 3 of `session_start`, by the rules of §4.9 with `recreateBranch` absent). The previous session stays in `session_history`, and `costs_totals` keeps counting it (§4.10). The `launched` input is the same as for a first launch (`resume: false`), and the machine applies T52 (`state-machine.md`).
 
 ### 4.8 Terminal view
 
@@ -643,13 +661,13 @@ Attach also resizes the session to `cols × rows`. A session has at most one att
 | `worktree_status` | `{ worktreeId }` | `WorktreeStatus` | `notFound`, `gitFailed` |
 | `worktree_create` | `{ cardId, directoryId, recreateBranch?: boolean }` | `CardDirectory` (with `worktree` set) | `notFound`, `invalidArgument` (mode is not `newWorktree`, or its worktree exists and is not removed, or `recreateBranch` given for a directory with no removed worktree), `notAGitRepository`, `branchExists`, `branchNotFound`, `worktreePathOccupied`, `gitFailed` |
 | `worktree_remove` | `{ worktreeId, confirmation?: WorktreeRemoveConfirmation }` | `void` | `notFound`, `worktreeInUse`, `confirmationRequired`, `gitFailed` |
-| `worktrees_remove` | `{ scope: WorktreesScope, confirmation?: WorktreesRemoveConfirmation, keepDirty?: boolean }` | `WorktreesRemoveResult` | `notFound`, `sessionActive` (scope `card` only: the card has a live process), `confirmationRequired` |
+| `worktrees_remove` | `{ scope: WorktreesScope, confirmation?: WorktreesRemoveConfirmation, keepDirty?: boolean }` | `WorktreesRemoveResult` | `notFound`, `invalidArgument` (scope `cards`: empty, or more than 1,000 IDs), `sessionActive` (scope `card` only: the card has a live process), `confirmationRequired` |
 | `card_open_terminal` | `{ cardId }` | `void` (the card's primary directory is opened in `Settings.terminalApp`, or Terminal when null, through `Dialogs::open_in_terminal`, §5) | `notFound`, `pathMissing`, `openFailed` |
 
 ```ts
 interface DirectoryInfo { path: string; exists: boolean; isDirectory: boolean; gitRoot: string | null; currentBranch: string | null; isWorktree: boolean }
 interface WorktreeRemoveConfirmation { kind: 'removeWorktree' | 'removeDirtyWorktree'; token: string }
-type WorktreesScope = { kind: 'card'; cardId: CardId } | { kind: 'column'; columnId: ColumnId } | { kind: 'board'; boardId: BoardId };
+type WorktreesScope = { kind: 'card'; cardId: CardId } | { kind: 'cards'; cardIds: CardId[] } | { kind: 'board'; boardId: BoardId };
 interface WorktreesRemoveConfirmation { kind: 'removeWorktrees' | 'removeDirtyWorktrees'; token: string }
 interface WorktreeRemovalItem { worktreeId: WorktreeId; cardId: CardId; path: string; branch: string; dirty: boolean; changedFiles: number }
 interface WorktreeRemovalFailure { worktreeId: WorktreeId; path: string; message: string }
@@ -663,12 +681,12 @@ interface WorktreesRemoveResult {
 
 `WorktreesScope` is internally tagged by `kind` (Rust: `#[serde(tag = "kind", rename_all = "camelCase")]`, fields camelCase).
 
-**`worktrees_remove`** (issue #17). Removes, in one confirmed operation, the worktrees of one card, of the cards in a column, or of every card on a board. The branch is always kept. A removed worktree is exactly as after `worktree_remove` (its row keeps `removedAt`; a restart recreates it). The UI uses it for **Remove worktrees…** on a board or a column, and before `card_archive`, `card_delete` and `board_archive` when the user ticks "Also remove its worktrees" (the card or board command runs only when the result has an empty `failed` and an empty `skippedCardIds`).
+**`worktrees_remove`** (issue #17; the `column` scope replaced by `cards`, issue #26). Removes, in one confirmed operation, the worktrees of one card, of a list of cards, or of every card on a board. The branch is always kept. A removed worktree is exactly as after `worktree_remove` (its row keeps `removedAt`; a restart recreates it). The UI uses it for **Remove worktrees…** on a board and on the Ended column of a space (scope `cards` with that column's cards, as the UI shows them), and before `card_archive`, `card_delete` and `board_archive` when the user ticks "Also remove its worktrees" (the card or board command runs only when the result has an empty `failed` and an empty `skippedCardIds`).
 
-- **Cards in scope.** `card`: that card, archived or not (`notFound` if it does not exist). `column`: the non-archived cards whose column it is (`notFound` if the column does not exist). `board`: every card on the board, archived ones included (`notFound` if the board does not exist). Archived columns and boards are accepted.
+- **Cards in scope.** `card`: that card, archived or not (`notFound` if it does not exist). `cards`: the listed cards, archived or not, each once (`notFound` if any does not exist; 1 to 1,000 IDs, else `invalidArgument`); a live card among them is skipped as on a board, never `sessionActive`. `board`: every card on the board, archived ones included (`notFound` if the board does not exist). Archived boards are accepted.
 - **Worktrees in scope.** The `worktrees` rows named by `card_directories.worktree_id` of the cards in scope, with `removedAt` null, each once. A card with a live process is put in `skippedCardIds` and its worktrees are left out, as is any worktree that one of its users (`worktree_users`, as in §4.9 step 3) has live; the in-scope card naming that worktree is then put in `skippedCardIds` too, although it is not live itself. For scope `card`, a live card gives `sessionActive` instead.
 - **Nothing to remove** (no worktree in scope): return the result at once, with `skippedCardIds` filled, and no confirmation.
-- **Token protocol**, single-use tokens with the rules of `worktree_remove` (128 random bits, 5 minutes, in memory, consumed by any call that presents them and reaches the token step: a call stopped earlier by `notFound`, `sessionActive` or nothing to remove leaves it), bound to the scope and the step:
+- **Token protocol**, single-use tokens with the rules of `worktree_remove` (128 random bits, 5 minutes, in memory, consumed by any call that presents them and reaches the token step: a call stopped earlier by `notFound`, `sessionActive` or nothing to remove leaves it), bound to the scope (for `cards`, the set of card IDs, in any order) and the step:
 
 | Call | No worktree dirty | Some dirty |
 | --- | --- | --- |
@@ -716,7 +734,7 @@ Tokens: 128 random bits, lowercase hex, held in memory only, bound to the worktr
 | `costs_totals` | `{ scope: CostScope }` | `CostTotal` | `notFound` |
 
 ```ts
-type CostScope = { kind: 'board'; boardId: BoardId } | { kind: 'view'; viewId: ViewId };
+type CostScope = { kind: 'board'; boardId: BoardId } | { kind: 'view'; viewId: ViewId; boardIds?: BoardId[] }; // boardIds: as view_cards (§4.6)
 ```
 
 Rule: a card's cost is the sum, over its distinct CLI session IDs, of the latest cost snapshot of each (the CLI's figures are cumulative across resumes, spike report §4, so launches are never summed). A total sums its cards' costs. `incomplete` is true if any included snapshot is incomplete.
@@ -758,7 +776,7 @@ Issue #14, decided in a grilling session on 2026-11-30.
 | `github_issues_list` | `{ repositoryId, labels?: string[], milestone?: number, noMilestone?: boolean, search?: string, limit?: number }` | `GitHubIssuePage` | `notFound`, `invalidArgument` (`limit` outside 1..1000; `milestone` 0, or with `noMilestone: true`), `githubUnavailable`, `githubFailed` |
 | `issues_import_options` | `{ boardId }` | `IssuesImportOptions` | `notFound` |
 | `card_issue_open` | `{ cardId }` | `void` (the card's issue URL is opened in the default browser through `Dialogs::open_url`, §5) | `notFound`, `invalidState` (the card has no issue), `internal` (the URL is not `https://`) |
-| `issues_import` | `IssuesImportRequest` | `IssuesImportResult` | `notFound` (board, column, or repository not on the board), `invalidArgument` (`columnId` not on `boardId`, archived column, empty `issues`, more than 100 issues, an invalid `repo`, number or URL, a template empty after trim or longer than 10 000 characters, an issue title empty after trim) |
+| `issues_import` | `IssuesImportRequest` | `IssuesImportResult` | `notFound` (board, or repository not on the board), `invalidArgument` (empty `issues`, more than 100 issues, an invalid `repo`, number or URL, a template empty after trim or longer than 10 000 characters, an issue title empty after trim) |
 
 ```ts
 interface GitHubRepository {
@@ -788,11 +806,10 @@ interface GitHubMilestone {
 
 interface IssuesImportOptions {
   templates: string[];                 // the template history, most recent first; never empty (the default when nothing was used yet)
-  columnId: ColumnId | null;           // the last column used for an import on this board if still active, else the board's first active column; null with no column
 }
 
 interface IssuesImportRequest {        // no tri-state field (§1)
-  boardId: BoardId; columnId: ColumnId;
+  boardId: BoardId;
   repositoryId: RepositoryId;          // the board repository the issues come from
   repo: string;                        // 'owner/name' from github_repositories_list
   issues: IssueToImport[];             // 1..100, in the order the cards are created
@@ -816,7 +833,7 @@ interface IssuesImportResult {
 
 **Already on the board.** An issue is on a board when a card of that board, archived included, has a `CardIssue` with the same `number` and the same `repo` compared case-insensitively. A deleted card frees its issue. A card created by hand has no issue, whatever its title. A repository renamed or transferred on GitHub counts as another one.
 
-**Import.** `issues_import` creates, for every issue of the request not already on the board, one draft card, in one transaction, appended to the bottom of `columnId` in request order:
+**Import.** `issues_import` creates, for every issue of the request not already on the board, one draft card, in one transaction, in request order (so they follow each other in card order, §1 IDs, §3), in the board's Draft column:
 
 - `title` = `#<number> <issue title trimmed>`, cut to 500 characters;
 - `draftPrompt` = the template expanded for the issue;
@@ -824,7 +841,7 @@ interface IssuesImportResult {
 - `agent` = `settings.defaultAgent`, or `claudeCode` when that is `generic` (an imported card has no command); `model` and `permissionMode` = `settings.defaultModel` and `settings.defaultPermissionMode`; no colour, no tags;
 - `issue` = `{ repo, number, url }`, stored once and never changed: editing the title, moving or archiving the card keeps it, and nothing is ever written to GitHub.
 
-An issue already on the board (also one listed twice in the request) is skipped and its number returned in `skipped`; the others are still created. The store's unique index (schema.md §3b) backs this rule. When nothing is created the result is `{ cards: [], skipped }`, not an error. The template is then recorded in the history, and `columnId` as this board's last import column, even when every issue was skipped. One `sy:data-changed` carries the `card` upserts and the `board` upsert.
+An issue already on the board (also one listed twice in the request) is skipped and its number returned in `skipped`; the others are still created. The store's unique index (schema.md §3b) backs this rule. When nothing is created the result is `{ cards: [], skipped }`, not an error. The template is then recorded in the history, even when every issue was skipped. One `sy:data-changed` carries the `card` upserts and the `board` upsert.
 
 **Template.** The placeholders are `{{number}}`, `{{title}}` (the issue title, not the card title), `{{url}}` and `{{repo}}`, replaced everywhere they appear, in one pass (a value that contains `{{…}}` is not expanded again). Any other `{{…}}` is left as it is. There is no `{{body}}`: the agent fetches the issue itself from the link below.
 
@@ -860,7 +877,7 @@ interface CardAttachment {
 interface AttachmentPreview { mimeType: string; data: string }  // base64 bytes of an image attachment, for its thumbnail
 ```
 
-**Who may change them.** `card_attachments_add` and `card_attachment_remove` accept a card in `draft`, or `ended`/`failed` and `restartable` (the same rule as `draftPrompt`, §4.4); otherwise `invalidState`. The agent is not checked: the UI shows the controls only when the card's agent has the `attachments` capability.
+**Who may change them.** `card_attachments_add` and `card_attachment_remove` accept a card in `draft`, or `ended`/`stopped`/`failed` and `restartable` (the same rule as `draftPrompt`, §4.4); otherwise `invalidState`. The agent is not checked: the UI shows the controls only when the card's agent has the `attachments` capability.
 
 **Adding.** The core checks every file of the request first, then copies them all, and stores the rows in one transaction; if anything fails, nothing of the request is kept.
 
@@ -980,6 +997,25 @@ Rust: `BoardSetInstructionsRequest { board_id, instructions, ignore_global_instr
 - **Privacy:** the composed text and the source contents are never logged. The text is not stored per launch, only its hash, its size and the source commits.
 - **Events.** `board_set_instructions` emits a `board` upsert; a change of `Settings.instructions` emits `settings`. `instructions_preview` emits nothing.
 
+### 4.16 Flags
+
+Issue #26. A card is flagged or not, with an optional message. A flag has no colour or level.
+
+| Command | Request | Result | Errors |
+| --- | --- | --- | --- |
+| `card_set_flag` | `{ cardId, flagged: boolean, message?: string \| null }` | `CardSummary` | `notFound`, `invalidArgument` (`field: 'message'`, `reason: 'tooLong'`) |
+| `flag_messages_list` | none | `string[]` (the recent messages, most recent first, at most 10) | |
+| `flag_message_remove` | `{ message: string }` | `string[]` (the list after the removal) | |
+
+Rust: `CardSetFlagRequest { card_id, flagged: bool, message: Option<String> }` (absent and `null` mean the same: no message), `FlagMessageRemoveRequest { message }`. `flag_messages_list` has no request type.
+
+- **The message** is trimmed (Rust `trim`); empty after trim means no message (`null`). Over 200 characters after trim (Unicode scalar values, Rust `chars().count()`): `invalidArgument`, nothing changed.
+- **`card_set_flag`** with `flagged: true` sets `flagged` and `flagMessage` to the trimmed message or `null`, replacing any earlier message. With `flagged: false` it clears both, and `message` is ignored (it is still length-checked). It accepts any existing card, archived or not, in any state, live included. It updates the card's `updatedAt` and nothing else on the card.
+- **Recent messages.** Global, shared by every card and board, stored in the database (`flag_messages`, `schema.md` §3f), never in web storage. `card_set_flag` with `flagged: true` and a non-empty message records it, in the same transaction: a message equal to one in the list (exact comparison after trim, case-sensitive) moves to the top; a new one is added at the top, and when that makes 11, the least recently used is dropped. An empty message is never recorded. Setting a message from the list (the UI fills the field from it) records it the same way. `flag_message_remove` removes the message equal to its trimmed `message`; one not in the list changes nothing and is not an error. Removing a message from the list never changes a card's `flagMessage`.
+- **What a flag never touches.** The state machine, the card's state, `status`, notifications, keep-awake, the session (nothing is sent to the agent) and the session event log (`session_events`). A flag survives every state change, archive, unarchive and `card_move`, until `card_set_flag` clears it. Deleting the card deletes it.
+- **Events.** `card_set_flag` emits one `sy:data-changed` with the `card` upsert and, when the recent list changed, a `flagMessages` upsert with `ids: []`. `flag_message_remove` emits a `flagMessages` upsert with `ids: []` when the list changed. The UI then calls `flag_messages_list`.
+- **Privacy.** Flag messages are user text: never logged (`README.md` §6).
+
 ## 5. The core API without Tauri (`switchyard-app`)
 
 The behaviour of every command lives in the crate `switchyard-app` (core-engineer), which does not depend on `tauri`. The Tauri package `switchyard` (`core/`) only wraps it: each `#[tauri::command]` deserialises `req`, calls the `AppCore` method of the same name, and returns its result. End-to-end tests (`fake-cli.md` §7) construct an `AppCore` directly. UI tests run separately against the mocked core (`README.md` §5); nothing here involves a webview.
@@ -1086,8 +1122,10 @@ pub trait Dialogs: Send + Sync + 'static {         // dialog_pick_directory, dia
 }
 
 impl AppCore {
-    /// Opens or migrates the database in data_dir, starts the hook server, probes agents,
-    /// restores every card (state-machine.md `restore`) and feeds `processLost` to each live one (T29).
+    /// Opens or migrates the database in data_dir (backing it up first when a migration is pending,
+    /// schema.md §1), starts the hook server, probes agents, restores every card (state-machine.md
+    /// `restore`) and feeds `processLost` to each live one (T29: the card becomes `stopped`).
+    /// A failed backup returns `storage`, with no migration run.
     pub async fn open(config: AppCoreConfig) -> Result<AppCore, CoreError>;
     // One async method per command of §4, same name, same request and result types:
     pub async fn card_create(&self, req: CardCreateRequest) -> Result<CardDetail, CoreError>;
