@@ -16,9 +16,65 @@ pub enum SessionState {
     Stuck,
     Failed,
     Ended,
+    /// Switchyard caused the end: an app quit (T28e) or a process found gone after a crash (T29).
+    Stopped,
+}
+
+/// The five fixed columns of a space (`commands.md` section 3), in display order. Not used by
+/// the machine; defined here so the core and the UI share one mapping.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StateGroup {
+    Draft,
+    Working,
+    NeedsMe,
+    Stopped,
+    Ended,
+}
+
+impl StateGroup {
+    /// The five groups in column order.
+    pub const ALL: [StateGroup; 5] = [
+        Self::Draft,
+        Self::Working,
+        Self::NeedsMe,
+        Self::Stopped,
+        Self::Ended,
+    ];
 }
 
 impl SessionState {
+    /// Every state, in declaration order.
+    pub const ALL: [SessionState; 9] = [
+        Self::Draft,
+        Self::Starting,
+        Self::Running,
+        Self::NeedsPermission,
+        Self::WaitingForMe,
+        Self::Stuck,
+        Self::Failed,
+        Self::Ended,
+        Self::Stopped,
+    ];
+
+    /// The column of a space this state belongs to (`commands.md` section 3, state groups).
+    pub fn group(self) -> StateGroup {
+        match self {
+            Self::Draft => StateGroup::Draft,
+            Self::Starting | Self::Running => StateGroup::Working,
+            Self::NeedsPermission | Self::WaitingForMe | Self::Stuck | Self::Failed => {
+                StateGroup::NeedsMe
+            }
+            Self::Stopped => StateGroup::Stopped,
+            Self::Ended => StateGroup::Ended,
+        }
+    }
+
+    /// `ended`, `stopped`, `failed`: inactive after a launch.
+    pub fn is_exited(self) -> bool {
+        matches!(self, Self::Ended | Self::Stopped | Self::Failed)
+    }
+
     /// `starting`, `running`, `needsPermission`, `waitingForMe`, `stuck`.
     pub fn is_live(self) -> bool {
         matches!(
@@ -31,7 +87,7 @@ impl SessionState {
         )
     }
 
-    /// `draft`, `ended`, `failed`.
+    /// `draft`, `ended`, `stopped`, `failed`.
     pub fn is_inactive(self) -> bool {
         !self.is_live()
     }

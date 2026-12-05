@@ -350,7 +350,7 @@ fn cases() -> Vec<Case> {
                 &format!("T29/restored-{st:?}-{mode:?}"),
                 vec![],
                 ev(5000, lost()),
-                S::Ended,
+                S::Stopped,
                 Some("T29"),
             )
             .restored(rs(st, 100, mode, Some(150), None, stuck))
@@ -373,7 +373,7 @@ fn cases() -> Vec<Case> {
             "T29/restored-with-stop-request",
             vec![],
             ev(5000, lost()),
-            S::Ended,
+            S::Stopped,
             Some("T29"),
         )
         .restored(rs(
@@ -398,7 +398,7 @@ fn cases() -> Vec<Case> {
             "T29/live-tool-in-flight",
             running_tool(),
             ev(5000, lost()),
-            S::Ended,
+            S::Stopped,
             Some("T29"),
         )
         .fx(vec![Fx::Cancel(TT)])
@@ -416,7 +416,7 @@ fn cases() -> Vec<Case> {
             "T29/live-start-notice",
             concat(&[starting(true), vec![fire(10_000, SQ)]]),
             ev(11_000, lost()),
-            S::Ended,
+            S::Stopped,
             Some("T29"),
         )
         .pre(Chk::Notices(vec![ANS]))
@@ -428,7 +428,7 @@ fn cases() -> Vec<Case> {
             "T29/keeps-session-end-reason",
             concat(&[running(), vec![ev(400, session_ended("other"))]]),
             ev(5000, lost()),
-            S::Ended,
+            S::Stopped,
             Some("T29"),
         )
         .chk(Chk::Exit(Some(exit_sum(
@@ -444,7 +444,7 @@ fn cases() -> Vec<Case> {
             "T29/keeps-stop-request",
             concat(&[running(), vec![ev(400, stop_req(AppQuit))]]),
             ev(5000, lost()),
-            S::Ended,
+            S::Stopped,
             Some("T29"),
         )
         .chk(Chk::Exit(Some(exit_sum(
@@ -659,6 +659,47 @@ fn cases() -> Vec<Case> {
             .fx(vec![])
             .chk(Chk::Exit(Some(exit_sum(Some(1), None, None, None, 600)))),
         );
+        v.push(
+            c(
+                &format!("T53/stopped-{name}"),
+                stopped_by_quit(),
+                ev(9000, e.clone()),
+                S::Stopped,
+                Some("T53"),
+            )
+            .fx(vec![])
+            .chk(Chk::Exit(Some(exit_sum(
+                Some(143),
+                None,
+                Some(AppQuit),
+                None,
+                600,
+            ))))
+            .chk(Chk::Since(600)),
+        );
+        v.push(
+            c(
+                &format!("T53/restored-stopped-{name}"),
+                vec![],
+                ev(9000, e.clone()),
+                S::Stopped,
+                Some("T53"),
+            )
+            .restored(SessionStatus {
+                exit: Some(exit_sum(None, None, None, Some("appExited"), 90)),
+                ..rs(S::Stopped, 90, SignalMode::Hooks, Some(80), None, None)
+            })
+            .fx(vec![])
+            .chk(Chk::Exit(Some(exit_sum(
+                None,
+                None,
+                None,
+                Some("appExited"),
+                90,
+            ))))
+            .chk(Chk::Since(90))
+            .chk(Chk::Signal(Some(80))),
+        );
     }
 
     // T55: a launch of a live card.
@@ -719,6 +760,17 @@ fn cases() -> Vec<Case> {
     );
     v.push(
         c(
+            "T27/user-stop-not-replaced-by-app-quit",
+            concat(&[running(), vec![ev(400, stop_req(User))]]),
+            ev(500, stop_req(AppQuit)),
+            S::Running,
+            Some("T27"),
+        )
+        .fx(vec![])
+        .chk(Chk::StopBy(Some(User))),
+    );
+    v.push(
+        c(
             "T27/later-request-wins",
             concat(&[running(), vec![ev(400, stop_req(AppQuit))]]),
             ev(500, stop_req(User)),
@@ -769,7 +821,7 @@ fn cases() -> Vec<Case> {
     v.push(
         c(
             "T28/signal-with-stop-is-ended-not-failed",
-            concat(&[waiting(), vec![ev(500, stop_req(AppQuit))]]),
+            concat(&[waiting(), vec![ev(500, stop_req(User))]]),
             ev(600, exited(None, Some(15))),
             S::Ended,
             Some("T28"),
@@ -777,7 +829,7 @@ fn cases() -> Vec<Case> {
         .chk(Chk::Exit(Some(exit_sum(
             None,
             Some(15),
-            Some(AppQuit),
+            Some(User),
             None,
             600,
         )))),
@@ -840,11 +892,96 @@ fn cases() -> Vec<Case> {
     );
     v.push(c(
         "T28/from-needsPermission",
-        concat(&[needs_permission(), vec![ev(500, stop_req(AppQuit))]]),
+        concat(&[needs_permission(), vec![ev(500, stop_req(User))]]),
         ev(600, exited(Some(0), None)),
         S::Ended,
         Some("T28"),
     ));
+    v.push(
+        c(
+            "T28/user-stop-then-app-quit-is-ended",
+            concat(&[
+                running(),
+                vec![ev(500, stop_req(User)), ev(550, stop_req(AppQuit))],
+            ]),
+            ev(600, exited(Some(143), None)),
+            S::Ended,
+            Some("T28"),
+        )
+        .fx(vec![Fx::Cancel(SL)])
+        .chk(Chk::Exit(Some(exit_sum(
+            Some(143),
+            None,
+            Some(User),
+            None,
+            600,
+        )))),
+    );
+
+    // T28e: exit after an app quit: stopped, whatever the exit, no notification.
+    for (name, setup, st) in [
+        ("starting", starting(true), S::Starting),
+        ("running", running(), S::Running),
+        ("needsPermission", needs_permission(), S::NeedsPermission),
+        ("waitingForMe", waiting(), S::WaitingForMe),
+        ("stuck", stuck_silence(), S::Stuck),
+    ] {
+        for (exit_name, code, signal) in [
+            ("code-143", Some(143), None),
+            ("code-0", Some(0), None),
+            ("signal-15", None, Some(15)),
+            ("neither", None, None),
+        ] {
+            v.push(
+                c(
+                    &format!("T28e/{name}-{exit_name}"),
+                    concat(&[setup.clone(), vec![ev(400_000, stop_req(AppQuit))]]),
+                    ev(400_100, exited(code, signal)),
+                    S::Stopped,
+                    Some("T28e"),
+                )
+                .chk(Chk::Exit(Some(ExitSummary {
+                    code,
+                    signal,
+                    stop_requested_by: Some(AppQuit),
+                    session_end_reason: None,
+                    reached_session_start: st != S::Starting,
+                    at: 400_100,
+                })))
+                .chk(Chk::Since(400_100))
+                .chk(Chk::Tool(None))
+                .chk(Chk::Stuck(None)),
+            );
+        }
+    }
+    v.push(
+        c(
+            "T28e/app-quit-then-user-stop-is-ended",
+            concat(&[
+                running(),
+                vec![ev(500, stop_req(AppQuit)), ev(550, stop_req(User))],
+            ]),
+            ev(600, exited(Some(143), None)),
+            S::Ended,
+            Some("T28"),
+        )
+        .chk(Chk::StopBy(Some(User))),
+    );
+    v.push(
+        c(
+            "T28e/rmStart-and-clear",
+            concat(&[
+                starting(true),
+                vec![fire(10_000, SQ), ev(10_100, stop_req(AppQuit))],
+            ]),
+            ev(10_200, exited(Some(143), None)),
+            S::Stopped,
+            Some("T28e"),
+        )
+        .pre(Chk::Notices(vec![ANS]))
+        .fx(vec![Fx::Cancel(DG)])
+        .chk(Chk::Notices(vec![])),
+    );
 
     // T28a: no stop request, a signal.
     v.push(
@@ -1345,6 +1482,60 @@ fn cases() -> Vec<Case> {
         .chk(Chk::Exit(None))
         .chk(Chk::Signal(None)),
     );
+    for (name, hooks, row, fx, mode) in [
+        (
+            "hooks",
+            true,
+            "T52",
+            vec![Fx::Start(SQ, 10_000), Fx::Start(DG, 60_000)],
+            SignalMode::Hooks,
+        ),
+        ("generic", false, "T52b", vec![], SignalMode::Activity),
+    ] {
+        v.push(
+            c(
+                &format!("{row}/after-app-quit-{name}"),
+                stopped_by_quit(),
+                ev(5000, launched(false, true, hooks)),
+                S::Starting,
+                Some(row),
+            )
+            .pre(Chk::State(S::Stopped))
+            .fx(fx.clone())
+            .chk(Chk::Exit(None))
+            .chk(Chk::StopBy(None))
+            .chk(Chk::Signal(None))
+            .chk(Chk::Mode(mode))
+            .chk(Chk::Notices(vec![]))
+            .chk(Chk::Since(5000)),
+        );
+        v.push(
+            c(
+                &format!("{row}/restored-stopped-{name}"),
+                vec![],
+                ev(5000, launched(true, true, hooks)),
+                S::Starting,
+                Some(row),
+            )
+            .restored(SessionStatus {
+                exit: Some(exit_sum(None, None, Some(User), Some("appExited"), 90)),
+                ..rs(
+                    S::Stopped,
+                    90,
+                    SignalMode::Hooks,
+                    Some(80),
+                    Some(User),
+                    None,
+                )
+            })
+            .fx(fx)
+            .chk(Chk::Exit(None))
+            .chk(Chk::StopBy(None))
+            .chk(Chk::Signal(None))
+            .chk(Chk::Mode(mode))
+            .chk(Chk::Notices(vec![])),
+        );
+    }
     v.push(
         c(
             "T52b/generic-relaunch",

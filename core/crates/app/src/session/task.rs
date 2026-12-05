@@ -680,7 +680,7 @@ impl Task {
         let exited = matches!(
             event_type,
             MachineEventType::ProcessExited | MachineEventType::ProcessLost
-        ) && matches!(out.status.state, SessionState::Ended | SessionState::Failed);
+        ) && out.status.state.is_exited();
         let outcome = if out.status.state == SessionState::Failed {
             ExitOutcome::Failed
         } else {

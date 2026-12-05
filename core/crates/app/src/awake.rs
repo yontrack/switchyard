@@ -43,7 +43,8 @@ impl PowerControl for NoPower {
 }
 
 /// How many sessions keep the computer awake: those `starting`, `running` or `stuck` while the
-/// setting is on, none while it is off. A session waiting on the user does not count.
+/// setting is on, none while it is off. A session waiting on the user, or `stopped`, does not
+/// count.
 pub(crate) fn working_sessions(
     enabled: bool,
     states: impl IntoIterator<Item = SessionState>,
@@ -67,16 +68,7 @@ mod tests {
     use super::*;
     use SessionState::*;
 
-    const ALL: [SessionState; 8] = [
-        Draft,
-        Starting,
-        Running,
-        NeedsPermission,
-        WaitingForMe,
-        Stuck,
-        Failed,
-        Ended,
-    ];
+    const ALL: [SessionState; 9] = SessionState::ALL;
 
     #[test]
     fn only_starting_running_and_stuck_sessions_count() {
@@ -86,6 +78,8 @@ mod tests {
             working_sessions(true, [NeedsPermission, WaitingForMe, Ended]),
             0
         );
+        // Switchyard caused a stopped session's end: it never keeps the computer awake.
+        assert_eq!(working_sessions(true, [Stopped, Stopped, Running]), 1);
     }
 
     #[test]

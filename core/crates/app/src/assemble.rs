@@ -379,7 +379,7 @@ pub(crate) fn view_rank(state: SessionState) -> u8 {
         SessionState::WaitingForMe => 3,
         SessionState::Running => 4,
         SessionState::Starting => 5,
-        SessionState::Ended => 6,
+        SessionState::Ended | SessionState::Stopped => 6,
         SessionState::Draft => 7,
     }
 }

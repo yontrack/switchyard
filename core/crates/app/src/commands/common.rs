@@ -1,7 +1,6 @@
 //! Validation shared by the commands, and the card filter.
 
 use switchyard_model::{CardFilter, CardSummary, CoreError, TagMode};
-use switchyard_state::SessionState;
 use switchyard_store::CardQuery;
 
 use crate::assemble::{ReadCtx, sort_view_order};
@@ -156,7 +155,7 @@ impl Inner {
                     return false;
                 }
                 if let Some(window) = filter.ended_within_ms {
-                    let ended = matches!(state, SessionState::Ended | SessionState::Failed);
+                    let ended = state.is_exited();
                     let window = i64::try_from(window).unwrap_or(i64::MAX);
                     if !ended || now.saturating_sub(since) > window {
                         return false;

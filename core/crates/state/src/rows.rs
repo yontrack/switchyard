@@ -10,7 +10,7 @@ use crate::session::{
 };
 use crate::wire::{
     CardNotice, EpochMs, ExitSummary, MachineEvent as E, NotificationKind as N, SessionState as S,
-    SignalMode, StuckReason, TimerKind,
+    SignalMode, StopRequester, StuckReason, TimerKind,
 };
 
 /// What a row sees besides the machine.
@@ -250,7 +250,7 @@ fn to_stuck(m: &mut SessionMachine, reason: StuckReason, sc: &mut Scratch) -> Fl
     Flow::Go(S::Stuck)
 }
 
-/// The exit record of T28, T28a to T28d and T29.
+/// The exit record of T28, T28a to T28e and T29.
 fn record_exit(m: &mut SessionMachine, code: Option<i32>, signal: Option<i32>, at: EpochMs) {
     m.exit = Some(ExitSummary {
         code,
@@ -301,8 +301,10 @@ const ALL_STATES: &[S] = &[
     S::Stuck,
     S::Failed,
     S::Ended,
+    S::Stopped,
 ];
-const INACTIVE: &[S] = &[S::Draft, S::Failed, S::Ended];
+const INACTIVE: &[S] = &[S::Draft, S::Failed, S::Ended, S::Stopped];
+const EXITED: &[S] = &[S::Ended, S::Stopped, S::Failed];
 const ST_RW_STUCK: &[S] = &[S::Running, S::WaitingForMe, S::Stuck];
 const ST_RW: &[S] = &[S::Running, S::WaitingForMe];
 const ST_SRW: &[S] = &[S::Starting, S::Running, S::WaitingForMe];
@@ -335,7 +337,7 @@ pub(crate) static GLOBAL_ROWS: &[Row] = &[
             }
             record_exit(m, None, None, c.at);
             m.restored = false;
-            Flow::Go(S::Ended)
+            Flow::Go(S::Stopped)
         }
     ),
     row!(
@@ -373,7 +375,10 @@ pub(crate) static GLOBAL_ROWS: &[Row] = &[
         |_, c| matches!(c.event, E::StopRequested { .. }),
         |m, c, _| {
             if let E::StopRequested { by } = c.event {
-                m.stop_requested = Some(*by);
+                // A user's Stop stays the cause when the app quits before the exit.
+                if m.stop_requested != Some(StopRequester::User) {
+                    m.stop_requested = Some(*by);
+                }
             }
             Flow::Stay
         }
@@ -382,10 +387,20 @@ pub(crate) static GLOBAL_ROWS: &[Row] = &[
         "T28",
         LIVE,
         Mode::Any,
-        |m, c| process_exited(c).is_some() && m.stop_requested.is_some(),
+        |m, c| process_exited(c).is_some() && m.stop_requested == Some(StopRequester::User),
         |m, c, _| {
             end_process(m, c);
             Flow::Go(S::Ended)
+        }
+    ),
+    row!(
+        "T28e",
+        LIVE,
+        Mode::Any,
+        |m, c| process_exited(c).is_some() && m.stop_requested == Some(StopRequester::AppQuit),
+        |m, c, _| {
+            end_process(m, c);
+            Flow::Go(S::Stopped)
         }
     ),
     row!(
@@ -487,7 +502,7 @@ pub(crate) static GLOBAL_ROWS: &[Row] = &[
 
 /// Sections 5.3.2 to 5.3.7 in document order.
 pub(crate) static STATE_ROWS: &[Row] = &[
-    // ----- 5.3.2 Draft, Ended, Failed -----
+    // ----- 5.3.2 Draft, Ended, Stopped, Failed -----
     row!(
         "T01",
         &[S::Draft],
@@ -522,7 +537,7 @@ pub(crate) static STATE_ROWS: &[Row] = &[
     ),
     row!(
         "T52",
-        &[S::Ended, S::Failed],
+        EXITED,
         Mode::Any,
         |_, c| matches!(
             c.event,
@@ -539,7 +554,7 @@ pub(crate) static STATE_ROWS: &[Row] = &[
     ),
     row!(
         "T52b",
-        &[S::Ended, S::Failed],
+        EXITED,
         Mode::Any,
         |_, c| matches!(
             c.event,

@@ -219,8 +219,7 @@ impl AppCore {
         }
         if patch.draft_prompt.is_some() {
             let editable = state == SessionState::Draft
-                || (matches!(state, SessionState::Ended | SessionState::Failed)
-                    && inner.flags_for(&card.id, state).1);
+                || (state.is_exited() && inner.flags_for(&card.id, state).1);
             if !editable {
                 return Err(err(
                     ErrorCode::InvalidState,
