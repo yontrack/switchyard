@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { columnSwitchDirection, isPanelToggle } from './domain/shortcuts';
+import { columnSwitchDirection, isModalOpen, isPanelToggle } from './domain/shortcuts';
 import { createCore, type CoreApi } from './core/api';
 import { BoardView } from './components/BoardView';
 import { Drawer } from './components/Drawer';
@@ -12,7 +12,7 @@ import './styles.css';
 /**
  * App-wide keys, taken in the capture phase so that they work wherever the focus is, the terminal
  * included: Cmd+Backslash toggles the left panel, Option+Cmd+Left/Right switch the column of a
- * space while a card is open.
+ * space while a card is open. They do nothing while a modal dialog is open.
  */
 function useShortcuts() {
   const { state, dispatch, actions } = useApp();
@@ -20,6 +20,7 @@ function useShortcuts() {
   const cardOpen = state.openCardId !== null && state.selection?.kind === 'board';
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (isModalOpen()) return;
       if (isPanelToggle(event)) {
         event.preventDefault();
         event.stopPropagation();

@@ -23,3 +23,11 @@ export function columnSwitchDirection(event: KeyLike): -1 | 1 | null {
 export function isAppShortcut(event: KeyLike): boolean {
   return isPanelToggle(event) || columnSwitchDirection(event) !== null;
 }
+
+/**
+ * A modal dialog is open: the app-wide keys then do nothing, so that they neither change the
+ * screen behind the dialog nor steal keys from it.
+ */
+export function isModalOpen(doc: Document = document): boolean {
+  return doc.querySelector('[role="dialog"][aria-modal="true"]') !== null;
+}

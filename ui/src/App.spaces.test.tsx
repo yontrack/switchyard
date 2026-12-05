@@ -346,6 +346,26 @@ describe('one column at a time while a card is open', () => {
     expect(seen).not.toHaveBeenCalled();
   });
 
+  it('ignores Cmd+Backslash and Option+Cmd+Left/Right while a modal dialog is open', async () => {
+    const { drawer } = await openMigrate();
+    fireEvent.click(within(drawer).getByRole('button', { name: /Rename/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Rename card' });
+    const input = within(dialog).getByRole('textbox');
+    // Each key once, from the dialog's field and from the page: none of them acts.
+    key(OPT_CMD_RIGHT, input);
+    key(OPT_CMD_RIGHT);
+    key(CMD_BACKSLASH, input);
+    expect(columnNames()).toEqual(['Column Working']);
+    expect(screen.getByRole('navigation', { name: 'Spaces and views' })).not.toHaveClass(
+      'sidebar--collapsed',
+    );
+    // Closed, the keys work again.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    key(OPT_CMD_RIGHT);
+    expect(columnNames()).toEqual(['Column Needs me']);
+  });
+
   it('does not follow the card when its state changes, and returns to five columns on close', async () => {
     const core = new MockCore({ stepMs: 1_000_000 });
     const { board } = core.seedBoard('Work');
