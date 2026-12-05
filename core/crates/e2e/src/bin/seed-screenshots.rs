@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! seed-screenshots --out <empty dir> \
-//!     --shot <space|rail|terminal|permission|attachments|settings-instructions|instructions-preview> \
+//!     --shot <space|rail|card|terminal|permission|attachments|settings-instructions|instructions-preview> \
 //!     --fake-cli <switchyard-fake-cli> --relay <switchyard-relay> \
 //!     [--snapshot <absolute .png path> [--settle-ms <0..120000>]]
 //! ```
@@ -101,9 +101,10 @@ const DRAFTS: [Job; 3] = [
 ];
 
 /// The shots, in the order `--shot` lists them.
-const SHOTS: [&str; 7] = [
+const SHOTS: [&str; 8] = [
     "space",
     "rail",
+    "card",
     "terminal",
     "permission",
     "attachments",
@@ -578,7 +579,9 @@ async fn seed(
     })
     .await
     .map_err(api("card_set_flag"))?;
-    if shot == "rail" {
+    // The terminal-like shots need the card panel at its widest: with the rail collapsed the
+    // panel may take 884 px at 1280 px (692 px expanded), about 109 columns.
+    if matches!(shot, "rail" | "terminal" | "permission" | "attachments") {
         core.settings_update(SettingsUpdateRequest {
             patch: SettingsPatch {
                 panel_collapsed: Some(true),
@@ -602,6 +605,8 @@ async fn seed(
     let open_card = match shot {
         "terminal" => Some(running.id.clone()),
         "permission" => Some(permission.id.clone()),
+        // The flagged Waiting-for-me card: the single-column switch and the flag message.
+        "card" => Some(waiting.id.clone()),
         "attachments" => Some(drafts[0].id.clone()),
         _ => None,
     };
@@ -627,10 +632,12 @@ async fn seed(
     }
     // The fake CLI's longest line is about 111 columns. The card panel opens at 560 px by default,
     // about 70 columns, so the terminal shots set the panel's width (`STORAGE_KEY` in
-    // `ui/src/components/Drawer.tsx`). At 880 px the pane held about 109 columns and that line
-    // wrapped; 920 px holds about 114. The panel's maximum is the window's width minus 320 (960
-    // at 1280 px) and its minimum 380. The attachments shot needs the same width, or the
-    // attachments under the draft prompt fall below the bottom of the panel.
+    // `ui/src/components/Drawer.tsx`) to 920 px, about 114 columns. The UI clamps the displayed
+    // width so the strip keeps 300 px: at 1280 px that is 692 px with the expanded left panel and
+    // 884 px with the rail, which the seeder collapses for these shots (`panelCollapsed`, above).
+    // 884 px holds about 109 columns, so the longest line may wrap by a few characters. The
+    // attachments shot needs the same width, or the attachments under the draft prompt fall below
+    // the bottom of the panel.
     if shot == "terminal" || shot == "permission" || shot == "attachments" {
         scene["webStorage"] = json!({ "switchyard.drawerWidth": "920" });
     }

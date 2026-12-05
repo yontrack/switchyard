@@ -581,3 +581,5 @@ Choices made by the engineers while implementing the issue #26 contracts, accept
 - **Shortcuts are ignored while a modal dialog is open.**
 - **The start-up scene finishes starting its cards before it reports the start-up card.** The "never follow" rule fixes the open card's column when its summary first arrives, so a scene card read while still a draft would stay on Draft. Test mode only.
 - **The Spaces filter keeps archived spaces on write** (commands.md §3, amended). Reads leave them out, so without this a toggle in the UI would drop them for good.
+- **The start-up scene waits for the opened card to settle.** Finishing the starts was not enough: a started card is `running` until its first hook events arrive, and the scene card was read in Working. The scene therefore waits until the opened card's state has stayed the same for 1.5 s (at most 10 s), and `app_snapshot` holds `startupCard` back until then (at most 30 s). Test mode only; written into `commands.md` §5.
+- **Terminal screenshots use the collapsed rail,** so the card panel keeps about 884 px at 1280 px and the fake CLI's 100-column output fits.

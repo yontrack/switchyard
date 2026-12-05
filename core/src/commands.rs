@@ -135,7 +135,17 @@ macro_rules! command {
 pub async fn app_snapshot(
     core: State<'_, AppCore>,
     scene: State<'_, crate::startup::Scene>,
+    started: State<'_, std::sync::Arc<crate::SceneStarted>>,
 ) -> Result<AppSnapshot, CoreError> {
+    // A scene card is reported only once the scene has started its cards (it is a draft before),
+    // so the UI places it in its own column. Outside test mode the scene is empty: no wait.
+    if scene.open_card.is_some() {
+        let started = std::sync::Arc::clone(&started);
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            started.wait(std::time::Duration::from_secs(30));
+        })
+        .await;
+    }
     let mut snapshot = core.app_snapshot().await?;
     snapshot.startup_card.clone_from(&scene.open_card);
     snapshot.startup_dialog.clone_from(&scene.open_dialog);

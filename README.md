@@ -4,7 +4,7 @@ Switchyard is a desktop app that manages AI coding sessions as cards on kanban s
 
 It is a front end for the Claude Code CLI that is already installed on your Mac. It never calls a model API itself.
 
-![A Switchyard space with cards in the Draft, Working, Needs me and Stopped columns (the Ended column is further right, past the window's edge), and the left panel expanded](docs/images/space.png)
+![A Switchyard space with cards in all five columns, Draft, Working, Needs me, Stopped and Ended, with the left panel expanded](docs/images/space.png)
 
 ## Requirements
 
@@ -64,7 +64,7 @@ Every space has the same five columns, in this order: **Draft**, **Working** (st
 
 The **Ended** column has **Archive all**, which asks first and gives the count, and **Remove worktrees…** for the cards in it.
 
-The window has room for about four columns next to the expanded left panel; the space scrolls sideways to the others. Collapse the panel (see below) for more room.
+All five columns fit side by side at a window width of 1280 px, even with the left panel expanded. A narrower window scrolls the space sideways.
 
 ![The same space with the left panel collapsed to its icon rail: the space monograms, the view icons with their counts, and the New space, Archived and Settings icons](docs/images/rail.png)
 
@@ -116,7 +116,11 @@ Creating a card does not start it. Press **Start** in the header of the card's p
 
 ![An open card: its live Claude Code terminal fills the panel](docs/images/card-terminal.png)
 
-Click a card, or press Enter on it, to open its panel on the right. In a space, the other columns then give way: the space shows one column at a time, with a switch above it (`Draft 2 · Needs me 3 · Working 2 · Stopped 1 · Ended 2`) that starts on the card's column. Click a name in the switch, or press **⌥⌘←** and **⌥⌘→**, which work in the terminal too. The column does not follow the card if its state changes, so the screen stays still. Closing the panel brings the five columns back. While a session runs, its live terminal fills the panel. The header keeps the title, the badge and the session button that applies (Start, Stop, Resume session or Restart session). **Details** in the header shows the rest on demand: the model, the start time, the API-equivalent cost estimate, the branch and worktree, the repositories, the prompt and setup, tags and colour, session details, and the Move to space, Archive and Delete buttons. A card with no terminal shows its details by default. Every button has a tooltip.
+Click a card, or press Enter on it, to open its panel on the right. In a space, the other columns then give way: the space shows one column at a time, with a switch above it (`Draft 2 · Needs me 3 · Working 2 · Stopped 1 · Ended 2`) that starts on the card's column. Click a name in the switch, or press **⌥⌘←** and **⌥⌘→**, which work in the terminal too. The column does not follow the card if its state changes, so the screen stays still. Closing the panel brings the five columns back.
+
+![A card opened from a space: the space is a single column, Needs me, under its switch, and the card's panel shows the flag message under the title](docs/images/card-open.png)
+
+The panel never takes more width than leaves the column strip 300 px. A card's flag message sits under its title in the panel. While a session runs, its live terminal fills the panel. The header keeps the title, the badge and the session button that applies (Start, Stop, Resume session or Restart session). **Details** in the header shows the rest on demand: the model, the start time, the API-equivalent cost estimate, the branch and worktree, the repositories, the prompt and setup, tags and colour, session details, and the Move to space, Archive and Delete buttons. A card with no terminal shows its details by default. Every button has a tooltip.
 
 You type in the terminal exactly as in your own: Switchyard does not answer anything for you. Shift+Enter adds a new line to the prompt instead of sending it. Cmd+click a link in the terminal to open it in your default browser; only `https://` and `http://` links open. The panel can be widened by dragging its left edge, or expanded to the full window with **Expand**.
 

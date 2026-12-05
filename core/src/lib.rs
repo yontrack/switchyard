@@ -164,13 +164,41 @@ fn ask_to_quit<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
+/// Set once the start-up scene has finished starting its cards (`commands.md` section 5). The
+/// `app_snapshot` wrapper waits for it before it reports `startupCard`, so the UI reads an opened
+/// scene card after its start, never as a draft.
+#[derive(Default)]
+pub struct SceneStarted {
+    done: std::sync::Mutex<bool>,
+    changed: std::sync::Condvar,
+}
+
+impl SceneStarted {
+    fn finish(&self) {
+        *self
+            .done
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
+        self.changed.notify_all();
+    }
+
+    /// Blocks until the scene has started its cards, or for `timeout`. Blocking: call it from a
+    /// blocking task.
+    pub fn wait(&self, timeout: std::time::Duration) {
+        let guard = self
+            .done
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _ = self
+            .changed
+            .wait_timeout_while(guard, timeout, |done| !*done);
+    }
+}
+
 /// The start-up scene's `start` list (`commands.md` section 5): once the core is open, starts each
 /// card in order at 100 x 30. A failure is logged (the error code only, never content) and the
-/// next card is started.
+/// next card is started. `SceneStarted` is set when the last start has returned.
 fn spawn_scene_start<R: Runtime>(app: &AppHandle<R>, scene: startup::Scene) {
-    if scene.start.is_empty() {
-        return;
-    }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let core = app.state::<AppCore>();
@@ -184,6 +212,34 @@ fn spawn_scene_start<R: Runtime>(app: &AppHandle<R>, scene: startup::Scene) {
                 tracing::warn!(code = ?e.code, "the start-up scene could not start a card");
             }
         }
+        // A started card is still `running` until its first hook events arrive, and a scene card
+        // read then would be placed in the wrong column. Wait until the opened card's state has
+        // stayed the same for a moment (at most 10 s). Test mode only.
+        if let Some(open) = scene.open_card {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let mut last = (serde_json::Value::Null, std::time::Instant::now());
+            while std::time::Instant::now() < deadline {
+                let state = core
+                    .card_get(switchyard_model::CardGetRequest {
+                        card_id: open.clone(),
+                    })
+                    .await
+                    .ok()
+                    .and_then(|c| serde_json::to_value(c.status.state).ok())
+                    .unwrap_or_default();
+                if state != last.0 {
+                    last = (state, std::time::Instant::now());
+                } else if last.1.elapsed() >= std::time::Duration::from_millis(1500) {
+                    break;
+                }
+                // No async timer in this crate: sleep on a blocking thread, not a runtime worker.
+                let _ = tauri::async_runtime::spawn_blocking(|| {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                })
+                .await;
+            }
+        }
+        app.state::<Arc<SceneStarted>>().finish();
     });
 }
 
@@ -468,6 +524,7 @@ pub fn build_app<R: Runtime>(
     };
     builder
         .manage(PageLoaded(Arc::default()))
+        .manage(Arc::new(SceneStarted::default()))
         .on_menu_event(on_menu_event)
         .on_page_load(|webview, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Finished

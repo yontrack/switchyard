@@ -57,7 +57,7 @@ fn the_seeder_prepares_the_terminal_shot() {
         &std::fs::read(out.join("bin/switchyard-fake-cli.config.json")).unwrap(),
     )
     .unwrap();
-    assert_eq!(sidecar["promptScenarios"].as_object().unwrap().len(), 5);
+    assert_eq!(sidecar["promptScenarios"].as_object().unwrap().len(), 6);
     let scene: serde_json::Value =
         serde_json::from_slice(&std::fs::read(value(&stdout, "SWITCHYARD_SCENE")).unwrap())
             .unwrap();
@@ -79,7 +79,7 @@ fn the_seeder_opens_the_permission_card_or_none() {
             .unwrap();
     assert_eq!(scene["openCard"], scene["start"][1]);
     drop(stdout);
-    let Some((tmp, _)) = run_seeder("board") else {
+    let Some((tmp, _)) = run_seeder("space") else {
         return;
     };
     let scene: serde_json::Value =
