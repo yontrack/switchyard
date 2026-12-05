@@ -275,6 +275,8 @@ async fn cards_archive_is_all_or_nothing() {
     })
     .await
     .unwrap();
+    // Wait for that archive's own event, so it cannot arrive after the clear.
+    data_changed(&h).await;
     h.events.clear();
     // Duplicates count once; an archived card is returned as it is; card order.
     let archived = archive(vec![
@@ -299,7 +301,13 @@ async fn cards_archive_is_all_or_nothing() {
         .all()
         .into_iter()
         .filter_map(|e| match e {
-            CoreEvent::DataChanged(d) => Some(d),
+            CoreEvent::DataChanged(d)
+                if d.changes
+                    .iter()
+                    .any(|c| c.entity == DataEntity::Card && c.ids.contains(&one.id)) =>
+            {
+                Some(d)
+            }
             _ => None,
         })
         .collect();
