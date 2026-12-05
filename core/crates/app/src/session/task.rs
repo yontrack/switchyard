@@ -23,7 +23,7 @@ use switchyard_platform::process::{ExitInfo, terminate};
 use switchyard_platform::pty::{PtySession, PtySize};
 use switchyard_state::{
     CardNotice, Disposition, Effect, EpochMs, MachineEvent, MachineEventType, MachineInput,
-    NotificationKind, SessionMachine, SessionState, SessionStatus, StepOutput, StopRequester,
+    NotificationKind, SessionMachine, SessionStatus, StepOutput, StopRequester,
     StuckReason,
 };
 use switchyard_store::{NewCostSnapshot, NewSessionEvent};
@@ -607,11 +607,7 @@ impl Task {
         lock(&self.inner.machines).insert(self.card_id.clone(), machine);
 
         let status = stepped.out.status.clone();
-        let outcome = if status.state == SessionState::Failed {
-            ExitOutcome::Failed
-        } else {
-            ExitOutcome::Ended
-        };
+        let outcome = ExitOutcome::of_state(status.state);
         let flags = self.inner.flags_for(&self.card_id, status.state);
         let exit_summary = status.exit.clone();
         self.publish(&stepped, exit_summary.clone().map(|e| (outcome, e, flags)));
@@ -680,12 +676,8 @@ impl Task {
         let exited = matches!(
             event_type,
             MachineEventType::ProcessExited | MachineEventType::ProcessLost
-        ) && matches!(out.status.state, SessionState::Ended | SessionState::Failed);
-        let outcome = if out.status.state == SessionState::Failed {
-            ExitOutcome::Failed
-        } else {
-            ExitOutcome::Ended
-        };
+        ) && crate::commands::common::ended_like(out.status.state);
+        let outcome = ExitOutcome::of_state(out.status.state);
         let pending = if exited {
             self.pending_statusline_cost.take()
         } else {

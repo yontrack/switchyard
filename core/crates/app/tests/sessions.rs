@@ -47,8 +47,8 @@ fn statuses(h: &Harness, id: &str) -> Vec<SessionState> {
 #[tokio::test(flavor = "multi_thread")]
 async fn lifecycle_draft_to_ended_with_events_in_order() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "Lifecycle").await;
+    let board = h.board().await;
+    let card = h.card(&board, "Lifecycle").await;
     let result = h.start(&card.id).await;
     assert_eq!(result.status.state, SessionState::Starting);
     assert!(result.warnings.is_empty());
@@ -163,8 +163,8 @@ async fn lifecycle_draft_to_ended_with_events_in_order() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_process_that_exits_with_an_error_fails_the_card_and_notifies() {
     let h = Harness::with_script("exit 3").await;
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "Fails").await;
+    let board = h.board().await;
+    let card = h.card(&board, "Fails").await;
     h.start(&card.id).await;
     let failed = h.events.wait_state(&card.id, SessionState::Failed).await;
     let CoreEvent::CardStatus(failed) = failed else {
@@ -199,10 +199,10 @@ async fn a_process_that_exits_with_an_error_fails_the_card_and_notifies() {
 #[tokio::test(flavor = "multi_thread")]
 async fn timers_run_on_the_test_clock() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
+    let board = h.board().await;
 
     // Start-up notice at 10 s, degraded mode at 60 s.
-    let card = h.card(&board, &column, "startup").await;
+    let card = h.card(&board, "startup").await;
     h.start(&card.id).await;
     assert_eq!(h.clock.advance(10_000).await, 1);
     h.events
@@ -228,7 +228,7 @@ async fn timers_run_on_the_test_clock() {
     assert_eq!(degraded.status.mode, SignalMode::Activity);
 
     // Silence: running with nothing in flight, 5 minutes.
-    let silent = h.card(&board, &column, "silent").await;
+    let silent = h.card(&board, "silent").await;
     h.start(&silent.id).await;
     running(&h, &silent.id).await;
     h.clock.advance(5 * 60_000).await;
@@ -250,7 +250,7 @@ async fn timers_run_on_the_test_clock() {
         .await;
 
     // Tool timeout: a tool in flight for 15 minutes.
-    let tool = h.card(&board, &column, "tool").await;
+    let tool = h.card(&board, "tool").await;
     h.start(&tool.id).await;
     running(&h, &tool.id).await;
     assert_eq!(
@@ -279,7 +279,7 @@ async fn timers_run_on_the_test_clock() {
 async fn notification_switches_refusals_and_the_focus_heuristic() {
     let h = Harness::new().await;
     let core = h.core();
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     core.settings_update(SettingsUpdateRequest {
         patch: SettingsPatch {
             notifications: Some(NotificationSwitchesPatch {
@@ -291,7 +291,7 @@ async fn notification_switches_refusals_and_the_focus_heuristic() {
     })
     .await
     .unwrap();
-    let card = h.card(&board, &column, "n").await;
+    let card = h.card(&board, "n").await;
     h.start(&card.id).await;
     running(&h, &card.id).await;
     // Waiting for me is switched off: no system notification and no event.
@@ -401,7 +401,7 @@ async fn notification_switches_refusals_and_the_focus_heuristic() {
 async fn the_launch_guard_and_error_codes() {
     let h = Harness::new().await;
     let core = h.core();
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     let start = |id: &str| {
         core.session_start(SessionStartRequest {
             card_id: id.into(),
@@ -414,11 +414,9 @@ async fn the_launch_guard_and_error_codes() {
     let no_dir = core
         .card_create(CardCreateRequest {
             board_id: board.id.clone(),
-            column_id: column.id.clone(),
             title: "no dir".into(),
             model: None,
             permission_mode: None,
-            to_index: None,
             draft_prompt: None,
             agent: None,
             generic_command: None,
@@ -435,7 +433,7 @@ async fn the_launch_guard_and_error_codes() {
         matches!(e.details.as_deref(), Some(ErrorDetails::Validation { field, reason }) if field == "directories" && reason == "noPrimaryDirectory")
     );
 
-    let card = h.card(&board, &column, "guard").await;
+    let card = h.card(&board, "guard").await;
     assert_eq!(
         code(
             core.session_start(SessionStartRequest {
@@ -474,7 +472,7 @@ async fn the_launch_guard_and_error_codes() {
     // A directory that vanished.
     let gone = h.tmp.path().join("gone");
     std::fs::create_dir_all(&gone).unwrap();
-    let doomed = h.card_in(&board, &column, "doomed", &gone).await;
+    let doomed = h.card_in(&board, "doomed", &gone).await;
     std::fs::remove_dir_all(&gone).unwrap();
     assert_eq!(code(start(&doomed.id).await), ErrorCode::DirectoryNotFound);
     // Not live: stop, write, resize, attach, metadata is null.
@@ -612,8 +610,8 @@ async fn the_launch_guard_and_error_codes() {
 async fn resume_and_restart_follow_session_evidence() {
     let h = Harness::with_script("sleep 60").await;
     let core = h.core();
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "evidence").await;
+    let board = h.board().await;
+    let card = h.card(&board, "evidence").await;
     core.card_update(CardUpdateRequest {
         card_id: card.id.clone(),
         patch: CardPatch {
@@ -783,8 +781,8 @@ async fn wait_processed(h: &Harness, card_id: &str, n: u64) {
 #[tokio::test(flavor = "multi_thread")]
 async fn delivery_counts_and_stale_tokens() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "counts").await;
+    let board = h.board().await;
+    let card = h.card(&board, "counts").await;
     h.start(&card.id).await;
     assert_eq!(h.core().delivery_counts_for_test(&card.id).processed, 0);
     assert_eq!(h.machine(&card.id, started()), 204);
@@ -849,9 +847,9 @@ async fn delivery_counts_and_stale_tokens() {
 #[tokio::test(flavor = "multi_thread")]
 async fn shared_working_directory_notice_appears_and_disappears() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
-    let a = h.card(&board, &column, "a").await;
-    let b = h.card(&board, &column, "b").await;
+    let board = h.board().await;
+    let a = h.card(&board, "a").await;
+    let b = h.card(&board, "b").await;
     let first = h.start(&a.id).await;
     assert!(first.warnings.is_empty());
     let second = h.start(&b.id).await;
@@ -881,7 +879,7 @@ async fn shared_working_directory_notice_appears_and_disappears() {
     // A different directory does not conflict.
     let other_dir = h.tmp.path().join("other");
     std::fs::create_dir_all(&other_dir).unwrap();
-    let c = h.card_in(&board, &column, "c", &other_dir).await;
+    let c = h.card_in(&board, "c", &other_dir).await;
     assert!(h.start(&c.id).await.warnings.is_empty());
     h.finish().await;
 }
@@ -890,8 +888,8 @@ async fn shared_working_directory_notice_appears_and_disappears() {
 async fn an_untested_cli_version_warns_but_launches() {
     let h = Harness::new().await;
     *h.adapter.version.lock().unwrap() = "3.0.0".to_string();
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "v").await;
+    let board = h.board().await;
+    let card = h.card(&board, "v").await;
     let result = h.start(&card.id).await;
     assert_eq!(
         result.warnings,
@@ -915,8 +913,8 @@ async fn an_untested_cli_version_warns_but_launches() {
 async fn metadata_cost_and_totals_never_sum_across_launches() {
     let h = Harness::new().await;
     let core = h.core();
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "cost").await;
+    let board = h.board().await;
+    let card = h.card(&board, "cost").await;
     let first = h.start(&card.id).await;
     assert_eq!(h.hook(&card.id, json!({"evidence":"hook","metadata":{"source":"costState","costUsd":1.5,"final":false,"model":"model-a","cliVersion":"2.1.300"}})), 204);
     wait_processed(&h, &card.id, 1).await;
@@ -989,7 +987,7 @@ async fn metadata_cost_and_totals_never_sum_across_launches() {
     // evidence resumes; one without restarts.)
     let other_dir = h.tmp.path().join("other");
     std::fs::create_dir_all(&other_dir).unwrap();
-    let plain = h.card_in(&board, &column, "plain", &other_dir).await;
+    let plain = h.card_in(&board, "plain", &other_dir).await;
     let one = h.start(&plain.id).await;
     assert_eq!(
         h.hook(
@@ -1049,8 +1047,8 @@ async fn metadata_cost_and_totals_never_sum_across_launches() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_transcript_model_never_overrides_the_cli_model() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "model").await;
+    let board = h.board().await;
+    let card = h.card(&board, "model").await;
     h.start(&card.id).await;
     h.hook(
         &card.id,
@@ -1109,16 +1107,16 @@ async fn a_transcript_model_never_overrides_the_cli_model() {
 async fn the_quit_flow() {
     let h = Harness::new().await;
     let core = h.core();
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     // No live session: the wrapper may exit at once.
     assert!(core.request_quit().await);
     core.app_quit(AppQuitRequest { confirmed: false })
         .await
         .unwrap();
-    let a = h.card(&board, &column, "a").await;
+    let a = h.card(&board, "a").await;
     let other_dir = h.tmp.path().join("other");
     std::fs::create_dir_all(&other_dir).unwrap();
-    let b = h.card_in(&board, &column, "b", &other_dir).await;
+    let b = h.card_in(&board, "b", &other_dir).await;
     h.start(&a.id).await;
     h.start(&b.id).await;
     assert!(!core.request_quit().await);
@@ -1170,8 +1168,8 @@ async fn the_quit_flow() {
 #[tokio::test(flavor = "multi_thread")]
 async fn signal_only_updates_are_emitted_at_most_every_15_seconds() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "signal").await;
+    let board = h.board().await;
+    let card = h.card(&board, "signal").await;
     h.start(&card.id).await;
     running(&h, &card.id).await;
     let count = |h: &Harness| {
@@ -1243,9 +1241,9 @@ async fn state_after_session_start(h: &Harness, card_id: &str) -> SessionState {
 async fn a_whitespace_only_prompt_is_not_a_prompt_on_start_and_on_resume() {
     let h = Harness::new().await;
     let core = h.core();
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     // Control: a real prompt expects a turn.
-    let real = h.card(&board, &column, "real").await;
+    let real = h.card(&board, "real").await;
     core.card_update(CardUpdateRequest {
         card_id: real.id.clone(),
         patch: CardPatch {
@@ -1262,7 +1260,7 @@ async fn a_whitespace_only_prompt_is_not_a_prompt_on_start_and_on_resume() {
     );
 
     // Fresh start with a draft that is whitespace only: no prompt passed, no turn expected.
-    let blank = h.card(&board, &column, "blank").await;
+    let blank = h.card(&board, "blank").await;
     core.card_update(CardUpdateRequest {
         card_id: blank.id.clone(),
         patch: CardPatch {

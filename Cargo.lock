@@ -3462,6 +3462,7 @@ dependencies = [
  "serde",
  "serde_json",
  "switchyard-model",
+ "switchyard-platform",
  "switchyard-state",
  "tempfile",
  "thiserror 2.0.21",

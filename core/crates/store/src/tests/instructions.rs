@@ -138,8 +138,8 @@ fn global_instructions_are_the_settings_row_named_instructions() {
 #[test]
 fn a_launch_records_its_instructions_without_the_text() {
     let (_dir, mut store) = open_temp();
-    board_with_column(&mut store, "b1", "c1");
-    store.card_create(&new_card("k1", "b1", "c1")).unwrap();
+    one_board(&mut store, "b1");
+    store.card_create(&new_card("k1", "b1")).unwrap();
     store
         .session_create(&NewSession {
             id: "s1".into(),

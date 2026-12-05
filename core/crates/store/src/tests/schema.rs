@@ -9,7 +9,7 @@ use crate::{LATEST_VERSION, MIGRATIONS, StoreError};
 fn migration_from_empty_reaches_the_latest_version_with_no_dangling_foreign_keys() {
     let (_dir, store) = open_temp();
     assert_eq!(store.schema_version().unwrap(), LATEST_VERSION);
-    assert_eq!(LATEST_VERSION, 6);
+    assert_eq!(LATEST_VERSION, 7);
     assert_eq!(store.foreign_key_violations().unwrap(), 0);
     let mut stmt = store
         .conn
@@ -31,8 +31,8 @@ fn migration_from_empty_reaches_the_latest_version_with_no_dangling_foreign_keys
             "card_tags",
             "cards",
             "claude_profiles",
-            "columns",
             "cost_snapshots",
+            "flag_messages",
             "instruction_fetches",
             "session_directories",
             "session_events",
@@ -40,7 +40,6 @@ fn migration_from_empty_reaches_the_latest_version_with_no_dangling_foreign_keys
             "sessions",
             "settings",
             "tags",
-            "views",
             "worktrees",
         ]
     );
@@ -61,7 +60,7 @@ fn every_table_is_strict() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 19);
+    assert_eq!(checked, 18);
 }
 
 #[test]
@@ -147,6 +146,21 @@ fn migration_0006_is_the_ddl_of_the_contract() {
     assert_eq!(MIGRATIONS[5].sql, &contract[start..end]);
 }
 
+/// Migration 0007 is the contract's DDL, byte for byte, and starts with the marker that runs
+/// it with foreign keys off (`schema.md` section 1).
+#[test]
+fn migration_0007_is_the_ddl_of_the_contract() {
+    let contract = include_str!("../../../../../docs/contracts/schema.md");
+    let start = contract
+        .find("```sql\n-- switchyard: foreign_keys=off\n-- 0007_spaces_stopped_flags.sql")
+        .expect("contract DDL")
+        + "```sql\n".len();
+    let end = start + contract[start..].find("```").expect("end of DDL block");
+    assert_eq!(MIGRATIONS[6].sql, &contract[start..end]);
+    assert!(MIGRATIONS[6].foreign_keys_off());
+    assert!(MIGRATIONS[..6].iter().all(|m| !m.foreign_keys_off()));
+}
+
 /// A database at version 3 with a card migrates: the card has no attachment.
 #[test]
 fn a_version_3_database_migrates_and_its_cards_have_no_attachments() {
@@ -204,7 +218,6 @@ fn a_version_2_database_migrates_and_its_cards_have_no_issue() {
     assert!(card.uses_board_repositories);
     assert_eq!(card.issue, None, "a title is not an issue reference");
     assert!(!store.board_has_issue("b1", "o/r", 14).unwrap());
-    assert_eq!(store.import_column("b1").unwrap().as_deref(), Some("c1"));
     let index: i64 = store
         .conn
         .query_row(
@@ -397,14 +410,6 @@ const BOARD: &[(&str, &str)] = &[
     ("created_at", "0"),
     ("updated_at", "0"),
 ];
-const COLUMN: &[(&str, &str)] = &[
-    ("id", "'cx'"),
-    ("board_id", "'b1'"),
-    ("name", "'n'"),
-    ("position", "9"),
-    ("created_at", "0"),
-    ("updated_at", "0"),
-];
 const TAG: &[(&str, &str)] = &[
     ("id", "'tx'"),
     ("name", "'Bug'"),
@@ -414,8 +419,6 @@ const TAG: &[(&str, &str)] = &[
 const CARD: &[(&str, &str)] = &[
     ("id", "'kx'"),
     ("board_id", "'b1'"),
-    ("column_id", "'c1'"),
-    ("position", "9"),
     ("title", "'t'"),
     ("agent", "'claudeCode'"),
     ("state_since", "0"),
@@ -430,15 +433,6 @@ const DIRECTORY: &[(&str, &str)] = &[
     ("position", "0"),
     ("path", "'/p'"),
     ("mode", "'inPlace'"),
-];
-const VIEW: &[(&str, &str)] = &[
-    ("id", "'vx'"),
-    ("name", "'n'"),
-    ("filter_json", "'{}'"),
-    ("display", "'list'"),
-    ("position", "0"),
-    ("created_at", "0"),
-    ("updated_at", "0"),
 ];
 const SESSION: &[(&str, &str)] = &[
     ("id", "'sx'"),
@@ -472,11 +466,11 @@ const EVENT: &[(&str, &str)] = &[
     ("detail_json", "'{}'"),
 ];
 
-/// A store with board b1, column c1, card k1 (primary directory not yet added), session s1
+/// A store with board b1, card k1 (primary directory not yet added), session s1
 /// and launch l-s1, ready for raw inserts.
 fn seeded() -> (TempDir, Store) {
     let (dir, mut store) = open_temp();
-    board_with_column(&mut store, "b1", "c1");
+    one_board(&mut store, "b1");
     card_with_session(&mut store, "k1", "s1");
     (dir, store)
 }
@@ -485,11 +479,9 @@ fn seeded() -> (TempDir, Store) {
 fn positive_controls_the_default_rows_are_accepted() {
     let (_dir, store) = seeded();
     accepts(&store, &insert_sql("boards", BOARD, &[]));
-    accepts(&store, &insert_sql("columns", COLUMN, &[]));
     accepts(&store, &insert_sql("tags", TAG, &[]));
     accepts(&store, &insert_sql("cards", CARD, &[]));
     accepts(&store, &insert_sql("card_directories", DIRECTORY, &[]));
-    accepts(&store, &insert_sql("views", VIEW, &[]));
     accepts(&store, &insert_sql("sessions", SESSION, &[]));
     accepts(&store, &insert_sql("session_launches", LAUNCH, &[]));
     accepts(&store, &insert_sql("cost_snapshots", SNAPSHOT, &[]));
@@ -498,7 +490,7 @@ fn positive_controls_the_default_rows_are_accepted() {
 }
 
 #[test]
-fn board_and_column_names_are_checked() {
+fn board_names_are_checked() {
     let (_dir, store) = seeded();
     let long = format!("'{}'", "x".repeat(201));
     let ok_long = format!("'{}'", "x".repeat(200));
@@ -506,7 +498,6 @@ fn board_and_column_names_are_checked() {
     // trims names itself (`commands.md` section 4.2) before they reach the store.
     for name in ["''", "'   '", long.as_str()] {
         rejects(&store, &insert_sql("boards", BOARD, &[("name", name)]));
-        rejects(&store, &insert_sql("columns", COLUMN, &[("name", name)]));
     }
     accepts(
         &store,
@@ -515,11 +506,6 @@ fn board_and_column_names_are_checked() {
     rejects(
         &store,
         &insert_sql("boards", BOARD, &[("position", "NULL")]),
-    );
-    // A column needs its board.
-    rejects(
-        &store,
-        &insert_sql("columns", COLUMN, &[("board_id", "'missing'")]),
     );
 }
 
@@ -624,6 +610,7 @@ fn card_columns_are_checked() {
         "stuck",
         "failed",
         "ended",
+        "stopped",
     ] {
         let id = format!("'s-{state}'");
         let value = format!("'{state}'");
@@ -636,34 +623,52 @@ fn card_columns_are_checked() {
             ),
         );
     }
-}
-
-#[test]
-fn a_card_and_its_column_must_be_on_the_same_board() {
-    let (mut_dir, mut store) = seeded();
-    store.board_create("b2", "Other", 3).unwrap();
-    store
-        .column_create("b2", "c2", "Other column", None, 4)
-        .unwrap();
-    rejects(&store, &insert_sql("cards", CARD, &[("column_id", "'c2'")]));
-    rejects(&store, &insert_sql("cards", CARD, &[("board_id", "'b2'")]));
+    // Flags (`schema.md` section 3f): 0 or 1; a message only with the flag, 1 to 200
+    // characters.
+    rejects(
+        &store,
+        &insert_sql("cards", CARD, &[("id", "'f1'"), ("flagged", "2")]),
+    );
+    rejects(
+        &store,
+        &insert_sql("cards", CARD, &[("id", "'f1'"), ("flag_message", "'x'")]),
+    );
+    rejects(
+        &store,
+        &insert_sql(
+            "cards",
+            CARD,
+            &[("id", "'f1'"), ("flagged", "1"), ("flag_message", "''")],
+        ),
+    );
+    let long = format!("'{}'", "é".repeat(201));
+    let ok_long = format!("'{}'", "é".repeat(200));
+    rejects(
+        &store,
+        &insert_sql(
+            "cards",
+            CARD,
+            &[("id", "'f1'"), ("flagged", "1"), ("flag_message", long.as_str())],
+        ),
+    );
     accepts(
         &store,
         &insert_sql(
             "cards",
             CARD,
-            &[("board_id", "'b2'"), ("column_id", "'c2'")],
+            &[
+                ("id", "'f1'"),
+                ("flagged", "1"),
+                ("flag_message", ok_long.as_str()),
+            ],
         ),
     );
-    // An UPDATE cannot split them either.
-    rejects(&store, "UPDATE cards SET board_id = 'b2' WHERE id = 'k1'");
-    rejects(&store, "UPDATE cards SET column_id = 'c2' WHERE id = 'k1'");
-    // The one statement that moves both is fine.
     accepts(
         &store,
-        "UPDATE cards SET board_id = 'b2', column_id = 'c2' WHERE id = 'k1'",
+        &insert_sql("cards", CARD, &[("id", "'f2'"), ("flagged", "1")]),
     );
-    drop(mut_dir);
+    rejects(&store, "INSERT INTO flag_messages (message, last_used_at) VALUES ('', 0)");
+    accepts(&store, "INSERT INTO flag_messages (message, last_used_at) VALUES ('m', 0)");
 }
 
 #[test]
@@ -706,9 +711,8 @@ fn foreign_keys_are_enforced() {
         &store,
         "UPDATE cards SET current_session_id = 'missing' WHERE id = 'k1'",
     );
-    // RESTRICT: a board and a column that hold cards cannot be deleted.
+    // RESTRICT: a board that holds cards cannot be deleted.
     rejects(&store, "DELETE FROM boards WHERE id = 'b1'");
-    rejects(&store, "DELETE FROM columns WHERE id = 'c1'");
 }
 
 #[test]
@@ -777,10 +781,8 @@ fn card_directory_rules_are_checked() {
 }
 
 #[test]
-fn view_session_launch_snapshot_and_event_enums_are_checked() {
+fn session_launch_snapshot_and_event_enums_are_checked() {
     let (_dir, store) = seeded();
-    rejects(&store, &insert_sql("views", VIEW, &[("display", "'grid'")]));
-    rejects(&store, &insert_sql("views", VIEW, &[("name", "' '")]));
 
     rejects(
         &store,
@@ -857,6 +859,12 @@ fn view_session_launch_snapshot_and_event_enums_are_checked() {
         &store,
         &insert_sql("session_launches", LAUNCH, &[("outcome", "'crashed'")]),
     );
+    for (id, outcome) in [("'o1'", "'ended'"), ("'o2'", "'stopped'"), ("'o3'", "'failed'")] {
+        accepts(
+            &store,
+            &insert_sql("session_launches", LAUNCH, &[("id", id), ("outcome", outcome)]),
+        );
+    }
     rejects(
         &store,
         &insert_sql("session_launches", LAUNCH, &[("degraded", "2")]),

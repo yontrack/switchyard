@@ -256,11 +256,12 @@ impl Inner {
             restartable,
             live_seq: live.map_or(0, |l| l.live_seq),
             archived_at: row.archived_at,
+            created_at: row.created_at,
             updated_at: row.updated_at,
+            flagged: row.flagged,
+            flag_message: row.flag_message,
             id: row.id,
             board_id: row.board_id,
-            column_id: row.column_id,
-            position: row.position,
             title: row.title,
             color: row.color,
         }
@@ -278,7 +279,6 @@ impl Inner {
         let draft_prompt = row.draft_prompt.clone();
         let permission_mode = row.permission_mode;
         let generic_command = row.generic_command.clone();
-        let created_at = row.created_at;
         let uses_board_repositories = row.uses_board_repositories;
         let card_id = row.id.clone();
         let attachments = self.card_attachments(&card_id)?;
@@ -307,7 +307,6 @@ impl Inner {
             uses_board_repositories,
             attachments,
             claude_config_dir,
-            created_at,
         })
     }
 
@@ -369,26 +368,8 @@ pub(crate) fn directory_dto(
     }
 }
 
-/// Card order in a view (`commands.md` section 3): `needsPermission`, `stuck`, `failed`,
-/// `waitingForMe`, `running`, `starting`, `ended`, `draft`; then `status.since` descending.
-pub(crate) fn view_rank(state: SessionState) -> u8 {
-    match state {
-        SessionState::NeedsPermission => 0,
-        SessionState::Stuck => 1,
-        SessionState::Failed => 2,
-        SessionState::WaitingForMe => 3,
-        SessionState::Running => 4,
-        SessionState::Starting => 5,
-        SessionState::Ended => 6,
-        SessionState::Draft => 7,
-    }
-}
-
-pub(crate) fn sort_view_order(cards: &mut [CardSummary]) {
-    cards.sort_by(|a, b| {
-        view_rank(a.status.state)
-            .cmp(&view_rank(b.status.state))
-            .then(b.status.since.cmp(&a.status.since))
-            .then(a.id.cmp(&b.id))
-    });
+/// Card order, everywhere (`commands.md` section 3): `createdAt` ascending, then `id`
+/// ascending. A state change never moves a card.
+pub(crate) fn sort_card_order(cards: &mut [CardSummary]) {
+    cards.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
 }

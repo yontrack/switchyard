@@ -24,7 +24,6 @@ async fn fresh_launches_carry_the_issue_line_and_a_resume_does_not() {
     rig.prepare_board().await;
     let repo = rig.repo("switchyard");
     let board = rig.board.clone().unwrap();
-    let column = rig.column.clone().unwrap();
     let board = rig
         .core()
         .board_repository_add(BoardRepositoryAddRequest {
@@ -45,7 +44,6 @@ async fn fresh_launches_carry_the_issue_line_and_a_resume_does_not() {
         .core()
         .issues_import(IssuesImportRequest {
             board_id: board.id.clone(),
-            column_id: column.id.clone(),
             repository_id: board.repositories[0].id.clone(),
             repo: "yontrack/switchyard".into(),
             issues: vec![IssueToImport {

@@ -193,7 +193,7 @@ async fn resume(h: &Harness, card_id: &str) -> SessionStartResult {
 #[tokio::test(flavor = "multi_thread")]
 async fn both_commands_validate_with_the_contracts_fields_and_reasons() {
     let h = Harness::new().await;
-    let (board, _) = h.board().await;
+    let board = h.board().await;
     let cases: Vec<(Instructions, &str, &str)> = vec![
         (
             ins(&"a".repeat(262_145), None),
@@ -247,7 +247,7 @@ async fn both_commands_validate_with_the_contracts_fields_and_reasons() {
 #[tokio::test(flavor = "multi_thread")]
 async fn values_are_stored_normalised_and_events_are_emitted() {
     let h = Harness::new().await;
-    let (board, _) = h.board().await;
+    let board = h.board().await;
     let saved = set_board(
         &h,
         &board,
@@ -273,10 +273,7 @@ async fn values_are_stored_normalised_and_events_are_emitted() {
         .await;
     let after = h
         .core()
-        .board_get(BoardGetRequest {
-            board_id: board.id.clone(),
-            include_archived: None,
-        })
+        .board_get(BoardGetRequest { board_id: board.id.clone() })
         .await
         .unwrap();
     assert_eq!(after.board.instructions, saved.instructions);
@@ -318,7 +315,7 @@ async fn values_are_stored_normalised_and_events_are_emitted() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_preview_without_refresh_never_fetches_and_with_refresh_does() {
     let h = Harness::new().await;
-    let (board, _) = h.board().await;
+    let board = h.board().await;
     let dir = repo(&h, "rules", "rules/a.md", "Repo rule.\n");
     set_board(
         &h,
@@ -386,7 +383,7 @@ async fn a_preview_without_refresh_never_fetches_and_with_refresh_does() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_global_level_alone_and_an_ignored_global_level() {
     let h = Harness::new().await;
-    let (board, _) = h.board().await;
+    let board = h.board().await;
     set_global(&h, ins("Global.", None)).await.unwrap();
     assert_eq!(
         preview(&h, None, false).await.text,
@@ -413,7 +410,7 @@ async fn the_global_level_alone_and_an_ignored_global_level() {
 #[tokio::test(flavor = "multi_thread")]
 async fn test_mode_fetches_only_file_urls_and_records_the_reason() {
     let h = Harness::new().await;
-    let (board, _) = h.board().await;
+    let board = h.board().await;
     set_board(
         &h,
         &board,
@@ -446,7 +443,7 @@ async fn test_mode_fetches_only_file_urls_and_records_the_reason() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cache_repository_nothing_uses_is_deleted_with_its_rows() {
     let h = Harness::new().await;
-    let (board, _) = h.board().await;
+    let board = h.board().await;
     let (one, two) = (repo(&h, "one", "a.md", "1"), repo(&h, "two", "b.md", "2"));
     set_global(&h, ins("", Some(src(&url(&one), None, "a.md"))))
         .await
@@ -509,7 +506,7 @@ async fn a_cache_repository_nothing_uses_is_deleted_with_its_rows() {
 async fn unused_cache_repositories_are_deleted_at_app_start() {
     let mut h = Harness::new().await;
     let dir = repo(&h, "one", "a.md", "1");
-    let (board, _) = h.board().await;
+    let board = h.board().await;
     set_board(
         &h,
         &board,
@@ -545,7 +542,7 @@ async fn unused_cache_repositories_are_deleted_at_app_start() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_launch_composes_passes_and_records_and_a_resume_composes_again() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     let dir = repo(&h, "rules", "g.md", "Repo global.\n");
     set_global(
         &h,
@@ -556,7 +553,7 @@ async fn a_launch_composes_passes_and_records_and_a_resume_composes_again() {
     set_board(&h, &board, ins("Board inline.", None), false)
         .await
         .unwrap();
-    let card = h.card(&board, &column, "c").await;
+    let card = h.card(&board, "c").await;
 
     let started = start_with_evidence_and_stop(&h, &card.id).await;
     let head = git(&h, &dir, &["rev-parse", "HEAD"]);
@@ -633,9 +630,9 @@ async fn a_launch_composes_passes_and_records_and_a_resume_composes_again() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_empty_composition_passes_nothing_and_records_nothing() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     set_global(&h, ins(" \n", None)).await.unwrap();
-    let card = h.card(&board, &column, "c").await;
+    let card = h.card(&board, "c").await;
     h.start(&card.id).await;
     assert_eq!(last_instructions(&h), None);
     let history = h
@@ -652,7 +649,7 @@ async fn an_empty_composition_passes_nothing_and_records_nothing() {
 #[tokio::test(flavor = "multi_thread")]
 async fn generic_cards_get_no_instructions_and_no_fetch() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     set_global(&h, ins("Global.", None)).await.unwrap();
     let dir = repo(&h, "rules", "g.md", "x");
     set_board(
@@ -667,11 +664,9 @@ async fn generic_cards_get_no_instructions_and_no_fetch() {
         .core()
         .card_create(CardCreateRequest {
             board_id: board.id.clone(),
-            column_id: column.id.clone(),
             title: "generic".into(),
             model: None,
             permission_mode: None,
-            to_index: None,
             draft_prompt: None,
             agent: Some(AgentKind::Generic),
             generic_command: Some(vec!["/bin/sh".into(), "-c".into(), "sleep 60".into()]),
@@ -697,7 +692,7 @@ async fn generic_cards_get_no_instructions_and_no_fetch() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_fetch_uses_the_cached_copy_and_warns_and_the_next_launch_replaces_the_notice() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     let dir = repo(&h, "rules", "g.md", "Cached rule.\n");
     git(&h, &dir, &["branch", "side"]);
     set_board(
@@ -708,7 +703,7 @@ async fn a_failed_fetch_uses_the_cached_copy_and_warns_and_the_next_launch_repla
     )
     .await
     .unwrap();
-    let card = h.card(&board, &column, "c").await;
+    let card = h.card(&board, "c").await;
     let first = start_with_evidence_and_stop(&h, &card.id).await;
     assert!(stale(&first.warnings).is_empty());
 
@@ -769,7 +764,7 @@ async fn a_failed_fetch_uses_the_cached_copy_and_warns_and_the_next_launch_repla
 #[tokio::test(flavor = "multi_thread")]
 async fn a_source_with_no_cached_copy_is_skipped_with_a_notice_without_a_date() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     set_global(
         &h,
         ins(
@@ -779,7 +774,7 @@ async fn a_source_with_no_cached_copy_is_skipped_with_a_notice_without_a_date() 
     )
     .await
     .unwrap();
-    let card = h.card(&board, &column, "c").await;
+    let card = h.card(&board, "c").await;
     let started = h.start(&card.id).await;
     let notices = stale(&started.warnings);
     assert_eq!(notices.len(), 1);
@@ -805,7 +800,7 @@ async fn a_source_with_no_cached_copy_is_skipped_with_a_notice_without_a_date() 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_content_error_gives_the_same_notice_with_the_error() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     let dir = repo(&h, "rules", "g.md", "x");
     set_board(
         &h,
@@ -815,7 +810,7 @@ async fn a_content_error_gives_the_same_notice_with_the_error() {
     )
     .await
     .unwrap();
-    let card = h.card(&board, &column, "c").await;
+    let card = h.card(&board, "c").await;
     let started = h.start(&card.id).await;
     let notices = stale(&started.warnings);
     assert_eq!(notices.len(), 1, "{:?}", started.warnings);
@@ -831,14 +826,14 @@ async fn a_content_error_gives_the_same_notice_with_the_error() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_composition_over_the_limit_is_refused_before_anything_is_spawned() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     let big = "x".repeat(200_000);
     set_global(&h, ins(&big, None)).await.unwrap();
     set_board(&h, &board, ins(&big, None), false).await.unwrap();
     let p = preview(&h, Some(&board), false).await;
     assert!(p.over_warning && p.over_limit);
     assert_eq!(p.bytes as usize, p.text.len());
-    let card = h.card(&board, &column, "c").await;
+    let card = h.card(&board, "c").await;
     let error = h
         .core()
         .session_start(SessionStartRequest {
@@ -879,7 +874,7 @@ async fn a_composition_over_the_limit_is_refused_before_anything_is_spawned() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_sources_of_a_launch_are_fetched_in_parallel_and_a_shared_url_once_per_ref() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     let dir = repo(&h, "rules", "g.md", "Same repo.\n");
     set_global(&h, ins("", Some(src(&url(&dir), None, "g.md"))))
         .await
@@ -892,7 +887,7 @@ async fn the_sources_of_a_launch_are_fetched_in_parallel_and_a_shared_url_once_p
     )
     .await
     .unwrap();
-    let card = h.card(&board, &column, "c").await;
+    let card = h.card(&board, "c").await;
     let started = h.start(&card.id).await;
     assert!(stale(&started.warnings).is_empty());
     // One cache repository serves both levels.

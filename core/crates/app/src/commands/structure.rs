@@ -1,10 +1,10 @@
-//! Boards and columns (`commands.md` sections 4.2 and 4.3).
+//! Boards (`commands.md` section 4.2). A board's columns are the fixed state groups of
+//! `commands.md` section 3, grouped by the UI; the core stores no column (issue #26).
 
 use switchyard_model::{
     Board, BoardArchiveRequest, BoardCreateRequest, BoardGetRequest, BoardRenameRequest,
-    BoardReorderRequest, BoardUnarchiveRequest, BoardView, BoardsListRequest, Column,
-    ColumnArchiveRequest, ColumnCreateRequest, ColumnRenameRequest, ColumnReorderRequest,
-    ColumnUnarchiveRequest, CoreError, DataChangeOp, DataEntity, ErrorCode,
+    BoardReorderRequest, BoardUnarchiveRequest, BoardView, BoardsListRequest, CoreError,
+    DataChangeOp, DataEntity, ErrorCode,
 };
 use switchyard_store::CardQuery;
 
@@ -22,22 +22,18 @@ impl AppCore {
         self.inner.db(|s| s.boards_list(include))
     }
 
-    /// `board_get`: the board, its non-archived columns and cards; with `includeArchived`, the
-    /// archived columns follow the active ones (newest archive first). An archived column holds
-    /// no non-archived card (`column_archive` refuses otherwise, and unarchiving a column does
-    /// not restore its archived cards), so its `cardCount` is 0 and no card of it is returned.
-    /// Takes the `seq` and the live
-    /// copy first, then reads the database (`events.md` section 2, rule 4).
+    /// `board_get`: the board and its non-archived cards, in card order (`commands.md`
+    /// section 3). Takes the `seq` and the live copy first, then reads the database
+    /// (`events.md` section 2, rule 4).
     pub async fn board_get(&self, req: BoardGetRequest) -> Result<BoardView, CoreError> {
         let ctx = self.inner.read_ctx_warm().await;
-        let (board, columns, rows) = self.inner.db(|s| {
+        let (board, rows) = self.inner.db(|s| {
             let board = s.board_get(&req.board_id)?;
-            let columns = s.columns_list(&req.board_id, req.include_archived.unwrap_or(false))?;
             let rows = s.cards_list(CardQuery {
                 board_id: Some(&req.board_id),
                 include_archived: false,
             })?;
-            Ok((board, columns, rows))
+            Ok((board, rows))
         })?;
         let board = board
             .filter(|b| b.archived_at.is_none())
@@ -46,7 +42,6 @@ impl AppCore {
         Ok(BoardView {
             seq: ctx.seq,
             board,
-            columns,
             cards,
         })
     }
@@ -131,78 +126,5 @@ impl AppCore {
             DataChangeOp::Upsert,
         )]);
         Ok(board)
-    }
-
-    /// `column_create`.
-    pub async fn column_create(&self, req: ColumnCreateRequest) -> Result<Column, CoreError> {
-        let name = clean_name(&req.name, "name", NAME_MAX)?;
-        let id = new_id();
-        let column = self.inner.db(|s| {
-            let board = s
-                .board_get(&req.board_id)?
-                .filter(|b| b.archived_at.is_none())
-                .ok_or(switchyard_store::StoreError::NotFound("board"))?;
-            s.column_create(&board.id, &id, &name, req.to_index, self.inner.now())
-        })?;
-        self.inner.data_changed(vec![change(
-            DataEntity::Column,
-            &[&id],
-            DataChangeOp::Upsert,
-        )]);
-        Ok(column)
-    }
-
-    /// `column_rename`.
-    pub async fn column_rename(&self, req: ColumnRenameRequest) -> Result<Column, CoreError> {
-        let name = clean_name(&req.name, "name", NAME_MAX)?;
-        let column = self
-            .inner
-            .db(|s| s.column_rename(&req.column_id, &name, self.inner.now()))?;
-        self.inner.data_changed(vec![change(
-            DataEntity::Column,
-            &[&req.column_id],
-            DataChangeOp::Upsert,
-        )]);
-        Ok(column)
-    }
-
-    /// `column_reorder`: the board's active columns, in the new order.
-    pub async fn column_reorder(
-        &self,
-        req: ColumnReorderRequest,
-    ) -> Result<Vec<Column>, CoreError> {
-        let columns = self
-            .inner
-            .db(|s| s.column_reorder(&req.column_id, req.to_index, self.inner.now()))?;
-        let ids: Vec<&str> = columns.iter().map(|c| c.id.as_str()).collect();
-        self.inner
-            .data_changed(vec![change(DataEntity::Column, &ids, DataChangeOp::Upsert)]);
-        Ok(columns)
-    }
-
-    /// `column_archive`: `columnNotEmpty` while it holds active cards.
-    pub async fn column_archive(&self, req: ColumnArchiveRequest) -> Result<Column, CoreError> {
-        let column = self
-            .inner
-            .db(|s| s.column_archive(&req.column_id, self.inner.now()))?;
-        self.inner.data_changed(vec![change(
-            DataEntity::Column,
-            &[&req.column_id],
-            DataChangeOp::Upsert,
-        )]);
-        Ok(column)
-    }
-
-    /// `column_unarchive`: appended last.
-    pub async fn column_unarchive(&self, req: ColumnUnarchiveRequest) -> Result<Column, CoreError> {
-        let column = self
-            .inner
-            .db(|s| s.column_unarchive(&req.column_id, self.inner.now()))?;
-        self.inner.data_changed(vec![change(
-            DataEntity::Column,
-            &[&req.column_id],
-            DataChangeOp::Upsert,
-        )]);
-        Ok(column)
     }
 }

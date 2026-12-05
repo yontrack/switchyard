@@ -158,13 +158,11 @@ fn to_import(number: u64, title: &str) -> IssueToImport {
     }
 }
 
-/// A board with repositories `one` (primary) and `two`, columns `todo` and `doing`.
+/// A board with repositories `one` (primary) and `two`.
 struct Setup {
     h: Harness,
     fake: Arc<FakeGitHub>,
     board: Board,
-    todo: Column,
-    doing: Column,
 }
 
 impl Setup {
@@ -191,30 +189,9 @@ impl Setup {
             })
             .await
             .unwrap();
-        let mut columns = Vec::new();
-        for name in ["Todo", "Doing"] {
-            columns.push(
-                h.core()
-                    .column_create(ColumnCreateRequest {
-                        board_id: board.id.clone(),
-                        name: name.into(),
-                        to_index: None,
-                    })
-                    .await
-                    .unwrap(),
-            );
-        }
         fake.set_repo(&board.repositories[0].path, Ok("o/one"));
         fake.set_repo(&board.repositories[1].path, Ok("o/r"));
-        let doing = columns.pop().unwrap();
-        let todo = columns.pop().unwrap();
-        Setup {
-            h,
-            fake,
-            board,
-            todo,
-            doing,
-        }
+        Setup { h, fake, board }
     }
 
     fn core(&self) -> &switchyard_app::AppCore {
@@ -228,7 +205,6 @@ impl Setup {
     fn request(&self, issues: Vec<IssueToImport>, template: &str) -> IssuesImportRequest {
         IssuesImportRequest {
             board_id: self.board.id.clone(),
-            column_id: self.todo.id.clone(),
             repository_id: self.repo_two(),
             repo: "o/r".into(),
             issues,
@@ -735,11 +711,10 @@ async fn milestones_are_listed_and_filter_the_issues() {
 // ---- options and import -------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread")]
-async fn options_offer_the_default_template_and_the_first_column_before_any_import() {
+async fn options_offer_the_default_template_before_any_import() {
     let s = Setup::new().await;
     let options = s.options().await;
     assert_eq!(options.templates, ["Work on issue #{{number}}: {{title}}"]);
-    assert_eq!(options.column_id.as_deref(), Some(s.todo.id.as_str()));
     assert_eq!(
         code(
             s.core()
@@ -754,18 +729,16 @@ async fn options_offer_the_default_template_and_the_first_column_before_any_impo
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn import_creates_draft_cards_at_the_bottom_in_request_order() {
+async fn import_creates_draft_cards_after_the_others_in_request_order() {
     let s = Setup::new().await;
     // An existing card stays on top.
     let existing = s
         .core()
         .card_create(CardCreateRequest {
             board_id: s.board.id.clone(),
-            column_id: s.todo.id.clone(),
             title: "#5 Made by hand".into(),
             model: None,
             permission_mode: None,
-            to_index: None,
             draft_prompt: None,
             agent: None,
             generic_command: None,
@@ -797,9 +770,19 @@ async fn import_creates_draft_cards_at_the_bottom_in_request_order() {
         "a hand-made #5 does not count"
     );
     assert_eq!(titles[2].chars().count(), 500);
+    // Card order (`commands.md` section 3): after the existing card, in request order.
+    let view = s
+        .core()
+        .board_get(BoardGetRequest {
+            board_id: s.board.id.clone(),
+        })
+        .await
+        .unwrap();
+    let mut expected = vec![existing.id.clone()];
+    expected.extend(result.cards.iter().map(|c| c.id.clone()));
     assert_eq!(
-        result.cards.iter().map(|c| c.position).collect::<Vec<_>>(),
-        [1, 2, 3]
+        view.cards.iter().map(|c| c.id.clone()).collect::<Vec<_>>(),
+        expected
     );
     let first = &result.cards[0];
     assert_eq!(
@@ -811,7 +794,6 @@ async fn import_creates_draft_cards_at_the_bottom_in_request_order() {
         })
     );
     assert_eq!(first.status.state, SessionState::Draft);
-    assert_eq!(first.column_id, s.todo.id);
     assert_eq!(first.color, None);
     assert!(first.tag_ids.is_empty());
     // The branch follows the existing rule; the primary directory is the source repository.
@@ -870,10 +852,7 @@ async fn import_creates_draft_cards_at_the_bottom_in_request_order() {
     // The board view shows them after the existing card.
     let view = s
         .core()
-        .board_get(BoardGetRequest {
-            board_id: s.board.id.clone(),
-            include_archived: None,
-        })
+        .board_get(BoardGetRequest { board_id: s.board.id.clone() })
         .await
         .unwrap();
     let order: Vec<&str> = view.cards.iter().map(|c| c.title.as_str()).collect();
@@ -955,7 +934,7 @@ async fn issues_already_on_the_board_are_skipped_and_the_rest_imported() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_template_history_and_the_import_column_are_remembered() {
+async fn the_template_history_is_remembered() {
     let s = Setup::new().await;
     let mut n = 0;
     let mut next = || {
@@ -963,13 +942,10 @@ async fn the_template_history_and_the_import_column_are_remembered() {
         vec![to_import(n, "T")]
     };
     s.import(next(), "A").await;
-    let mut request = s.request(next(), "B");
-    request.column_id = s.doing.id.clone();
-    s.core().issues_import(request).await.unwrap();
+    s.import(next(), "B").await;
     s.import(next(), "A").await;
     let options = s.options().await;
     assert_eq!(options.templates, ["A", "B"], "distinct, most recent first");
-    assert_eq!(options.column_id.as_deref(), Some(s.todo.id.as_str()));
     for i in 0..25 {
         s.import(next(), &format!("T{i}")).await;
     }
@@ -978,40 +954,7 @@ async fn the_template_history_and_the_import_column_are_remembered() {
     assert_eq!(templates[0], "T24");
     assert!(!templates.contains(&"A".to_string()));
 
-    // The last import column, until it is archived.
-    let mut request = s.request(next(), "A");
-    request.column_id = s.doing.id.clone();
-    s.core().issues_import(request).await.unwrap();
-    assert_eq!(
-        s.options().await.column_id.as_deref(),
-        Some(s.doing.id.as_str())
-    );
-    let view = s
-        .core()
-        .board_get(BoardGetRequest {
-            board_id: s.board.id.clone(),
-            include_archived: None,
-        })
-        .await
-        .unwrap();
-    for card in view.cards.iter().filter(|c| c.column_id == s.doing.id) {
-        s.core()
-            .card_archive(CardArchiveRequest {
-                card_id: card.id.clone(),
-            })
-            .await
-            .unwrap();
-    }
-    s.core()
-        .column_archive(ColumnArchiveRequest {
-            column_id: s.doing.id.clone(),
-        })
-        .await
-        .unwrap();
-    assert_eq!(
-        s.options().await.column_id.as_deref(),
-        Some(s.todo.id.as_str())
-    );
+    s.import(next(), "A").await;
     // The history is global, not per board, and is not a setting.
     let other = s
         .core()
@@ -1027,7 +970,6 @@ async fn the_template_history_and_the_import_column_are_remembered() {
         .await
         .unwrap();
     assert_eq!(options.templates[0], "A");
-    assert_eq!(options.column_id, None);
     s.h.finish().await;
 }
 
@@ -1079,20 +1021,9 @@ async fn invalid_imports_are_refused_and_write_nothing() {
         })
         .await
         .unwrap();
-    let foreign = s
-        .core()
-        .column_create(ColumnCreateRequest {
-            board_id: other.id.clone(),
-            name: "X".into(),
-            to_index: None,
-        })
-        .await
-        .unwrap();
+    // A repository of another board.
     let mut r = ok();
-    r.column_id = foreign.id.clone();
-    assert_eq!(invalid_field(s.core().issues_import(r).await), "columnId");
-    let mut r = ok();
-    r.column_id = "nope".into();
+    r.board_id = other.id.clone();
     assert_eq!(code(s.core().issues_import(r).await), ErrorCode::NotFound);
     let mut r = ok();
     r.board_id = "nope".into();
@@ -1100,23 +1031,10 @@ async fn invalid_imports_are_refused_and_write_nothing() {
     let mut r = ok();
     r.repository_id = "nope".into();
     assert_eq!(code(s.core().issues_import(r).await), ErrorCode::NotFound);
-    // An archived column.
-    s.core()
-        .column_archive(ColumnArchiveRequest {
-            column_id: s.doing.id.clone(),
-        })
-        .await
-        .unwrap();
-    let mut r = ok();
-    r.column_id = s.doing.id.clone();
-    assert_eq!(invalid_field(s.core().issues_import(r).await), "columnId");
     // Nothing was written: no card, no history.
     let view = s
         .core()
-        .board_get(BoardGetRequest {
-            board_id: s.board.id.clone(),
-            include_archived: Some(true),
-        })
+        .board_get(BoardGetRequest { board_id: s.board.id.clone() })
         .await
         .unwrap();
     assert!(view.cards.is_empty());
@@ -1165,11 +1083,9 @@ async fn card_issue_open_opens_the_url_through_the_dialogs() {
         .core()
         .card_create(CardCreateRequest {
             board_id: s.board.id.clone(),
-            column_id: s.todo.id.clone(),
             title: "#7 T".into(),
             model: None,
             permission_mode: None,
-            to_index: None,
             draft_prompt: None,
             agent: None,
             generic_command: None,
@@ -1216,15 +1132,6 @@ async fn a_card_cannot_bring_its_issue_to_a_board_that_has_it() {
         })
         .await
         .unwrap();
-    let column = s
-        .core()
-        .column_create(ColumnCreateRequest {
-            board_id: other.id.clone(),
-            name: "X".into(),
-            to_index: None,
-        })
-        .await
-        .unwrap();
     let repo = s.h.tmp.path().join("three");
     init_repo(&repo);
     let other = s
@@ -1246,7 +1153,6 @@ async fn a_card_cannot_bring_its_issue_to_a_board_that_has_it() {
         .core()
         .issues_import(IssuesImportRequest {
             board_id: other.id.clone(),
-            column_id: column.id.clone(),
             repository_id: other.repositories[0].id.clone(),
             repo: "O/R".into(),
             issues: vec![to_import(1, "T")],
@@ -1265,8 +1171,6 @@ async fn a_card_cannot_bring_its_issue_to_a_board_that_has_it() {
         .card_move(CardMoveRequest {
             card_id: card.id.clone(),
             to_board_id: other.id.clone(),
-            to_column_id: column.id.clone(),
-            to_index: 0,
         })
         .await
         .unwrap_err();
@@ -1284,8 +1188,6 @@ async fn a_card_cannot_bring_its_issue_to_a_board_that_has_it() {
         .card_move(CardMoveRequest {
             card_id: card.id.clone(),
             to_board_id: s.board.id.clone(),
-            to_column_id: s.doing.id.clone(),
-            to_index: 0,
         })
         .await
         .unwrap();
@@ -1301,8 +1203,6 @@ async fn a_card_cannot_bring_its_issue_to_a_board_that_has_it() {
         .card_move(CardMoveRequest {
             card_id: card.id.clone(),
             to_board_id: other.id.clone(),
-            to_column_id: column.id.clone(),
-            to_index: 0,
         })
         .await
         .unwrap();
@@ -1423,11 +1323,9 @@ async fn a_card_created_by_hand_launches_with_its_draft_prompt_only() {
         .core()
         .card_create(CardCreateRequest {
             board_id: s.board.id.clone(),
-            column_id: s.todo.id.clone(),
             title: "#14 Importing issues".into(),
             model: None,
             permission_mode: None,
-            to_index: None,
             draft_prompt: Some("Just this".into()),
             agent: None,
             generic_command: None,

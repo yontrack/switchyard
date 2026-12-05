@@ -195,21 +195,11 @@ async fn the_child_environment_follows_the_recorded_profile_directory() {
         })
         .await
         .unwrap();
-    let column = core
-        .column_create(ColumnCreateRequest {
-            board_id: board.id.clone(),
-            name: "C".into(),
-            to_index: None,
-        })
-        .await
-        .unwrap();
     let card = |title: &str, prompt: &str| CardCreateRequest {
         board_id: board.id.clone(),
-        column_id: column.id.clone(),
         title: title.into(),
         model: None,
         permission_mode: None,
-        to_index: None,
         draft_prompt: Some(prompt.into()),
         agent: None,
         generic_command: None,

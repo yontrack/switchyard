@@ -60,9 +60,9 @@ fn add_session(store: &mut Store, card: &str, session: &str, cli: Option<&str>, 
 
 fn seeded() -> (TempDir, Store) {
     let (dir, mut store) = open_temp();
-    board_with_column(&mut store, "b1", "c1");
+    one_board(&mut store, "b1");
     for card in ["k1", "k2", "k3"] {
-        store.card_create(&new_card(card, "b1", "c1")).unwrap();
+        store.card_create(&new_card(card, "b1")).unwrap();
     }
     (dir, store)
 }

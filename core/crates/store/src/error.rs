@@ -16,9 +16,10 @@ pub enum StoreError {
     /// The row does not exist, or is archived where the operation needs an active one.
     #[error("not found: {0}")]
     NotFound(&'static str),
-    /// Archiving a column that still holds non-archived cards (`columnNotEmpty`).
-    #[error("column is not empty")]
-    ColumnNotEmpty,
+    /// The backup before migrating failed (`schema.md` section 1): no migration ran and the
+    /// database is as it was. `kind` is the I/O or SQLite error kind, never content.
+    #[error("the backup before migrating failed ({step}: {kind}); the database was not changed")]
+    Backup { step: &'static str, kind: String },
     /// A CHECK, UNIQUE, NOT NULL or foreign key constraint refused the write. SQLite's
     /// message names the constraint, never a value.
     #[error("constraint failed: {0}")]
@@ -65,11 +66,13 @@ impl From<StoreError> for CoreError {
     fn from(e: StoreError) -> CoreError {
         match &e {
             StoreError::NotFound(_) => CoreError::new(ErrorCode::NotFound, e.to_string()),
-            StoreError::ColumnNotEmpty => CoreError::new(ErrorCode::ColumnNotEmpty, e.to_string()),
             StoreError::Constraint(_) | StoreError::Invalid(_) => {
                 CoreError::new(ErrorCode::InvalidArgument, e.to_string())
             }
-            StoreError::SchemaTooNew { .. } | StoreError::Corrupt(_) | StoreError::Sqlite(_) => {
+            StoreError::SchemaTooNew { .. }
+            | StoreError::Backup { .. }
+            | StoreError::Corrupt(_)
+            | StoreError::Sqlite(_) => {
                 CoreError::new(ErrorCode::Storage, e.to_string())
             }
         }

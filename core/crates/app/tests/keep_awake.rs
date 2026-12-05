@@ -41,8 +41,8 @@ async fn set_keep_awake(h: &Harness, on: bool) {
 async fn held_while_a_session_works_and_released_while_it_waits_for_me() {
     let h = Harness::new().await;
     set_keep_awake(&h, true).await;
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "Awake").await;
+    let board = h.board().await;
+    let card = h.card(&board, "Awake").await;
 
     h.start(&card.id).await;
     h.power.wait_held(1).await;
@@ -67,7 +67,7 @@ async fn held_while_a_session_works_and_released_while_it_waits_for_me() {
     h.power.wait_held(1).await;
 
     // A second working session raises the count.
-    let other = h.card(&board, &column, "Other").await;
+    let other = h.card(&board, "Other").await;
     h.start(&other.id).await;
     h.power.wait_held(2).await;
 
@@ -90,8 +90,8 @@ async fn held_while_a_session_works_and_released_while_it_waits_for_me() {
 #[tokio::test(flavor = "multi_thread")]
 async fn never_held_while_the_setting_is_off() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "Asleep").await;
+    let board = h.board().await;
+    let card = h.card(&board, "Asleep").await;
     h.start(&card.id).await;
     assert_eq!(
         h.machine(
@@ -117,8 +117,8 @@ async fn never_held_while_the_setting_is_off() {
 async fn released_when_the_last_session_ends() {
     let h = Harness::new().await;
     set_keep_awake(&h, true).await;
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "Ends").await;
+    let board = h.board().await;
+    let card = h.card(&board, "Ends").await;
     h.start(&card.id).await;
     h.power.wait_held(1).await;
     h.core()

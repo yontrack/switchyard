@@ -10,10 +10,14 @@ use switchyard_model::{AgentKind, CardIssue, CardPatch, ModelInfo, PermissionMod
 use switchyard_state::{EpochMs, SessionStatus};
 
 use crate::Store;
-use crate::columns::load_column;
 use crate::error::{Result, StoreError};
-use crate::ordering::{Scope, place, renumber};
 use crate::util::{enum_from, enum_str, json_text, opt_enum_from, opt_enum_str, to_u32};
+
+/// The card order (`commands.md` section 3): creation time, oldest first, then ID.
+pub(crate) const CARD_ORDER: &str = "k.created_at, k.id";
+
+/// The most recent flag messages kept (`commands.md` section 4.16).
+pub const FLAG_MESSAGES_MAX: usize = 10;
 
 /// A card as stored, with the few values derived from its current session. Live status,
 /// notices, resumability, cost and the rest of `CardSummary` are assembled by the core.
@@ -21,8 +25,6 @@ use crate::util::{enum_from, enum_str, json_text, opt_enum_from, opt_enum_str, t
 pub struct CardRow {
     pub id: String,
     pub board_id: String,
-    pub column_id: String,
-    pub position: u32,
     pub title: String,
     pub draft_prompt: String,
     pub color: Option<String>,
@@ -50,16 +52,20 @@ pub struct CardRow {
     pub issue: Option<CardIssue>,
     /// How many attachments the card has (`schema.md` section 3c).
     pub attachment_count: u32,
+    /// `commands.md` section 4.16 (`schema.md` section 3f).
+    pub flagged: bool,
+    /// `None` when not flagged or flagged without a message. User text: never logged.
+    pub flag_message: Option<String>,
 }
 
-// Written by hand: the title, the draft prompt and the generic command are user content.
+// Written by hand: the title, the draft prompt, the generic command and the flag message are
+// user content.
 impl std::fmt::Debug for CardRow {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CardRow")
             .field("id", &self.id)
             .field("board_id", &self.board_id)
-            .field("column_id", &self.column_id)
-            .field("position", &self.position)
+            .field("flagged", &self.flagged)
             .field("title_len", &self.title.len())
             .field("draft_prompt_len", &self.draft_prompt.len())
             .field("agent", &self.agent)
@@ -74,9 +80,6 @@ impl std::fmt::Debug for CardRow {
 pub struct NewCard {
     pub id: String,
     pub board_id: String,
-    pub column_id: String,
-    /// Absent or above the count = last.
-    pub to_index: Option<u32>,
     pub title: String,
     pub draft_prompt: String,
     pub color: Option<String>,
@@ -95,7 +98,6 @@ impl std::fmt::Debug for NewCard {
         f.debug_struct("NewCard")
             .field("id", &self.id)
             .field("board_id", &self.board_id)
-            .field("column_id", &self.column_id)
             .field("title_len", &self.title.len())
             .field("draft_prompt_len", &self.draft_prompt.len())
             .field("agent", &self.agent)
@@ -111,7 +113,7 @@ pub struct CardQuery<'a> {
     pub include_archived: bool,
 }
 
-const CARD_SELECT: &str = "SELECT k.id, k.board_id, k.column_id, k.position, k.title, \
+const CARD_SELECT: &str = "SELECT k.id, k.board_id, k.flagged, k.flag_message, k.title, \
      k.draft_prompt, k.color, k.agent, k.model, k.permission_mode, k.generic_command, \
      k.status_json, k.current_session_id, k.archived_at, k.created_at, k.updated_at, \
      EXISTS (SELECT 1 FROM sessions s WHERE s.card_id = k.id), \
@@ -123,7 +125,6 @@ const CARD_SELECT: &str = "SELECT k.id, k.board_id, k.column_id, k.position, k.t
      FROM cards k";
 
 fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
-    let position: i64 = row.get(3)?;
     let agent: String = row.get(7)?;
     let permission_mode: Option<String> = row.get(9)?;
     let generic_command: Option<String> = row.get(10)?;
@@ -138,8 +139,8 @@ fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
         Ok(CardRow {
             id: row.get(0)?,
             board_id: row.get(1)?,
-            column_id: row.get(2)?,
-            position: to_u32(position)?,
+            flagged: row.get(2)?,
+            flag_message: row.get(3)?,
             title: row.get(4)?,
             draft_prompt: row.get(5)?,
             color: row.get(6)?,
@@ -207,23 +208,22 @@ fn touch(conn: &Connection, id: &str, now: EpochMs) -> Result<()> {
     Ok(())
 }
 
-/// The insert and the placement of a card, inside the caller's transaction.
+/// The insert of a card, inside the caller's transaction. The board must exist and not be
+/// archived (`NotFound("board")`). The card takes its place in card order from `now` and its
+/// ID (`commands.md` section 3).
 pub(crate) fn insert_card(tx: &rusqlite::Transaction<'_>, new: &NewCard) -> Result<CardRow> {
-    let column = load_column(tx, &new.column_id)?.ok_or(StoreError::NotFound("column"))?;
-    if column.board_id != new.board_id {
-        return Err(StoreError::Invalid("column is not on the board".into()));
+    if !board_is_active(tx, &new.board_id)? {
+        return Err(StoreError::NotFound("board"));
     }
     let generic_command = new.generic_command.as_ref().map(json_text).transpose()?;
     tx.execute(
-        "INSERT INTO cards (id, board_id, column_id, position, title, draft_prompt, color, \
+        "INSERT INTO cards (id, board_id, title, draft_prompt, color, \
          agent, model, permission_mode, generic_command, state, state_since, status_json, \
          current_session_id, archived_at, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, NULL, NULL, ?15, ?15)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, NULL, NULL, ?13, ?13)",
         params![
             new.id,
             new.board_id,
-            new.column_id,
-            i64::MAX,
             new.title,
             new.draft_prompt,
             new.color,
@@ -237,15 +237,49 @@ pub(crate) fn insert_card(tx: &rusqlite::Transaction<'_>, new: &NewCard) -> Resu
             new.now,
         ],
     )?;
-    place(
-        tx,
-        Scope::Cards {
-            column_id: &new.column_id,
-        },
-        &new.id,
-        new.to_index,
-    )?;
     require_card(tx, &new.id)
+}
+
+fn board_is_active(conn: &Connection, board_id: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM boards WHERE id = ?1 AND archived_at IS NULL)",
+        params![board_id],
+        |r| r.get(0),
+    )?)
+}
+
+/// Trims a flag message; empty after trim is no message (`commands.md` section 4.16).
+pub fn normalize_flag_message(message: Option<&str>) -> Option<String> {
+    message
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .map(str::to_string)
+}
+
+/// Puts `message` at the top of the recent flag messages and keeps the 10 most recent.
+fn record_flag_message(conn: &Connection, message: &str, now: EpochMs) -> Result<()> {
+    conn.execute(
+        "INSERT INTO flag_messages (message, last_used_at) VALUES (?1, ?2) \
+         ON CONFLICT(message) DO UPDATE SET last_used_at = excluded.last_used_at",
+        params![message, now],
+    )?;
+    // Ties on `last_used_at` (two flags in one millisecond) keep the one just used.
+    conn.execute(
+        "DELETE FROM flag_messages WHERE message NOT IN (SELECT message FROM flag_messages \
+         ORDER BY (message = ?1) DESC, last_used_at DESC, message ASC LIMIT ?2)",
+        params![message, crate::util::to_i64(FLAG_MESSAGES_MAX)],
+    )?;
+    Ok(())
+}
+
+fn flag_messages(conn: &Connection) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT message FROM flag_messages ORDER BY last_used_at DESC, message ASC LIMIT ?1",
+    )?;
+    let rows = stmt.query_map(params![crate::util::to_i64(FLAG_MESSAGES_MAX)], |r| {
+        r.get::<_, String>(0)
+    })?;
+    Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
 }
 
 fn set_card_tags(
@@ -275,8 +309,8 @@ fn set_card_tags(
 }
 
 impl Store {
-    /// Inserts a draft card at `to_index` in its column and renumbers the column. The column
-    /// must exist and belong to `board_id`.
+    /// Inserts a draft card on an active board. It is last in card order when its ID is the
+    /// newest (`commands.md` section 1, monotonic UUID v7).
     pub fn card_create(&mut self, new: &NewCard) -> Result<CardRow> {
         let tx = self.conn.transaction()?;
         let card = insert_card(&tx, new)?;
@@ -333,13 +367,13 @@ impl Store {
         load_card(&self.conn, id)
     }
 
-    /// Cards ordered by board position, column position, then card position.
+    /// Cards in card order: `created_at`, then `id` (`commands.md` section 3), across boards.
     pub fn cards_list(&self, query: CardQuery<'_>) -> Result<Vec<CardRow>> {
         let sql = format!(
-            "{CARD_SELECT} JOIN boards b ON b.id = k.board_id JOIN columns c ON c.id = k.column_id \
+            "{CARD_SELECT} JOIN boards b ON b.id = k.board_id \
              WHERE (?1 IS NULL OR k.board_id = ?1) \
              AND (?2 = 1 OR (k.archived_at IS NULL AND b.archived_at IS NULL)) \
-             ORDER BY b.position, b.id, c.position, c.id, k.position, k.id"
+             ORDER BY {CARD_ORDER}"
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(
@@ -421,128 +455,85 @@ impl Store {
         Ok(card)
     }
 
-    /// Moves an active card to `to_column_id` of `to_board_id` at `to_index` among the
-    /// destination column's non-archived cards after removal from the source (0 = top, above
-    /// the count = last). Board and column change in one statement, so they always agree;
-    /// the source and destination columns are renumbered in the same transaction. The
-    /// session, tags and colour are untouched.
-    pub fn card_move(
-        &mut self,
-        id: &str,
-        to_board_id: &str,
-        to_column_id: &str,
-        to_index: u32,
-        now: EpochMs,
-    ) -> Result<CardRow> {
+    /// Moves an active card to another active board (`commands.md` section 4.4). The card
+    /// keeps its session, tags, colour, flag and `created_at`, so it takes its creation-time
+    /// place there. The same board changes nothing. An archived card or board is `NotFound`.
+    pub fn card_move(&mut self, id: &str, to_board_id: &str, now: EpochMs) -> Result<CardRow> {
         let tx = self.conn.transaction()?;
         let card = require_active_card(&tx, id)?;
-        let dest = load_column(&tx, to_column_id)?.ok_or(StoreError::NotFound("column"))?;
-        if dest.board_id != to_board_id {
-            return Err(StoreError::Invalid("column is not on the board".into()));
+        if !board_is_active(&tx, to_board_id)? {
+            return Err(StoreError::NotFound("board"));
         }
-        if dest.archived_at.is_some() {
-            return Err(StoreError::NotFound("column"));
+        if card.board_id == to_board_id {
+            return Ok(card);
         }
         tx.execute(
-            "UPDATE cards SET board_id = ?2, column_id = ?3, updated_at = ?4 WHERE id = ?1",
-            params![id, to_board_id, to_column_id, now],
-        )?;
-        place(
-            &tx,
-            Scope::Cards {
-                column_id: to_column_id,
-            },
-            id,
-            Some(to_index),
+            "UPDATE cards SET board_id = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, to_board_id, now],
         )?;
         // A card that follows its board and has no session takes the new board's primary
         // repository: the old selection names repositories of another board.
-        if card.board_id != to_board_id && card.uses_board_repositories && !card.has_session {
+        if card.uses_board_repositories && !card.has_session {
             crate::board_repositories::reset_selection_to_primary(&tx, id, to_board_id)?;
         }
-        if card.column_id != to_column_id {
-            renumber(
-                &tx,
-                Scope::Cards {
-                    column_id: &card.column_id,
-                },
-            )?;
-        }
         let card = require_card(&tx, id)?;
         tx.commit()?;
         Ok(card)
     }
 
-    /// Sets `archived_at` and renumbers the column. The `sessionActive` check (a live process)
-    /// is the core's. Archiving an archived card changes nothing.
+    /// Sets `archived_at`. The `sessionActive` check (a live process) is the core's.
+    /// Archiving an archived card changes nothing.
     pub fn card_archive(&mut self, id: &str, now: EpochMs) -> Result<CardRow> {
         let tx = self.conn.transaction()?;
-        let card = require_card(&tx, id)?;
-        if card.archived_at.is_none() {
-            tx.execute(
-                "UPDATE cards SET archived_at = ?2, updated_at = ?2 WHERE id = ?1",
-                params![id, now],
-            )?;
-            renumber(
-                &tx,
-                Scope::Cards {
-                    column_id: &card.column_id,
-                },
-            )?;
-        }
+        require_card(&tx, id)?;
+        tx.execute(
+            "UPDATE cards SET archived_at = ?2, updated_at = ?2 WHERE id = ?1 \
+             AND archived_at IS NULL",
+            params![id, now],
+        )?;
         let card = require_card(&tx, id)?;
         tx.commit()?;
         Ok(card)
     }
 
-    /// Clears `archived_at` and appends the card last in `to_column_id`, or, by default, in
-    /// its own column if that is not archived, else in the board's first active column. A
-    /// card that is not archived is returned unchanged.
-    pub fn card_unarchive(
-        &mut self,
-        id: &str,
-        to_column_id: Option<&str>,
-        now: EpochMs,
-    ) -> Result<CardRow> {
+    /// Archives every card of `ids` in one transaction, or none: an ID that names no card is
+    /// `NotFound("card")` and nothing changes. A card already archived is left as it is.
+    /// Duplicates count once. Returns the cards in card order. The `sessionActive` check is
+    /// the core's, before this call (`commands.md` section 4.4).
+    pub fn cards_archive(&mut self, ids: &[String], now: EpochMs) -> Result<Vec<CardRow>> {
+        let tx = self.conn.transaction()?;
+        let mut cards = Vec::with_capacity(ids.len());
+        let mut seen = std::collections::HashSet::new();
+        for id in ids {
+            if !seen.insert(id.as_str()) {
+                continue;
+            }
+            require_card(&tx, id)?;
+            tx.execute(
+                "UPDATE cards SET archived_at = ?2, updated_at = ?2 WHERE id = ?1 \
+                 AND archived_at IS NULL",
+                params![id, now],
+            )?;
+            cards.push(require_card(&tx, id)?);
+        }
+        tx.commit()?;
+        cards.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+        Ok(cards)
+    }
+
+    /// Clears `archived_at`; the card is back in its creation-time place. A card that is not
+    /// archived is returned unchanged. Whether its board is archived (`invalidState`) is the
+    /// core's check.
+    pub fn card_unarchive(&mut self, id: &str, now: EpochMs) -> Result<CardRow> {
         let tx = self.conn.transaction()?;
         let card = require_card(&tx, id)?;
         if card.archived_at.is_none() {
             return Ok(card);
         }
-        let target = match to_column_id {
-            Some(column_id) => {
-                let column = load_column(&tx, column_id)?.ok_or(StoreError::NotFound("column"))?;
-                if column.board_id != card.board_id {
-                    return Err(StoreError::Invalid(
-                        "column is not on the card's board".into(),
-                    ));
-                }
-                if column.archived_at.is_some() {
-                    return Err(StoreError::NotFound("column"));
-                }
-                column.id
-            }
-            None => {
-                let own = load_column(&tx, &card.column_id)?;
-                match own {
-                    Some(c) if c.archived_at.is_none() => c.id,
-                    _ => {
-                        let first = crate::columns::first_active(&tx, &card.board_id)?;
-                        first
-                            .ok_or_else(|| {
-                                StoreError::Invalid("the board has no active column".into())
-                            })?
-                            .id
-                    }
-                }
-            }
-        };
         tx.execute(
-            "UPDATE cards SET archived_at = NULL, column_id = ?2, position = ?3, updated_at = ?4 \
-             WHERE id = ?1",
-            params![id, target, i64::MAX, now],
+            "UPDATE cards SET archived_at = NULL, updated_at = ?2 WHERE id = ?1",
+            params![id, now],
         )?;
-        place(&tx, Scope::Cards { column_id: &target }, id, None)?;
         let card = require_card(&tx, id)?;
         tx.commit()?;
         Ok(card)
@@ -550,21 +541,59 @@ impl Store {
 
     /// Deletes the card, its tag links, sessions, launches, events and cost snapshots, its
     /// directories and session directories. Worktrees are never removed: their
-    /// `created_by_card_id` becomes NULL. The column is renumbered.
+    /// `created_by_card_id` becomes NULL.
     pub fn card_delete(&mut self, id: &str) -> Result<()> {
         let tx = self.conn.transaction()?;
-        let card = require_card(&tx, id)?;
+        require_card(&tx, id)?;
         tx.execute("DELETE FROM cards WHERE id = ?1", params![id])?;
-        if card.archived_at.is_none() {
-            renumber(
-                &tx,
-                Scope::Cards {
-                    column_id: &card.column_id,
-                },
-            )?;
-        }
         tx.commit()?;
         Ok(())
+    }
+
+    /// Sets or clears the card's flag (`commands.md` section 4.16), on any card, archived or
+    /// not, in any state. `message` is the trimmed message or `None`; it must be at most 200
+    /// characters (the core checks first; the database refuses it too). With `flagged` false
+    /// both columns are cleared. A message set with `flagged` true is recorded in the recent
+    /// messages in the same transaction. Touches `updated_at` and nothing else on the card.
+    /// Returns the card and whether the recent list changed.
+    pub fn card_set_flag(
+        &mut self,
+        id: &str,
+        flagged: bool,
+        message: Option<&str>,
+        now: EpochMs,
+    ) -> Result<(CardRow, bool)> {
+        let tx = self.conn.transaction()?;
+        require_card(&tx, id)?;
+        let message = if flagged { message } else { None };
+        tx.execute(
+            "UPDATE cards SET flagged = ?2, flag_message = ?3, updated_at = ?4 WHERE id = ?1",
+            params![id, flagged, message, now],
+        )?;
+        let mut list_changed = false;
+        if let Some(message) = message {
+            let before = flag_messages(&tx)?;
+            record_flag_message(&tx, message, now)?;
+            list_changed = flag_messages(&tx)? != before;
+        }
+        let card = require_card(&tx, id)?;
+        tx.commit()?;
+        Ok((card, list_changed))
+    }
+
+    /// The recent flag messages, most recent first, at most 10 (`schema.md` section 3f).
+    pub fn flag_messages_list(&self) -> Result<Vec<String>> {
+        flag_messages(&self.conn)
+    }
+
+    /// Removes `message` (already trimmed) from the recent flag messages. One not in the list
+    /// changes nothing. Returns the list after the removal and whether it changed.
+    pub fn flag_message_remove(&mut self, message: &str) -> Result<(Vec<String>, bool)> {
+        let changed = self.conn.execute(
+            "DELETE FROM flag_messages WHERE message = ?1",
+            params![message],
+        )?;
+        Ok((flag_messages(&self.conn)?, changed > 0))
     }
 
     /// Replaces the card's tags. Every tag must exist ([`StoreError::NotFound`]); duplicates

@@ -6,14 +6,15 @@ use switchyard_model::{
     AgentKind, CardArchiveRequest, CardCreateRequest, CardDeleteRequest, CardDetail,
     CardDirectoryInput, CardGetRequest, CardMoveRequest, CardPatch, CardSetColorRequest,
     CardSetDirectoriesRequest, CardSetRepositoriesRequest, CardSetTagsRequest, CardSummary,
-    CardUnarchiveRequest, CardUpdateRequest, CardsSearchRequest, ConfirmationKind, CoreError,
-    DataChangeOp, DataEntity, DirectoryMode, DirectoryRole, ErrorCode, ErrorDetails,
+    CardUnarchiveRequest, CardUpdateRequest, CardsArchiveRequest, CardsSearchRequest,
+    ConfirmationKind, CoreError, DataChangeOp, DataEntity, DirectoryMode, DirectoryRole, ErrorCode,
+    ErrorDetails,
 };
 use switchyard_state::{SessionMachine, SessionState};
 use switchyard_store::{CardRow, NewCard, NewDirectory};
 use switchyard_worktree::WorktreeError;
 
-use super::common::{check_color, clean_name, valid_branch_name};
+use super::common::{check_color, clean_name, ended_like, valid_branch_name};
 use crate::core::AppCore;
 use crate::error::{err, from_worktree, invalid, not_found};
 use crate::hub::Live;
@@ -132,18 +133,10 @@ impl AppCore {
         if let Some(color) = &req.color {
             check_color(color, "color")?;
         }
-        // Board and column.
-        let (board, column) =
-            inner.db(|s| Ok((s.board_get(&req.board_id)?, s.column_get(&req.column_id)?)))?;
-        let board = board
+        let board = inner
+            .db(|s| s.board_get(&req.board_id))?
             .filter(|b| b.archived_at.is_none())
             .ok_or_else(|| not_found("board"))?;
-        let column = column
-            .filter(|c| c.archived_at.is_none())
-            .ok_or_else(|| not_found("column"))?;
-        if column.board_id != req.board_id {
-            return Err(invalid("columnId", "the column is not on the board"));
-        }
         let tag_ids = req.tag_ids.clone().unwrap_or_default();
         for tag in &tag_ids {
             if inner.db(|s| s.tag_get(tag))?.is_none() {
@@ -176,11 +169,10 @@ impl AppCore {
         let id = new_id();
         let machine = SessionMachine::new_draft(now, machine_config(&settings));
         // One transaction: the card, its tags and its directories exist together or not at all.
+        // A new card is last in card order: the newest `created_at` and ID (`commands.md` 3).
         let new = NewCard {
             id: id.clone(),
             board_id: req.board_id.clone(),
-            column_id: req.column_id.clone(),
-            to_index: req.to_index,
             title,
             draft_prompt: req.draft_prompt.clone().unwrap_or_default(),
             color: req.color.clone(),
@@ -219,8 +211,7 @@ impl AppCore {
         }
         if patch.draft_prompt.is_some() {
             let editable = state == SessionState::Draft
-                || (matches!(state, SessionState::Ended | SessionState::Failed)
-                    && inner.flags_for(&card.id, state).1);
+                || (ended_like(state) && inner.flags_for(&card.id, state).1);
             if !editable {
                 return Err(err(
                     ErrorCode::InvalidState,
@@ -304,7 +295,8 @@ impl AppCore {
         inner.detail_of(&card.id)
     }
 
-    /// `card_move`: within a column, across columns or across boards; a live card can move.
+    /// `card_move`: to another board, where the card takes its creation-time place; a live
+    /// card can move. The same board changes nothing and returns the card.
     pub async fn card_move(&self, req: CardMoveRequest) -> Result<CardSummary, CoreError> {
         let inner = &self.inner;
         let ctx = inner.read_ctx_warm().await;
@@ -322,20 +314,21 @@ impl AppCore {
         {
             return Err(invalid("toBoardId", "issueAlreadyOnBoard"));
         }
-        let row = inner.db(|s| {
-            s.card_move(
-                &req.card_id,
-                &req.to_board_id,
-                &req.to_column_id,
-                req.to_index,
-                inner.now(),
-            )
-        })?;
-        inner.data_changed(vec![change(
-            DataEntity::Card,
-            &[&row.id],
-            DataChangeOp::Upsert,
-        )]);
+        let before = inner
+            .db(|s| s.card_get(&req.card_id))?
+            .filter(|c| c.archived_at.is_none())
+            .ok_or_else(|| not_found("card"))?;
+        let row = inner.db(|s| s.card_move(&req.card_id, &req.to_board_id, inner.now()))?;
+        if before.board_id != row.board_id {
+            inner.data_changed(vec![
+                change(DataEntity::Card, &[&row.id], DataChangeOp::Upsert),
+                change(
+                    DataEntity::Board,
+                    &[&before.board_id, &row.board_id],
+                    DataChangeOp::Upsert,
+                ),
+            ]);
+        }
         let mut all = inner.summaries(&ctx, vec![row])?;
         all.pop()
             .ok_or_else(|| crate::error::internal("card summary missing"))
@@ -360,7 +353,42 @@ impl AppCore {
             .ok_or_else(|| crate::error::internal("card summary missing"))
     }
 
-    /// `card_unarchive`: `invalidState` while the card's board is archived.
+    /// `cards_archive`: every card or none (`commands.md` section 4.4, the Ended column's
+    /// Archive all). Every ID is checked first: one that names no card is `notFound`, a card
+    /// with a live process is `sessionActive`; then all are archived in one transaction.
+    pub async fn cards_archive(
+        &self,
+        req: CardsArchiveRequest,
+    ) -> Result<Vec<CardSummary>, CoreError> {
+        let inner = &self.inner;
+        if req.card_ids.is_empty() || req.card_ids.len() > 1000 {
+            return Err(invalid("cardIds", "between 1 and 1000 card IDs"));
+        }
+        let ctx = inner.read_ctx_warm().await;
+        let mut boards: Vec<String> = Vec::new();
+        for id in &req.card_ids {
+            let card = inner
+                .db(|s| s.card_get(id))?
+                .ok_or_else(|| not_found("card"))?;
+            if !boards.contains(&card.board_id) {
+                boards.push(card.board_id);
+            }
+        }
+        if req.card_ids.iter().any(|id| inner.is_live(id)) {
+            return Err(err(ErrorCode::SessionActive, "a card has a live process"));
+        }
+        let rows = inner.db(|s| s.cards_archive(&req.card_ids, inner.now()))?;
+        let card_ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+        let board_ids: Vec<&str> = boards.iter().map(String::as_str).collect();
+        inner.data_changed(vec![
+            change(DataEntity::Card, &card_ids, DataChangeOp::Upsert),
+            change(DataEntity::Board, &board_ids, DataChangeOp::Upsert),
+        ]);
+        inner.summaries(&ctx, rows)
+    }
+
+    /// `card_unarchive`: back in its creation-time place; `invalidState` while the card's board
+    /// is archived.
     pub async fn card_unarchive(
         &self,
         req: CardUnarchiveRequest,
@@ -377,8 +405,7 @@ impl AppCore {
                 "the card's board is archived; restore the board first",
             ));
         }
-        let row = inner
-            .db(|s| s.card_unarchive(&req.card_id, req.to_column_id.as_deref(), inner.now()))?;
+        let row = inner.db(|s| s.card_unarchive(&req.card_id, inner.now()))?;
         inner.data_changed(vec![change(
             DataEntity::Card,
             &[&row.id],
@@ -464,7 +491,7 @@ impl AppCore {
             .ok_or_else(|| crate::error::internal("card summary missing"))
     }
 
-    /// `cards_search`: a filter, in view order.
+    /// `cards_search`: a filter, in card order (`commands.md` section 3).
     pub async fn cards_search(
         &self,
         req: CardsSearchRequest,

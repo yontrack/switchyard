@@ -81,8 +81,8 @@ fn files_in(dir: &Path) -> Vec<String> {
 }
 
 async fn draft(h: &Harness) -> CardDetail {
-    let (board, column) = h.board().await;
-    h.card(&board, &column, "Card").await
+    let board = h.board().await;
+    h.card(&board, "Card").await
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -513,8 +513,8 @@ async fn deleting_the_card_removes_its_folder() {
     let h = Harness::new().await;
     let card = draft(&h).await;
     let other = {
-        let (board, column) = h.board().await;
-        h.card(&board, &column, "Other").await
+        let board = h.board().await;
+        h.card(&board, "Other").await
     };
     add(&h, &card.id, vec![bytes("a.txt", b"1")]).await.unwrap();
     add(&h, &other.id, vec![bytes("b.txt", b"2")])
@@ -564,8 +564,8 @@ async fn the_next_open_removes_orphan_folders_and_stray_files() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_summary_counts_the_attachments() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "Card").await;
+    let board = h.board().await;
+    let card = h.card(&board, "Card").await;
     assert_eq!(card.summary.attachment_count, 0);
     add(
         &h,
@@ -576,10 +576,7 @@ async fn the_summary_counts_the_attachments() {
     .unwrap();
     let list = h
         .core()
-        .board_get(BoardGetRequest {
-            board_id: board.id.clone(),
-            include_archived: None,
-        })
+        .board_get(BoardGetRequest { board_id: board.id.clone() })
         .await
         .unwrap();
     let found = list.cards.iter().find(|c| c.id == card.id).unwrap();

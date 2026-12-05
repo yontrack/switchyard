@@ -351,16 +351,19 @@ async fn totals_never_sum_across_launches_of_one_session() {
     let board_scope = CostScope::Board {
         board_id: rig.board.as_ref().unwrap().id.clone(),
     };
-    let view = rig
-        .core()
-        .view_create(ViewCreateRequest {
-            name: "All".into(),
-            filter: CardFilter::default(),
-            display: ViewDisplay::List,
+    // The Flagged view holds the card whatever its state (issue #26 removed custom views).
+    rig.core()
+        .card_set_flag(CardSetFlagRequest {
+            card_id: card.id.clone(),
+            flagged: true,
+            message: None,
         })
         .await
         .unwrap();
-    let view_scope = CostScope::View { view_id: view.id };
+    let view_scope = CostScope::View {
+        view_id: "builtin:flagged".into(),
+        board_ids: None,
+    };
 
     let first = rig.card(&card.id).await.cost_usd.expect("a cost");
     for scope in [&board_scope, &view_scope] {

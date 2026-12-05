@@ -1,6 +1,6 @@
 //! `worktrees_remove` (`commands.md` section 4.9, issue #17): the bulk removal of the
-//! worktrees of a card, a column or a board, with a real git repository and the production
-//! `GitWorktreeOps`.
+//! worktrees of a card, a list of cards or a board, with a real git repository and the
+//! production `GitWorktreeOps`.
 
 mod common;
 
@@ -14,44 +14,29 @@ struct Fx {
     h: Harness,
     repo: PathBuf,
     board: Board,
-    todo: Column,
-    done: Column,
 }
 
 async fn fx() -> Fx {
     let h = Harness::new().await;
     let repo = h.tmp.path().join("repo");
     init_repo(&repo);
-    let (board, todo) = h.board().await;
-    let done = h
-        .core()
-        .column_create(ColumnCreateRequest {
-            board_id: board.id.clone(),
-            name: "Done".into(),
-            to_index: None,
-        })
-        .await
-        .unwrap();
+    let board = h.board().await;
     Fx {
         h,
         repo,
         board,
-        todo,
-        done,
     }
 }
 
 /// A card with a `newWorktree` directory whose worktree is created now (no session).
-async fn card_with_worktree(f: &Fx, column: &Column, branch: &str) -> (CardDetail, WorktreeInfo) {
+async fn card_with_worktree(f: &Fx, branch: &str) -> (CardDetail, WorktreeInfo) {
     let core = f.h.core();
     let card = core
         .card_create(CardCreateRequest {
             board_id: f.board.id.clone(),
-            column_id: column.id.clone(),
             title: branch.into(),
             model: None,
             permission_mode: None,
-            to_index: None,
             draft_prompt: None,
             agent: None,
             generic_command: None,
@@ -170,7 +155,7 @@ async fn branch_exists(f: &Fx, branch: &str) -> bool {
 #[tokio::test(flavor = "multi_thread")]
 async fn no_worktree_returns_at_once_without_confirmation() {
     let f = fx().await;
-    let card = f.h.card(&f.board, &f.todo, "in place").await;
+    let card = f.h.card(&f.board, "in place").await;
     let r = call(&f, &card_scope(&card), None, None).await.unwrap();
     assert_eq!(r, WorktreesRemoveResult::default());
     let r = call(
@@ -189,11 +174,9 @@ async fn no_worktree_returns_at_once_without_confirmation() {
         f.h.core()
             .card_create(CardCreateRequest {
                 board_id: f.board.id.clone(),
-                column_id: f.todo.id.clone(),
                 title: "later".into(),
                 model: None,
                 permission_mode: None,
-                to_index: None,
                 draft_prompt: None,
                 agent: None,
                 generic_command: None,
@@ -224,8 +207,8 @@ async fn unknown_scopes_are_not_found() {
         WorktreesScope::Card {
             card_id: "nope".into(),
         },
-        WorktreesScope::Column {
-            column_id: "nope".into(),
+        WorktreesScope::Cards {
+            card_ids: vec!["nope".into()],
         },
         WorktreesScope::Board {
             board_id: "nope".into(),
@@ -242,7 +225,7 @@ async fn unknown_scopes_are_not_found() {
 #[tokio::test(flavor = "multi_thread")]
 async fn all_clean_takes_the_first_step_and_keeps_the_branch() {
     let f = fx().await;
-    let (card, wt) = card_with_worktree(&f, &f.todo, "clean").await;
+    let (card, wt) = card_with_worktree(&f, "clean").await;
     let scope = card_scope(&card);
     let p = prompt(call(&f, &scope, None, None).await.unwrap_err());
     assert_eq!(p.kind, ConfirmationKind::RemoveWorktrees);
@@ -285,11 +268,11 @@ async fn all_clean_takes_the_first_step_and_keeps_the_branch() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dirty_worktree_needs_the_second_step_and_is_forced() {
     let f = fx().await;
-    let (a, wa) = card_with_worktree(&f, &f.todo, "ca").await;
-    let (_b, wb) = card_with_worktree(&f, &f.todo, "cb").await;
+    let (a, wa) = card_with_worktree(&f, "ca").await;
+    let (b, wb) = card_with_worktree(&f, "cb").await;
     dirty(&wb);
-    let scope = WorktreesScope::Column {
-        column_id: f.todo.id.clone(),
+    let scope = WorktreesScope::Cards {
+        card_ids: vec![a.id.clone(), b.id.clone()],
     };
     let p1 = prompt(call(&f, &scope, None, None).await.unwrap_err());
     assert_eq!(p1.items.len(), 2);
@@ -319,8 +302,8 @@ async fn a_dirty_worktree_needs_the_second_step_and_is_forced() {
 #[tokio::test(flavor = "multi_thread")]
 async fn keep_dirty_leaves_the_dirty_ones_and_removes_the_clean_ones() {
     let f = fx().await;
-    let (_a, wa) = card_with_worktree(&f, &f.todo, "ka").await;
-    let (_b, wb) = card_with_worktree(&f, &f.todo, "kb").await;
+    let (_a, wa) = card_with_worktree(&f, "ka").await;
+    let (_b, wb) = card_with_worktree(&f, "kb").await;
     dirty(&wb);
     let scope = WorktreesScope::Board {
         board_id: f.board.id.clone(),
@@ -343,7 +326,7 @@ async fn keep_dirty_leaves_the_dirty_ones_and_removes_the_clean_ones() {
 #[tokio::test(flavor = "multi_thread")]
 async fn keep_dirty_is_ignored_without_the_second_step() {
     let f = fx().await;
-    let (_a, wa) = card_with_worktree(&f, &f.todo, "ia").await;
+    let (_a, wa) = card_with_worktree(&f, "ia").await;
     let scope = WorktreesScope::Board {
         board_id: f.board.id.clone(),
     };
@@ -361,7 +344,7 @@ async fn keep_dirty_is_ignored_without_the_second_step() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worktree_dirtied_after_the_listing_needs_the_second_step() {
     let f = fx().await;
-    let (_a, wa) = card_with_worktree(&f, &f.todo, "da").await;
+    let (_a, wa) = card_with_worktree(&f, "da").await;
     let scope = WorktreesScope::Board {
         board_id: f.board.id.clone(),
     };
@@ -382,8 +365,8 @@ async fn a_worktree_dirtied_after_the_listing_needs_the_second_step() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_second_token_forces_only_the_worktrees_its_prompt_listed() {
     let f = fx().await;
-    let (_a, wa) = card_with_worktree(&f, &f.todo, "sa").await;
-    let (_b, wb) = card_with_worktree(&f, &f.todo, "sb").await;
+    let (_a, wa) = card_with_worktree(&f, "sa").await;
+    let (_b, wb) = card_with_worktree(&f, "sb").await;
     dirty(&wa);
     let scope = WorktreesScope::Board {
         board_id: f.board.id.clone(),
@@ -407,8 +390,8 @@ async fn the_second_token_forces_only_the_worktrees_its_prompt_listed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn tokens_are_single_use_and_bound_to_scope_and_step() {
     let f = fx().await;
-    let (a, wa) = card_with_worktree(&f, &f.todo, "ta").await;
-    let (b, wb) = card_with_worktree(&f, &f.todo, "tb").await;
+    let (a, wa) = card_with_worktree(&f, "ta").await;
+    let (b, wb) = card_with_worktree(&f, "tb").await;
     let sa = card_scope(&a);
     let sb = card_scope(&b);
     let p = prompt(call(&f, &sa, None, None).await.unwrap_err());
@@ -498,7 +481,7 @@ async fn tokens_are_single_use_and_bound_to_scope_and_step() {
 #[tokio::test(flavor = "multi_thread")]
 async fn an_expired_token_goes_back_to_the_first_step() {
     let f = fx().await;
-    let (a, wa) = card_with_worktree(&f, &f.todo, "ea").await;
+    let (a, wa) = card_with_worktree(&f, "ea").await;
     let scope = card_scope(&a);
     let p = prompt(call(&f, &scope, None, None).await.unwrap_err());
     f.h.clock.advance(5 * 60 * 1000 + 1).await;
@@ -515,9 +498,9 @@ async fn an_expired_token_goes_back_to_the_first_step() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_live_card_is_session_active_for_its_own_scope_and_skipped_in_bulk() {
     let f = fx().await;
-    let (live, wl) = card_with_worktree(&f, &f.todo, "live").await;
-    let (_idle, wi) = card_with_worktree(&f, &f.todo, "idle").await;
-    let (_idle2, wi2) = card_with_worktree(&f, &f.done, "idle2").await;
+    let (live, wl) = card_with_worktree(&f, "live").await;
+    let (idle, wi) = card_with_worktree(&f, "idle").await;
+    let (_idle2, wi2) = card_with_worktree(&f, "idle2").await;
     f.h.start(&live.id).await;
     assert_eq!(
         call(&f, &card_scope(&live), None, None)
@@ -526,13 +509,14 @@ async fn a_live_card_is_session_active_for_its_own_scope_and_skipped_in_bulk() {
             .code,
         ErrorCode::SessionActive
     );
-    let column = WorktreesScope::Column {
-        column_id: f.todo.id.clone(),
+    // A live card in a list of cards is skipped as on a board, never `sessionActive`.
+    let cards = WorktreesScope::Cards {
+        card_ids: vec![live.id.clone(), idle.id.clone()],
     };
     let board = WorktreesScope::Board {
         board_id: f.board.id.clone(),
     };
-    for (scope, idle) in [(&column, &wi), (&board, &wi2)] {
+    for (scope, idle) in [(&cards, &wi), (&board, &wi2)] {
         let p = prompt(call(&f, scope, None, None).await.unwrap_err());
         assert_eq!(p.card_ids, Some(vec![live.id.clone()]));
         assert!(p.items.iter().all(|i| i.card_id != live.id));
@@ -560,9 +544,9 @@ async fn a_live_card_is_session_active_for_its_own_scope_and_skipped_in_bulk() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_git_failure_is_reported_and_the_others_continue() {
     let f = fx().await;
-    let (_a, wa) = card_with_worktree(&f, &f.todo, "fa").await;
-    let (_b, wb) = card_with_worktree(&f, &f.todo, "fb").await;
-    let (_c, wc) = card_with_worktree(&f, &f.todo, "fc").await;
+    let (_a, wa) = card_with_worktree(&f, "fa").await;
+    let (_b, wb) = card_with_worktree(&f, "fb").await;
+    let (_c, wc) = card_with_worktree(&f, "fc").await;
     // A locked worktree cannot be removed.
     sh(&f.repo, &["worktree", "lock", &wb.path]);
     let scope = WorktreesScope::Board {
@@ -584,46 +568,81 @@ async fn a_git_failure_is_reported_and_the_others_continue() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn board_includes_archived_cards_and_column_excludes_them() {
+async fn board_and_card_lists_include_archived_cards() {
     let f = fx().await;
-    let (a, wa) = card_with_worktree(&f, &f.todo, "ga").await;
-    let (b, wb) = card_with_worktree(&f, &f.todo, "gb").await;
-    let (_c, wc) = card_with_worktree(&f, &f.done, "gc").await;
+    let (a, wa) = card_with_worktree(&f, "ga").await;
+    let (b, wb) = card_with_worktree(&f, "gb").await;
+    let (_c, wc) = card_with_worktree(&f, "gc").await;
     f.h.core()
         .card_archive(CardArchiveRequest {
             card_id: b.id.clone(),
         })
         .await
         .unwrap();
-    // Column: the cards currently in it, archived ones left out.
-    let column = WorktreesScope::Column {
-        column_id: f.todo.id.clone(),
+    // A list of cards: those cards, archived or not, each once, in card order.
+    let cards = WorktreesScope::Cards {
+        card_ids: vec![b.id.clone(), a.id.clone(), b.id.clone()],
     };
-    let p = prompt(call(&f, &column, None, None).await.unwrap_err());
+    let p = prompt(call(&f, &cards, None, None).await.unwrap_err());
     assert_eq!(
         p.items
             .iter()
             .map(|i| i.card_id.clone())
             .collect::<Vec<_>>(),
-        vec![a.id.clone()]
+        vec![a.id.clone(), b.id.clone()]
     );
-    let r = call(&f, &column, Some((T1, &p.token)), None).await.unwrap();
-    assert_eq!(r.removed, vec![wa.id.clone()]);
-    assert!(gone(&wa) && !gone(&wb) && !gone(&wc));
+    // The token is bound to the set of cards, in any order: another set is refused.
+    let other = WorktreesScope::Cards {
+        card_ids: vec![a.id.clone()],
+    };
+    let refused = prompt(
+        call(&f, &other, Some((T1, &p.token)), None)
+            .await
+            .unwrap_err(),
+    );
+    assert_eq!(refused.kind, ConfirmationKind::RemoveWorktrees);
+    let p = prompt(call(&f, &cards, None, None).await.unwrap_err());
+    let reordered = WorktreesScope::Cards {
+        card_ids: vec![a.id.clone(), b.id.clone()],
+    };
+    let r = call(&f, &reordered, Some((T1, &p.token)), None)
+        .await
+        .unwrap();
+    let mut removed = r.removed.clone();
+    removed.sort();
+    let mut want = vec![wa.id.clone(), wb.id.clone()];
+    want.sort();
+    assert_eq!(removed, want);
+    assert!(gone(&wa) && gone(&wb) && !gone(&wc));
+    // 1 to 1,000 IDs.
+    for bad in [vec![], (0..1001).map(|i| i.to_string()).collect()] {
+        let scope = WorktreesScope::Cards { card_ids: bad };
+        assert_eq!(
+            call(&f, &scope, None, None).await.unwrap_err().code,
+            ErrorCode::InvalidArgument
+        );
+    }
     // Board: every card, the archived one included.
     let board = WorktreesScope::Board {
         board_id: f.board.id.clone(),
     };
+    let (d, wd) = card_with_worktree(&f, "gd").await;
+    f.h.core()
+        .card_archive(CardArchiveRequest {
+            card_id: d.id.clone(),
+        })
+        .await
+        .unwrap();
     let p = prompt(call(&f, &board, None, None).await.unwrap_err());
     let mut ids: Vec<_> = p.items.iter().map(|i| i.worktree_id.clone()).collect();
     ids.sort();
-    let mut want = vec![wb.id.clone(), wc.id.clone()];
+    let mut want = vec![wc.id.clone(), wd.id.clone()];
     want.sort();
     assert_eq!(ids, want);
     let r = call(&f, &board, Some((T1, &p.token)), None).await.unwrap();
     assert_eq!(r.removed.len(), 2);
-    assert!(gone(&wb) && gone(&wc));
-    // Archived boards and columns are accepted, and the archived card's scope works.
+    assert!(gone(&wc) && gone(&wd));
+    // Archived boards are accepted, and the archived card's scope works.
     assert!(call(&f, &card_scope(&b), None, None).await.is_ok());
     f.h.finish().await;
 }

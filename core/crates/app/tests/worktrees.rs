@@ -21,23 +21,20 @@ struct Fixture {
     repo: PathBuf,
     card: CardDetail,
     board: Board,
-    column: Column,
 }
 
 async fn fixture(branch: &str) -> Fixture {
     let h = Harness::new().await;
     let repo = h.tmp.path().join("repo");
     init_repo(&repo);
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     let card = h
         .core()
         .card_create(CardCreateRequest {
             board_id: board.id.clone(),
-            column_id: column.id.clone(),
             title: "wt".into(),
             model: None,
             permission_mode: None,
-            to_index: None,
             draft_prompt: None,
             agent: None,
             generic_command: None,
@@ -59,7 +56,6 @@ async fn fixture(branch: &str) -> Fixture {
         repo,
         card,
         board,
-        column,
     }
 }
 
@@ -247,11 +243,9 @@ async fn two_cards_on_one_repository_get_separate_worktrees() {
         .core()
         .card_create(CardCreateRequest {
             board_id: f.board.id.clone(),
-            column_id: f.column.id.clone(),
             title: "two".into(),
             model: None,
             permission_mode: None,
-            to_index: None,
             draft_prompt: None,
             agent: None,
             generic_command: None,
@@ -946,8 +940,8 @@ async fn a_restart_recreates_a_removed_worktree_in_step_three_and_reports_a_dele
 #[tokio::test(flavor = "multi_thread")]
 async fn an_in_place_directory_is_not_a_worktree_directory() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "inplace").await;
+    let board = h.board().await;
+    let card = h.card(&board, "inplace").await;
     let e = h
         .core()
         .worktree_create(WorktreeCreateRequest {

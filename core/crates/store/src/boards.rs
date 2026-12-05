@@ -82,7 +82,7 @@ fn active_boards(conn: &Connection) -> Result<Vec<Board>> {
 }
 
 impl Store {
-    /// A new board, appended last, with no columns.
+    /// A new board, appended last.
     pub fn board_create(&mut self, id: &str, name: &str, now: EpochMs) -> Result<Board> {
         let tx = self.conn.transaction()?;
         let position: i64 = tx.query_row(

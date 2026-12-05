@@ -17,7 +17,7 @@ fn repo(id: &str, path: &str, primary: bool) -> NewBoardRepository {
 
 fn setup() -> (TempDir, Store) {
     let (dir, mut store) = open_temp();
-    board_with_column(&mut store, "b", "c");
+    one_board(&mut store, "b");
     (dir, store)
 }
 
@@ -198,7 +198,7 @@ fn a_card_selection_follows_the_board_and_is_checked_against_it() {
     store
         .board_repository_add("b2", &repo("x1", "/x", true), 1)
         .unwrap();
-    let new = new_card("k1", "b", "c");
+    let new = new_card("k1", "b");
     let card = store
         .card_create_following(&new, &[], &["r2".into(), "r1".into()])
         .unwrap();
@@ -210,7 +210,7 @@ fn a_card_selection_follows_the_board_and_is_checked_against_it() {
     );
     assert_eq!(store.all_card_repository_ids().unwrap()["k1"], ["r1", "r2"]);
     // A foreign repository is refused and nothing is created.
-    let err = store.card_create_following(&new_card("k2", "b", "c"), &[], &["x1".into()]);
+    let err = store.card_create_following(&new_card("k2", "b"), &[], &["x1".into()]);
     assert!(matches!(err, Err(StoreError::NotFound("repository"))));
     assert!(store.card_get("k2").unwrap().is_none());
     assert_eq!(store.board_following_draft_card_ids("b").unwrap(), ["k1"]);
@@ -224,7 +224,6 @@ fn a_card_selection_follows_the_board_and_is_checked_against_it() {
 fn moving_a_following_draft_to_another_board_selects_the_new_primary() {
     let (_dir, mut store) = setup();
     store.board_create("b2", "Two", 2).unwrap();
-    store.column_create("b2", "c2", "C2", None, 2).unwrap();
     store
         .board_repository_add("b", &repo("r1", "/a", true), 1)
         .unwrap();
@@ -232,9 +231,9 @@ fn moving_a_following_draft_to_another_board_selects_the_new_primary() {
         .board_repository_add("b2", &repo("x1", "/x", false), 1)
         .unwrap();
     store
-        .card_create_following(&new_card("k1", "b", "c"), &[], &["r1".into()])
+        .card_create_following(&new_card("k1", "b"), &[], &["r1".into()])
         .unwrap();
-    store.card_move("k1", "b2", "c2", 0, 5).unwrap();
+    store.card_move("k1", "b2", 5).unwrap();
     assert!(
         store.card_repository_ids("k1").unwrap().is_empty(),
         "no primary on b2"
@@ -242,7 +241,7 @@ fn moving_a_following_draft_to_another_board_selects_the_new_primary() {
     store
         .board_repository_set_primary("b2", Some("x1"), 6)
         .unwrap();
-    store.card_move("k1", "b", "c", 0, 7).unwrap();
+    store.card_move("k1", "b", 7).unwrap();
     assert_eq!(store.card_repository_ids("k1").unwrap(), ["r1"]);
 }
 
@@ -253,7 +252,7 @@ fn removing_a_repository_keeps_the_stored_directories_with_a_null_link() {
         .board_repository_add("b", &repo("r1", "/a", true), 1)
         .unwrap();
     store
-        .card_create_following(&new_card("k1", "b", "c"), &[], &["r1".into()])
+        .card_create_following(&new_card("k1", "b"), &[], &["r1".into()])
         .unwrap();
     store
         .card_directories_replace(
@@ -290,7 +289,7 @@ fn set_repositories_switches_a_legacy_card_and_deletes_its_directories() {
     store
         .board_repository_add("b", &repo("r1", "/a", false), 1)
         .unwrap();
-    store.card_create(&new_card("k1", "b", "c")).unwrap();
+    store.card_create(&new_card("k1", "b")).unwrap();
     store
         .card_directories_replace(
             "k1",
@@ -329,7 +328,7 @@ fn deleting_a_board_or_a_card_removes_its_repositories_and_selections() {
         .board_repository_add("b", &repo("r1", "/a", true), 1)
         .unwrap();
     store
-        .card_create_following(&new_card("k1", "b", "c"), &[], &["r1".into()])
+        .card_create_following(&new_card("k1", "b"), &[], &["r1".into()])
         .unwrap();
     store.card_delete("k1").unwrap();
     assert!(store.all_card_repository_ids().unwrap().is_empty());

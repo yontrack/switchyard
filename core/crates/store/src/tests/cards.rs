@@ -10,14 +10,14 @@ use crate::{CardQuery, NewDirectory, NewWorktree, StoreError};
 
 fn seeded() -> (TempDir, Store) {
     let (dir, mut store) = open_temp();
-    board_with_column(&mut store, "b1", "c1");
+    one_board(&mut store, "b1");
     (dir, store)
 }
 
 #[test]
 fn a_new_card_is_a_draft_with_its_fields_stored() {
     let (_dir, mut store) = seeded();
-    let mut new = new_card("k1", "b1", "c1");
+    let mut new = new_card("k1", "b1");
     new.title = "Fix the build".into();
     new.draft_prompt = "Make it pass".into();
     new.color = Some("#aabbcc".into());
@@ -41,26 +41,23 @@ fn a_new_card_is_a_draft_with_its_fields_stored() {
 }
 
 #[test]
-fn card_create_validates_its_column() {
+fn card_create_validates_its_board() {
     let (_dir, mut store) = seeded();
-    store.board_create("b2", "Two", 3).unwrap();
-    store.column_create("b2", "c2", "Two", None, 3).unwrap();
     assert!(matches!(
-        store.card_create(&new_card("k1", "b1", "c2")),
-        Err(StoreError::Invalid(_))
-    ));
-    assert!(matches!(
-        store.card_create(&new_card("k1", "b1", "nope")),
+        store.card_create(&new_card("k1", "nope")),
         Err(StoreError::NotFound(_))
     ));
-    // Nothing was inserted by the failures.
+    // Nothing was inserted by the failure.
     assert!(store.cards_list(CardQuery::default()).unwrap().is_empty());
+    // A new card is not flagged.
+    let card = store.card_create(&new_card("k1", "b1")).unwrap();
+    assert_eq!((card.flagged, card.flag_message), (false, None));
 }
 
 #[test]
 fn a_generic_card_needs_its_command() {
     let (_dir, mut store) = seeded();
-    let mut generic = new_card("k1", "b1", "c1");
+    let mut generic = new_card("k1", "b1");
     generic.agent = AgentKind::Generic;
     assert!(matches!(
         store.card_create(&generic),
@@ -94,7 +91,7 @@ fn a_generic_card_needs_its_command() {
 #[test]
 fn patch_is_tri_state_and_touches_updated_at() {
     let (_dir, mut store) = seeded();
-    let mut new = new_card("k1", "b1", "c1");
+    let mut new = new_card("k1", "b1");
     new.model = Some("opus".into());
     new.permission_mode = Some(PermissionMode::AcceptEdits);
     store.card_create(&new).unwrap();
@@ -173,8 +170,8 @@ fn patch_is_tri_state_and_touches_updated_at() {
 #[test]
 fn colour_and_tags() {
     let (_dir, mut store) = seeded();
-    store.card_create(&new_card("k1", "b1", "c1")).unwrap();
-    store.card_create(&new_card("k2", "b1", "c1")).unwrap();
+    store.card_create(&new_card("k1", "b1")).unwrap();
+    store.card_create(&new_card("k2", "b1")).unwrap();
     store.tag_create("t1", "Bug", "#ff0000", 1).unwrap();
     store.tag_create("t2", "alpha", "#00ff00", 1).unwrap();
     store.tag_create("t3", "Zed", "#0000ff", 1).unwrap();
@@ -261,7 +258,7 @@ fn tags_are_named_uniquely_ignoring_case_and_listed_by_name() {
 #[test]
 fn status_is_written_and_read_back() {
     let (_dir, mut store) = seeded();
-    store.card_create(&new_card("k1", "b1", "c1")).unwrap();
+    store.card_create(&new_card("k1", "b1")).unwrap();
     let mut running = status(SessionState::Running, 5_000);
     running.last_signal_at = Some(5_100);
     store.card_write_status("k1", &running).unwrap();
@@ -291,7 +288,7 @@ fn deleting_a_card_removes_its_history_but_keeps_worktrees() {
 
     let (_dir, mut store) = seeded();
     card_with_session(&mut store, "k1", "s1");
-    store.card_create(&new_card("k2", "b1", "c1")).unwrap();
+    store.card_create(&new_card("k2", "b1")).unwrap();
     store.tag_create("t1", "Bug", "#ff0000", 1).unwrap();
     store.card_set_tags("k1", &["t1".into()], 2).unwrap();
     store
@@ -422,7 +419,7 @@ fn derived_session_fields_come_from_the_current_session() {
 #[test]
 fn directories_are_numbered_and_primary_comes_first() {
     let (_dir, mut store) = seeded();
-    store.card_create(&new_card("k1", "b1", "c1")).unwrap();
+    store.card_create(&new_card("k1", "b1")).unwrap();
     let dir = |id: &str, role, path: &str| NewDirectory {
         id: id.into(),
         role,
@@ -493,7 +490,7 @@ fn directories_are_numbered_and_primary_comes_first() {
 fn debug_output_and_json_errors_carry_no_card_content() {
     let (_dir, mut store) = seeded();
     let marker = format!("MARK-{}", std::process::id());
-    let mut new = new_card("k1", "b1", "c1");
+    let mut new = new_card("k1", "b1");
     new.title = marker.clone();
     new.draft_prompt = marker.clone();
     new.generic_command = Some(vec![marker.clone()]);
@@ -509,7 +506,7 @@ fn debug_output_and_json_errors_carry_no_card_content() {
 #[test]
 fn card_create_full_is_all_or_nothing() {
     let (_dir, mut store) = seeded();
-    let new = new_card("k1", "b1", "c1");
+    let new = new_card("k1", "b1");
     // An unknown tag: nothing is created, not even the card.
     let result = store.card_create_full(&new, &["missing".to_string()], &[]);
     assert!(matches!(result, Err(StoreError::NotFound("tag"))));

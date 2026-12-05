@@ -146,7 +146,6 @@ async fn the_block_follows_the_issue_context_of_an_imported_card() {
     rig.prepare_board().await;
     let repo = rig.repo("switchyard");
     let board = rig.board.clone().unwrap();
-    let column = rig.column.clone().unwrap();
     let board = rig
         .core()
         .board_repository_add(BoardRepositoryAddRequest {
@@ -165,7 +164,6 @@ async fn the_block_follows_the_issue_context_of_an_imported_card() {
         .core()
         .issues_import(IssuesImportRequest {
             board_id: board.id.clone(),
-            column_id: column.id.clone(),
             repository_id: board.repositories[0].id.clone(),
             repo: "yontrack/switchyard".into(),
             issues: vec![IssueToImport {

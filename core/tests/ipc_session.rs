@@ -336,7 +336,6 @@ fn the_quit_flow_through_ipc() {
         "card_create",
         json!({
             "boardId": summary["boardId"],
-            "columnId": summary["columnId"],
             "title": "Second",
             "model": null,
             "permissionMode": null,

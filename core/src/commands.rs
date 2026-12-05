@@ -36,11 +36,6 @@ pub const COMMANDS: &[&str] = &[
     "board_repository_set_primary",
     "board_set_claude_profile",
     "board_set_instructions",
-    "column_create",
-    "column_rename",
-    "column_reorder",
-    "column_archive",
-    "column_unarchive",
     "card_get",
     "card_create",
     "card_update",
@@ -48,6 +43,7 @@ pub const COMMANDS: &[&str] = &[
     "card_set_directories",
     "card_move",
     "card_archive",
+    "cards_archive",
     "card_unarchive",
     "card_delete",
     "card_set_tags",
@@ -59,10 +55,6 @@ pub const COMMANDS: &[&str] = &[
     "tag_delete",
     "views_list",
     "view_cards",
-    "view_create",
-    "view_update",
-    "view_reorder",
-    "view_delete",
     "agents_list",
     "session_start",
     "session_resume",
@@ -99,6 +91,9 @@ pub const COMMANDS: &[&str] = &[
     "card_attachments_add",
     "card_attachment_remove",
     "card_attachment_preview",
+    "card_set_flag",
+    "flag_messages_list",
+    "flag_message_remove",
 ];
 
 /// A missing `req` is `None` (Tauri would otherwise answer with its own argument error string)
@@ -187,12 +182,6 @@ command!(board_repository_update, BoardRepositoryUpdateRequest => Board);
 command!(board_repository_remove, BoardRepositoryRemoveRequest => Board);
 command!(board_repository_reorder, BoardRepositoryReorderRequest => Board);
 command!(board_repository_set_primary, BoardRepositorySetPrimaryRequest => Board);
-// 4.3 Columns
-command!(column_create, ColumnCreateRequest => Column);
-command!(column_rename, ColumnRenameRequest => Column);
-command!(column_reorder, ColumnReorderRequest => Vec<Column>);
-command!(column_archive, ColumnArchiveRequest => Column);
-command!(column_unarchive, ColumnUnarchiveRequest => Column);
 // 4.4 Cards
 command!(card_get, CardGetRequest => CardDetail);
 command!(card_create, CardCreateRequest => CardDetail);
@@ -201,6 +190,7 @@ command!(card_set_repositories, CardSetRepositoriesRequest => CardDetail);
 command!(card_set_directories, CardSetDirectoriesRequest => CardDetail);
 command!(card_move, CardMoveRequest => CardSummary);
 command!(card_archive, CardArchiveRequest => CardSummary);
+command!(cards_archive, CardsArchiveRequest => Vec<CardSummary>);
 command!(card_unarchive, CardUnarchiveRequest => CardSummary);
 command!(card_delete, CardDeleteRequest => ());
 command!(card_set_tags, CardSetTagsRequest => CardSummary);
@@ -214,10 +204,6 @@ command!(tag_delete, TagDeleteRequest => ());
 // 4.6 Views
 command!(views_list => Vec<View>);
 command!(view_cards, ViewCardsRequest => Vec<CardSummary>);
-command!(view_create, ViewCreateRequest => View);
-command!(view_update, ViewUpdateRequest => View);
-command!(view_reorder, ViewReorderRequest => Vec<View>);
-command!(view_delete, ViewDeleteRequest => ());
 // 4.7 Sessions
 command!(agents_list => Vec<AgentInfo>);
 command!(session_start, SessionStartRequest => SessionStartResult);
@@ -256,6 +242,10 @@ command!(board_set_instructions, BoardSetInstructionsRequest => Board);
 command!(card_attachments_add, CardAttachmentsAddRequest => Vec<CardAttachment>);
 command!(card_attachment_remove, CardAttachmentRemoveRequest => Vec<CardAttachment>);
 command!(card_attachment_preview, CardAttachmentPreviewRequest => AttachmentPreview);
+// 4.16 Flags
+command!(card_set_flag, CardSetFlagRequest => CardSummary);
+command!(flag_messages_list => Vec<String>);
+command!(flag_message_remove, FlagMessageRemoveRequest => Vec<String>);
 // 4.14 Claude profiles
 command!(claude_profiles_list => Vec<ClaudeProfile>);
 command!(claude_profile_create, ClaudeProfileCreateRequest => ClaudeProfile);
@@ -310,7 +300,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), COMMANDS.len());
-        assert_eq!(COMMANDS.len(), 82);
+        assert_eq!(COMMANDS.len(), 77);
     }
 
     /// The same names are in the build script (which generates `allow-<command>` permissions)

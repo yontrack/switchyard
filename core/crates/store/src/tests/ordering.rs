@@ -1,6 +1,5 @@
-//! Dense positions, reorder, move and archive semantics (`schema.md` section 4).
-
-use switchyard_model::{CardFilter, Column, ViewDisplay};
+//! Dense board positions, card order by creation, and archive and move semantics
+//! (`schema.md` section 4).
 
 use super::*;
 use crate::{CardQuery, StoreError};
@@ -11,15 +10,6 @@ fn board_ids(store: &Store) -> Vec<String> {
         .unwrap()
         .into_iter()
         .map(|b| b.id)
-        .collect()
-}
-
-fn column_ids(store: &Store, board: &str) -> Vec<String> {
-    store
-        .columns_list(board, false)
-        .unwrap()
-        .into_iter()
-        .map(|c| c.id)
         .collect()
 }
 
@@ -35,8 +25,11 @@ fn card_ids(store: &Store, board: &str) -> Vec<String> {
         .collect()
 }
 
-fn positions(columns: &[Column]) -> Vec<u32> {
-    columns.iter().map(|c| c.position).collect()
+/// A draft card created at `at`.
+fn card_at(id: &str, board: &str, at: EpochMs) -> NewCard {
+    let mut card = new_card(id, board);
+    card.now = at;
+    card
 }
 
 #[test]
@@ -110,222 +103,11 @@ fn archiving_a_board_closes_the_gap_and_unarchive_appends_last() {
 }
 
 #[test]
-fn columns_are_dense_per_board() {
-    let (_dir, mut store) = open_temp();
-    store.board_create("b1", "One", 1).unwrap();
-    store.board_create("b2", "Two", 1).unwrap();
-    for id in ["x", "y", "z"] {
-        store.column_create("b1", id, id, None, 2).unwrap();
-    }
-    store.column_create("b2", "p", "p", None, 2).unwrap();
-    // Insert at an index shifts the rest down.
-    let c = store
-        .column_create("b1", "first", "first", Some(0), 3)
-        .unwrap();
-    assert_eq!(c.position, 0);
-    let c = store.column_create("b1", "mid", "mid", Some(2), 3).unwrap();
-    assert_eq!(c.position, 2);
-    assert_eq!(column_ids(&store, "b1"), ["first", "x", "mid", "y", "z"]);
-    // Past the end = last.
-    store
-        .column_create("b1", "end", "end", Some(100), 3)
-        .unwrap();
-    assert_eq!(
-        column_ids(&store, "b1").last().map(String::as_str),
-        Some("end")
-    );
-    // The other board is independent.
-    assert_eq!(column_ids(&store, "b2"), ["p"]);
-
-    let after = store.column_reorder("end", 1, 4).unwrap();
-    assert_eq!(positions(&after), [0, 1, 2, 3, 4, 5]);
-    assert_eq!(
-        column_ids(&store, "b1"),
-        ["first", "end", "x", "mid", "y", "z"]
-    );
-    assert_dense(&store);
-
-    assert!(matches!(
-        store.column_create("missing", "q", "q", None, 5),
-        Err(StoreError::NotFound(_))
-    ));
-}
-
-#[test]
-fn a_column_with_cards_cannot_be_archived_and_an_empty_one_can() {
-    let (_dir, mut store) = open_temp();
-    board_with_column(&mut store, "b1", "c1");
-    store.column_create("b1", "c2", "Two", None, 3).unwrap();
-    store.column_create("b1", "c3", "Three", None, 3).unwrap();
-    store.card_create(&new_card("k1", "b1", "c1")).unwrap();
-
-    assert!(matches!(
-        store.column_archive("c1", 10),
-        Err(StoreError::ColumnNotEmpty)
-    ));
-    let archived = store.column_archive("c2", 11).unwrap();
-    assert_eq!(archived.archived_at, Some(11));
-    assert_eq!(column_ids(&store, "b1"), ["c1", "c3"]);
-    assert_dense(&store);
-    assert_eq!(store.columns_list("b1", true).unwrap().len(), 3);
-
-    // An archived card does not count: the column can be archived once its cards are.
-    store.card_archive("k1", 12).unwrap();
-    store.column_archive("c1", 13).unwrap();
-    assert_eq!(column_ids(&store, "b1"), ["c3"]);
-    // Active first, then the archived ones, newest archive first.
-    let listed: Vec<String> = store
-        .columns_list("b1", true)
-        .unwrap()
-        .into_iter()
-        .map(|c| c.id)
-        .collect();
-    assert_eq!(listed, ["c3", "c1", "c2"]);
-
-    let back = store.column_unarchive("c2", 14).unwrap();
-    assert_eq!(back.position, 1);
-    assert_eq!(column_ids(&store, "b1"), ["c3", "c2"]);
-    assert_dense(&store);
-    let core: switchyard_model::CoreError = StoreError::ColumnNotEmpty.into();
-    assert_eq!(core.code, switchyard_model::ErrorCode::ColumnNotEmpty);
-}
-
-#[test]
-fn cards_are_dense_per_column_through_create_move_archive_and_delete() {
-    let (_dir, mut store) = open_temp();
-    board_with_column(&mut store, "b1", "c1");
-    store.column_create("b1", "c2", "Two", None, 3).unwrap();
-    store.board_create("b2", "Other", 3).unwrap();
-    store
-        .column_create("b2", "d1", "Other column", None, 3)
-        .unwrap();
-
-    for id in ["k1", "k2", "k3", "k4"] {
-        store.card_create(&new_card(id, "b1", "c1")).unwrap();
-    }
-    assert_eq!(card_ids(&store, "b1"), ["k1", "k2", "k3", "k4"]);
-    // Create at an index.
-    let mut top = new_card("k0", "b1", "c1");
-    top.to_index = Some(0);
-    assert_eq!(store.card_create(&top).unwrap().position, 0);
-    assert_eq!(card_ids(&store, "b1"), ["k0", "k1", "k2", "k3", "k4"]);
-
-    // Move within the column: "position among the destination column's cards after removal".
-    store.card_move("k0", "b1", "c1", 2, 10).unwrap();
-    assert_eq!(card_ids(&store, "b1"), ["k1", "k2", "k0", "k3", "k4"]);
-    store.card_move("k4", "b1", "c1", 0, 11).unwrap();
-    assert_eq!(card_ids(&store, "b1"), ["k4", "k1", "k2", "k0", "k3"]);
-    assert_dense(&store);
-
-    // Move to another column of the same board: both columns renumber.
-    let moved = store.card_move("k1", "b1", "c2", 99, 12).unwrap();
-    assert_eq!((moved.column_id.as_str(), moved.position), ("c2", 0));
-    store.card_move("k2", "b1", "c2", 0, 13).unwrap();
-    assert_eq!(card_ids(&store, "b1"), ["k4", "k0", "k3", "k2", "k1"]);
-    assert_dense(&store);
-
-    // Move to another board: board and column change together.
-    let moved = store.card_move("k3", "b2", "d1", 0, 14).unwrap();
-    assert_eq!(
-        (moved.board_id.as_str(), moved.column_id.as_str()),
-        ("b2", "d1")
-    );
-    assert_eq!(card_ids(&store, "b2"), ["k3"]);
-    assert_eq!(card_ids(&store, "b1"), ["k4", "k0", "k2", "k1"]);
-    assert_dense(&store);
-
-    // A column of another board is refused, and nothing moved.
-    assert!(matches!(
-        store.card_move("k4", "b1", "d1", 0, 15),
-        Err(StoreError::Invalid(_))
-    ));
-    assert!(matches!(
-        store.card_move("k4", "b1", "missing", 0, 15),
-        Err(StoreError::NotFound(_))
-    ));
-    assert!(matches!(
-        store.card_move("missing", "b1", "c1", 0, 15),
-        Err(StoreError::NotFound(_))
-    ));
-    assert_eq!(card_ids(&store, "b1"), ["k4", "k0", "k2", "k1"]);
-
-    // Archive closes the gap; delete too.
-    store.card_archive("k0", 16).unwrap();
-    assert_eq!(card_ids(&store, "b1"), ["k4", "k2", "k1"]);
-    assert_dense(&store);
-    store.card_delete("k4").unwrap();
-    assert_eq!(card_ids(&store, "b1"), ["k2", "k1"]);
-    assert_dense(&store);
-    // An archived card cannot be moved (it is "not found" for an operation needing an active one).
-    assert!(matches!(
-        store.card_move("k0", "b1", "c1", 0, 17),
-        Err(StoreError::NotFound(_))
-    ));
-}
-
-#[test]
-fn card_unarchive_goes_to_its_column_else_the_first_active_one() {
-    let (_dir, mut store) = open_temp();
-    board_with_column(&mut store, "b1", "c1");
-    store.column_create("b1", "c2", "Two", None, 3).unwrap();
-    for id in ["k1", "k2"] {
-        store.card_create(&new_card(id, "b1", "c1")).unwrap();
-    }
-    store.card_create(&new_card("k3", "b1", "c2")).unwrap();
-    store.card_archive("k1", 10).unwrap();
-    // Its own column is active: appended last there.
-    let back = store.card_unarchive("k1", None, 11).unwrap();
-    assert_eq!(
-        (back.column_id.as_str(), back.position, back.archived_at),
-        ("c1", 1, None)
-    );
-    assert_dense(&store);
-
-    // Its column was archived meanwhile: the board's first active column.
-    store.card_archive("k1", 12).unwrap();
-    store.card_archive("k2", 12).unwrap();
-    store.column_archive("c1", 13).unwrap();
-    let back = store.card_unarchive("k1", None, 14).unwrap();
-    assert_eq!((back.column_id.as_str(), back.position), ("c2", 1));
-    assert_dense(&store);
-
-    // An explicit target must be on the card's board and active.
-    store.board_create("b2", "Other", 15).unwrap();
-    store.column_create("b2", "d1", "D", None, 15).unwrap();
-    assert!(matches!(
-        store.card_unarchive("k2", Some("d1"), 16),
-        Err(StoreError::Invalid(_))
-    ));
-    assert!(matches!(
-        store.card_unarchive("k2", Some("c1"), 16),
-        Err(StoreError::NotFound(_))
-    ));
-    let back = store.card_unarchive("k2", Some("c2"), 16).unwrap();
-    assert_eq!(back.position, 2);
-
-    // No active column at all.
-    store.card_archive("k3", 17).unwrap();
-    store.card_archive("k1", 17).unwrap();
-    store.card_archive("k2", 17).unwrap();
-    store.column_archive("c2", 18).unwrap();
-    assert!(matches!(
-        store.card_unarchive("k1", None, 19),
-        Err(StoreError::Invalid(_))
-    ));
-    // Unarchiving an active card is a no-op.
-    store.column_unarchive("c1", 20).unwrap();
-    let back = store.card_unarchive("k1", None, 21).unwrap();
-    assert_eq!(back.column_id, "c1");
-    assert_eq!(store.card_unarchive("k1", None, 22).unwrap(), back);
-    assert_dense(&store);
-}
-
-#[test]
 fn archiving_a_board_hides_its_cards_without_touching_their_own_archived_at() {
     let (_dir, mut store) = open_temp();
-    board_with_column(&mut store, "b1", "c1");
-    store.card_create(&new_card("k1", "b1", "c1")).unwrap();
-    store.card_create(&new_card("k2", "b1", "c1")).unwrap();
+    one_board(&mut store, "b1");
+    store.card_create(&new_card("k1", "b1")).unwrap();
+    store.card_create(&new_card("k2", "b1")).unwrap();
     store.card_archive("k2", 5).unwrap();
 
     assert_eq!(store.board_get("b1").unwrap().unwrap().card_count, 1);
@@ -350,43 +132,233 @@ fn archiving_a_board_hides_its_cards_without_touching_their_own_archived_at() {
     assert_eq!(store.board_active_card_ids("b1").unwrap(), ["k1"]);
 }
 
+
 #[test]
-fn views_are_dense_and_reorderable() {
+fn cards_are_in_creation_order_through_move_archive_unarchive_and_delete() {
     let (_dir, mut store) = open_temp();
-    let filter = CardFilter::default();
-    for id in ["v1", "v2", "v3"] {
-        store
-            .view_create(id, id, &filter, ViewDisplay::List, 1)
-            .unwrap();
-    }
-    let ids = |s: &Store| {
-        s.views_list()
-            .unwrap()
-            .into_iter()
-            .map(|v| v.id)
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(ids(&store), ["v1", "v2", "v3"]);
-    store.view_reorder("v3", 0, 2).unwrap();
-    assert_eq!(ids(&store), ["v3", "v1", "v2"]);
-    assert_dense(&store);
-    store.view_delete("v1").unwrap();
-    assert_eq!(ids(&store), ["v3", "v2"]);
-    assert_dense(&store);
+    one_board(&mut store, "b1");
+    store.board_create("b2", "Other", 2).unwrap();
+    // Created out of ID order, and two in the same millisecond (the ID breaks the tie).
+    store.card_create(&card_at("k3", "b1", 30)).unwrap();
+    store.card_create(&card_at("k1", "b1", 10)).unwrap();
+    store.card_create(&card_at("k2b", "b1", 20)).unwrap();
+    store.card_create(&card_at("k2a", "b1", 20)).unwrap();
+    store.card_create(&card_at("k0", "b2", 5)).unwrap();
+    assert_eq!(card_ids(&store, "b1"), ["k1", "k2a", "k2b", "k3"]);
+    // Across boards, card order is global.
+    let all: Vec<String> = store
+        .cards_list(CardQuery::default())
+        .unwrap()
+        .into_iter()
+        .map(|c| c.id)
+        .collect();
+    assert_eq!(all, ["k0", "k1", "k2a", "k2b", "k3"]);
+
+    // A state change never moves a card.
+    store
+        .card_write_status("k1", &status(SessionState::Ended, 99))
+        .unwrap();
+    assert_eq!(card_ids(&store, "b1"), ["k1", "k2a", "k2b", "k3"]);
+
+    // Moving keeps created_at: the card takes its creation-time place on the other board.
+    let moved = store.card_move("k2a", "b2", 40).unwrap();
+    assert_eq!((moved.board_id.as_str(), moved.created_at), ("b2", 20));
+    assert_eq!(card_ids(&store, "b2"), ["k0", "k2a"]);
+    assert_eq!(card_ids(&store, "b1"), ["k1", "k2b", "k3"]);
+    // To the same board: nothing changes.
+    let same = store.card_move("k3", "b1", 41).unwrap();
+    assert_eq!(same.updated_at, 30);
+    // A missing or archived board, or a missing card: not found, nothing moved.
     assert!(matches!(
-        store.view_delete("v1"),
+        store.card_move("k3", "missing", 42),
+        Err(StoreError::NotFound(_))
+    ));
+    store.board_create("b3", "Archived", 3).unwrap();
+    store.board_archive("b3", 4).unwrap();
+    assert!(matches!(
+        store.card_move("k3", "b3", 42),
         Err(StoreError::NotFound(_))
     ));
     assert!(matches!(
-        store.view_reorder("v1", 0, 3),
+        store.card_move("missing", "b1", 42),
+        Err(StoreError::NotFound(_))
+    ));
+
+    // Archive hides; unarchive restores the creation-time place.
+    store.card_archive("k1", 50).unwrap();
+    assert_eq!(card_ids(&store, "b1"), ["k2b", "k3"]);
+    // An archived card cannot be moved.
+    assert!(matches!(
+        store.card_move("k1", "b2", 51),
+        Err(StoreError::NotFound(_))
+    ));
+    let back = store.card_unarchive("k1", 52).unwrap();
+    assert_eq!((back.archived_at, back.created_at), (None, 10));
+    assert_eq!(card_ids(&store, "b1"), ["k1", "k2b", "k3"]);
+    // Unarchiving an active card is a no-op.
+    assert_eq!(store.card_unarchive("k1", 53).unwrap(), back);
+
+    store.card_delete("k2b").unwrap();
+    assert_eq!(card_ids(&store, "b1"), ["k1", "k3"]);
+    assert_dense(&store);
+}
+
+#[test]
+fn a_card_needs_an_active_board() {
+    let (_dir, mut store) = open_temp();
+    assert!(matches!(
+        store.card_create(&new_card("k1", "missing")),
+        Err(StoreError::NotFound("board"))
+    ));
+    one_board(&mut store, "b1");
+    store.board_archive("b1", 2).unwrap();
+    assert!(matches!(
+        store.card_create(&new_card("k1", "b1")),
+        Err(StoreError::NotFound("board"))
+    ));
+}
+
+#[test]
+fn cards_archive_is_all_or_nothing() {
+    let (_dir, mut store) = open_temp();
+    one_board(&mut store, "b1");
+    for (id, at) in [("k3", 30), ("k1", 10), ("k2", 20)] {
+        store.card_create(&card_at(id, "b1", at)).unwrap();
+    }
+    store.card_archive("k2", 5).unwrap();
+    // An unknown ID: nothing archived.
+    let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert!(matches!(
+        store.cards_archive(&ids(&["k1", "nope"]), 40),
+        Err(StoreError::NotFound("card"))
+    ));
+    assert_eq!(card_ids(&store, "b1"), ["k1", "k3"]);
+    // Duplicates count once; an archived card is returned as it is; card order.
+    let archived = store
+        .cards_archive(&ids(&["k3", "k2", "k1", "k3"]), 41)
+        .unwrap();
+    assert_eq!(
+        archived
+            .iter()
+            .map(|c| (c.id.as_str(), c.archived_at))
+            .collect::<Vec<_>>(),
+        [("k1", Some(41)), ("k2", Some(5)), ("k3", Some(41))]
+    );
+    assert!(card_ids(&store, "b1").is_empty());
+    assert_eq!(store.board_get("b1").unwrap().unwrap().card_count, 0);
+}
+
+#[test]
+fn flags_survive_archive_unarchive_move_and_state_changes() {
+    let (_dir, mut store) = open_temp();
+    one_board(&mut store, "b1");
+    store.board_create("b2", "Two", 2).unwrap();
+    store.card_create(&new_card("k1", "b1")).unwrap();
+    let (card, changed) = store
+        .card_set_flag("k1", true, Some("check this"), 10)
+        .unwrap();
+    assert!(changed);
+    assert_eq!(
+        (card.flagged, card.flag_message.as_deref(), card.updated_at),
+        (true, Some("check this"), 10)
+    );
+    store
+        .card_write_status("k1", &status(SessionState::Running, 11))
+        .unwrap();
+    store.card_archive("k1", 12).unwrap();
+    // A flag can be set on an archived card.
+    let (card, _) = store.card_set_flag("k1", true, None, 13).unwrap();
+    assert_eq!((card.flagged, card.flag_message), (true, None));
+    store.card_set_flag("k1", true, Some("again"), 14).unwrap();
+    store.card_unarchive("k1", 15).unwrap();
+    let card = store.card_move("k1", "b2", 16).unwrap();
+    assert_eq!(
+        (card.flagged, card.flag_message.as_deref()),
+        (true, Some("again"))
+    );
+    // Clearing ignores the message and clears both.
+    let (card, changed) = store.card_set_flag("k1", false, Some("x"), 17).unwrap();
+    assert!(!changed);
+    assert_eq!((card.flagged, card.flag_message), (false, None));
+    // The database refuses a message over 200 characters, and one without a flag.
+    let long = "é".repeat(201);
+    assert!(matches!(
+        store.card_set_flag("k1", true, Some(&long), 18),
+        Err(StoreError::Constraint(_))
+    ));
+    assert!(
+        store
+            .card_set_flag("k1", true, Some(&"é".repeat(200)), 18)
+            .is_ok()
+    );
+    assert!(
+        store
+            .conn
+            .execute(
+                "UPDATE cards SET flagged = 0, flag_message = 'x' WHERE id = 'k1'",
+                []
+            )
+            .is_err()
+    );
+    assert!(matches!(
+        store.card_set_flag("nope", true, None, 19),
         Err(StoreError::NotFound(_))
     ));
 }
 
-/// A long deterministic sequence of mixed operations; after every one the invariants hold:
-/// dense positions, no ties, no foreign key violation, and no row lost or duplicated.
 #[test]
-fn random_operations_never_break_density() {
+fn recent_flag_messages_keep_the_ten_most_recent_distinct_ones() {
+    let (_dir, mut store) = open_temp();
+    one_board(&mut store, "b1");
+    store.card_create(&new_card("k1", "b1")).unwrap();
+    assert!(store.flag_messages_list().unwrap().is_empty());
+    for i in 0..10 {
+        let (_, changed) = store
+            .card_set_flag("k1", true, Some(&format!("m{i}")), 100 + i)
+            .unwrap();
+        assert!(changed);
+    }
+    let list = store.flag_messages_list().unwrap();
+    assert_eq!(list.len(), 10);
+    assert_eq!(list[0], "m9");
+    assert_eq!(list[9], "m0");
+    // Reusing one moves it to the top.
+    store.card_set_flag("k1", true, Some("m3"), 200).unwrap();
+    assert_eq!(store.flag_messages_list().unwrap()[0], "m3");
+    // Reusing the top one changes nothing visible.
+    let (_, changed) = store.card_set_flag("k1", true, Some("m3"), 201).unwrap();
+    assert!(!changed);
+    // The 11th distinct message pushes the least recently used out.
+    store.card_set_flag("k1", true, Some("new"), 202).unwrap();
+    let list = store.flag_messages_list().unwrap();
+    assert_eq!(list.len(), 10);
+    assert_eq!(list[0], "new");
+    assert!(!list.contains(&"m0".to_string()));
+    // Comparison is exact: case matters.
+    store.card_set_flag("k1", true, Some("NEW"), 203).unwrap();
+    assert_eq!(store.flag_messages_list().unwrap()[..2], ["NEW", "new"]);
+    // No message is never recorded.
+    let before = store.flag_messages_list().unwrap();
+    let (_, changed) = store.card_set_flag("k1", true, None, 204).unwrap();
+    assert!(!changed);
+    assert_eq!(store.flag_messages_list().unwrap(), before);
+    // Removing one; removing one that is not there changes nothing. The card keeps its message.
+    store.card_set_flag("k1", true, Some("new"), 205).unwrap();
+    let (list, changed) = store.flag_message_remove("new").unwrap();
+    assert!(changed);
+    assert!(!list.contains(&"new".to_string()));
+    let (_, changed) = store.flag_message_remove("absent").unwrap();
+    assert!(!changed);
+    assert_eq!(
+        store.card_get("k1").unwrap().unwrap().flag_message.as_deref(),
+        Some("new")
+    );
+}
+
+/// A long deterministic sequence of mixed operations; after every one the invariants hold:
+/// dense board positions, card order by creation, no foreign key violation.
+#[test]
+fn random_operations_keep_boards_dense_and_cards_in_creation_order() {
     struct Lcg(u64);
     impl Lcg {
         fn next(&mut self, bound: usize) -> usize {
@@ -402,53 +374,38 @@ fn random_operations_never_break_density() {
     let boards = ["b1", "b2", "b3"];
     for b in boards {
         store.board_create(b, b, 0).unwrap();
-        for c in 0..3 {
-            store
-                .column_create(b, &format!("{b}c{c}"), "col", None, 0)
-                .unwrap();
-        }
     }
     let mut next_card = 0;
     for step in 0..400i64 {
-        match rng.next(10) {
+        match rng.next(9) {
             0..=2 => {
                 let b = boards[rng.next(3)];
-                let col = format!("{b}c{}", rng.next(3));
-                if store
-                    .column_get(&col)
-                    .unwrap()
-                    .unwrap()
-                    .archived_at
-                    .is_some()
-                {
-                    continue;
-                }
-                let mut card = new_card(&format!("k{next_card}"), b, &col);
+                let card = card_at(&format!("k{next_card:04}"), b, rng.next(50) as i64);
                 next_card += 1;
-                card.to_index = (rng.next(2) == 0).then(|| rng.next(6) as u32);
-                store.card_create(&card).unwrap();
+                match store.card_create(&card) {
+                    Ok(_) | Err(StoreError::NotFound("board")) => {}
+                    Err(e) => panic!("{e}"),
+                }
             }
-            3..=5 => {
+            3..=4 => {
                 let cards = store.cards_list(CardQuery::default()).unwrap();
                 if cards.is_empty() {
                     continue;
                 }
                 let card = &cards[rng.next(cards.len())];
-                let b = boards[rng.next(3)];
-                let col = format!("{b}c{}", rng.next(3));
-                match store.card_move(&card.id, b, &col, rng.next(7) as u32, step) {
+                match store.card_move(&card.id, boards[rng.next(3)], step) {
                     Ok(_) | Err(StoreError::NotFound(_)) => {}
                     Err(e) => panic!("{e}"),
                 }
             }
-            6 => {
+            5 => {
                 let cards = store.cards_list(CardQuery::default()).unwrap();
                 if !cards.is_empty() {
                     let id = cards[rng.next(cards.len())].id.clone();
                     store.card_archive(&id, step).unwrap();
                 }
             }
-            7 => {
+            6 => {
                 let cards = store
                     .cards_list(CardQuery {
                         board_id: None,
@@ -458,18 +415,7 @@ fn random_operations_never_break_density() {
                 let archived: Vec<_> = cards.iter().filter(|c| c.archived_at.is_some()).collect();
                 if !archived.is_empty() {
                     let id = archived[rng.next(archived.len())].id.clone();
-                    match store.card_unarchive(&id, None, step) {
-                        Ok(_) | Err(StoreError::Invalid(_)) => {}
-                        Err(e) => panic!("{e}"),
-                    }
-                }
-            }
-            8 => {
-                let b = boards[rng.next(3)];
-                let col = format!("{b}c{}", rng.next(3));
-                match store.column_reorder(&col, rng.next(4) as u32, step) {
-                    Ok(_) | Err(StoreError::NotFound(_)) => {}
-                    Err(e) => panic!("{e}"),
+                    store.card_unarchive(&id, step).unwrap();
                 }
             }
             _ => {
@@ -485,5 +431,17 @@ fn random_operations_never_break_density() {
             }
         }
         assert_dense(&store);
+        let cards = store
+            .cards_list(CardQuery {
+                board_id: None,
+                include_archived: true,
+            })
+            .unwrap();
+        assert!(
+            cards
+                .windows(2)
+                .all(|w| (w[0].created_at, &w[0].id) < (w[1].created_at, &w[1].id)),
+            "card order at step {step}"
+        );
     }
 }

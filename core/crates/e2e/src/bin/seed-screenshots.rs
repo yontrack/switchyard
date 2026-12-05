@@ -426,38 +426,15 @@ async fn seed(
             .map_err(api("tag_create"))?;
         tags.insert(name, tag.id);
     }
-    let mut columns = Vec::new();
-    for name in ["Backlog", "In progress", "Done"] {
-        columns.push(
-            core.column_create(ColumnCreateRequest {
-                board_id: board.id.clone(),
-                name: name.into(),
-                to_index: None,
-            })
-            .await
-            .map_err(api("column_create"))?
-            .id,
-        );
-    }
-    let docs_column = core
-        .column_create(ColumnCreateRequest {
-            board_id: docs_board.id.clone(),
-            name: "To do".into(),
-            to_index: None,
-        })
-        .await
-        .map_err(api("column_create"))?
-        .id;
-
-    let make = |board: &Board, column: &str, job: &Job| {
+    // A space's columns are the fixed state groups (issue #26): every card lands in the
+    // column of its state.
+    let make = |board: &Board, job: &Job| {
         let repo = board.repositories.iter().map(|r| r.id.clone()).collect();
         CardCreateRequest {
             board_id: board.id.clone(),
-            column_id: column.to_owned(),
             title: job.title.into(),
             model: None,
             permission_mode: None,
-            to_index: None,
             draft_prompt: Some(job.prompt.into()),
             agent: None,
             generic_command: None,
@@ -467,11 +444,11 @@ async fn seed(
             directories: None,
         }
     };
-    let create = |column: &str, job: &Job| core.card_create(make(&board, column, job));
+    let create = |job: &Job| core.card_create(make(&board, job));
     let mut ids = Vec::new();
     let mut drafts = Vec::new();
     for job in &DRAFTS {
-        drafts.push(create(&columns[0], job).await.map_err(api("card_create"))?);
+        drafts.push(create(job).await.map_err(api("card_create"))?);
     }
     // The attachments shot (issue #6): the wishlist draft holds a sketch, a spec and an archive
     // the agent cannot read, so the strip shows a thumbnail, a PDF and a warning.
@@ -501,26 +478,25 @@ async fn seed(
         .await
         .map_err(api("card_attachments_add"))?;
     }
-    let running = create(&columns[1], &RUNNING)
+    let running = create(&RUNNING)
         .await
         .map_err(api("card_create"))?;
-    let permission = create(&columns[1], &PERMISSION)
+    let permission = create(&PERMISSION)
         .await
         .map_err(api("card_create"))?;
-    let waiting = create(&columns[1], &WAITING)
+    let waiting = create(&WAITING)
         .await
         .map_err(api("card_create"))?;
     let ended = [
-        create(&columns[2], &ENDED_1)
+        create(&ENDED_1)
             .await
             .map_err(api("card_create"))?,
-        create(&columns[2], &ENDED_2)
+        create(&ENDED_2)
             .await
             .map_err(api("card_create"))?,
     ];
     core.card_create(make(
         &docs_board,
-        &docs_column,
         &Job {
             title: "Document the release process",
             prompt: "Document the release process in docs/release.md.",

@@ -28,8 +28,8 @@ fn in_transaction_commits_together_and_rolls_back_on_error() {
 #[test]
 fn cli_session_id_can_change() {
     let (_dir, mut store) = open_temp();
-    board_with_column(&mut store, "b", "c");
-    store.card_create(&new_card("k", "b", "c")).unwrap();
+    one_board(&mut store, "b");
+    store.card_create(&new_card("k", "b")).unwrap();
     store
         .session_create(&NewSession {
             id: "s".into(),

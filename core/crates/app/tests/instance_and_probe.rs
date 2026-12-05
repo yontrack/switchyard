@@ -38,8 +38,8 @@ async fn the_probe_runs_once_per_program_until_the_file_or_the_setting_changes()
     let program = h.tmp.path().join("cli");
     std::fs::write(&program, "one").unwrap();
     *h.adapter.probe_program.lock().unwrap() = program.clone();
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "probe").await;
+    let board = h.board().await;
+    let card = h.card(&board, "probe").await;
     let calls = || h.adapter.probe_calls.load(Ordering::SeqCst);
 
     let first = h.start(&card.id).await;
@@ -87,8 +87,8 @@ async fn the_probe_runs_once_per_program_until_the_file_or_the_setting_changes()
 async fn an_unreadable_version_raises_the_untested_notice() {
     let h = Harness::new().await;
     *h.adapter.version_unreadable.lock().unwrap() = true;
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "odd").await;
+    let board = h.board().await;
+    let card = h.card(&board, "odd").await;
     let started = h.start(&card.id).await;
     assert!(
         started.warnings.iter().any(|w| matches!(
@@ -104,8 +104,8 @@ async fn an_unreadable_version_raises_the_untested_notice() {
 #[tokio::test(flavor = "multi_thread")]
 async fn two_concurrent_starts_of_one_card_run_once() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "race").await;
+    let board = h.board().await;
+    let card = h.card(&board, "race").await;
     let request = || SessionStartRequest {
         card_id: card.id.clone(),
         cols: 80,
