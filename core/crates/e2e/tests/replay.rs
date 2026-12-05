@@ -181,6 +181,7 @@ fn replay(spec: &Spec) -> Outcome {
             project_root: None,
         },
         claude_config_dir: None,
+        instructions: None,
     };
     let launch = LaunchSpec {
         program: PathBuf::from("claude"),

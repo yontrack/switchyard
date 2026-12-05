@@ -86,7 +86,8 @@ fn check_result(cmd: &str, value: &Value) {
         | "board_repository_remove"
         | "board_repository_reorder"
         | "board_repository_set_primary"
-        | "board_set_claude_profile" => roundtrips::<Board>(cmd, value),
+        | "board_set_claude_profile"
+        | "board_set_instructions" => roundtrips::<Board>(cmd, value),
         "column_create" | "column_rename" | "column_archive" | "column_unarchive" => {
             roundtrips::<Column>(cmd, value)
         }
@@ -126,6 +127,7 @@ fn check_result(cmd: &str, value: &Value) {
             roundtrips::<ClaudeProfile>(cmd, value)
         }
         "claude_profile_delete" => assert!(value.is_null(), "{cmd}: void is null"),
+        "instructions_preview" => roundtrips::<InstructionsPreview>(cmd, value),
         "card_issue_open" => assert!(value.is_null(), "{cmd}: void is null"),
         other => panic!("no result type for {other}"),
     }

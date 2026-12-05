@@ -39,6 +39,8 @@ pub const HOOK_TIMEOUT_SECS: u64 = 3;
 pub const SETTINGS_FILE: &str = "settings.json";
 pub const TOKEN_FILE: &str = "token";
 pub const CHAIN_FILE: &str = "statusline-chain.json";
+/// The per-launch instructions file (`adapter.md` "Per-launch instructions file").
+pub const INSTRUCTIONS_FILE: &str = "instructions.md";
 
 pub fn hook_url(endpoint: SocketAddr, card_id: &str) -> String {
     format!("http://{endpoint}/v1/hook/{}", percent_encode(card_id))

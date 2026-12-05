@@ -121,13 +121,13 @@ fn error_details_variants() {
 fn board_column_tag() {
     rt::<Board>(json!({
         "id": "b1", "name": "Main", "position": 2, "archivedAt": null,
-        "createdAt": 1, "updatedAt": 2, "cardCount": 5, "claudeProfileId": null,
+        "createdAt": 1, "updatedAt": 2, "cardCount": 5, "claudeProfileId": null, "instructions": {"text": "", "source": null}, "ignoreGlobalInstructions": false,
         "repositories": [{"id": "r1", "boardId": "b1", "position": 0, "path": "/work/repo",
             "displayName": null, "baseRef": "develop", "branchPrefix": "sy/", "primary": true}]
     }));
     rt::<Board>(json!({
         "id": "b1", "name": "Old", "position": 0, "archivedAt": 99,
-        "createdAt": 1, "updatedAt": 2, "cardCount": 0, "repositories": [], "claudeProfileId": "builtin:default"
+        "createdAt": 1, "updatedAt": 2, "cardCount": 0, "repositories": [], "claudeProfileId": "builtin:default", "instructions": {"text": "", "source": null}, "ignoreGlobalInstructions": false
     }));
     rt::<Column>(json!({
         "id": "col1", "boardId": "b1", "name": "Doing", "position": 1, "archivedAt": null,
@@ -143,7 +143,7 @@ fn card_summary_and_board_view() {
     rt::<BoardView>(json!({
         "seq": 41,
         "board": {"id": "b1", "name": "Main", "position": 0, "archivedAt": null,
-                  "createdAt": 1, "updatedAt": 2, "cardCount": 1, "repositories": [], "claudeProfileId": null},
+                  "createdAt": 1, "updatedAt": 2, "cardCount": 1, "repositories": [], "claudeProfileId": null, "instructions": {"text": "", "source": null}, "ignoreGlobalInstructions": false},
         "columns": [{"id": "col1", "boardId": "b1", "name": "Doing", "position": 0,
                      "archivedAt": null, "cardCount": 1}],
         "cards": [summary_json()]
@@ -247,10 +247,10 @@ fn session_and_launch_records() {
             "id": "l1", "kind": "fresh", "spawnedAt": 1, "sessionStartAt": 2, "exitedAt": 9,
             "exit": {"code": 0, "signal": null, "stopRequestedBy": null,
                      "sessionEndReason": "prompt_input_exit", "reachedSessionStart": true, "at": 9},
-            "degraded": false, "cliVersion": "2.1.326"
+            "degraded": false, "cliVersion": "2.1.326", "instructions": null
         }, {
             "id": "l2", "kind": "resume", "spawnedAt": 10, "sessionStartAt": null, "exitedAt": null,
-            "exit": null, "degraded": true, "cliVersion": null
+            "exit": null, "degraded": true, "cliVersion": null, "instructions": null
         }]
     }));
     for kind in ["sessionStart", "hook", "statusLine", "transcript"] {
@@ -305,8 +305,7 @@ fn settings_and_patch_wire_forms() {
         "notifications": {"needsPermission": true, "waitingForMe": true, "stuck": false,
                           "failed": true, "answerPrompt": true},
         "defaultAgent": "claudeCode", "defaultModel": null, "defaultPermissionMode": "plan",
-        "claudePath": null, "defaultClaudeProfileId": "builtin:default", "terminalApp": "iTerm",
-        "keepAwake": true
+        "claudePath": null, "defaultClaudeProfileId": "builtin:default", "terminalApp": "iTerm", "keepAwake": true, "instructions": {"text": "Be kind.", "source": {"url": "file:///r", "ref": null, "path": ""}}
     }));
     // Empty patch: every field unchanged.
     let empty: SettingsPatch = rt(json!({}));
@@ -353,8 +352,7 @@ fn totals_scopes_snapshot_and_small_results() {
             "notifications": {"needsPermission": true, "waitingForMe": true, "stuck": true,
                               "failed": true, "answerPrompt": true},
             "defaultAgent": "generic", "defaultModel": "haiku", "defaultPermissionMode": null,
-            "claudePath": "/c", "defaultClaudeProfileId": "p1", "terminalApp": null,
-            "keepAwake": false
+            "claudePath": "/c", "defaultClaudeProfileId": "p1", "terminalApp": null, "keepAwake": false, "instructions": {"text": "", "source": null}
         },
         "claudeProfiles": [{"id": "p1", "name": "Work", "configDir": "/p/work", "createdAt": 1, "updatedAt": 2}],
         "agents": [], "startupCard": null, "keepAwakeSessions": 0
@@ -367,8 +365,7 @@ fn totals_scopes_snapshot_and_small_results() {
             "notifications": {"needsPermission": true, "waitingForMe": true, "stuck": true,
                               "failed": true, "answerPrompt": true},
             "defaultAgent": "generic", "defaultModel": "haiku", "defaultPermissionMode": null,
-            "claudePath": "/c", "defaultClaudeProfileId": "builtin:default", "terminalApp": null,
-            "keepAwake": false
+            "claudePath": "/c", "defaultClaudeProfileId": "builtin:default", "terminalApp": null, "keepAwake": false, "instructions": {"text": "", "source": null}
         },
         "claudeProfiles": [],
         "agents": [], "startupCard": "c1", "keepAwakeSessions": 2
@@ -824,4 +821,52 @@ fn claude_profiles_wire_forms() {
         serde_json::from_value::<BoardSetClaudeProfileRequest>(json!({"boardId": "b1"})).is_err()
     );
     rt::<SettingsPatch>(json!({"defaultClaudeProfileId": "p1"}));
+}
+
+#[test]
+fn instructions_wire_forms() {
+    let value =
+        json!({"text": "x", "source": {"url": "git@h:a/b.git", "ref": "main", "path": "a/b.md"}});
+    let typed: Instructions = rt(value);
+    assert_eq!(
+        typed.source.as_ref().unwrap().r#ref.as_deref(),
+        Some("main")
+    );
+    rt::<Instructions>(json!({"text": "", "source": null}));
+    rt::<InstructionSource>(json!({"url": "u", "ref": null, "path": ""}));
+    // `source`, `ref` and `path` are required; `null` is a value, absence is not.
+    assert!(serde_json::from_value::<Instructions>(json!({"text": ""})).is_err());
+    assert!(serde_json::from_value::<InstructionSource>(json!({"url": "u", "path": ""})).is_err());
+    assert!(serde_json::from_value::<InstructionSource>(json!({"url": "u", "ref": null})).is_err());
+    assert!(
+        serde_json::from_value::<Instructions>(json!({"text": "", "source": null, "x": 1}))
+            .is_err()
+    );
+    rt::<BoardSetInstructionsRequest>(json!({
+        "boardId": "b1", "instructions": {"text": "", "source": null},
+        "ignoreGlobalInstructions": true
+    }));
+    assert!(
+        serde_json::from_value::<BoardSetInstructionsRequest>(
+            json!({"boardId": "b1", "instructions": {"text": "", "source": null}})
+        )
+        .is_err()
+    );
+    rt::<InstructionsPreviewRequest>(json!({"boardId": null}));
+    rt::<InstructionsPreviewRequest>(json!({"boardId": "b1", "refresh": true}));
+    assert!(serde_json::from_value::<InstructionsPreviewRequest>(json!({})).is_err());
+    rt::<InstructionsPreview>(json!({
+        "text": "t", "bytes": 1, "overWarning": false, "overLimit": false,
+        "sources": [{"level": "global", "url": "u", "ref": null, "path": "", "commit": null,
+                     "fetchedAt": null, "error": "e"}]
+    }));
+    rt::<LaunchInstructions>(json!({
+        "sha256": "ab", "bytes": 3,
+        "sources": [{"level": "board", "url": "u", "ref": "v1", "path": "p", "commit": "c"}]
+    }));
+    rt::<SettingsPatch>(json!({"instructions": {"text": "x", "source": null}}));
+    rt::<CardNotice>(
+        json!({"kind": "instructionsStale", "level": "board", "url": "u",
+                            "fetchedAt": null, "error": "e"}),
+    );
 }

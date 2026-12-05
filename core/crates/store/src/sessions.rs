@@ -6,8 +6,8 @@
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use switchyard_model::{
-    AgentKind, DirectoryRole, EvidenceKind, ExitOutcome, LaunchRecord, LaunchRecordKind, ModelInfo,
-    PermissionMode, SessionRecord,
+    AgentKind, DirectoryRole, EvidenceKind, ExitOutcome, LaunchInstructions, LaunchRecord,
+    LaunchRecordKind, ModelInfo, PermissionMode, SessionRecord,
 };
 use switchyard_state::{EpochMs, ExitSummary};
 
@@ -94,6 +94,8 @@ pub struct NewLaunch {
     pub kind: LaunchRecordKind,
     pub spawned_at: EpochMs,
     pub cli_version: Option<String>,
+    /// What the launch passed as instructions (`schema.md` section 3e); never the text.
+    pub instructions: Option<LaunchInstructions>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,13 +149,14 @@ fn load_session(conn: &Connection, id: &str) -> Result<Option<SessionRow>> {
 
 const LAUNCH_SELECT: &str = "SELECT id, session_id, kind, spawned_at, session_start_at, \
      exited_at, exit_code, exit_signal, stop_requested_by, session_end_reason, outcome, \
-     degraded, cli_version FROM session_launches";
+     degraded, cli_version, instructions FROM session_launches";
 
 fn launch_from_row(row: &Row<'_>) -> rusqlite::Result<Result<LaunchRow>> {
     let kind: String = row.get(2)?;
     let exited_at: Option<EpochMs> = row.get(5)?;
     let stop: Option<String> = row.get(8)?;
     let outcome: Option<String> = row.get(10)?;
+    let instructions: Option<String> = row.get(13)?;
     let build = || -> Result<LaunchRow> {
         let exit = match exited_at {
             Some(at) => Some(ExitSummary {
@@ -181,6 +184,7 @@ fn launch_from_row(row: &Row<'_>) -> rusqlite::Result<Result<LaunchRow>> {
                 exit,
                 degraded: row.get(11)?,
                 cli_version: row.get(12)?,
+                instructions: instructions.map(|j| serde_json::from_str(&j)).transpose()?,
             },
         })
     };
@@ -426,14 +430,18 @@ impl Store {
 
     pub fn launch_insert(&mut self, new: &NewLaunch) -> Result<LaunchRow> {
         self.conn.execute(
-            "INSERT INTO session_launches (id, session_id, kind, spawned_at, cli_version) \
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO session_launches (id, session_id, kind, spawned_at, cli_version, \
+             instructions) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 new.id,
                 new.session_id,
                 enum_str(&new.kind),
                 new.spawned_at,
-                new.cli_version
+                new.cli_version,
+                new.instructions
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()?
             ],
         )?;
         self.launch_get(&new.id)?

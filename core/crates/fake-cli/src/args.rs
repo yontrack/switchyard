@@ -20,6 +20,8 @@ pub struct Launch {
     pub resume: Option<String>,
     pub model: Option<String>,
     pub permission_mode: Option<String>,
+    /// `--append-system-prompt-file <path>` (issue #10).
+    pub append_system_prompt_file: Option<String>,
     pub add_dirs: Vec<String>,
     pub name: Option<String>,
     pub prompt: Option<String>,
@@ -58,6 +60,9 @@ pub fn parse(args: &[String]) -> Result<Launch, String> {
                         return Err(format!("invalid --permission-mode `{m}`"));
                     }
                     l.permission_mode = Some(m);
+                }
+                "--append-system-prompt-file" => {
+                    l.append_system_prompt_file = Some(value(&mut i, a)?)
                 }
                 "--add-dir" => {
                     // Variadic, like the real CLI: takes values until the next flag.
@@ -111,6 +116,8 @@ mod tests {
             "m",
             "--permission-mode",
             "acceptEdits",
+            "--append-system-prompt-file",
+            "/r/instructions.md",
             "--add-dir",
             "/a",
             "/b",
@@ -121,6 +128,10 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(l.add_dirs, ["/a", "/b"]);
+        assert_eq!(
+            l.append_system_prompt_file.as_deref(),
+            Some("/r/instructions.md")
+        );
         assert_eq!(l.prompt.as_deref(), Some("-dash prompt"));
         assert_eq!(l.name.as_deref(), Some("Switchyard: t"));
     }
@@ -129,6 +140,8 @@ mod tests {
     fn rejects_drift() {
         assert!(p(&["--bogus"]).is_err());
         assert!(p(&["--permission-mode", "yolo"]).is_err());
+        assert!(p(&["--append-system-prompt-file"]).is_err());
+        assert!(p(&["--append-system-prompt", "inline text"]).is_err());
         assert!(p(&["--resume", "a", "--session-id", "b"]).is_err());
         assert!(p(&["one", "two"]).is_err());
         assert!(p(&["--scenario", "x"]).is_err());

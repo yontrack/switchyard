@@ -25,6 +25,7 @@
     "allow-board-repository-reorder",
     "allow-board-repository-set-primary",
     "allow-board-set-claude-profile",
+    "allow-board-set-instructions",
     "allow-column-create",
     "allow-column-rename",
     "allow-column-reorder",
@@ -85,6 +86,7 @@
     "allow-claude-profiles-list",
     "allow-claude-profile-create",
     "allow-claude-profile-update",
-    "allow-claude-profile-delete"
+    "allow-claude-profile-delete",
+    "allow-instructions-preview"
   ]
 }

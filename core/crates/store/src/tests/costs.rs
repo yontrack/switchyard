@@ -52,6 +52,7 @@ fn add_session(store: &mut Store, card: &str, session: &str, cli: Option<&str>, 
                 },
                 spawned_at: 1 + i as i64,
                 cli_version: None,
+                instructions: None,
             })
             .unwrap();
     }

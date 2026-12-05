@@ -6,6 +6,7 @@ mod cards;
 mod claude_profiles;
 pub(crate) mod common;
 mod github;
+mod instructions;
 mod repositories;
 mod sessions;
 mod structure;

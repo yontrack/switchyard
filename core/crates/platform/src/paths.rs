@@ -74,6 +74,12 @@ impl DataDir {
         self.root.join("worktrees")
     }
 
+    /// `<data>/instruction-sources`: one bare git repository per instruction source URL
+    /// (`commands.md` section 4.15). Not created here.
+    pub fn instruction_sources_dir(&self) -> PathBuf {
+        self.root.join("instruction-sources")
+    }
+
     /// `<data>/attachments`: one folder per card inside (`commands.md` section 4.13).
     pub fn attachments_dir(&self) -> PathBuf {
         self.root.join("attachments")

@@ -51,6 +51,7 @@ fn launch(id: &str, session: &str, kind: LaunchRecordKind, at: i64) -> NewLaunch
         kind,
         spawned_at: at,
         cli_version: Some("2.1.326".into()),
+        instructions: None,
     }
 }
 

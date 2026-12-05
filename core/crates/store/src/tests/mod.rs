@@ -13,6 +13,7 @@ mod cards;
 mod claude_profiles;
 mod costs;
 mod events;
+mod instructions;
 mod issues;
 mod ordering;
 mod repositories;
@@ -94,6 +95,7 @@ pub(crate) fn card_with_session(store: &mut Store, card: &str, session: &str) {
             kind: LaunchRecordKind::Fresh,
             spawned_at: 11,
             cli_version: None,
+            instructions: None,
         })
         .unwrap();
 }

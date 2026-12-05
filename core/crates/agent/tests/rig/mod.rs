@@ -310,6 +310,7 @@ impl Rig {
                 project_root: None,
             },
             claude_config_dir: None,
+            instructions: None,
         };
 
         let (relay_reg, token) = if generic {

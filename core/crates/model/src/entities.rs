@@ -35,6 +35,92 @@ pub struct Board {
     pub repositories: Vec<BoardRepository>,
     /// `None`: the app default (`Settings.default_claude_profile_id`), `commands.md` 4.14.
     pub claude_profile_id: Option<ClaudeProfileId>,
+    /// `commands.md` section 4.15.
+    pub instructions: Instructions,
+    /// `true`: `Settings.instructions` is not used for this board's sessions.
+    pub ignore_global_instructions: bool,
+}
+
+/// Instructions of one level (`commands.md` section 4.15): inline text, a git repository
+/// source, or both.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Instructions {
+    /// Inline Markdown, stored as given; at most 262144 UTF-8 bytes.
+    pub text: String,
+    #[serde(deserialize_with = "crate::serde_helpers::required_option::deserialize")]
+    pub source: Option<InstructionSource>,
+}
+
+/// A git repository source (`commands.md` section 4.15). `ref` on the wire.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InstructionSource {
+    pub url: String,
+    /// A branch or tag; `None`: the remote's default branch.
+    #[serde(
+        rename = "ref",
+        deserialize_with = "crate::serde_helpers::required_option::deserialize"
+    )]
+    pub r#ref: Option<String>,
+    /// Relative to the repository root, `/`-separated; `''` is the root.
+    pub path: String,
+}
+
+/// `Instructions` levels of a source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InstructionLevel {
+    Global,
+    Board,
+}
+
+/// `instructions_preview`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstructionsPreview {
+    pub text: String,
+    pub bytes: u64,
+    /// More than 32768 bytes.
+    pub over_warning: bool,
+    /// More than 262144 bytes: a launch would be refused.
+    pub over_limit: bool,
+    pub sources: Vec<InstructionSourceStatus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstructionSourceStatus {
+    pub level: InstructionLevel,
+    pub url: String,
+    #[serde(rename = "ref")]
+    pub r#ref: Option<String>,
+    pub path: String,
+    pub commit: Option<String>,
+    pub fetched_at: Option<EpochMs>,
+    pub error: Option<String>,
+}
+
+/// One source of a launch's instructions, as recorded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchInstructionSource {
+    pub level: InstructionLevel,
+    pub url: String,
+    #[serde(rename = "ref")]
+    pub r#ref: Option<String>,
+    pub path: String,
+    pub commit: Option<String>,
+}
+
+/// Recorded per launch; the text itself is not stored (`schema.md` section 3e).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchInstructions {
+    /// Lowercase hex SHA-256 of the composed text's UTF-8 bytes.
+    pub sha256: String,
+    pub bytes: u64,
+    pub sources: Vec<LaunchInstructionSource>,
 }
 
 /// A repository configured on a board (`commands.md` section 4.2).
@@ -339,6 +425,8 @@ pub struct LaunchRecord {
     pub exit: Option<ExitSummary>,
     pub degraded: bool,
     pub cli_version: Option<String>,
+    /// `commands.md` section 4.15; `None`: no instructions were passed.
+    pub instructions: Option<LaunchInstructions>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

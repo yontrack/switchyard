@@ -1,0 +1,19 @@
+[package]
+name = "switchyard-instructions"
+description = "Switchyard instructions: validation, git cache of instruction sources, composition"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+switchyard-model.workspace = true
+switchyard-platform.workspace = true
+# Cache directory names and the launch record's hash (`commands.md` section 4.15). Already in
+# the lockfile through the worktree crate.
+sha2 = "0.11"
+
+[dev-dependencies]
+tempfile = "3.27.0"

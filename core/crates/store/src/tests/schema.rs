@@ -9,7 +9,7 @@ use crate::{LATEST_VERSION, MIGRATIONS, StoreError};
 fn migration_from_empty_reaches_the_latest_version_with_no_dangling_foreign_keys() {
     let (_dir, store) = open_temp();
     assert_eq!(store.schema_version().unwrap(), LATEST_VERSION);
-    assert_eq!(LATEST_VERSION, 5);
+    assert_eq!(LATEST_VERSION, 6);
     assert_eq!(store.foreign_key_violations().unwrap(), 0);
     let mut stmt = store
         .conn
@@ -33,6 +33,7 @@ fn migration_from_empty_reaches_the_latest_version_with_no_dangling_foreign_keys
             "claude_profiles",
             "columns",
             "cost_snapshots",
+            "instruction_fetches",
             "session_directories",
             "session_events",
             "session_launches",
@@ -60,7 +61,7 @@ fn every_table_is_strict() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 18);
+    assert_eq!(checked, 19);
 }
 
 #[test]
@@ -132,6 +133,18 @@ fn migration_0005_is_the_ddl_of_the_contract() {
         + "```sql\n".len();
     let end = start + contract[start..].find("```").expect("end of DDL block");
     assert_eq!(MIGRATIONS[4].sql, &contract[start..end]);
+}
+
+/// Migration 0006 is the contract's DDL, byte for byte.
+#[test]
+fn migration_0006_is_the_ddl_of_the_contract() {
+    let contract = include_str!("../../../../../docs/contracts/schema.md");
+    let start = contract
+        .find("```sql\n-- 0006_instructions.sql")
+        .expect("contract DDL")
+        + "```sql\n".len();
+    let end = start + contract[start..].find("```").expect("end of DDL block");
+    assert_eq!(MIGRATIONS[5].sql, &contract[start..end]);
 }
 
 /// A database at version 3 with a card migrates: the card has no attachment.

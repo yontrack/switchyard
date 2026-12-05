@@ -218,6 +218,14 @@ impl AppCore {
             },
         };
 
+        // The git cache of instruction sources: its own `git` and environment, kept apart from
+        // the worktree layer, which never talks to a remote.
+        let instruction_cache = switchyard_instructions::cache::GitCache::new(
+            &parent_env,
+            &path_env,
+            data.instruction_sources_dir(),
+        );
+
         // GitHub through `gh` (`commands.md` section 4.12). A test core never runs the real one.
         let github: Arc<dyn crate::github::GitHubOps> = match github {
             Some(ops) => ops,
@@ -287,6 +295,7 @@ impl AppCore {
             claude: deps.claude,
             generic: deps.generic,
             worktrees,
+            instruction_cache,
             registry,
             relay,
             sessions,
@@ -309,6 +318,11 @@ impl AppCore {
             shutting_down: AtomicBool::new(false),
         });
         inner.restore_cards()?;
+        // Cache repositories no board or global level uses any more (`commands.md` 4.15).
+        {
+            let for_gc = Arc::clone(&inner);
+            let _ = tokio::task::spawn_blocking(move || for_gc.gc_instruction_cache()).await;
+        }
 
         #[cfg(feature = "test-clock")]
         let driver: Option<Arc<dyn crate::clock::ClockDriver>> =

@@ -1109,6 +1109,19 @@ pub fn run(argv: Vec<String>) -> i32 {
         None => Settings::default(),
     };
 
+    // `--append-system-prompt-file` (issue #10): the real CLI reads the file at start, so the
+    // fake does too, and records the text for the harness. The text goes nowhere else.
+    let append_system_prompt = match &launch.append_system_prompt_file {
+        Some(path) => match std::fs::read_to_string(path) {
+            Ok(text) => Some(text),
+            Err(_) => {
+                eprintln!("Error: cannot read {path}");
+                return 1;
+            }
+        },
+        None => None,
+    };
+
     // The token this launch's relay would use (adapter.md section 4), saved so that a later
     // launch of the same session can present this one as stale.
     let mut tokens: Vec<String> = state
@@ -1143,6 +1156,7 @@ pub fn run(argv: Vec<String>) -> i32 {
         "cwd": std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
         "cardId": std::env::var("SWITCHYARD_CARD_ID").ok(),
         "claudeConfigDir": std::env::var("CLAUDE_CONFIG_DIR").ok(),
+        "appendSystemPrompt": append_system_prompt,
     }));
     state.insert("launches".into(), Value::Array(launches));
     if launch.resume.is_none() {

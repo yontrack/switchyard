@@ -76,6 +76,7 @@ fn request(e: &Env, kind: LaunchKind) -> LaunchRequest {
             project_root: None,
         },
         claude_config_dir: None,
+        instructions: None,
     }
 }
 
@@ -831,6 +832,7 @@ fn generic_launch_uses_the_command_and_no_files_or_token() {
             prompt: Some("ignored".into()),
         },
     );
+    req.instructions = Some("Be kind.\n".into());
     req.generic_command = Some(vec![
         program.to_string_lossy().into_owned(),
         "-l".into(),
@@ -985,4 +987,102 @@ fn build_launch_chains_the_profile_status_line() {
     )
     .unwrap();
     assert_eq!(chain, json!({"command": "profile-cmd"}));
+}
+
+// ----- instructions (commands.md 4.15, adapter.md "Per-launch instructions file") -----
+
+fn arg_after(spec: &switchyard_agent::LaunchSpec, flag: &str) -> Option<String> {
+    let at = spec.args.iter().position(|a| a == flag)?;
+    spec.args
+        .get(at + 1)
+        .map(|a| a.to_string_lossy().into_owned())
+}
+
+#[cfg(unix)]
+#[test]
+fn instructions_are_written_to_a_private_file_and_passed_by_path() {
+    use std::os::unix::fs::PermissionsExt;
+    let e = env();
+    let mut req = request(
+        &e,
+        LaunchKind::Fresh {
+            prompt: Some("go".into()),
+        },
+    );
+    let text = "## Global instructions\n\nBe kind.\n";
+    req.instructions = Some(text.into());
+    req.permission_mode = Some(PermissionMode::Plan);
+    req.additional_dirs = vec![e.root.join("extra")];
+    let spec = adapter()
+        .build_launch(&req, Some(&relay(&e)), &claude_probe(&e))
+        .unwrap();
+    let file = e.runtime.join("instructions.md");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    assert_eq!(
+        std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert!(spec.files_written.contains(&file));
+    assert_eq!(
+        arg_after(&spec, "--append-system-prompt-file").as_deref(),
+        Some(file.to_str().unwrap())
+    );
+    // The text itself is never an argument, and the replacing flags are never used.
+    assert!(
+        spec.args
+            .iter()
+            .all(|a| !a.to_string_lossy().contains("Be kind"))
+    );
+    for flag in [
+        "--system-prompt",
+        "--system-prompt-file",
+        "--append-system-prompt",
+    ] {
+        assert!(!spec.args.iter().any(|a| a == flag), "{flag}");
+    }
+    // After --permission-mode, before --add-dir.
+    let at = |flag: &str| spec.args.iter().position(|a| a == flag).unwrap();
+    assert!(at("--permission-mode") < at("--append-system-prompt-file"));
+    assert!(at("--append-system-prompt-file") < at("--add-dir"));
+    adapter().cleanup(&spec).unwrap();
+    assert!(!file.exists());
+    assert!(!e.runtime.exists());
+}
+
+#[test]
+fn no_instructions_means_no_file_and_no_flag() {
+    let e = env();
+    let req = request(&e, LaunchKind::Fresh { prompt: None });
+    let spec = adapter()
+        .build_launch(&req, Some(&relay(&e)), &claude_probe(&e))
+        .unwrap();
+    assert!(!e.runtime.join("instructions.md").exists());
+    assert!(
+        !spec
+            .args
+            .iter()
+            .any(|a| a.to_string_lossy().contains("system-prompt"))
+    );
+    // `Some("")` is treated as none: the contract says never empty, and an empty file is useless.
+    let mut req = request(&e, LaunchKind::Fresh { prompt: None });
+    req.instructions = Some(String::new());
+    let spec = adapter()
+        .build_launch(&req, Some(&relay(&e)), &claude_probe(&e))
+        .unwrap();
+    assert!(!spec.args.iter().any(|a| a == "--append-system-prompt-file"));
+}
+
+#[test]
+fn instructions_are_passed_again_on_resume() {
+    let e = env();
+    let mut req = request(&e, LaunchKind::Resume { prompt: None });
+    req.instructions = Some("Again.\n".into());
+    let spec = adapter()
+        .build_launch(&req, Some(&relay(&e)), &claude_probe(&e))
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(e.runtime.join("instructions.md")).unwrap(),
+        "Again.\n"
+    );
+    assert!(arg_after(&spec, "--append-system-prompt-file").is_some());
 }

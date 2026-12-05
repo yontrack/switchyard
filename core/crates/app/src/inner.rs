@@ -58,6 +58,9 @@ pub(crate) struct Inner {
     pub claude: Arc<dyn AgentAdapter>,
     pub generic: Arc<dyn AgentAdapter>,
     pub worktrees: Arc<dyn WorktreeOps>,
+    /// The git cache of instruction sources (`commands.md` section 4.15); `Err` holds the
+    /// message every fetch records when `git` was not found.
+    pub instruction_cache: Result<switchyard_instructions::cache::GitCache, String>,
     pub registry: Arc<TokenRegistry>,
     pub relay: RelayServer,
     pub sessions: Arc<Sessions>,

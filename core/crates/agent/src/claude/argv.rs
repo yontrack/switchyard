@@ -2,7 +2,8 @@
 //!
 //! ```text
 //! --settings <file>  (--session-id <uuid> | --resume <uuid>)  [--model <m>]
-//! [--permission-mode <mode>]  [--add-dir <d1> <d2> ...]  -n <name>  [--] [<prompt>]
+//! [--permission-mode <mode>]  [--append-system-prompt-file <file>]
+//! [--add-dir <d1> <d2> ...]  -n <name>  [--] [<prompt>]
 //! ```
 //!
 //! The argument vector is never logged: it carries the prompt (spike section 1).
@@ -25,6 +26,8 @@ pub struct ArgvInput<'a> {
     pub resume: bool,
     pub model: Option<&'a str>,
     pub permission_mode: Option<PermissionMode>,
+    /// The per-launch instructions file (`commands.md` section 4.15); `None`: no flag.
+    pub instructions_file: Option<&'a Path>,
     pub add_dirs: &'a [std::path::PathBuf],
     pub card_title: &'a str,
     pub prompt: Option<&'a str>,
@@ -53,6 +56,12 @@ pub fn build_args(a: &ArgvInput) -> Vec<OsString> {
     if let Some(mode) = a.permission_mode {
         args.push("--permission-mode".into());
         args.push(permission_mode_arg(mode).into());
+    }
+    if let Some(file) = a.instructions_file {
+        // The file, never the text: an inline value would show in `ps`. `--system-prompt` and
+        // its file form would replace the CLI's own prompt; this one appends to it.
+        args.push("--append-system-prompt-file".into());
+        args.push(file.as_os_str().to_owned());
     }
     if !a.add_dirs.is_empty() {
         // One flag, all directories: the option is variadic, so `-n` below ends it.
@@ -89,6 +98,7 @@ mod tests {
             resume: false,
             model: None,
             permission_mode: None,
+            instructions_file: None,
             add_dirs: dirs,
             card_title: "Fix the bug",
             prompt: None,
@@ -118,6 +128,7 @@ mod tests {
         i.model = Some("some-model");
         i.permission_mode = Some(PermissionMode::AcceptEdits);
         i.prompt = Some("do it");
+        i.instructions_file = Some(Path::new("/run/l1/instructions.md"));
         assert_eq!(
             s(&build_args(&i)),
             [
@@ -129,6 +140,8 @@ mod tests {
                 "some-model",
                 "--permission-mode",
                 "acceptEdits",
+                "--append-system-prompt-file",
+                "/run/l1/instructions.md",
                 "--add-dir",
                 "/a",
                 "/b c",
@@ -137,6 +150,34 @@ mod tests {
                 "do it"
             ]
         );
+    }
+
+    #[test]
+    fn the_instructions_flag_comes_after_the_permission_mode_and_before_add_dir() {
+        let dirs = [PathBuf::from("/a")];
+        let mut i = base(&dirs);
+        i.permission_mode = Some(PermissionMode::Plan);
+        i.instructions_file = Some(Path::new("/run/l1/instructions.md"));
+        let a = s(&build_args(&i));
+        let pos = |flag: &str| a.iter().position(|x| x == flag).unwrap();
+        assert!(pos("--permission-mode") < pos("--append-system-prompt-file"));
+        assert!(pos("--append-system-prompt-file") < pos("--add-dir"));
+        assert_eq!(
+            a[pos("--append-system-prompt-file") + 1],
+            "/run/l1/instructions.md"
+        );
+        // Never the replacing forms, never the inline text.
+        assert!(
+            !a.iter()
+                .any(|x| x == "--system-prompt" || x == "--system-prompt-file")
+        );
+        assert!(!a.iter().any(|x| x == "--append-system-prompt"));
+    }
+
+    #[test]
+    fn no_instructions_file_means_no_flag() {
+        let a = s(&build_args(&base(&[])));
+        assert!(!a.iter().any(|x| x.contains("system-prompt")));
     }
 
     #[test]

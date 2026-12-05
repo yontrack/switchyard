@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::entities::{
     AttachmentSource, BoardRepositoryInput, BoardRepositoryPatch, CardDirectoryInput, CardFilter,
-    ClaudeProfilePatch, CostScope, ViewDisplay, WorktreeRemoveConfirmation,
+    ClaudeProfilePatch, CostScope, Instructions, ViewDisplay, WorktreeRemoveConfirmation,
 };
 use crate::ids::{
     AttachmentId, BoardId, CardId, ClaudeProfileId, Color, ColumnId, DirectoryId, RepositoryId,
@@ -127,6 +127,15 @@ pub struct BoardSetClaudeProfileRequest {
     pub board_id: BoardId,
     #[serde(deserialize_with = "crate::serde_helpers::required_option::deserialize")]
     pub profile_id: Option<ClaudeProfileId>,
+}
+
+/// `ignore_global_instructions` is required.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoardSetInstructionsRequest {
+    pub board_id: BoardId,
+    pub instructions: Instructions,
+    pub ignore_global_instructions: bool,
 }
 
 // ---- 4.3 Columns -----------------------------------------------------------------------
@@ -583,3 +592,15 @@ request!(ClaudeProfileUpdateRequest {
 request!(ClaudeProfileDeleteRequest {
     profile_id: ClaudeProfileId
 });
+
+// ---- 4.15 Instructions -----------------------------------------------------------------
+
+/// `instructions_preview`: `board_id` is required and nullable (`null`: the global level alone).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InstructionsPreviewRequest {
+    #[serde(deserialize_with = "crate::serde_helpers::required_option::deserialize")]
+    pub board_id: Option<BoardId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh: Option<bool>,
+}

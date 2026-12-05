@@ -91,6 +91,7 @@ fn card_using_worktree() -> (TempDir, Store) {
             kind: LaunchRecordKind::Fresh,
             spawned_at: 201,
             cli_version: None,
+            instructions: None,
         })
         .unwrap();
     (dir, store)

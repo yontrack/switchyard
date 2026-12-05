@@ -179,6 +179,15 @@ pub enum CardNotice {
         tested_range: String,
     },
     TranscriptUnavailable,
+    /// A repository source of the instructions could not be fetched at launch
+    /// (`commands.md` section 4.15). `fetched_at` is the cached copy used, `None` when there
+    /// was none and the source was skipped. `level` is `global` or `board`.
+    InstructionsStale {
+        level: String,
+        url: String,
+        fetched_at: Option<EpochMs>,
+        error: String,
+    },
 }
 
 /// The input alphabet, E1 to E25 (`state-machine.md` section 4). Optional fields (`string?`)

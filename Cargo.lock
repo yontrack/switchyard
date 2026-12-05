@@ -3361,6 +3361,7 @@ dependencies = [
  "serde_json",
  "switchyard-agent",
  "switchyard-app",
+ "switchyard-instructions",
  "switchyard-model",
  "switchyard-platform",
  "switchyard-state",
@@ -3397,6 +3398,16 @@ dependencies = [
  "portable-pty",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "switchyard-instructions"
+version = "0.0.0-dev"
+dependencies = [
+ "sha2",
+ "switchyard-model",
+ "switchyard-platform",
+ "tempfile",
 ]
 
 [[package]]

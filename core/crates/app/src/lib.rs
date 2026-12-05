@@ -24,6 +24,7 @@ mod events;
 mod github;
 mod hub;
 mod inner;
+mod instructions;
 pub mod logging;
 mod screen;
 mod session;

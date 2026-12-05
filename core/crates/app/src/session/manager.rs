@@ -31,6 +31,7 @@ use crate::commands::common::valid_branch_name;
 use crate::config::AgentPolicy;
 use crate::error::{err, internal, invalid, not_found};
 use crate::inner::{CachedProbe, Inner, ProbeKey, lock, machine_config, new_id, random_hex};
+use crate::instructions::LaunchInstructionsPlan;
 
 /// `session_stop` waits this long for the task to take the stop before it stops the process
 /// itself.
@@ -131,6 +132,8 @@ struct LaunchPlan {
     attachments_dir: Option<PathBuf>,
     /// The profile directory recorded on the session (`commands.md` section 4.14).
     claude_config_dir: Option<PathBuf>,
+    /// The composed instructions, their launch record and notices (`commands.md` section 4.15).
+    instructions: LaunchInstructionsPlan,
     size: PtySize,
 }
 
@@ -356,6 +359,12 @@ impl Inner {
                 "the agent program was not found",
             ));
         }
+        // (2b) the instructions of a Claude Code card: fetched, composed, refused when too large,
+        // before a worktree is created or anything is spawned (`commands.md` section 4.15).
+        let instructions = match card.agent {
+            AgentKind::ClaudeCode => self.instructions_for_launch(&card).await?,
+            AgentKind::Generic => LaunchInstructionsPlan::default(),
+        };
         // (3) the directories of a card that follows its board are stored with their branches
         // made free, then pending worktrees are created, or recreated at their old path.
         let this = Arc::clone(self);
@@ -439,6 +448,7 @@ impl Inner {
             prompt,
             attachments_dir: attachments.dir,
             claude_config_dir: claude_config_dir.map(PathBuf::from),
+            instructions,
             size,
             card,
         };
@@ -490,6 +500,11 @@ impl Inner {
                 "the agent program was not found",
             ));
         }
+        // Composed again from the current instructions (`commands.md` section 4.15).
+        let instructions = match card.agent {
+            AgentKind::ClaudeCode => self.instructions_for_launch(&card).await?,
+            AgentKind::Generic => LaunchInstructionsPlan::default(),
+        };
         let cwd = resume_dirs
             .iter()
             .find(|d| d.role == DirectoryRole::Primary)
@@ -519,6 +534,7 @@ impl Inner {
             prompt: req.prompt.as_deref().and_then(effective_prompt),
             attachments_dir,
             claude_config_dir: session.claude_config_dir.clone().map(PathBuf::from),
+            instructions,
             size,
             card,
         };
@@ -667,6 +683,7 @@ impl Inner {
                 project_root,
             },
             claude_config_dir: plan.claude_config_dir.clone(),
+            instructions: plan.instructions.text.clone(),
         };
 
         // (4) build the launch spec.
@@ -716,6 +733,7 @@ impl Inner {
                 },
                 spawned_at,
                 cli_version: plan.probe.version.clone(),
+                instructions: plan.instructions.record.clone(),
             })?;
             Ok(())
         });
@@ -815,12 +833,21 @@ impl Inner {
                 tested_range: range.clone(),
             });
         }
+        // A stale or unreadable instructions source (`commands.md` section 4.15): replaced by
+        // each launch of the card.
+        warnings.extend(plan.instructions.notices.iter().cloned());
         let at = self.now();
-        let untested = warnings.clone();
+        let launch_notices = warnings.clone();
         self.hub.publish(|p| {
             p.edit_core_notices(card_id, at, |list| {
-                list.retain(|n| !matches!(n, CardNotice::CliVersionUntested { .. }));
-                list.extend(untested);
+                list.retain(|n| {
+                    !matches!(
+                        n,
+                        CardNotice::CliVersionUntested { .. }
+                            | CardNotice::InstructionsStale { .. }
+                    )
+                });
+                list.extend(launch_notices);
             });
         });
         self.recompute_shared_directories();

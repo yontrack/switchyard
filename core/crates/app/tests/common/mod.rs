@@ -271,6 +271,8 @@ pub struct ScriptedAdapter {
     pub version_unreadable: Mutex<bool>,
     /// The arguments of the last launch request, for assertions: (kind, model, mode, cwd, dirs).
     pub last_request: Mutex<Option<String>>,
+    /// `LaunchRequest.instructions` of the last launch (issue #10); `None` before any launch.
+    pub last_instructions: Mutex<Option<Option<String>>>,
 }
 
 impl ScriptedAdapter {
@@ -284,6 +286,7 @@ impl ScriptedAdapter {
             probe_program: Mutex::new(PathBuf::from("/bin/sh")),
             version_unreadable: Mutex::new(false),
             last_request: Mutex::new(None),
+            last_instructions: Mutex::new(None),
         })
     }
 
@@ -451,6 +454,7 @@ impl AgentAdapter for ScriptedAdapter {
             req.cli_session_id,
             req.claude_config_dir,
         ));
+        *self.last_instructions.lock().unwrap() = Some(req.instructions.clone());
         let token_file = relay.runtime_dir.join("token");
         std::fs::write(&token_file, b"x")?;
         Ok(LaunchSpec {

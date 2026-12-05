@@ -28,9 +28,9 @@ pub use argv::{ArgvInput, NAME_TITLE_CHARS, build_args, session_name};
 pub use hooks::{parse_permission_mode, permission_mode_arg};
 pub use session::ClaudeSession;
 pub use settings::{
-    CHAIN_FILE, HOOK_TIMEOUT_SECS, REGISTERED_EVENTS, SETTINGS_FILE, SettingsParams,
-    StatusLineSource, TOKEN_FILE, UserStatusLine, chain_file_text, find_user_status_line, hook_url,
-    settings_text, settings_value, statusline_url,
+    CHAIN_FILE, HOOK_TIMEOUT_SECS, INSTRUCTIONS_FILE, REGISTERED_EVENTS, SETTINGS_FILE,
+    SettingsParams, StatusLineSource, TOKEN_FILE, UserStatusLine, chain_file_text,
+    find_user_status_line, hook_url, settings_text, settings_value, statusline_url,
 };
 pub use transcript::{
     ACTIVITY_MIN_GAP_MS, MAX_LINE_BYTES, UNAVAILABLE_AFTER_MS, parse_transcript_line,
@@ -215,6 +215,15 @@ impl AgentAdapter for ClaudeCodeAdapter {
             .write_private_file(&settings_file, text.as_bytes())?;
         files_written.push(settings_file.clone());
 
+        // The composed instructions, in a private file of the runtime directory (never the
+        // worktree, `~/.claude` or a settings file). The text is never logged.
+        let instructions_file = dir.join(INSTRUCTIONS_FILE);
+        if let Some(text) = req.instructions.as_deref().filter(|t| !t.is_empty()) {
+            self.ops
+                .write_private_file(&instructions_file, text.as_bytes())?;
+            files_written.push(instructions_file.clone());
+        }
+
         let add_dirs: Vec<PathBuf> = req
             .additional_dirs
             .iter()
@@ -227,6 +236,11 @@ impl AgentAdapter for ClaudeCodeAdapter {
             resume,
             model: req.model.as_deref(),
             permission_mode: req.permission_mode,
+            instructions_file: req
+                .instructions
+                .as_deref()
+                .is_some_and(|t| !t.is_empty())
+                .then_some(instructions_file.as_path()),
             add_dirs: &add_dirs,
             card_title: &req.card_title,
             prompt,

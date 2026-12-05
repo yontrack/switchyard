@@ -267,6 +267,59 @@ fn state_file_records_claude_config_dir() {
     env.assert_home_untouched();
 }
 
+/// Issue #10: `--append-system-prompt-file` is read at start and its text recorded per launch;
+/// `null` without the flag; an unreadable file is exit 1 with the contract's message.
+#[test]
+fn state_file_records_the_appended_system_prompt() {
+    let env = custom_env();
+    mini(
+        &env,
+        "sys",
+        json!([{ "do": "hook", "event": "SessionStart" }]),
+    );
+    let file = env.root.join("instructions.md");
+    let text = "## Global instructions\n\nBe kind.\n";
+    std::fs::write(&file, text).unwrap();
+
+    let mut with = LaunchOpts::fresh("sys");
+    with.append_system_prompt_file = Some(file.to_string_lossy().into_owned());
+    let r = run(&env, None, &with);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let st = env.state_file(&with.session_id);
+    assert_eq!(st["launches"][0]["appendSystemPrompt"], json!(text));
+
+    // A resume reads the file again; a changed file shows in the second launch's entry.
+    std::fs::write(&file, "Changed.\n").unwrap();
+    let mut again = LaunchOpts::fresh("sys");
+    again.session_id = with.session_id.clone();
+    again.resume = true;
+    again.append_system_prompt_file = with.append_system_prompt_file.clone();
+    let r = run(&env, None, &again);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let st = env.state_file(&with.session_id);
+    assert_eq!(st["launches"][1]["appendSystemPrompt"], json!("Changed.\n"));
+
+    let without = LaunchOpts::fresh("sys");
+    let r = run(&env, None, &without);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let st = env.state_file(&without.session_id);
+    assert!(st["launches"][0]["appendSystemPrompt"].is_null());
+    assert!(st["launches"][0].get("appendSystemPrompt").is_some());
+
+    let mut missing = LaunchOpts::fresh("sys");
+    let gone = env.root.join("nope.md");
+    missing.append_system_prompt_file = Some(gone.to_string_lossy().into_owned());
+    let r = run(&env, None, &missing);
+    assert_eq!(r.code, Some(1));
+    assert!(
+        r.stderr
+            .contains(&format!("Error: cannot read {}", gone.display())),
+        "{}",
+        r.stderr
+    );
+    env.assert_home_untouched();
+}
+
 fn run_custom_opts(env: &TestEnv, o: &LaunchOpts) -> Outcome {
     run(env, None, o)
 }

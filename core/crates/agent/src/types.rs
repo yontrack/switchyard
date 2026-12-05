@@ -85,6 +85,10 @@ pub struct LaunchRequest {
     /// Claude profile: `CLAUDE_CONFIG_DIR` for the child, and where status line chaining reads
     /// the user settings (adapter.md §2, §5.7 step 4). The Generic adapter ignores it.
     pub claude_config_dir: Option<PathBuf>,
+    /// The composed instructions (`commands.md` section 4.15), never empty when `Some`. Passed
+    /// with `--append-system-prompt-file`; `None`: no flag. The Generic adapter ignores it. The
+    /// text is never printed by `Debug`.
+    pub instructions: Option<String>,
 }
 
 // Written by hand: the title, the generic command and the environment are user content.
@@ -106,6 +110,10 @@ impl std::fmt::Debug for LaunchRequest {
             )
             .field("size", &self.size)
             .field("base_env", &self.base_env.len())
+            .field(
+                "instructions_len",
+                &self.instructions.as_ref().map(String::len),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -299,6 +307,7 @@ mod tests {
                 project_root: None,
             },
             claude_config_dir: None,
+            instructions: Some(secret.clone()),
         };
         let resume = LaunchKind::Resume {
             prompt: Some(secret.clone()),

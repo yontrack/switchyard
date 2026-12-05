@@ -1,7 +1,7 @@
 //! Boards (`commands.md` section 4.2, `schema.md` `boards`).
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
-use switchyard_model::Board;
+use switchyard_model::{Board, Instructions};
 use switchyard_state::EpochMs;
 
 use crate::Store;
@@ -12,12 +12,14 @@ use crate::util::to_u32;
 const BOARD_SELECT: &str = "SELECT b.id, b.name, b.position, b.archived_at, b.created_at, \
      b.updated_at, \
      (SELECT COUNT(*) FROM cards c WHERE c.board_id = b.id AND c.archived_at IS NULL), \
-     b.claude_profile_id \
+     b.claude_profile_id, b.instructions_text, b.instructions_source, \
+     b.ignore_global_instructions \
      FROM boards b";
 
 fn board_from_row(row: &Row<'_>) -> rusqlite::Result<Result<Board>> {
     let position: i64 = row.get(2)?;
     let count: i64 = row.get(6)?;
+    let source: Option<String> = row.get(9)?;
     let build = || -> Result<Board> {
         Ok(Board {
             id: row.get(0)?,
@@ -29,6 +31,11 @@ fn board_from_row(row: &Row<'_>) -> rusqlite::Result<Result<Board>> {
             card_count: to_u32(count)?,
             repositories: Vec::new(),
             claude_profile_id: row.get(7)?,
+            instructions: Instructions {
+                text: row.get(8)?,
+                source: source.map(|j| serde_json::from_str(&j)).transpose()?,
+            },
+            ignore_global_instructions: row.get::<_, i64>(10)? != 0,
         })
     };
     Ok(build())
@@ -194,6 +201,45 @@ impl Store {
             return Err(StoreError::NotFound("board"));
         }
         require_board(&self.conn, id)
+    }
+
+    /// Sets the board's instructions and whether it ignores the global ones. The core has
+    /// validated them (`commands.md` section 4.15).
+    pub fn board_set_instructions(
+        &mut self,
+        id: &str,
+        instructions: &Instructions,
+        ignore_global: bool,
+        now: EpochMs,
+    ) -> Result<Board> {
+        let source = instructions
+            .source
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?;
+        let changed = self.conn.execute(
+            "UPDATE boards SET instructions_text = ?2, instructions_source = ?3, \
+             ignore_global_instructions = ?4, updated_at = ?5 WHERE id = ?1",
+            params![id, instructions.text, source, i64::from(ignore_global), now],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::NotFound("board"));
+        }
+        require_board(&self.conn, id)
+    }
+
+    /// The instruction sources of every board, archived ones included, as `(url, ref)`.
+    pub fn board_instruction_sources(&self) -> Result<Vec<(String, Option<String>)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT instructions_source FROM boards WHERE instructions_source IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for json in rows {
+            let source: switchyard_model::InstructionSource = serde_json::from_str(&json?)?;
+            out.push((source.url, source.r#ref));
+        }
+        Ok(out)
     }
 
     /// IDs of the non-archived cards on a board (for the `sessionActive` check when archiving).

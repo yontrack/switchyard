@@ -429,8 +429,15 @@ impl AppCore {
 
     /// `settings_update`: ranges, the `claudePath` check, the test-mode guard, and that the
     /// `terminalApp` is installed. New timer values apply to timers started afterwards.
-    pub async fn settings_update(&self, req: SettingsUpdateRequest) -> Result<Settings, CoreError> {
+    pub async fn settings_update(
+        &self,
+        mut req: SettingsUpdateRequest,
+    ) -> Result<Settings, CoreError> {
         let inner = &self.inner;
+        // The global instructions (`commands.md` section 4.15) are stored normalised.
+        if let Some(instructions) = &req.patch.instructions {
+            req.patch.instructions = Some(crate::instructions::validated(instructions)?);
+        }
         if let Some(Some(path)) = &req.patch.claude_path {
             if !is_executable_file(Path::new(path)) {
                 return Err(invalid("claudePath", "not an executable file"));
@@ -497,6 +504,9 @@ impl AppCore {
             &["settings"],
             DataChangeOp::Upsert,
         )]);
+        if req.patch.instructions.is_some() {
+            inner.gc_instruction_cache_async().await;
+        }
         Ok(settings)
     }
 

@@ -289,6 +289,8 @@ pub struct LaunchOpts {
     pub server: Option<Arc<TokenServer>>,
     /// Value of `CLAUDE_CONFIG_DIR` in the child environment (issue #20); unset when `None`.
     pub claude_config_dir: Option<String>,
+    /// Path passed with `--append-system-prompt-file` (issue #10); no flag when `None`.
+    pub append_system_prompt_file: Option<String>,
 }
 
 impl LaunchOpts {
@@ -357,6 +359,9 @@ pub fn build_args(env: &TestEnv, o: &LaunchOpts) -> Vec<String> {
     }
     if let Some(m) = &o.permission_mode {
         a.extend(["--permission-mode".into(), m.clone()]);
+    }
+    if let Some(f) = &o.append_system_prompt_file {
+        a.extend(["--append-system-prompt-file".into(), f.clone()]);
     }
     if !o.add_dirs.is_empty() {
         a.push("--add-dir".into());
