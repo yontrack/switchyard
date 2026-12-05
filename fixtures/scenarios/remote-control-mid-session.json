@@ -1,0 +1,33 @@
+{
+  "name": "remote-control-mid-session",
+  "description": "Switch off at launch (card titled \"Remote Control card\", no --remote-control flag). The harness turns it on while a tool runs (pending connect, nothing typed); once the card waits for me the core types `/remote-control <name>` then Enter (CORE: waits), the fake connects and the next status line reports active. Then the harness turns the switch off: the core opens the panel with `/remote-control` Enter, the fake disconnects and the next status line reports inactive. Not a state-machine row.",
+  "rows": [],
+  "steps": [
+    {"id": "started", "do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"id": "tool", "do": "hook", "afterMs": 30, "event": "PreToolUse", "fixture": "spike/2.1.326/hooks/main/11-PreToolUse-Read.json"},
+    {"id": "gate", "do": "waitInput", "note": "GATE: after `tool` the harness turns the switch on (remoteControlOn; pending connect, nothing typed), then types Enter", "match": "\r", "timeoutMs": 10000},
+    {"id": "tool-done", "do": "hook", "afterMs": 20, "event": "PostToolUse", "fixture": "spike/2.1.326/hooks/main/12-PostToolUse-Read.json"},
+    {"id": "stopped", "do": "hook", "afterMs": 30, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"id": "core-connect", "do": "waitInput", "note": "CORE: the core types the connect command at waitingForMe", "match": "/remote-control ", "timeoutMs": 10000},
+    {"id": "core-connect-enter", "do": "waitInput", "note": "CORE: then Enter", "match": "\r", "timeoutMs": 10000},
+    {"do": "remoteControl", "afterMs": 20, "connected": true},
+    {"id": "status-on", "do": "statusLine", "afterMs": 20},
+    {"id": "core-panel", "do": "waitInput", "note": "CORE: after `status-on` the harness turns the switch off; the core types the panel command", "match": "/remote-control\r", "timeoutMs": 10000},
+    {"do": "remoteControl", "afterMs": 20, "connected": false},
+    {"id": "status-off", "do": "statusLine", "afterMs": 20},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "started", "remoteControl": {"requested": false, "active": false, "pending": null}},
+    {"afterStep": "tool", "state": "running", "appAction": "remoteControlOn"},
+    {"afterStep": "tool", "state": "running", "remoteControl": {"requested": true, "active": false, "pending": "connect"}, "appAction": "typeAnswer"},
+    {"afterStep": "stopped", "state": "waitingForMe", "remoteControl": {"pending": null}},
+    {"afterStep": "status-on", "remoteControl": {"requested": true, "active": true, "pending": null}, "appAction": "remoteControlOff"},
+    {"afterStep": "status-off", "remoteControl": {"requested": false, "active": false, "pending": null}, "appAction": "typeAnswer"},
+    {"state": "ended"}
+  ]
+}

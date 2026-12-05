@@ -1,0 +1,20 @@
+{
+  "name": "remote-control-resume",
+  "description": "Chain after remote-control-launch (resume with prompt `@scenario remote-control-resume`). The card's switch is still on, so the harness asserts the argv holds --remote-control=<name> again; the fake is connected from its first step: SessionStart with source resume, status line, prompt, Stop, /exit. Not a state-machine row.",
+  "rows": [],
+  "steps": [
+    {"id": "started", "do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"id": "status", "do": "statusLine", "afterMs": 60},
+    {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
+    {"id": "stopped", "do": "hook", "afterMs": 40, "event": "Stop", "fields": {"stop_hook_active": false, "last_assistant_message": "done"}},
+    {"id": "exit-typed", "do": "waitInput", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "started", "remoteControl": {"requested": true, "active": true, "pending": null}},
+    {"afterStep": "stopped", "state": "waitingForMe", "remoteControl": {"requested": true, "active": true}, "appAction": "typeAnswer"},
+    {"state": "ended", "resumable": true, "remoteControl": {"requested": true, "active": false}}
+  ]
+}

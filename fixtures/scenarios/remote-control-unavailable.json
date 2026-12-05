@@ -1,0 +1,23 @@
+{
+  "name": "remote-control-unavailable",
+  "description": "Remote Control on at launch but the CLI cannot connect (it would say why in the terminal). Card titled \"Remote Control card\", switch on. SessionStart and a status line without the bridge variable raise no notice; after the harness advances the clock 30 s, the next status line raises remoteControlInactive; turning the switch off clears it. Not a state-machine row.",
+  "rows": [],
+  "remoteControl": "unavailable",
+  "steps": [
+    {"id": "banner", "do": "output", "text": "Remote Control unavailable (fake)\r\n"},
+    {"id": "started", "do": "hook", "afterMs": 40, "event": "SessionStart"},
+    {"id": "status1", "do": "statusLine", "afterMs": 20},
+    {"id": "gate", "do": "waitInput", "note": "GATE: after `status1` the harness advances the clock 30 s (advanceMs), then types Enter", "match": "\r", "timeoutMs": 10000},
+    {"id": "status2", "do": "statusLine", "afterMs": 20},
+    {"id": "exit-typed", "do": "waitInput", "note": "after `status2` the harness turns the switch off (remoteControlOff), checks the notice is gone, then types /exit", "match": "/exit\r", "timeoutMs": 10000},
+    {"do": "hook", "afterMs": 20, "event": "SessionEnd", "fields": {"reason": "prompt_input_exit"}},
+    {"do": "costState", "afterMs": 20},
+    {"do": "exit", "afterMs": 50, "code": 0}
+  ],
+  "expect": [
+    {"afterStep": "status1", "notices": [], "remoteControl": {"requested": true, "active": false}, "advanceMs": 30000, "appAction": "typeAnswer"},
+    {"afterStep": "status2", "notices": ["remoteControlInactive"], "remoteControl": {"requested": true, "active": false}, "appAction": "remoteControlOff"},
+    {"afterStep": "status2", "notices": [], "remoteControl": {"requested": false}, "appAction": "typeAnswer"},
+    {"state": "ended"}
+  ]
+}

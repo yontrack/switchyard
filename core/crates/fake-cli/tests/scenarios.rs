@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 #[cfg_attr(not(unix), allow(unused_imports))]
 use switchyard_fake_cli::scenario::KillSignal;
-use switchyard_fake_cli::scenario::{Action, Scenario, TokenKind};
+use switchyard_fake_cli::scenario::{Action, RemoteControlMode, Scenario, TokenKind};
 
 enum Kind {
     /// Fresh launch selected by `@scenario <name>`.
@@ -57,6 +57,17 @@ fn expected_exit(sc: &Scenario, hup: bool) -> (Option<i32>, Option<i32>) {
     }
 }
 
+/// The name the adapter would pass for the card the Remote Control scenarios use.
+const RC_NAME: &str = "Remote Control card \u{b7} 3f2a9c1e";
+
+/// Scenarios whose launches carry `--remote-control=<name>` (the card's switch is on).
+fn launches_with_rc(name: &str) -> bool {
+    matches!(
+        name,
+        "remote-control-launch" | "remote-control-resume" | "remote-control-unavailable"
+    )
+}
+
 fn run_kind(name: &str, kind: &Kind) {
     let sc = load(name);
     let env = match kind {
@@ -73,6 +84,7 @@ fn run_kind(name: &str, kind: &Kind) {
         Kind::Fresh | Kind::Hup | Kind::SidecarVersion(_) => {
             let mut o = LaunchOpts::fresh(name);
             o.stop_with_hup = hup;
+            o.remote_control = launches_with_rc(name).then(|| RC_NAME.to_string());
             (run(&env, Some(&sc), &o), o.session_id)
         }
         Kind::Generic => {
@@ -81,7 +93,8 @@ fn run_kind(name: &str, kind: &Kind) {
         }
         Kind::ResumeOf(first_name) | Kind::ChainAfter(first_name) => {
             let first = load(first_name);
-            let o = LaunchOpts::fresh(first_name);
+            let mut o = LaunchOpts::fresh(first_name);
+            o.remote_control = launches_with_rc(first_name).then(|| RC_NAME.to_string());
             let r1 = run(&env, Some(&first), &o);
             assert_eq!(
                 r1.code,
@@ -95,6 +108,7 @@ fn run_kind(name: &str, kind: &Kind) {
                 matches!(kind, Kind::ChainAfter(_)).then_some(name),
             );
             resume.server = Some(server.clone());
+            resume.remote_control = launches_with_rc(name).then(|| RC_NAME.to_string());
             (run(&env, Some(&sc), &resume), o.session_id)
         }
         Kind::RestartAfter(first_name) => {
@@ -120,6 +134,11 @@ fn run_kind(name: &str, kind: &Kind) {
         matches!(kind, Kind::Generic),
         hup,
     );
+    check_bridge_env(&sc, &out, &session_id, launches_with_rc(name));
+    if launches_with_rc(name) {
+        let want = format!("--remote-control={RC_NAME}");
+        assert!(out.args.contains(&want), "{name}: argv {:?}", out.args);
+    }
     if let Kind::SidecarVersion(v) = kind {
         let o = env.command().arg("--version").output_safe().unwrap();
         assert_eq!(
@@ -335,6 +354,50 @@ fn check(
     }
 }
 
+/// Every hook and status line command sees `CLAUDE_CODE_BRIDGE_SESSION_ID=fake-bridge-<id>`
+/// exactly while Remote Control is connected (fake-cli.md section 3, `remoteControl`), and
+/// never otherwise.
+fn check_bridge_env(sc: &Scenario, out: &Outcome, session_id: &str, flag: bool) {
+    let mut connected = flag && sc.remote_control == RemoteControlMode::Connect;
+    let mut cur = session_id.to_string();
+    let mut want: Vec<Option<String>> = Vec::new();
+    for s in &sc.steps {
+        match &s.action {
+            Action::RemoteControl { connected: c } => connected = *c,
+            Action::Hook {
+                event,
+                fields,
+                token,
+                ..
+            } => {
+                if event == "SessionStart"
+                    && let Some(id) = fields
+                        .as_ref()
+                        .and_then(|f| f.get("session_id"))
+                        .and_then(Value::as_str)
+                {
+                    cur = id.to_string();
+                }
+                if REGISTERED.contains(&event.as_str()) && *token != Some(TokenKind::PreviousLaunch)
+                {
+                    want.push(connected.then(|| format!("fake-bridge-{cur}")));
+                }
+            }
+            Action::StatusLine { .. } => {
+                want.push(connected.then(|| format!("fake-bridge-{cur}")));
+            }
+            _ => {}
+        }
+    }
+    let got: Vec<Option<String>> = out
+        .events
+        .iter()
+        .take(want.len())
+        .map(|e| e["bridgeSessionId"].as_str().map(str::to_string))
+        .collect();
+    assert_eq!(got, want, "{}: CLAUDE_CODE_BRIDGE_SESSION_ID", sc.name);
+}
+
 macro_rules! scenario_test {
     ($fn_name:ident, $name:expr, $kind:expr) => {
         #[test]
@@ -433,6 +496,22 @@ scenario_test!(
     Kind::SidecarVersion("2.1.400")
 );
 scenario_test!(stale_hook, "stale-hook", Kind::ChainAfter("happy-path"));
+scenario_test!(remote_control_launch, "remote-control-launch", Kind::Fresh);
+scenario_test!(
+    remote_control_resume,
+    "remote-control-resume",
+    Kind::ChainAfter("remote-control-launch")
+);
+scenario_test!(
+    remote_control_unavailable,
+    "remote-control-unavailable",
+    Kind::Fresh
+);
+scenario_test!(
+    remote_control_mid_session,
+    "remote-control-mid-session",
+    Kind::Fresh
+);
 scenario_test!(generic_shell, "generic-shell", Kind::Generic);
 scenario_test!(generic_relaunch, "generic-relaunch", Kind::Generic);
 
@@ -499,7 +578,7 @@ fn every_scenario_file_is_valid_and_fixtures_exist() {
 
 /// `typeAnswer` types the bytes of the next unanswered `waitInput` (fake-cli.md section 4),
 /// so a scenario needs exactly one `typeAnswer` expectation per `waitInput` step, or the
-/// harness would leave the fake waiting.
+/// harness would leave the fake waiting. `CORE:` waits are typed by the core itself.
 #[test]
 fn every_wait_input_has_a_type_answer_expectation() {
     let mut bad = Vec::new();
@@ -508,7 +587,10 @@ fn every_wait_input_has_a_type_answer_expectation() {
         let waits = sc
             .steps
             .iter()
-            .filter(|s| matches!(s.action, Action::WaitInput { .. }))
+            .filter(|s| {
+                matches!(s.action, Action::WaitInput { .. })
+                    && !s.note.as_deref().is_some_and(|n| n.starts_with("CORE:"))
+            })
             .count();
         let types = sc
             .expect
@@ -691,7 +773,12 @@ fn scenario_files_match_the_contract_table_exactly() {
             );
             continue;
         }
-        match owner(f) {
+        // A chain scenario named in fake-cli.md section 7.1 is owned by its first scenario.
+        let owned = match f.as_str() {
+            "remote-control-resume" => table.get_key_value("remote-control-launch").map(|(k, _)| k),
+            _ => owner(f),
+        };
+        match owned {
             Some(n) => claimed.entry(n).or_default().extend(load(f).rows),
             None => orphans.push(f.clone()),
         }
