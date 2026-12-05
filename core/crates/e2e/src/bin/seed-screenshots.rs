@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! seed-screenshots --out <empty dir> \
-//!     --shot <board|terminal|permission|attachments|settings-instructions|instructions-preview> \
+//!     --shot <board|terminal|permission|attachments|remote-control|settings-instructions|instructions-preview> \
 //!     --fake-cli <switchyard-fake-cli> --relay <switchyard-relay> \
 //!     [--snapshot <absolute .png path> [--settle-ms <0..120000>]]
 //! ```
@@ -93,11 +93,12 @@ const DRAFTS: [Job; 3] = [
 ];
 
 /// The shots, in the order `--shot` lists them.
-const SHOTS: [&str; 6] = [
+const SHOTS: [&str; 7] = [
     "board",
     "terminal",
     "permission",
     "attachments",
+    "remote-control",
     "settings-instructions",
     "instructions-preview",
 ];
@@ -449,10 +450,12 @@ async fn seed(
         .map_err(api("column_create"))?
         .id;
 
+    // Only the running card of the remote-control shot asks for Remote Control (issue #12).
     let make = |board: &Board, column: &str, job: &Job| {
+        let remote_control =
+            (shot == "remote-control" && job.title == RUNNING.title).then_some(true);
         let repo = board.repositories.iter().map(|r| r.id.clone()).collect();
         CardCreateRequest {
-            remote_control: None,
             board_id: board.id.clone(),
             column_id: column.to_owned(),
             title: job.title.into(),
@@ -466,6 +469,7 @@ async fn seed(
             tag_ids: job.tag.map(|t| vec![tags[t].clone()]),
             repository_ids: Some(repo),
             directories: None,
+            remote_control,
         }
     };
     let create = |column: &str, job: &Job| core.card_create(make(&board, column, job));
@@ -565,7 +569,7 @@ async fn seed(
     drop(core);
 
     let open_card = match shot {
-        "terminal" => Some(running.id.clone()),
+        "terminal" | "remote-control" => Some(running.id.clone()),
         "permission" => Some(permission.id.clone()),
         "attachments" => Some(drafts[0].id.clone()),
         _ => None,
@@ -596,7 +600,11 @@ async fn seed(
     // wrapped; 920 px holds about 114. The panel's maximum is the window's width minus 320 (960
     // at 1280 px) and its minimum 380. The attachments shot needs the same width, or the
     // attachments under the draft prompt fall below the bottom of the panel.
-    if shot == "terminal" || shot == "permission" || shot == "attachments" {
+    if shot == "terminal"
+        || shot == "permission"
+        || shot == "attachments"
+        || shot == "remote-control"
+    {
         scene["webStorage"] = json!({ "switchyard.drawerWidth": "920" });
     }
     if let Some((path, settle_ms)) = snapshot {

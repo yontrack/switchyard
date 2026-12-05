@@ -152,6 +152,8 @@ A Claude Code card can also be watched and driven from claude.ai or the Claude a
 - **The badge.** A small **Remote** badge shows on the card and in the terminal header while Remote Control is connected. It follows what the CLI reports, so it also shows when you typed `/remote-control` yourself, and it updates at the CLI's next hook event or status line, not instantly.
 - **Requested but not active.** If the switch is on and the CLI has still not connected after about half a minute, the card shows "Remote Control requested but not active. See the CLI's message in the terminal."
 
+![An open card whose terminal header shows the Remote badge: its session can also be driven from claude.ai or the Claude app](docs/images/remote-control.png)
+
 ### Views and filters
 
 The filter bar above a board searches its cards and filters them by state, model, repository and tag. **Save as view** keeps a filter as a view across boards, shown as a list or as a board grouped by state. Tags are created with the board's **Tags** button and set on a card in its panel.
