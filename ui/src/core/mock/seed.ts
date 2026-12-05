@@ -23,27 +23,40 @@ export function seedDemo(core: MockCore): void {
   core.seedGitHub(shopWeb, {
     repo: 'demo-org/shop-web',
     labels: ['bug', 'enhancement', 'good first issue', 'ui', 'accessibility'],
+    milestones: [
+      { number: 1, title: 'Spring release' },
+      { number: 2, title: 'Accessibility audit' },
+    ],
     issues: [
       {
         number: 12,
+        milestone: 1,
         title: 'Checkout button overlaps the footer on small screens',
         labels: ['bug', 'ui'],
       },
       {
         number: 15,
+        milestone: 1,
         title: 'Add a dark mode toggle to the settings page',
         labels: ['enhancement', 'ui'],
       },
       {
         number: 18,
+        milestone: 2,
         title: 'Cart badge is not announced by screen readers',
         labels: ['bug', 'accessibility', 'ui'],
       },
       { number: 21, title: 'Typo in the order confirmation email', labels: ['good first issue'] },
-      { number: 23, title: 'Remember the last payment method', labels: ['enhancement'] },
+      {
+        number: 23,
+        milestone: 1,
+        title: 'Remember the last payment method',
+        labels: ['enhancement'],
+      },
       { number: 27, title: 'Product images load slowly on the home page', labels: ['bug'] },
       {
         number: 30,
+        milestone: 2,
         title: 'Keyboard focus is lost after closing the cart',
         labels: ['bug', 'accessibility'],
       },
@@ -51,6 +64,7 @@ export function seedDemo(core: MockCore): void {
       { number: 33, title: 'Bump the UI library', pullRequest: true },
       {
         number: 34,
+        milestone: 1,
         title: 'Show the delivery estimate on the product page',
         labels: ['enhancement', 'ui'],
       },

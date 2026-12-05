@@ -26,5 +26,9 @@
   {
     "name": "worktree",
     "value": "worktree"
+  },
+  {
+    "name": "claudeProfile",
+    "value": "claudeProfile"
   }
 ]

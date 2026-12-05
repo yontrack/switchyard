@@ -187,6 +187,8 @@ impl AppCore {
                 .map_err(|_| internal("opening the database failed"))??
         };
         let _ = data.remove_stale_runtime_dirs();
+        // Attachment folders of deleted cards, and files no row names (section 4.13).
+        crate::attachments::clean_up(&data, &store.attachments_all_names().unwrap_or_default());
         let settings = store.settings_get()?;
 
         // The PATH children get: the override, or the login shell's, captured once.
@@ -281,6 +283,7 @@ impl AppCore {
             settings: Mutex::new(settings),
             timers,
             attachments: Mutex::new(HashMap::new()),
+            attachment_lock: Mutex::new(()),
             confirm_tokens: Mutex::new(HashMap::new()),
             processed: Mutex::new(HashMap::new()),
             meta: Mutex::new(HashMap::new()),

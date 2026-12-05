@@ -1,0 +1,16 @@
+[
+  {
+    "name": "absolute path",
+    "value": {
+      "name": "Work",
+      "configDir": "/Users/dev/.claude-work"
+    }
+  },
+  {
+    "name": "tilde path, expanded by the core",
+    "value": {
+      "name": "Perso 🏠",
+      "configDir": "~/.claude-perso"
+    }
+  }
+]

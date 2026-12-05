@@ -1,5 +1,7 @@
-# Security scans: on every push to main and weekly (the weekly run catches
-# advisories published after the last push).
+# Security scans: on every push to main, on every pull request against main,
+# and weekly (the weekly run catches advisories published after the last push).
+# A pull request run is plain validation: every scan, CodeQL analysing every
+# language, the gate on the pull request's own alerts, and no Yontrack report.
 #
 # - vulnerability audits: cargo-deny (RustSec) and npm audit
 # - licence and source checks: cargo-deny and license-checker-rseidelsohn
@@ -13,6 +15,9 @@ name: security
 
 on:
   push:
+    branches: [main]
+  # Plain pull_request, never pull_request_target (see ci.yml).
+  pull_request:
     branches: [main]
   schedule:
     - cron: "23 5 * * 1" # Mondays 05:23 UTC
@@ -246,7 +251,7 @@ jobs:
   # CodeQL configuration. On a push, the Rust analysis runs when any of those changed since the
   # last commit that CodeQL analysed for Rust (found through the code scanning API, so a
   # cancelled run, which leaves an entry with an error and no rules, is ignored and made up for by the next push). Otherwise the earlier result still holds
-  # and its alerts still count in the gate below. The weekly run and a manual run always
+  # and its alerts still count in the gate below. A pull request, the weekly run and a manual run always
   # analyse every language. Any doubt (no earlier analysis, an API error) means: run it.
   codeql-scope:
     name: codeql scope
@@ -389,11 +394,12 @@ jobs:
   # The five stamps of SILVER, on the build ci.yml registered for this commit. This workflow
   # starts alongside ci.yml, so the build may not exist yet: the link waits up to 10 minutes. The
   # weekly run finds the build of main's head the same way. A scan that did not succeed is
-  # recorded FAILED, whatever its report says. Reporting never fails this workflow.
+  # recorded FAILED, whatever its report says. Reporting never fails this workflow. A pull request
+  # is never a Yontrack build: no report.
   yontrack:
     name: report to Yontrack
     needs: [cargo-deny, npm-audit, npm-licenses, gitleaks, codeql-gate]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

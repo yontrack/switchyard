@@ -22,10 +22,13 @@
         "defaultAgent": "claudeCode",
         "defaultModel": null,
         "defaultPermissionMode": null,
-        "claudePath": null
+        "claudePath": null,
+        "defaultClaudeProfileId": "builtin:default",
+        "terminalApp": null
       },
       "agents": [],
-      "startupCard": null
+      "startupCard": null,
+      "claudeProfiles": []
     }
   },
   {
@@ -72,7 +75,8 @@
               "branchPrefix": "",
               "primary": false
             }
-          ]
+          ],
+          "claudeProfileId": null
         }
       ],
       "views": [
@@ -117,7 +121,9 @@
         "defaultAgent": "claudeCode",
         "defaultModel": null,
         "defaultPermissionMode": null,
-        "claudePath": null
+        "claudePath": null,
+        "defaultClaudeProfileId": "builtin:default",
+        "terminalApp": null
       },
       "agents": [
         {
@@ -136,11 +142,21 @@
             "additionalDirs": true,
             "initialPrompt": true,
             "cost": true,
-            "transcript": true
+            "transcript": true,
+            "attachments": true
           }
         }
       ],
-      "startupCard": null
+      "startupCard": null,
+      "claudeProfiles": [
+        {
+          "id": "0190a0b0-0000-7000-8000-0000000000c1",
+          "name": "Work",
+          "configDir": "/Users/dev/.claude-work",
+          "createdAt": 1764374400000,
+          "updatedAt": 1764374401500
+        }
+      ]
     }
   }
 ]

@@ -36,6 +36,7 @@ fn add_session(store: &mut Store, card: &str, session: &str, cli: Option<&str>, 
             model_requested: None,
             permission_mode_requested: None,
             created_at: 1,
+            claude_config_dir: None,
             directories: vec![],
         })
         .unwrap();

@@ -329,6 +329,8 @@ describe('settings screen', () => {
       defaultModel: 'opus',
       defaultPermissionMode: 'plan',
       claudePath: '/opt/claude/bin/claude',
+      defaultClaudeProfileId: 'builtin:default',
+      terminalApp: null,
     });
 
     // Reopened, the dialog shows what was saved; emptied nullable fields are sent as null.
@@ -439,6 +441,40 @@ describe('settings screen', () => {
     // Editing the field clears its error.
     fireEvent.change(path, { target: { value: '/usr/local/bin/claude' } });
     expect(path).toBeValid();
+  });
+
+  it('sets the terminal application, refuses one that is not installed, and resets it', async () => {
+    const { core } = twoBoards();
+    render(<App core={core} />);
+    await screen.findByRole('main', { name: 'Board One' });
+    let dialog = await openSettings();
+    const label = 'Terminal application (empty: Terminal)';
+    let field = within(dialog).getByLabelText(label);
+    expect(field).toHaveValue('');
+    fireEvent.change(field, { target: { value: 'Nope' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save settings' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'No application of that name or bundle ID is installed.',
+    );
+    expect(field).toBeInvalid();
+    expect((await core.settingsGet()).terminalApp).toBeNull();
+
+    fireEvent.change(field, { target: { value: 'iTerm' } });
+    expect(field).toBeValid();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
+    expect((await core.settingsGet()).terminalApp).toBe('iTerm');
+
+    dialog = await openSettings();
+    field = within(dialog).getByLabelText(label);
+    expect(field).toHaveValue('iTerm');
+    fireEvent.click(
+      within(dialog).getByRole('button', { name: 'Reset Terminal application to Terminal' }),
+    );
+    expect(field).toHaveValue('');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());
+    expect((await core.settingsGet()).terminalApp).toBeNull();
   });
 
   it('maps a numeric validation error of the core to its field with the range', async () => {

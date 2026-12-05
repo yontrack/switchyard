@@ -10,7 +10,7 @@
 // that window only (`screencapture -l`), quit the app with SIGTERM (a clean quit), and delete
 // the temporary directory. No click or keystroke is sent to the desktop.
 //
-// Shots: board, terminal, permission (default: all three).
+// Shots: board, terminal, permission, attachments (default: all four).
 import './rust-path.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
@@ -23,6 +23,7 @@ const SHOTS = {
   board: 'board.png',
   terminal: 'card-terminal.png',
   permission: 'needs-permission.png',
+  attachments: 'draft-attachments.png',
 };
 
 const args = process.argv.slice(2);

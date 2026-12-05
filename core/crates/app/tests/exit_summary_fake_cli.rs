@@ -36,7 +36,16 @@ impl Dialogs for Quiet {
     fn pick_directory(&self, _: Option<&str>) -> Option<PathBuf> {
         None
     }
+    fn pick_files(&self, _: Option<&str>) -> Vec<PathBuf> {
+        Vec::new()
+    }
     fn open_url(&self, _: &str) -> bool {
+        false
+    }
+    fn app_exists(&self, _: &str) -> bool {
+        false
+    }
+    fn open_in_terminal(&self, _: &str, _: &std::path::Path) -> bool {
         false
     }
 }

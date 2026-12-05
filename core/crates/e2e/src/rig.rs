@@ -139,7 +139,8 @@ impl Rig {
     /// [`Rig::launch_argvs`]) and then runs the shared fake with the issue context line of
     /// `commands.md` section 4.12 taken out of the prompt: the fake accepts only a prompt of the
     /// form `@scenario <name>` (`fake-cli.md` section 2), and an imported card's fresh launch
-    /// puts `Issue: ...` and a blank line before it. The `--version` probe is not recorded.
+    /// puts `Issue: ...` and a blank line before it; a launch with attachments appends a blank
+    /// line and `Attached files:` (section 4.13), cut off too. The `--version` probe is not recorded.
     pub async fn with_argv_recorder() -> Rig {
         let mut rig = Rig::new(None).await;
         if let Some(core) = rig.core.take() {
@@ -163,6 +164,7 @@ if [ "$1" != "--version" ]; then
 fi
 args=()
 for a in "$@"; do
+  a="${{a%%$'\n\nAttached files:'*}}"
   case "$a" in
     "Issue: "*)
       rest="${{a#*$'\n\n'}}"

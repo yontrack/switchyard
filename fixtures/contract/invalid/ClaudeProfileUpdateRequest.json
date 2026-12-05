@@ -1,0 +1,19 @@
+[
+  {
+    "name": "patch omitted",
+    "value": {
+      "profileId": "0190a0b0-0000-7000-8000-0000000000c1"
+    },
+    "reason": "patch is required"
+  },
+  {
+    "name": "unknown field in the patch",
+    "value": {
+      "profileId": "0190a0b0-0000-7000-8000-0000000000c1",
+      "patch": {
+        "bogus": 1
+      }
+    },
+    "reason": "patches reject unknown fields"
+  }
+]

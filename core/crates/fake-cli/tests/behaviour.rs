@@ -237,6 +237,36 @@ fn argv_permission_mode_model_and_add_dirs_reach_the_payloads_and_the_state_file
     env.assert_home_untouched();
 }
 
+/// Issue #20: the state file records `CLAUDE_CONFIG_DIR` per launch, `null` when unset, and the
+/// fake never touches that directory.
+#[test]
+fn state_file_records_claude_config_dir() {
+    let env = custom_env();
+    mini(
+        &env,
+        "cfg",
+        json!([{ "do": "hook", "event": "SessionStart" }]),
+    );
+    let cfg = env.root.join("profile-config");
+    let cfg_s = cfg.to_string_lossy().into_owned();
+
+    let mut with = LaunchOpts::fresh("cfg");
+    with.claude_config_dir = Some(cfg_s.clone());
+    let r = run(&env, None, &with);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let st = env.state_file(&with.session_id);
+    assert_eq!(st["launches"][0]["claudeConfigDir"], json!(cfg_s));
+    assert!(!cfg.exists(), "the fake created CLAUDE_CONFIG_DIR");
+
+    let without = LaunchOpts::fresh("cfg");
+    let r = run(&env, None, &without);
+    assert_eq!(r.code, Some(0), "{}", r.stderr);
+    let st = env.state_file(&without.session_id);
+    assert!(st["launches"][0]["claudeConfigDir"].is_null());
+    assert!(st["launches"][0].get("claudeConfigDir").is_some());
+    env.assert_home_untouched();
+}
+
 fn run_custom_opts(env: &TestEnv, o: &LaunchOpts) -> Outcome {
     run(env, None, o)
 }

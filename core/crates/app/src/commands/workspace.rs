@@ -5,11 +5,11 @@ use std::path::Path;
 use std::sync::Arc;
 
 use switchyard_model::{
-    AgentInfo, AgentKind, AppSnapshot, CardFilter, CardSummary, CoreError, CostScope, CostTotal,
-    CostsTotalsRequest, DataChangeOp, DataEntity, DialogPickDirectoryRequest, ErrorCode, Settings,
-    SettingsUpdateRequest, Tag, TagCreateRequest, TagDeleteRequest, TagUpdateRequest, View,
-    ViewCardsRequest, ViewCreateRequest, ViewDeleteRequest, ViewDisplay, ViewReorderRequest,
-    ViewUpdateRequest,
+    AgentInfo, AgentKind, AppSnapshot, BUILTIN_DEFAULT_PROFILE, CardFilter, CardSummary, CoreError,
+    CostScope, CostTotal, CostsTotalsRequest, DataChangeOp, DataEntity, DialogPickDirectoryRequest,
+    DialogPickFilesRequest, ErrorCode, Settings, SettingsUpdateRequest, Tag, TagCreateRequest,
+    TagDeleteRequest, TagUpdateRequest, UrlOpenRequest, View, ViewCardsRequest, ViewCreateRequest,
+    ViewDeleteRequest, ViewDisplay, ViewReorderRequest, ViewUpdateRequest,
 };
 use switchyard_state::SessionState;
 use switchyard_store::ViewRow;
@@ -68,6 +68,9 @@ fn builtin_views() -> Vec<(&'static str, &'static str, CardFilter)> {
         ),
     ]
 }
+
+/// The longest URL `url_open` accepts, in bytes.
+const URL_OPEN_MAX: usize = 8192;
 
 impl Inner {
     fn view_of(&self, ctx: &ReadCtx, row: ViewRow) -> Result<View, CoreError> {
@@ -168,14 +171,21 @@ impl AppCore {
     pub async fn app_snapshot(&self) -> Result<AppSnapshot, CoreError> {
         let inner = &self.inner;
         let ctx = inner.read_ctx_warm().await;
-        let (boards, tags, settings) =
-            inner.db(|s| Ok((s.boards_list(false)?, s.tags_list()?, s.settings_get()?)))?;
+        let (boards, tags, settings, claude_profiles) = inner.db(|s| {
+            Ok((
+                s.boards_list(false)?,
+                s.tags_list()?,
+                s.settings_get()?,
+                s.claude_profiles_list()?,
+            ))
+        })?;
         Ok(AppSnapshot {
             seq: ctx.seq,
             boards,
             views: inner.all_views(&ctx)?,
             tags,
             settings,
+            claude_profiles,
             agents: inner.agents().await,
             startup_card: None,
         })
@@ -192,6 +202,40 @@ impl AppCore {
                 .await
                 .map_err(|_| crate::error::internal("the dialog failed"))?;
         Ok(picked.map(|p| p.to_string_lossy().into_owned()))
+    }
+
+    /// `dialog_pick_files`.
+    pub async fn dialog_pick_files(
+        &self,
+        req: DialogPickFilesRequest,
+    ) -> Result<Vec<String>, CoreError> {
+        let dialogs = Arc::clone(&self.inner.dialogs);
+        let picked = tokio::task::spawn_blocking(move || dialogs.pick_files(req.title.as_deref()))
+            .await
+            .map_err(|_| crate::error::internal("the dialog failed"))?;
+        Ok(picked
+            .into_iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect())
+    }
+
+    /// `url_open`: a web link clicked in a terminal, in the default browser (issue #21).
+    pub async fn url_open(&self, req: UrlOpenRequest) -> Result<(), CoreError> {
+        if req.url.len() > URL_OPEN_MAX || !switchyard_platform::process::is_openable_url(&req.url)
+        {
+            return Err(invalid("url", "only https and http URLs are opened"));
+        }
+        let dialogs = Arc::clone(&self.inner.dialogs);
+        let opened = tokio::task::spawn_blocking(move || dialogs.open_url(&req.url))
+            .await
+            .map_err(|_| crate::error::internal("opening the URL failed"))?;
+        if opened {
+            Ok(())
+        } else {
+            Err(crate::error::internal(
+                "the URL could not be opened in the browser",
+            ))
+        }
     }
 
     // ---- tags ---------------------------------------------------------------------------
@@ -382,8 +426,8 @@ impl AppCore {
         Ok(self.inner.settings_now())
     }
 
-    /// `settings_update`: ranges, the `claudePath` check, the test-mode guard. New timer values
-    /// apply to timers started afterwards.
+    /// `settings_update`: ranges, the `claudePath` check, the test-mode guard, and that the
+    /// `terminalApp` is installed. New timer values apply to timers started afterwards.
     pub async fn settings_update(&self, req: SettingsUpdateRequest) -> Result<Settings, CoreError> {
         let inner = &self.inner;
         if let Some(Some(path)) = &req.patch.claude_path {
@@ -400,8 +444,38 @@ impl AppCore {
                 }
             }
         }
+        if let Some(id) = &req.patch.default_claude_profile_id {
+            let known =
+                id == BUILTIN_DEFAULT_PROFILE || inner.db(|s| s.claude_profile_get(id))?.is_some();
+            if !known {
+                return Err(invalid("defaultClaudeProfileId", "unknownProfile"));
+            }
+        }
+        if let Some(Some(app)) = &req.patch.terminal_app {
+            let dialogs = Arc::clone(&inner.dialogs);
+            let name = app.clone();
+            let exists = !app.trim().is_empty()
+                && tokio::task::spawn_blocking(move || dialogs.app_exists(&name))
+                    .await
+                    .unwrap_or(false);
+            if !exists {
+                return Err(invalid("terminalApp", "no such application"));
+            }
+        }
         let settings = {
             let mut store = lock(&inner.store);
+            // Under the store's lock, so a profile cannot be deleted between the check and the
+            // write (`claude_profile_delete` takes the same lock).
+            if let Some(id) = &req.patch.default_claude_profile_id {
+                let known = id == BUILTIN_DEFAULT_PROFILE
+                    || store
+                        .claude_profile_get(id)
+                        .map_err(CoreError::from)?
+                        .is_some();
+                if !known {
+                    return Err(invalid("defaultClaudeProfileId", "unknownProfile"));
+                }
+            }
             store
                 .settings_update(&req.patch, inner.now())
                 .map_err(CoreError::from)?

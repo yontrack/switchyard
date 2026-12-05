@@ -25,11 +25,21 @@ pub enum ErrorCode {
     WorktreeInUse,
     ColumnNotEmpty,
     PromptTooLong,
+    /// A card would hold more than 20 attachments; `details.kind = 'limit'`
+    /// (`commands.md` section 4.13).
+    TooManyAttachments,
+    /// A file is over 20 MiB; `details.kind = 'limit'` (`commands.md` section 4.13).
+    AttachmentTooLarge,
     /// `gh` is missing or not logged in, or the repository is not on GitHub
     /// (`commands.md` section 4.12); `details.kind = 'github'`.
     GithubUnavailable,
     /// `gh` returned any other error; `details.kind = 'github'`.
     GithubFailed,
+    /// `card_open_terminal` (`commands.md` section 4.9): the primary directory does not exist
+    /// on disk (worktree not created yet, removed, or its folder gone).
+    PathMissing,
+    /// `card_open_terminal`: the opener could not open the directory in the terminal app.
+    OpenFailed,
     Storage,
     Internal,
 }

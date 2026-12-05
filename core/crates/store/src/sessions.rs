@@ -26,6 +26,8 @@ pub struct NewSession {
     pub model_requested: Option<String>,
     pub permission_mode_requested: Option<PermissionMode>,
     pub created_at: EpochMs,
+    /// The profile directory recorded at creation (`schema.md` 3d); `None`: none.
+    pub claude_config_dir: Option<String>,
     /// The snapshot of the card's directories at first launch.
     pub directories: Vec<NewSessionDirectory>,
 }
@@ -57,6 +59,8 @@ pub struct SessionRow {
     pub cli_session_confirmed_by: Option<EvidenceKind>,
     pub created_at: EpochMs,
     pub ended_at: Option<EpochMs>,
+    /// Recorded once, at creation.
+    pub claude_config_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,7 +106,7 @@ pub struct LaunchRow {
 
 const SESSION_SELECT: &str = "SELECT id, card_id, agent, cli_session_id, model_requested, \
      model_id, model_display_name, permission_mode_requested, permission_mode_observed, \
-     cli_version, cli_session_confirmed_by, created_at, ended_at FROM sessions";
+     cli_version, cli_session_confirmed_by, created_at, ended_at, claude_config_dir FROM sessions";
 
 fn session_from_row(row: &Row<'_>) -> rusqlite::Result<Result<SessionRow>> {
     let agent: String = row.get(2)?;
@@ -128,6 +132,7 @@ fn session_from_row(row: &Row<'_>) -> rusqlite::Result<Result<SessionRow>> {
             cli_session_confirmed_by: opt_enum_from(confirmed)?,
             created_at: row.get(11)?,
             ended_at: row.get(12)?,
+            claude_config_dir: row.get(13)?,
         })
     };
     Ok(build())
@@ -196,7 +201,8 @@ impl Store {
         let tx = self.conn.transaction()?;
         tx.execute(
             "INSERT INTO sessions (id, card_id, agent, cli_session_id, model_requested, \
-             permission_mode_requested, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+             permission_mode_requested, created_at, claude_config_dir) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 new.id,
                 new.card_id,
@@ -204,7 +210,8 @@ impl Store {
                 new.cli_session_id,
                 new.model_requested,
                 opt_enum_str(&new.permission_mode_requested),
-                new.created_at
+                new.created_at,
+                new.claude_config_dir
             ],
         )?;
         for dir in &new.directories {
@@ -273,6 +280,7 @@ impl Store {
                 cli_session_confirmed_by: session.cli_session_confirmed_by,
                 created_at: session.created_at,
                 ended_at: session.ended_at,
+                claude_config_dir: session.claude_config_dir,
                 launches,
             });
         }

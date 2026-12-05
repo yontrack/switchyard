@@ -8,15 +8,15 @@ interface DialogProps {
   title: string;
   onClose: () => void;
   children: ReactNode;
-  /** Extra class for width variants. */
-  wide?: boolean;
+  /** Wider than the default: `wide` for forms with lists, `large` for long lists of rows. */
+  size?: 'wide' | 'large';
 }
 
 /**
  * Modal dialog: labelled, Escape closes, Tab stays inside, focus moves in on open and returns
  * to the opener on close. An element marked `data-autofocus` takes the initial focus.
  */
-export function Dialog({ title, onClose, children, wide = false }: DialogProps) {
+export function Dialog({ title, onClose, children, size }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const onCloseRef = useRef(onClose);
@@ -62,7 +62,7 @@ export function Dialog({ title, onClose, children, wide = false }: DialogProps) 
     <div className="dialog-backdrop">
       <div
         ref={ref}
-        className={wide ? 'dialog dialog--wide' : 'dialog'}
+        className={size === undefined ? 'dialog' : `dialog dialog--${size}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

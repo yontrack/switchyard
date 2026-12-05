@@ -1,6 +1,6 @@
 [
   {
-    "name": "with labels, not on the board",
+    "name": "with labels and a milestone, not on the board",
     "value": {
       "number": 14,
       "title": "Importing issues as card",
@@ -9,17 +9,19 @@
         "ready-for-agent",
         "area: ui"
       ],
+      "milestone": "0.3",
       "createdAt": 1764374400000,
       "onBoard": false
     }
   },
   {
-    "name": "no label, already on the board",
+    "name": "no label, no milestone, already on the board",
     "value": {
       "number": 3,
       "title": "Fix 日本語 {{title}} braces",
       "url": "https://github.com/yontrack/switchyard/issues/3",
       "labels": [],
+      "milestone": null,
       "createdAt": 1764374401500,
       "onBoard": true
     }

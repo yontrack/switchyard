@@ -9,7 +9,8 @@
       "additionalDirs": true,
       "initialPrompt": true,
       "cost": true,
-      "transcript": true
+      "transcript": true,
+      "attachments": true
     }
   },
   {
@@ -22,7 +23,8 @@
       "additionalDirs": false,
       "initialPrompt": false,
       "cost": false,
-      "transcript": false
+      "transcript": false,
+      "attachments": false
     }
   }
 ]

@@ -1,0 +1,10 @@
+[
+  {
+    "name": "unknown field",
+    "value": {
+      "profileId": "0190a0b0-0000-7000-8000-0000000000c1",
+      "bogus": 1
+    },
+    "reason": "requests reject unknown fields (commands.md section 1)"
+  }
+]

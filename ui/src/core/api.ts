@@ -42,6 +42,13 @@ import type {
   CostTotal,
   CostsTotalsRequest,
   DialogPickDirectoryRequest,
+  DialogPickFilesRequest,
+  UrlOpenRequest,
+  CardAttachment,
+  CardAttachmentsAddRequest,
+  CardAttachmentRemoveRequest,
+  CardAttachmentPreviewRequest,
+  AttachmentPreview,
   DirectoryInfo,
   DirectoryInspectRequest,
   ErrorCode,
@@ -57,6 +64,11 @@ import type {
   SessionStopRequest,
   SessionWriteRequest,
   Settings,
+  ClaudeProfile,
+  ClaudeProfileCreateRequest,
+  ClaudeProfileDeleteRequest,
+  ClaudeProfileUpdateRequest,
+  BoardSetClaudeProfileRequest,
   SettingsUpdateRequest,
   Tag,
   TagCreateRequest,
@@ -81,10 +93,13 @@ import type {
   WorktreeStatusRequest,
   CardDirectory,
   CardIssueOpenRequest,
+  CardOpenTerminalRequest,
   GitHubIssuePage,
+  GitHubMilestone,
   GitHubRepository,
   GithubIssuesListRequest,
   GithubLabelsListRequest,
+  GithubMilestonesListRequest,
   GithubRepositoriesListRequest,
   IssuesImportOptions,
   IssuesImportOptionsRequest,
@@ -104,6 +119,8 @@ export interface CoreApi {
   appSnapshot(): Promise<AppSnapshot>;
   appQuit(req: AppQuitRequest): Promise<void>;
   dialogPickDirectory(req: DialogPickDirectoryRequest): Promise<string | null>;
+  dialogPickFiles(req: DialogPickFilesRequest): Promise<string[]>;
+  urlOpen(req: UrlOpenRequest): Promise<void>;
   // 4.2 Boards
   boardsList(req: BoardsListRequest): Promise<Board[]>;
   boardGet(req: BoardGetRequest): Promise<BoardView>;
@@ -117,6 +134,7 @@ export interface CoreApi {
   boardRepositoryRemove(req: BoardRepositoryRemoveRequest): Promise<Board>;
   boardRepositoryReorder(req: BoardRepositoryReorderRequest): Promise<Board>;
   boardRepositorySetPrimary(req: BoardRepositorySetPrimaryRequest): Promise<Board>;
+  boardSetClaudeProfile(req: BoardSetClaudeProfileRequest): Promise<Board>;
   // 4.3 Columns
   columnCreate(req: ColumnCreateRequest): Promise<Column>;
   columnRename(req: ColumnRenameRequest): Promise<Column>;
@@ -171,18 +189,29 @@ export interface CoreApi {
   worktreeStatus(req: WorktreeStatusRequest): Promise<WorktreeStatus>;
   worktreeCreate(req: WorktreeCreateRequest): Promise<CardDirectory>;
   worktreeRemove(req: WorktreeRemoveRequest): Promise<void>;
+  cardOpenTerminal(req: CardOpenTerminalRequest): Promise<void>;
   // 4.10 Cost
   costsTotals(req: CostsTotalsRequest): Promise<CostTotal>;
   // 4.11 Settings
   settingsGet(): Promise<Settings>;
   settingsUpdate(req: SettingsUpdateRequest): Promise<Settings>;
+  // 4.14 Claude profiles
+  claudeProfilesList(): Promise<ClaudeProfile[]>;
+  claudeProfileCreate(req: ClaudeProfileCreateRequest): Promise<ClaudeProfile>;
+  claudeProfileUpdate(req: ClaudeProfileUpdateRequest): Promise<ClaudeProfile>;
+  claudeProfileDelete(req: ClaudeProfileDeleteRequest): Promise<void>;
   // 4.12 GitHub issues imported as cards
   githubRepositoriesList(req: GithubRepositoriesListRequest): Promise<GitHubRepository[]>;
   githubLabelsList(req: GithubLabelsListRequest): Promise<string[]>;
+  githubMilestonesList(req: GithubMilestonesListRequest): Promise<GitHubMilestone[]>;
   githubIssuesList(req: GithubIssuesListRequest): Promise<GitHubIssuePage>;
   issuesImportOptions(req: IssuesImportOptionsRequest): Promise<IssuesImportOptions>;
   cardIssueOpen(req: CardIssueOpenRequest): Promise<void>;
   issuesImport(req: IssuesImportRequest): Promise<IssuesImportResult>;
+  // 4.13 Attachments on the draft prompt
+  cardAttachmentsAdd(req: CardAttachmentsAddRequest): Promise<CardAttachment[]>;
+  cardAttachmentRemove(req: CardAttachmentRemoveRequest): Promise<CardAttachment[]>;
+  cardAttachmentPreview(req: CardAttachmentPreviewRequest): Promise<AttachmentPreview>;
   // Events. Resolves once the listener is registered (start-up protocol, events.md section 2).
   on<K extends CoreEventName>(
     name: K,

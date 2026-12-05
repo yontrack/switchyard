@@ -69,6 +69,9 @@ export interface SettingsForm {
   /** '' is the CLI default. */
   defaultPermissionMode: PermissionMode | '';
   claudePath: string;
+  defaultClaudeProfileId: string;
+  /** '' is Terminal. */
+  terminalApp: string;
 }
 
 export function formFromSettings(s: Settings): SettingsForm {
@@ -85,6 +88,8 @@ export function formFromSettings(s: Settings): SettingsForm {
     defaultModel: s.defaultModel ?? '',
     defaultPermissionMode: s.defaultPermissionMode ?? '',
     claudePath: s.claudePath ?? '',
+    defaultClaudeProfileId: s.defaultClaudeProfileId,
+    terminalApp: s.terminalApp ?? '',
   };
 }
 
@@ -139,6 +144,11 @@ export function buildPatch(initial: Settings, form: SettingsForm): SettingsPatch
   if (mode !== initial.defaultPermissionMode) patch.defaultPermissionMode = mode;
   const path = form.claudePath.trim() === '' ? null : form.claudePath.trim();
   if (path !== initial.claudePath) patch.claudePath = path;
+  if (form.defaultClaudeProfileId !== initial.defaultClaudeProfileId) {
+    patch.defaultClaudeProfileId = form.defaultClaudeProfileId;
+  }
+  const terminal = form.terminalApp.trim() === '' ? null : form.terminalApp.trim();
+  if (terminal !== initial.terminalApp) patch.terminalApp = terminal;
   return patch;
 }
 
@@ -155,6 +165,9 @@ export function fieldErrorFrom(error: CoreError): { field: string; message: stri
   }
   if (d.field === 'claudePath') {
     return { field: d.field, message: 'Not an executable file the app may use.' };
+  }
+  if (d.field === 'terminalApp') {
+    return { field: d.field, message: 'No application of that name or bundle ID is installed.' };
   }
   return { field: d.field, message: `Not accepted (${d.reason}).` };
 }

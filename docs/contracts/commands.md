@@ -1,6 +1,6 @@
 # Contract: UI-to-core command API
 
-Status: revision 6 (the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
+Status: revision 11 (`card_open_terminal`, `Settings.terminalApp`, the `pathMissing` and `openFailed` error codes and two `Dialogs` methods, issue #15, 2026-12-04; revision 10: Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
 
 ## 1. Conventions
 
@@ -29,6 +29,8 @@ These apply to every command, event and type in `commands.md` and `events.md`.
   | `DataChange.op` | `DataChangeOp` |
   | `FocusCardEvent.reason` | `FocusReason` |
   | `TerminalFrame` `detached` `reason` | `DetachReason` |
+  | `CardAttachment.kind` | `AttachmentKind` |
+  | `CardAttachment.warning` | `AttachmentWarning` |
 
   ID aliases (`BoardId`, `CardId`, …) are `pub type X = String;` in `switchyard-model`.
 - **Both directions.** Every wire type, request or response, derives both `Serialize` and `Deserialize`, so the contract fixtures round-trip (`README.md` §5).
@@ -70,8 +72,12 @@ type ErrorCode =
   | 'worktreeInUse'          // the worktree belongs to a card with a live process
   | 'columnNotEmpty'         // archiving a column that still holds active cards
   | 'promptTooLong'          // the draft prompt exceeds the platform's command-line limit
+  | 'tooManyAttachments'     // a card would hold more than 20 attachments; details.kind = 'limit' (§4.13)
+  | 'attachmentTooLarge'     // a file is over 20 MiB; details.kind = 'limit' (§4.13)
   | 'githubUnavailable'      // gh is missing or not logged in, or the repository is not on GitHub; details.kind = 'github' (§4.12)
   | 'githubFailed'           // gh returned any other error; details.kind = 'github' (§4.12)
+  | 'pathMissing'            // card_open_terminal: the card's primary directory is not on disk (§4.9)
+  | 'openFailed'             // card_open_terminal: the terminal application could not open it (§4.9)
   | 'storage'                // SQLite error
   | 'internal';              // anything else; a bug
 
@@ -112,6 +118,8 @@ type LaunchId = string;   // one process run
 type WorktreeId = string;
 type RepositoryId = string; // a board repository (§4.2)
 type DirectoryId = string;
+type AttachmentId = string;
+type ClaudeProfileId = string; // a UUID, or the built-in 'builtin:default' (§4.14)
 type Color = string;      // '#rrggbb', lowercase hex
 
 type SessionState = 'draft' | 'starting' | 'running' | 'needsPermission' | 'waitingForMe' | 'stuck' | 'failed' | 'ended';
@@ -161,6 +169,7 @@ interface Board {
   archivedAt: EpochMs | null; createdAt: EpochMs; updatedAt: EpochMs;
   cardCount: number;                                   // non-archived cards
   repositories: BoardRepository[];                     // by position (§4.2)
+  claudeProfileId: ClaudeProfileId | null;             // null: the app default (Settings.defaultClaudeProfileId), §4.14
 }
 
 interface BoardRepository {
@@ -194,6 +203,7 @@ interface CardSummary {                                // everything the card fa
   primaryPath: string | null;                          // effective working directory
   branchName: string | null;                           // the primary directory's branch (§4.4 branch rule); null when it has none
   issue: CardIssue | null;                             // the GitHub issue the card was imported from (§4.12); null for cards created by hand
+  attachmentCount: number;                             // §4.13
   repositoryPaths: string[];                           // repo roots or dirs of all card directories
   costUsd: number | null;                              // API-equivalent estimate (section 4.10 rule)
   hasSession: boolean;
@@ -239,6 +249,8 @@ interface CardDetail extends CardSummary {
   genericCommand: string[] | null;                     // argv for the Generic adapter
   directories: CardDirectory[];                        // board-selection draft: computed from the board (§4.4)
   usesBoardRepositories: boolean;                      // false: explicit directories (cards created before revision 4)
+  attachments: CardAttachment[];                       // §4.13, in the order they were added
+  claudeConfigDir: string | null;                      // the current session's recorded profile directory (§4.14); null: no session, or the Default profile
   createdAt: EpochMs;
 }
 
@@ -289,6 +301,7 @@ interface SessionRecord {
   id: SessionId; cardId: CardId; agent: AgentKind;
   cliSessionId: string | null;
   cliSessionConfirmedBy: 'sessionStart' | 'hook' | 'statusLine' | 'transcript' | null; // first session evidence (§4.7)
+  claudeConfigDir: string | null;                      // recorded at creation (§4.14); null: Default profile, or a Generic session
   createdAt: EpochMs; endedAt: EpochMs | null;
   launches: LaunchRecord[];
 }
@@ -333,6 +346,7 @@ interface AgentInfo {
 interface AdapterCapabilities {   // used by adapter.md §2 and §5.1
   hooks: boolean; resume: boolean; modelSelection: boolean; permissionModes: boolean;
   additionalDirs: boolean; initialPrompt: boolean; cost: boolean; transcript: boolean;
+  attachments: boolean;            // files attached to the draft prompt reach the agent (§4.13)
 }
 
 interface Settings {
@@ -346,6 +360,8 @@ interface Settings {
   defaultModel: string | null;         // default null (CLI default)
   defaultPermissionMode: PermissionMode | null; // default null (CLI default); prefills new cards only
   claudePath: string | null;           // override for the claude program; default null (resolve on PATH)
+  defaultClaudeProfileId: ClaudeProfileId; // default 'builtin:default'; the profile of boards whose claudeProfileId is null (§4.14)
+  terminalApp: string | null;          // card_open_terminal's application, a name or a bundle ID; default null (Terminal)
 }
 
 interface CostTotal { usd: number; cardCount: number; cardsWithCost: number; incomplete: boolean }
@@ -356,9 +372,11 @@ interface SettingsPatch {             // tri-state per §1 for the nullable fiel
   notifications?: Partial<Record<NotificationKind, boolean>>;  // only the kinds present change
   defaultAgent?: AgentKind;
   defaultModel?: string | null; defaultPermissionMode?: PermissionMode | null; claudePath?: string | null;
+  defaultClaudeProfileId?: ClaudeProfileId;
+  terminalApp?: string | null;
 }
 
-type DataEntity = 'board' | 'column' | 'card' | 'tag' | 'view' | 'settings' | 'worktree';
+type DataEntity = 'board' | 'column' | 'card' | 'tag' | 'view' | 'settings' | 'worktree' | 'claudeProfile';
 ```
 
 Built-in views (fixed IDs, not stored, `builtIn: true`, `display: 'list'`, positions 0 to 2):
@@ -382,6 +400,8 @@ Card order in a view: `needsPermission`, `stuck`, `failed`, `waitingForMe`, `run
 | `app_snapshot` | none | `AppSnapshot` | |
 | `app_quit` | `{ confirmed: boolean }` | `void` (resolves once every session has stopped; the Tauri wrapper then exits the process) | `confirmationRequired` (`quitWithLiveSessions`, with `liveSessionCount`, `cardIds`) when live sessions exist and `confirmed` is false |
 | `dialog_pick_directory` | `{ title?: string }` | `string \| null` | |
+| `dialog_pick_files` | `{ title?: string }` | `string[]` (absolute paths, several allowed; empty when cancelled) | |
+| `url_open` | `{ url: string }` | `void` (the URL is opened in the default browser through `Dialogs::open_url`, §5; the UI calls it when a link in a terminal is Cmd+clicked, issue #21) | `invalidArgument` (`url` longer than 8192 bytes, not `https://` or `http://` followed by at least one character, or containing whitespace or a control character), `internal` (the opener failed) |
 
 ```ts
 interface AppSnapshot {
@@ -391,6 +411,7 @@ interface AppSnapshot {
   tags: Tag[];
   settings: Settings;
   agents: AgentInfo[];
+  claudeProfiles: ClaudeProfile[]; // §4.14, by name; the built-in Default is not listed
   startupCard: CardId | null;  // the card the UI opens once the snapshot is applied. Always null,
                                // except in test mode with a start-up scene that names one (§5)
 }
@@ -413,6 +434,7 @@ Quit flow: closing the main window or the platform quit action (Cmd-Q) is interc
 | `board_repository_update` | `{ repositoryId, patch: BoardRepositoryPatch }` | `Board` | `notFound`, `invalidArgument` |
 | `board_repository_remove` | `{ repositoryId }` | `Board` | `notFound` |
 | `board_repository_reorder` | `{ repositoryId, toIndex: number }` | `Board` | `notFound` |
+| `board_set_claude_profile` | `{ boardId, profileId: ClaudeProfileId \| null }` (null: follow the app default) | `Board` | `notFound` (the board, or a profile ID that is neither `builtin:default` nor a stored profile) |
 | `board_repository_set_primary` | `{ boardId, repositoryId: RepositoryId \| null }` (null: no primary) | `Board` | `notFound` (also: the repository is not on the board) |
 
 ```ts
@@ -495,7 +517,7 @@ Patch rule: §1 (absent = unchanged, `null` = clear, value = set).
 
 Move semantics: `toColumnId` must belong to `toBoardId` (`invalidArgument`); the store also enforces it (schema.md, `cards` foreign key on `(column_id, board_id)`). `toIndex` is the position among the destination column's non-archived cards after removal from the source (0 = top; greater than the count = last). Moving between boards keeps the session, tags and colour. A live card can be moved. The column is the user's; moving never changes the state.
 
-Delete semantics: deletes the card, its tags links, sessions, launches, events and cost snapshots. It never removes worktrees: their `createdByCardId` becomes `null` and they stay listed in `worktree_list`.
+Delete semantics: deletes the card, its tags links, sessions, launches, events, cost snapshots and attachments (rows, then its attachments folder after the commit, §4.13). It never removes worktrees: their `createdByCardId` becomes `null` and they stay listed in `worktree_list`.
 
 **Board selection** (issue #4). A card created without `directories` **follows its board**: it stores only which of its board's repositories it uses (`repositoryIds`, checked boxes in the UI), never a path or a setting of its own. Until its first session, its `directories` are computed at each read, in this order:
 
@@ -556,7 +578,7 @@ interface SessionStartResult {
 }
 ```
 
-`session_start` order of work, all before it resolves: (1) validate the request and the card (state, primary directory, generic command, directories exist); (2) probe the agent (`agentUnavailable` stops here, before anything is created); (3) for a card that follows its board and has no session, store its computed directories with each branch made free (§4.4, collisions), replacing any stored before; then create pending worktrees (§4.9); (4) build the launch spec; (5) spawn; (6) feed `launched`. If any step fails, the card stays in its state, worktrees created by this call are kept (they hold no work yet and are listed), and the error is returned. `session_resume` follows the same order without step 3, and passes the session's directories, the card's model and permission mode (`adapter.md` §6).
+`session_start` order of work, all before it resolves: (1) validate the request and the card (state, primary directory, generic command, directories exist); (2) probe the agent (`agentUnavailable` stops here, before anything is created); (3) for a card that follows its board and has no session, store its computed directories with each branch made free (§4.4, collisions), replacing any stored before; then create pending worktrees (§4.9); (4) build the launch spec; (5) spawn; (6) feed `launched`. If any step fails, the card stays in its state, worktrees created by this call are kept (they hold no work yet and are listed), and the error is returned. `session_resume` follows the same order without step 3, and passes the session's directories, the card's model and permission mode (`adapter.md` §6). Both also check the session's Claude profile directory in step 1 (§4.14).
 
 **Session evidence.** A session has evidence that the CLI created it once any launch of it produced one of: a `sessionStarted` (hooks); any other hook except `SessionEnd` carrying its CLI session ID (a lost `SessionStart`, row T04; `SessionEnd` does not count because a refused `--resume` sends it, `adapter.md` §5.5); a status line payload carrying its CLI session ID (the CLI shows no status line before the trust dialog is accepted, D; it can arrive before `SessionStart`, O: `sequences/failed-sighup.jsonl`); or the transcript file at the `transcript_path` named by a payload was opened by the tailer. The core records the first kind in `sessions.cli_session_confirmed_by` (schema.md) from the adapter's `Evidence` output.
 
@@ -596,11 +618,14 @@ Attach also resizes the session to `cols × rows`. A session has at most one att
 | `worktree_status` | `{ worktreeId }` | `WorktreeStatus` | `notFound`, `gitFailed` |
 | `worktree_create` | `{ cardId, directoryId, recreateBranch?: boolean }` | `CardDirectory` (with `worktree` set) | `notFound`, `invalidArgument` (mode is not `newWorktree`, or its worktree exists and is not removed, or `recreateBranch` given for a directory with no removed worktree), `notAGitRepository`, `branchExists`, `branchNotFound`, `worktreePathOccupied`, `gitFailed` |
 | `worktree_remove` | `{ worktreeId, confirmation?: WorktreeRemoveConfirmation }` | `void` | `notFound`, `worktreeInUse`, `confirmationRequired`, `gitFailed` |
+| `card_open_terminal` | `{ cardId }` | `void` (the card's primary directory is opened in `Settings.terminalApp`, or Terminal when null, through `Dialogs::open_in_terminal`, §5) | `notFound`, `pathMissing`, `openFailed` |
 
 ```ts
 interface DirectoryInfo { path: string; exists: boolean; isDirectory: boolean; gitRoot: string | null; currentBranch: string | null; isWorktree: boolean }
 interface WorktreeRemoveConfirmation { kind: 'removeWorktree' | 'removeDirtyWorktree'; token: string }
 ```
+
+**`card_open_terminal`** (issue #15). The core resolves the path itself; the UI never sends one. The primary directory is used: for `inPlace`, its `path`; for `newWorktree`, the `path` of its worktree, only when that worktree exists and `removedAt` is null (the repository is never opened in its place). `pathMissing` (`details: null`) when there is no such directory or it is not a directory on disk. `openFailed` (`details: null`) when `Dialogs::open_in_terminal` returns false. The path is never logged. In test mode the app's `Dialogs` never launches a terminal and answers true.
 
 **Recreating a removed worktree** (decided at Gate 1, 2026-11-29). `worktree_create` on a directory whose `card_directories.worktree_id` names a row with `removed_at` set re-adds the worktree **at that row's `path`, on that row's `branch`**, and revives the row: `removed_at` set to null, same `id`, `path`, `branch`, `repo_path`, `created_at` and `created_by_card_id`; `base_ref` unchanged. No new `worktrees` row is inserted and no `session_directories` row is touched (schema.md §4). The removed row keeps its `path` under `UNIQUE`, so no other worktree can take that folder meanwhile (`adapter.md` §8). The core decides from `WorktreeOps::list(repo_path)` and the file system, in this order, each stopping the call:
 
@@ -646,9 +671,9 @@ Rule: a card's cost is the sum, over its distinct CLI session IDs, of the latest
 | Command | Request | Result | Errors |
 | --- | --- | --- | --- |
 | `settings_get` | none | `Settings` | |
-| `settings_update` | `{ patch: SettingsPatch }` (§3) | `Settings` | `invalidArgument` (range, `degradedAfterSeconds < startupNoticeSeconds`, `claudePath` not an executable file, or not the fake under the test-mode guard) |
+| `settings_update` | `{ patch: SettingsPatch }` (§3) | `Settings` | `invalidArgument` (range, `degradedAfterSeconds < startupNoticeSeconds`, `claudePath` not an executable file, or not the fake under the test-mode guard; `field: 'defaultClaudeProfileId'`, `reason: 'unknownProfile'`: neither `builtin:default` nor a stored profile, `terminalApp` blank or not installed per `Dialogs::app_exists`) |
 
-Rust: `SettingsUpdateRequest { patch: SettingsPatch }`, where `SettingsPatch` has every non-nullable `Settings` field as `Option<T>`, the nullable fields (`defaultModel`, `defaultPermissionMode`, `claudePath`) as `Option<Option<T>>` (§1), and `notifications: Option<NotificationSwitchesPatch>`.
+Rust: `SettingsUpdateRequest { patch: SettingsPatch }`, where `SettingsPatch` has every non-nullable `Settings` field as `Option<T>`, the nullable fields (`defaultModel`, `defaultPermissionMode`, `claudePath`, `terminalApp`) as `Option<Option<T>>` (§1), and `notifications: Option<NotificationSwitchesPatch>`.
 
 ```rust
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -674,7 +699,8 @@ Issue #14, decided in a grilling session on 2026-11-30.
 | --- | --- | --- | --- |
 | `github_repositories_list` | `{ boardId }` | `GitHubRepository[]` (one per board repository, in board order; resolved again on every call) | `notFound`, `githubUnavailable` (`ghNotFound` or `notAuthenticated` only: a repository that is not on GitHub is reported in its row) |
 | `github_labels_list` | `{ repositoryId }` | `string[]` (label names, sorted case-insensitively) | `notFound`, `githubUnavailable`, `githubFailed` |
-| `github_issues_list` | `{ repositoryId, labels?: string[], search?: string, limit?: number }` | `GitHubIssuePage` | `notFound`, `invalidArgument` (`limit` outside 1..1000), `githubUnavailable`, `githubFailed` |
+| `github_milestones_list` | `{ repositoryId }` | `GitHubMilestone[]` (open milestones, in GitHub's order: by due date) | `notFound`, `githubUnavailable`, `githubFailed` |
+| `github_issues_list` | `{ repositoryId, labels?: string[], milestone?: number, noMilestone?: boolean, search?: string, limit?: number }` | `GitHubIssuePage` | `notFound`, `invalidArgument` (`limit` outside 1..1000; `milestone` 0, or with `noMilestone: true`), `githubUnavailable`, `githubFailed` |
 | `issues_import_options` | `{ boardId }` | `IssuesImportOptions` | `notFound` |
 | `card_issue_open` | `{ cardId }` | `void` (the card's issue URL is opened in the default browser through `Dialogs::open_url`, §5) | `notFound`, `invalidState` (the card has no issue), `internal` (the URL is not `https://`) |
 | `issues_import` | `IssuesImportRequest` | `IssuesImportResult` | `notFound` (board, column, or repository not on the board), `invalidArgument` (`columnId` not on `boardId`, archived column, empty `issues`, more than 100 issues, an invalid `repo`, number or URL, a template empty after trim or longer than 10 000 characters, an issue title empty after trim) |
@@ -695,8 +721,14 @@ interface GitHubIssuePage {
 interface GitHubIssue {
   number: number; title: string; url: string;
   labels: string[];                    // label names
+  milestone: string | null;            // the milestone title; null without one
   createdAt: EpochMs;
   onBoard: boolean;                    // a card of the repository's board, archived included, has this issue (rule below)
+}
+
+interface GitHubMilestone {
+  number: number;                      // what github_issues_list takes as `milestone`
+  title: string;
 }
 
 interface IssuesImportOptions {
@@ -721,10 +753,11 @@ interface IssuesImportResult {
 
 **Reaching GitHub.** Every GitHub call runs the user's `gh` program through `GitHubOps` (§5). Switchyard never reads, stores or passes a token. `gh` is looked up on the same PATH as the agents (`AppCoreConfig.path_override`, else the login PATH), and runs with an allowlisted environment: `PATH`, `HOME`, `USER`, `LANG`, `XDG_CONFIG_HOME`, `GH_CONFIG_DIR`, `GH_HOST`, the system proxy variables, `GH_PROMPT_DISABLED=1`, `NO_COLOR=1`, `GH_NO_UPDATE_NOTIFIER=1`. Mapping: program not found → `githubUnavailable`/`ghNotFound`; stderr asking to run `gh auth login` → `githubUnavailable`/`notAuthenticated`; any other failure → `githubFailed`/`failed`, with the first line of stderr. A call is killed after 30 s (`githubFailed`). Commands used (gh 2.102.0):
 
-- resolve: `gh repo view --json nameWithOwner` in the repository's `path`. A failure is `notGitHub` only when gh says the folder has no GitHub repository (no git remote, no remote on a GitHub host, or the repository cannot be found); any other failure, a network error for instance, is `failed`. `github_repositories_list` resolves every repository concurrently and refreshes an in-memory cache of `path` → `repo`; `github_labels_list` and `github_issues_list` use the cache and resolve only a path missing from it.
+- resolve: `gh repo view --json nameWithOwner` in the repository's `path`. A failure is `notGitHub` only when gh says the folder has no GitHub repository (no git remote, no remote on a GitHub host, or the repository cannot be found); any other failure, a network error for instance, is `failed`. `github_repositories_list` resolves every repository concurrently and refreshes an in-memory cache of `path` → `repo`; `github_labels_list`, `github_milestones_list` and `github_issues_list` use the cache and resolve only a path missing from it.
 - labels are passed one `--label` each, written as a CSV field (gh splits the value as CSV): a name with a comma or a double quote is quoted, its quotes doubled.
 - labels: `gh label list --repo <repo> --json name --limit 1000`.
-- issues: `gh issue list --repo <repo> --state open --json number,title,url,labels,createdAt --limit <limit + 1>`, one `--label <name>` per label (gh requires all of them), and with a non-blank `search`, `--search "<search> in:title sort:created-desc"`. `limit` defaults to 100. The UI's **Load more** calls again with a larger `limit`; `hasMore` is true when gh returned `limit + 1` issues, and the extra one is dropped.
+- milestones: `gh api --paginate --slurp repos/<repo>/milestones?state=open&per_page=100`, the pages flattened, `number` and `title` kept.
+- issues: `gh issue list --repo <repo> --state open --json number,title,url,labels,milestone,createdAt --limit <limit + 1>`, one `--label <name>` per label (gh requires all of them), `--milestone <number>` with a `milestone`, and a `--search` query built from: `<search> in:title` with a non-blank `search`, `no:milestone` with `noMilestone: true`, then `sort:created-desc`; no `--search` when neither is given. `limit` defaults to 100. The UI's **Load more** calls again with a larger `limit`; `hasMore` is true when gh returned `limit + 1` issues, and the extra one is dropped.
 
 **Already on the board.** An issue is on a board when a card of that board, archived included, has a `CardIssue` with the same `number` and the same `repo` compared case-insensitively. A deleted card frees its issue. A card created by hand has no issue, whatever its title. A repository renamed or transferred on GitHub counts as another one.
 
@@ -743,6 +776,87 @@ An issue already on the board (also one listed twice in the request) is skipped 
 **History.** Global, not per board: the last 20 distinct templates (compared exactly), most recent first. Using a template moves it to the front. Before any import it is `['Work on issue #{{number}}: {{title}}']`.
 
 **Issue context at launch.** A fresh launch (`session_start` of a draft, or a restart, §4.7) of a card whose `issue` is set passes the prompt `Issue: <repo>#<number> — <url>` followed by a blank line and the draft prompt; with an empty draft prompt, only the issue line. `session_resume` never adds it: the conversation already has it. The stored draft prompt does not change, and `promptTooLong` is checked on the passed prompt. Agents without `initialPrompt` get nothing, as today.
+
+### 4.13 Attachments on the draft prompt
+
+Issue #6, decided in a grilling session on 2026-11-30.
+
+| Command | Request | Result | Errors |
+| --- | --- | --- | --- |
+| `card_attachments_add` | `{ cardId, files: AttachmentSource[] }` | `CardAttachment[]` (all of the card's attachments, in order) | `notFound`, `invalidState` (rule below), `invalidArgument` (`files` empty; `field: 'path'`, `reason: 'notAFile'`: a path is missing, not absolute or not a regular file; `field: 'name'`, `reason: 'invalidName'`; `field: 'data'`: not base64), `tooManyAttachments`, `attachmentTooLarge` |
+| `card_attachment_remove` | `{ cardId, attachmentId }` | `CardAttachment[]` | `notFound` (also: the attachment is not on the card), `invalidState` |
+| `card_attachment_preview` | `{ cardId, attachmentId }` | `AttachmentPreview` | `notFound`, `invalidArgument` (`field: 'attachmentId'`, `reason: 'notAnImage'`) |
+
+```ts
+type AttachmentSource =
+  | { kind: 'path'; path: string }                   // file picker and drag and drop: the core copies the file
+  | { kind: 'bytes'; name: string; data: string };   // clipboard paste: base64 bytes; the UI names it pasted-<yyyyMMdd-HHmmss>.png in local time
+
+interface CardAttachment {
+  id: AttachmentId;
+  name: string;                                      // file name of the copy, unique on the card
+  path: string;                                      // absolute path of the copy: <data dir>/attachments/<card id>/<name>
+  sizeBytes: number;
+  kind: 'image' | 'pdf' | 'other';                   // by extension, case-insensitive: png, jpg, jpeg, gif, webp → image; pdf → pdf
+  warning: 'unreadableFormat' | 'textTooLarge' | null; // rule below; the file is attached anyway
+  createdAt: EpochMs;
+}
+
+interface AttachmentPreview { mimeType: string; data: string }  // base64 bytes of an image attachment, for its thumbnail
+```
+
+**Who may change them.** `card_attachments_add` and `card_attachment_remove` accept a card in `draft`, or `ended`/`failed` and `restartable` (the same rule as `draftPrompt`, §4.4); otherwise `invalidState`. The agent is not checked: the UI shows the controls only when the card's agent has the `attachments` capability.
+
+**Adding.** The core checks every file of the request first, then copies them all, and stores the rows in one transaction; if anything fails, nothing of the request is kept.
+
+- A `path` source must be absolute and name a regular file (symbolic links followed). Its name is the path's last component.
+- A `bytes` source's `name` is its name.
+- A name is valid when it is 1 to 200 characters, contains no `/`, NUL or control character, is not `.` or `..` and does not start with `.`; otherwise `invalidArgument` (`invalidName`).
+- **Limits.** At most 20 MiB (20 971 520 bytes) per file: `attachmentTooLarge`, `details: { kind: 'limit', limit: 20971520, actual: <size> }` for the first file over it. At most 20 attachments per card: `tooManyAttachments`, `details: { kind: 'limit', limit: 20, actual: <count after the request> }`.
+- **Names on a clash.** A name already on the card, or earlier in the same request, compared ignoring case (the file system is case-insensitive), gets ` (2)`, ` (3)`, … before its extension (`spec (2).pdf`, `Makefile (2)`) until it is free.
+- The copy is written to `<data dir>/attachments/<card id>/<name>`, the folder created with mode 0700 and the file with 0600. The `path` is never stored: it is derived from the data dir, the card ID and the name.
+- **Warning**, computed once, from the copy: for `kind: 'other'`, `unreadableFormat` when the first 8 KiB contain a NUL byte (binaries the agent's Read tool refuses, such as `.heic`, `.zip`, `.xlsx`), else `textTooLarge` when the file is over 256 KiB (262 144 bytes); `null` otherwise, and always for images and PDFs.
+
+**Removing** deletes the row, then the file. **Deleting the card** deletes the rows with it and then its folder; a folder left behind by a failed removal, or whose card no longer exists, is removed at the next `AppCore::open`. Archiving keeps them.
+
+**At launch.** Only for an agent with the `attachments` capability, and only when the card has attachments:
+
+- A fresh launch (`session_start` of a draft, or a restart) passes the prompt followed by a blank line, `Attached files:`, then one line `- <path>` per attachment in order. With no other prompt, only that block. It comes after the issue context of §4.12. The stored draft prompt does not change, and `promptTooLong` is checked on the passed prompt.
+- Every launch, fresh or resume, sets `LaunchRequest.attachments_dir` to the card's attachments folder, which the Claude Code adapter passes with `--add-dir` (`adapter.md` §5.3, §6), so the agent reads the files without a permission prompt. `session_resume` adds no block: the conversation already has it.
+
+Each command emits `sy:data-changed` with the `card` upsert.
+
+### 4.14 Claude profiles
+
+Issue #20. A **Claude profile** is a named Claude configuration directory. A session launched under it gets `CLAUDE_CONFIG_DIR=<configDir>`, so the CLI uses that directory's settings, login, transcripts and `.claude.json` instead of `~/.claude` (`adapter.md` §5.4). The built-in **Default** profile, ID `builtin:default`, sets no `CLAUDE_CONFIG_DIR`. It is not stored and not listed, cannot be edited or deleted, and the UI shows it as "Default".
+
+| Command | Request | Result | Errors |
+| --- | --- | --- | --- |
+| `claude_profiles_list` | none | `ClaudeProfile[]` (by name, case-insensitive) | |
+| `claude_profile_create` | `{ name: string, configDir: string }` | `ClaudeProfile` | `invalidArgument` (`field: 'name'`: `reason: 'empty'`, `'tooLong'` or `'duplicate'`; `field: 'configDir'`, `reason: 'notAbsolute'`), `directoryNotFound` (missing, or not a directory) |
+| `claude_profile_update` | `{ profileId, patch: ClaudeProfilePatch }` | `ClaudeProfile` | `notFound`, and the errors of `claude_profile_create` for the fields present |
+| `claude_profile_delete` | `{ profileId }` | `void` | `notFound`, `invalidArgument` (`field: 'profileId'`, `reason: 'profileInUse'`: a board, archived ones included, or `Settings.defaultClaudeProfileId` names it) |
+
+```ts
+interface ClaudeProfile {
+  id: ClaudeProfileId;                 // UUID v7
+  name: string;                        // trimmed, 1 to 100 characters, unique ignoring case
+  configDir: string;                   // absolute; a leading '~' or '~/' was expanded against AppCoreConfig.home_dir
+  createdAt: EpochMs; updatedAt: EpochMs;
+}
+interface ClaudeProfilePatch {         // no nullable field; absent = unchanged
+  name?: string; configDir?: string;
+}
+```
+
+Rust: `ClaudeProfileUpdateRequest { profile_id, patch: ClaudeProfilePatch }`; `ClaudeProfilePatch` has `Option<String>` fields.
+
+- **Validation.** `name` is trimmed. `configDir` is trimmed; a leading `~` (alone or followed by `/`) is replaced by `AppCoreConfig.home_dir`; the result must be absolute and must be an existing directory (symbolic links followed). It is stored as expanded, not canonicalised. Switchyard never creates the directory, and never reads, lists or writes anything inside it, except the read-only status line lookup of `adapter.md` §5.7.
+- **Which profile a board uses.** `board.claudeProfileId ?? settings.defaultClaudeProfileId`. A board's profile applies to the **Claude Code** sessions created after the change. The Generic adapter ignores profiles.
+- **Recorded per session.** When `session_start` creates a session record (a first launch, or a restart, which creates a new session), the core resolves the board's profile and stores its `configDir`, or null for Default, in `sessions.claude_config_dir` (`schema.md` §3d). Generic sessions store null. Every launch of that session, fresh or resume, passes the recorded directory as `LaunchRequest.claude_config_dir`, whatever the board says later, because the CLI keeps the transcript and the login there (`adapter.md` §6). Editing or deleting a profile never changes a recorded session.
+- **Missing directory at launch.** In step 1 of `session_start` and `session_resume`, a recorded or resolved directory that no longer exists, or is not a directory, gives `directoryNotFound`. Its message names the profile (or the path, when no profile has that directory any more). The card stays as it was.
+- **Login.** Switchyard does nothing about it. A profile that has never been logged in shows the CLI's own login flow in the card's terminal. Switchyard never reads, stores or passes credentials.
+- **Events.** Every profile command emits `sy:data-changed` with a `claudeProfile` upsert or delete. `board_set_claude_profile` emits a `board` upsert. A change of `defaultClaudeProfileId` emits `settings`.
 
 ## 5. The core API without Tauri (`switchyard-app`)
 
@@ -775,11 +889,14 @@ pub trait GitHubOps: Send + Sync + 'static {
     /// `nameWithOwner` of the repository at `repo_path`.
     fn resolve_repository(&self, repo_path: &Path) -> Result<String, GitHubError>;
     fn list_labels(&self, repo: &str) -> Result<Vec<String>, GitHubError>;
+    fn list_milestones(&self, repo: &str) -> Result<Vec<GitHubMilestone>, GitHubError>;
     /// At most `limit` issues as gh returns them (the core asks for limit + 1).
-    fn list_issues(&self, repo: &str, labels: &[String], search: Option<&str>, limit: u32)
+    fn list_issues(&self, repo: &str, filter: &IssueFilter, limit: u32)
         -> Result<Vec<GitHubIssueData>, GitHubError>;
 }
-pub struct GitHubIssueData { pub number: u64, pub title: String, pub url: String, pub labels: Vec<String>, pub created_at: EpochMs }
+pub struct IssueFilter { pub labels: Vec<String>, pub milestone: MilestoneFilter, pub search: Option<String> }
+pub enum MilestoneFilter { Any, Number(u64), None }
+pub struct GitHubIssueData { pub number: u64, pub title: String, pub url: String, pub labels: Vec<String>, pub milestone: Option<String>, pub created_at: EpochMs }
 pub struct GitHubError { pub problem: GitHubProblem, pub stderr_first_line: Option<String> }
 
 pub enum AgentPolicy {
@@ -817,11 +934,20 @@ pub struct FrameSinkClosed;
 pub trait SystemNotifier: Send + Sync + 'static {  // Tauri: the notification plugin; tests: a recorder
     fn show(&self, title: &str, body: &str) -> bool; // false if the OS refused
 }
-pub trait Dialogs: Send + Sync + 'static {         // dialog_pick_directory, card_issue_open; tests: scripted answers
+pub trait Dialogs: Send + Sync + 'static {         // dialog_pick_directory, dialog_pick_files, url_open, card_issue_open, card_open_terminal, settings_update; tests: scripted answers
     fn pick_directory(&self, title: Option<&str>) -> Option<PathBuf>;
-    /// card_issue_open (§4.12). App: the platform module (`open` on macOS), no Tauri plugin; tests: a recorder.
+    /// dialog_pick_files (§4.1): several files allowed; empty when cancelled.
+    fn pick_files(&self, title: Option<&str>) -> Vec<PathBuf>;
+    /// url_open (§4.1) and card_issue_open (§4.12): an https or http URL (issue URLs are https only).
+    /// App: the platform module (`open` on macOS), no Tauri plugin; tests: a recorder.
     /// false if it could not be opened (the command then returns `internal`).
     fn open_url(&self, url: &str) -> bool;
+    /// settings_update (§4.11): whether the terminal application is installed, with no side effect
+    /// (App: `<name>.app` in the standard application folders or found by Spotlight, or a bundle ID found by Spotlight).
+    fn app_exists(&self, app: &str) -> bool;
+    /// card_open_terminal (§4.9). App: the platform module (`open -a <name> <dir>` or `open -b <id> <dir>`
+    /// on macOS); in test mode nothing is launched and it answers true. false if it could not be opened.
+    fn open_in_terminal(&self, app: &str, dir: &Path) -> bool;
 }
 
 impl AppCore {

@@ -26,6 +26,8 @@ const SETTINGS: Settings = {
   defaultModel: null,
   defaultPermissionMode: null,
   claudePath: null,
+  defaultClaudeProfileId: 'builtin:default',
+  terminalApp: null,
 };
 
 describe('buildPatch', () => {

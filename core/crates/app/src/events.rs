@@ -1,6 +1,6 @@
 //! Event and callback interfaces of the core (`commands.md` section 5, `events.md` section 3).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use switchyard_model::{
@@ -58,9 +58,18 @@ pub trait SystemNotifier: Send + Sync + 'static {
 
 pub trait Dialogs: Send + Sync + 'static {
     fn pick_directory(&self, title: Option<&str>) -> Option<PathBuf>;
+    /// `dialog_pick_files` (`commands.md` section 4.1): several files allowed; empty when
+    /// cancelled.
+    fn pick_files(&self, title: Option<&str>) -> Vec<PathBuf>;
     /// `card_issue_open` (`commands.md` section 4.12): opens `url` in the default browser.
     /// `false` if it could not be opened (the command then returns `internal`).
     fn open_url(&self, url: &str) -> bool;
+    /// `settings_update` (`commands.md` section 4.11): whether the terminal application `app`
+    /// (a name or a bundle ID) is installed. Nothing is launched.
+    fn app_exists(&self, app: &str) -> bool;
+    /// `card_open_terminal` (`commands.md` section 4.9): opens the existing directory `dir` in
+    /// the terminal application `app`. `false` if it could not be opened (`openFailed`).
+    fn open_in_terminal(&self, app: &str, dir: &Path) -> bool;
 }
 
 #[cfg(test)]

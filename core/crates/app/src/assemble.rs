@@ -242,6 +242,7 @@ impl Inner {
             primary_path,
             branch_name,
             issue: row.issue,
+            attachment_count: row.attachment_count,
             repository_paths,
             cost_usd: g.costs.get(&row.id).map(|c| c.usd),
             has_session: row.has_session,
@@ -274,6 +275,13 @@ impl Inner {
         let created_at = row.created_at;
         let uses_board_repositories = row.uses_board_repositories;
         let card_id = row.id.clone();
+        let attachments = self.card_attachments(&card_id)?;
+        let claude_config_dir = match &row.current_session_id {
+            Some(id) => self
+                .db(|s| s.session_get(id))?
+                .and_then(|session| session.claude_config_dir),
+            None => None,
+        };
         let gathered = self.gather(std::slice::from_ref(&row), ctx)?;
         let summary = self.summary_from(ctx, &gathered, row);
         let directories = gathered
@@ -291,6 +299,8 @@ impl Inner {
             generic_command,
             directories,
             uses_board_repositories,
+            attachments,
+            claude_config_dir,
             created_at,
         })
     }

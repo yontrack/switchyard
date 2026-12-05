@@ -1,4 +1,4 @@
-# Continuous integration: validates every push to main.
+# Continuous integration: validates every push to main and every pull request against main.
 # Security scans live in security.yml and run alongside this workflow.
 # Target: under ten minutes wall time (jobs run in parallel, caches warm).
 #
@@ -6,6 +6,10 @@
 # stamped by every other job: FRONTEND, RUST, BUILD and E2E, which together grant BRONZE. See
 # .yontrack/ci.yaml. Reporting to Yontrack never turns main red: its steps continue on error and
 # show as warnings.
+#
+# A pull request run is plain validation: the same jobs, but no Yontrack call, no secret and no
+# release artefact. Pull requests are Dependabot's only (decisions.md, 2026-12-04), and their runs
+# get no Actions secrets anyway.
 #
 # The `build` job builds the app that a release ships. The version is computed here (scripts/
 # version.mjs), never committed: CFBundleShortVersionString is the base version (0.2.0) and
@@ -16,12 +20,16 @@ name: ci
 on:
   push:
     branches: [main]
+  # Plain pull_request, never pull_request_target: the run gets a read-only token and no secrets.
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 # No permissions by default; each job asks for exactly what it needs.
 permissions: {}
 
-# A newer push to the same ref supersedes a run that is still going.
+# A newer push to the same ref supersedes a run that is still going. A pull request's ref is
+# refs/pull/<n>/merge, so its runs only ever cancel each other, never a run of main.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -48,7 +56,7 @@ defaults:
 
 jobs:
   # The version of this build, and its registration in Yontrack. Everything else waits for it,
-  # about 20 seconds. The workflow's concurrency group keeps one run per branch, so builds are
+  # about 20 seconds. On a pull request it only computes the version. The workflow's concurrency group keeps one run per branch, so builds are
   # registered in push order, which is the order Yontrack keeps them in.
   yontrack:
     name: version and Yontrack build
@@ -80,6 +88,7 @@ jobs:
       # stamps and promotions. VERSION becomes the build's release label.
       - name: Register the build
         id: config
+        if: github.event_name != 'pull_request'
         continue-on-error: true
         uses: nemerosa/ontrack-github-actions-cli-config@3024a81f7c0204b3f5eeb290eeb53ae43b499ce5 # v2.0.1
         env:
@@ -135,6 +144,8 @@ jobs:
             ui/package-lock.json
       - name: Link to the Yontrack build
         id: link
+        # A pull request is never a Yontrack build, so its Validate step is skipped as well.
+        if: github.event_name != 'pull_request'
         continue-on-error: true
         uses: ./.github/actions/yontrack
         with:
@@ -206,6 +217,8 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - name: Link to the Yontrack build
         id: link
+        # A pull request is never a Yontrack build, so its Validate step is skipped as well.
+        if: github.event_name != 'pull_request'
         continue-on-error: true
         uses: ./.github/actions/yontrack
         with:
@@ -283,6 +296,8 @@ jobs:
             ui/package-lock.json
       - name: Link to the Yontrack build
         id: link
+        # A pull request is never a Yontrack build, so its Validate step is skipped as well.
+        if: github.event_name != 'pull_request'
         continue-on-error: true
         uses: ./.github/actions/yontrack
         with:
@@ -314,7 +329,10 @@ jobs:
           "$app/Contents/MacOS/switchyard-relay"
       - name: Pack the ad hoc signed app
         run: packaging/macos/make-tarball.sh target/release/bundle/macos/Switchyard.app "$BASE" dist-adhoc
+      # Not from a pull request: its run proves the app builds and bundles, and leaves nothing a
+      # release could pick up.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name != 'pull_request'
         with:
           name: app-adhoc
           path: |
@@ -371,6 +389,8 @@ jobs:
             ui/package-lock.json
       - name: Link to the Yontrack build
         id: link
+        # A pull request is never a Yontrack build, so its Validate step is skipped as well.
+        if: github.event_name != 'pull_request'
         continue-on-error: true
         uses: ./.github/actions/yontrack
         with:

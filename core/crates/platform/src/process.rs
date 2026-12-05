@@ -3,7 +3,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -421,41 +421,34 @@ fn terminate_unix(session: &PtySession, grace: Duration) -> Result<ExitInfo> {
     Ok(exit)
 }
 
-/// How long [`open_url`] waits for the opener to hand the URL over.
-const OPEN_URL_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the opener (`open`, `mdfind`) may take to hand over a URL or folder, or answer.
+const OPENER_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Only `https://` URLs with no whitespace or control character are opened: never a file, a
-/// custom scheme or something the opener could read as an option.
+/// Only `https://` and `http://` URLs with no whitespace or control character are opened: never
+/// a file, a custom scheme or something the opener could read as an option. `http` is allowed
+/// for the local servers a session prints, such as `http://localhost:3000` (issue #21).
 pub fn is_openable_url(url: &str) -> bool {
     url.strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
         .is_some_and(|rest| !rest.is_empty())
         && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
-/// Opens an `https://` URL in the user's default browser (`commands.md` section 4.12,
-/// `Dialogs::open_url`). macOS: `/usr/bin/open <url>`, which returns once Launch Services has
+/// Opens an `https://` or `http://` URL in the user's default browser (`commands.md` sections
+/// 4.1 and 4.12, `Dialogs::open_url`). macOS: `/usr/bin/open <url>`, which returns once Launch Services has
 /// the URL. Other platforms are not built for version 1 and get `InvalidArgument`.
 pub fn open_url(url: &str) -> Result<()> {
     if !is_openable_url(url) {
-        return Err(PlatformError::InvalidArgument("only https URLs are opened"));
+        return Err(PlatformError::InvalidArgument(
+            "only https and http URLs are opened",
+        ));
     }
     open_url_with(Path::new("/usr/bin/open"), url)
 }
 
 #[cfg(target_os = "macos")]
 fn open_url_with(opener: &Path, url: &str) -> Result<()> {
-    let env: Vec<(OsString, OsString)> = ["HOME", "USER", "LANG", "TMPDIR"]
-        .iter()
-        .filter_map(|k| std::env::var_os(k).map(|v| (OsString::from(k), v)))
-        .collect();
-    let out = run_capture(opener, &[OsString::from(url)], &env, None, OPEN_URL_TIMEOUT)?;
-    if out.exit.success() {
-        Ok(())
-    } else {
-        Err(PlatformError::Io(std::io::Error::other(
-            "the opener failed",
-        )))
-    }
+    run_opener(opener, &[OsString::from(url)])
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -465,15 +458,180 @@ fn open_url_with(_opener: &Path, _url: &str) -> Result<()> {
     ))
 }
 
+/// The longest terminal application name or bundle ID accepted.
+const MAX_APP_NAME: usize = 255;
+
+/// A terminal application name or bundle ID (`Settings.terminalApp`): not blank, at most 255
+/// characters, no control character or slash, and not something the opener could read as an
+/// option.
+pub fn is_terminal_app_name(app: &str) -> bool {
+    !app.trim().is_empty()
+        && app.chars().count() <= MAX_APP_NAME
+        && !app.starts_with('-')
+        && !app.contains('/')
+        && !app.chars().any(char::is_control)
+}
+
+/// A bundle ID (`com.googlecode.iterm2`): dotted, letters, digits and hyphens only, and not an
+/// application name ending in `.app`. Anything else is an application name.
+fn is_bundle_id(app: &str) -> bool {
+    app.contains('.')
+        && !app.ends_with(".app")
+        && app.split('.').all(|part| !part.is_empty())
+        && app
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+}
+
+/// The opener's arguments to open `dir` with `app`: `-b <id> <dir>` for a bundle ID,
+/// `-a <name> <dir>` otherwise.
+fn terminal_open_args(app: &str, dir: &Path) -> Vec<OsString> {
+    let flag = if is_bundle_id(app) { "-b" } else { "-a" };
+    vec![flag.into(), app.into(), dir.as_os_str().to_owned()]
+}
+
+/// Where applications named by their name are looked for (`app_exists`).
+fn application_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = [
+        "/Applications",
+        "/Applications/Utilities",
+        "/System/Applications",
+        "/System/Applications/Utilities",
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .collect();
+    if let Some(home) = std::env::var_os("HOME") {
+        dirs.push(PathBuf::from(home).join("Applications"));
+    }
+    dirs
+}
+
+/// Whether `<name>.app` is a directory in one of `dirs`. `name` may end in `.app` already.
+fn app_bundle_in(dirs: &[PathBuf], name: &str) -> bool {
+    let bundle = if name.ends_with(".app") {
+        name.to_string()
+    } else {
+        format!("{name}.app")
+    };
+    dirs.iter().any(|d| d.join(&bundle).is_dir())
+}
+
+/// Opens the absolute directory `dir` in the terminal application `app`, a name or a bundle ID
+/// (`commands.md` section 4.9, `card_open_terminal`). macOS: `/usr/bin/open -a <name> <dir>`
+/// or `-b <id> <dir>`. Other platforms are not built for version 1 and get `InvalidArgument`.
+pub fn open_in_terminal(app: &str, dir: &Path) -> Result<()> {
+    if !is_terminal_app_name(app) {
+        return Err(PlatformError::InvalidArgument(
+            "not a terminal application name",
+        ));
+    }
+    if !dir.is_absolute() {
+        return Err(PlatformError::InvalidArgument(
+            "the directory is not absolute",
+        ));
+    }
+    open_in_terminal_with(Path::new("/usr/bin/open"), app, dir)
+}
+
+/// Whether the terminal application `app` is installed, with no side effect (nothing is
+/// launched or revealed): a name is looked for as `<name>.app` in the standard application
+/// folders, then asked of Spotlight (`mdfind`) as an application bundle of that file name, so
+/// apps installed elsewhere are found too; a bundle ID is asked of Spotlight. With Spotlight
+/// indexing off, only the standard folders count.
+pub fn app_exists(app: &str) -> bool {
+    if !is_terminal_app_name(app) {
+        return false;
+    }
+    let mdfind = Path::new("/usr/bin/mdfind");
+    if is_bundle_id(app) {
+        spotlight_has(mdfind, &bundle_id_query(app))
+    } else {
+        app_bundle_in(&application_dirs(), app)
+            || app_name_query(app).is_some_and(|q| spotlight_has(mdfind, &q))
+    }
+}
+
+/// The Spotlight query for a bundle ID, case-insensitive like `open -b`. `id` passed
+/// [`is_bundle_id`], so it holds no quote.
+fn bundle_id_query(id: &str) -> String {
+    format!("kMDItemCFBundleIdentifier == '{id}'c")
+}
+
+/// The Spotlight query for an application bundle named `<name>.app`, case-insensitive. `None`
+/// for a name holding a character the query language would read (quotes, backslash, `*`).
+fn app_name_query(name: &str) -> Option<String> {
+    if name.contains(['\'', '"', '\\', '*']) {
+        return None;
+    }
+    let file = if name.ends_with(".app") {
+        name.to_string()
+    } else {
+        format!("{name}.app")
+    };
+    Some(format!(
+        "kMDItemContentType == 'com.apple.application-bundle' && kMDItemFSName == '{file}'c"
+    ))
+}
+
+fn opener_env() -> Vec<(OsString, OsString)> {
+    ["HOME", "USER", "LANG", "TMPDIR"]
+        .iter()
+        .filter_map(|k| std::env::var_os(k).map(|v| (OsString::from(k), v)))
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
+fn run_opener(opener: &Path, args: &[OsString]) -> Result<()> {
+    let out = run_capture(opener, args, &opener_env(), None, OPENER_TIMEOUT)?;
+    if out.exit.success() {
+        Ok(())
+    } else {
+        Err(PlatformError::Io(std::io::Error::other(
+            "the opener failed",
+        )))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn open_in_terminal_with(opener: &Path, app: &str, dir: &Path) -> Result<()> {
+    run_opener(opener, &terminal_open_args(app, dir))
+}
+
+/// `mdfind <query>` lists at least one path.
+#[cfg(target_os = "macos")]
+fn spotlight_has(mdfind: &Path, query: &str) -> bool {
+    let query = OsString::from(query);
+    match run_capture(mdfind, &[query], &opener_env(), None, OPENER_TIMEOUT) {
+        Ok(out) => out.exit.success() && !out.stdout.iter().all(u8::is_ascii_whitespace),
+        Err(_) => false,
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn open_in_terminal_with(_opener: &Path, _app: &str, _dir: &Path) -> Result<()> {
+    Err(PlatformError::InvalidArgument(
+        "opening a terminal is only implemented on macOS",
+    ))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn spotlight_has(_mdfind: &Path, _query: &str) -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
-    fn only_https_urls_are_opened() {
+    fn only_web_urls_are_opened() {
         assert!(is_openable_url("https://github.com/o/r/issues/1"));
+        assert!(is_openable_url("http://localhost:3000/"));
         for bad in [
             "",
             "https://",
-            "http://github.com",
+            "http://",
+            "HTTPS://github.com",
+            "ssh://host",
             "file:///etc/passwd",
             "-a Calculator",
             "https://x y",
@@ -494,6 +652,112 @@ mod tests {
         // `/usr/bin/false` stands for the opener: nothing is opened.
         assert!(open_url_with(Path::new("/usr/bin/false"), "https://example.invalid").is_err());
         assert!(open_url_with(Path::new("/usr/bin/true"), "https://example.invalid").is_ok());
+    }
+
+    #[test]
+    fn terminal_open_arguments() {
+        assert_eq!(
+            terminal_open_args("iTerm", Path::new("/tmp/a b")),
+            ["-a", "iTerm", "/tmp/a b"].map(OsString::from)
+        );
+        assert_eq!(
+            terminal_open_args("Visual Studio Code.app", Path::new("/w")),
+            ["-a", "Visual Studio Code.app", "/w"].map(OsString::from)
+        );
+        assert_eq!(
+            terminal_open_args("com.googlecode.iterm2", Path::new("/w")),
+            ["-b", "com.googlecode.iterm2", "/w"].map(OsString::from)
+        );
+    }
+
+    #[test]
+    fn app_names_are_found_as_bundles_in_the_application_folders() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dirs = vec![tmp.path().join("missing"), tmp.path().to_path_buf()];
+        std::fs::create_dir(tmp.path().join("Ghostty.app")).unwrap();
+        std::fs::write(tmp.path().join("NotADir.app"), "").unwrap();
+        assert!(app_bundle_in(&dirs, "Ghostty"));
+        assert!(app_bundle_in(&dirs, "Ghostty.app"));
+        assert!(!app_bundle_in(&dirs, "iTerm"));
+        assert!(!app_bundle_in(&dirs, "NotADir"));
+    }
+
+    #[test]
+    fn bad_terminal_requests_are_refused_before_anything_runs() {
+        let dir = std::env::temp_dir();
+        assert!(matches!(
+            open_in_terminal("-n", &dir),
+            Err(PlatformError::InvalidArgument(_))
+        ));
+        assert!(matches!(
+            open_in_terminal("Terminal", Path::new("relative/dir")),
+            Err(PlatformError::InvalidArgument(_))
+        ));
+        assert!(!app_exists("-n"));
+        assert!(!app_exists("../../bin/sh"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_failing_terminal_opener_is_an_error() {
+        let dir = std::env::temp_dir();
+        assert!(open_in_terminal_with(Path::new("/usr/bin/false"), "Terminal", &dir).is_err());
+        assert!(open_in_terminal_with(Path::new("/usr/bin/true"), "Terminal", &dir).is_ok());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn spotlight_has_a_hit_when_it_lists_a_path() {
+        // `/bin/echo` prints its argument (a hit); `/usr/bin/true` prints nothing (no hit).
+        let q = bundle_id_query("com.example.term");
+        assert!(spotlight_has(Path::new("/bin/echo"), &q));
+        assert!(!spotlight_has(Path::new("/usr/bin/true"), &q));
+        assert!(!spotlight_has(Path::new("/usr/bin/false"), &q));
+    }
+
+    #[test]
+    fn spotlight_queries() {
+        assert_eq!(
+            bundle_id_query("com.googlecode.iterm2"),
+            "kMDItemCFBundleIdentifier == 'com.googlecode.iterm2'c"
+        );
+        let bundle = "kMDItemContentType == 'com.apple.application-bundle' && kMDItemFSName ==";
+        assert_eq!(
+            app_name_query("iTerm"),
+            Some(format!("{bundle} 'iTerm.app'c"))
+        );
+        assert_eq!(
+            app_name_query("Ghostty.app"),
+            Some(format!("{bundle} 'Ghostty.app'c"))
+        );
+        for bad in ["It's", "a\"b", "a\\b", "Term*"] {
+            assert_eq!(app_name_query(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn terminal_app_names() {
+        for good in [
+            "Terminal",
+            "iTerm",
+            "Ghostty",
+            "com.googlecode.iterm2",
+            "Visual Studio Code",
+        ] {
+            assert!(is_terminal_app_name(good), "{good}");
+        }
+        for bad in [
+            "",
+            " ",
+            "-n",
+            "-a Calculator",
+            "a/b",
+            "Term\ninal",
+            "Term\0",
+            &"x".repeat(300),
+        ] {
+            assert!(!is_terminal_app_name(bad), "{bad:?}");
+        }
     }
 
     use super::*;

@@ -1,0 +1,25 @@
+[
+  {
+    "name": "name only",
+    "value": {
+      "name": "Work 2"
+    }
+  },
+  {
+    "name": "directory only",
+    "value": {
+      "configDir": "/Users/dev/.claude-work"
+    }
+  },
+  {
+    "name": "both",
+    "value": {
+      "name": "Work",
+      "configDir": "/Users/dev/.claude-work"
+    }
+  },
+  {
+    "name": "neither",
+    "value": {}
+  }
+]

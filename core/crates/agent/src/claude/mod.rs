@@ -116,6 +116,7 @@ impl AgentAdapter for ClaudeCodeAdapter {
             initial_prompt: true,
             cost: true,
             transcript: true,
+            attachments: true,
         }
     }
 
@@ -187,8 +188,12 @@ impl AgentAdapter for ClaudeCodeAdapter {
             .write_private_file(&token_file, relay.token.as_bytes())?;
         files_written.push(token_file.clone());
 
-        let chain_command =
-            find_user_status_line(&req.settings_lookup, &req.cwd).and_then(|s| s.command);
+        let chain_command = find_user_status_line(
+            &req.settings_lookup,
+            &req.cwd,
+            req.claude_config_dir.as_deref(),
+        )
+        .and_then(|s| s.command);
         if let Some(command) = &chain_command {
             self.ops
                 .write_private_file(&chain_file, chain_file_text(command).as_bytes())?;
@@ -210,13 +215,19 @@ impl AgentAdapter for ClaudeCodeAdapter {
             .write_private_file(&settings_file, text.as_bytes())?;
         files_written.push(settings_file.clone());
 
+        let add_dirs: Vec<PathBuf> = req
+            .additional_dirs
+            .iter()
+            .chain(req.attachments_dir.iter())
+            .cloned()
+            .collect();
         let args = build_args(&ArgvInput {
             settings_file: &settings_file,
             session_id,
             resume,
             model: req.model.as_deref(),
             permission_mode: req.permission_mode,
-            add_dirs: &req.additional_dirs,
+            add_dirs: &add_dirs,
             card_title: &req.card_title,
             prompt,
         });
@@ -227,10 +238,15 @@ impl AgentAdapter for ClaudeCodeAdapter {
                 actual: e.actual,
             })?;
 
+        let mut env = crate::launch_env(&req.base_env, &req.card_id);
+        if let Some(dir) = &req.claude_config_dir {
+            env.retain(|(k, _)| k != "CLAUDE_CONFIG_DIR");
+            env.push(("CLAUDE_CONFIG_DIR".into(), dir.as_os_str().to_owned()));
+        }
         Ok(LaunchSpec {
             program,
             args,
-            env: crate::launch_env(&req.base_env, &req.card_id),
+            env,
             cwd: req.cwd.clone(),
             files_written,
         })

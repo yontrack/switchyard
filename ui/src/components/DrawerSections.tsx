@@ -16,6 +16,9 @@ import { issueRef } from './IssueChip';
 import { repositoryLabel } from '../domain/repositories';
 import { BoardSettingsDialog } from './BoardRepositories';
 import { Icon } from './icons';
+import { AttachmentStrip, useAttachmentActions } from './Attachments';
+import { agentSupportsAttachments, pastedName } from '../domain/attachments';
+import { onFileDrop } from '../core/dragdrop';
 import { RepositoryChecklist } from './CardRepositories';
 import { MODEL_SUGGESTIONS, PERMISSION_MODES } from './NewCardDialog';
 
@@ -246,7 +249,7 @@ function WorktreeRow({
       {worktree && !removed && (
         <>
           <span>
-            Worktree <code>{worktree.branch}</code> <span className="muted">{worktree.path}</span>
+            Worktree <code>{worktree.branch}</code>
           </span>
           <button
             type="button"
@@ -320,13 +323,29 @@ function WorktreeRow({
   );
 }
 
-/** The branch and the worktree path at the top of the drawer, above the prompt (issue #4, decision 16). */
+/**
+ * The branch and the worktree path at the top of the drawer, above the prompt (issue #4, decision
+ * 16). The only place the path is shown, with Copy path and Open in terminal (issue #15).
+ */
 export function BranchHeader({ card }: { card: CardDetail }) {
+  const core = useCore();
   const [copied, setCopied] = useState<boolean | null>(null);
+  const [openFailed, setOpenFailed] = useState(false);
   const primary = card.directories.find((d) => d.role === 'primary') ?? null;
   if (card.branchName === null && primary === null) return null;
   const path = primary?.effectivePath ?? null;
   const created = primary?.worktree != null && primary.worktree.removedAt === null;
+  // The folder is on disk: a created worktree that still exists, or a directory used in place.
+  const onDisk = primary?.mode === 'inPlace' || (created && primary?.worktree?.exists === true);
+
+  async function openTerminal() {
+    setOpenFailed(false);
+    try {
+      await core.cardOpenTerminal({ cardId: card.id });
+    } catch {
+      setOpenFailed(true);
+    }
+  }
 
   async function copy() {
     if (path === null) return;
@@ -364,8 +383,20 @@ export function BranchHeader({ card }: { card: CardDetail }) {
             <Icon name="copy" />
             Copy path
           </button>
+          {onDisk && (
+            <button
+              type="button"
+              className="btn btn--ghost"
+              title="Open this folder in your terminal application (set in Settings)"
+              onClick={() => void openTerminal()}
+            >
+              <Icon name="terminal" />
+              Open in terminal
+            </button>
+          )}
           {copied === true && <span className="muted"> Copied</span>}
           {copied === false && <span className="muted"> The path could not be copied</span>}
+          {openFailed && <span className="muted"> The terminal could not be opened</span>}
           {!created && primary?.mode === 'newWorktree' && (
             <span className="muted"> The worktree is created when the card starts.</span>
           )}
@@ -511,9 +542,67 @@ export function RepositoriesSection({
 
 // ---------------------------------------------------------------- setup: prompt, model, mode
 
-function DraftPrompt({ card, onSaved }: { card: CardDetail; onSaved: () => void }) {
+/** The base64 of a clipboard file, without its data URL prefix. */
+function readBase64(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      resolve(result.slice(result.indexOf(',') + 1));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('read failed'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function DraftPrompt({
+  card,
+  onSaved,
+  attachable,
+}: {
+  card: CardDetail;
+  onSaved: () => void;
+  /** The card's agent passes attachments on (commands.md 4.13). */
+  attachable: boolean;
+}) {
   const core = useCore();
   const { actions } = useApp();
+  const files = useAttachmentActions(core, card, onSaved);
+  const zoneRef = useRef<HTMLDivElement>(null);
+  const [dropping, setDropping] = useState(false);
+  const addPathsRef = useRef(files.addPaths);
+  useEffect(() => {
+    addPathsRef.current = files.addPaths;
+  });
+  useEffect(() => {
+    if (!attachable) return undefined;
+    const over = (x: number | null, y: number | null): boolean => {
+      const rect = zoneRef.current?.getBoundingClientRect();
+      if (!rect || x === null || y === null) return false;
+      return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    };
+    const off = onFileDrop((e) => {
+      if (e.type === 'leave') setDropping(false);
+      else if (e.type === 'drop') {
+        setDropping(false);
+        if (over(e.x, e.y)) void addPathsRef.current(e.paths);
+      } else setDropping(over(e.x, e.y));
+    });
+    return () => {
+      off();
+      setDropping(false);
+    };
+  }, [attachable]);
+
+  /** An image on the clipboard becomes an attachment; text paste is left alone. */
+  function onPaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    if (!attachable) return;
+    const image = Array.from(e.clipboardData.files).find((f) => f.type.startsWith('image/'));
+    if (!image) return;
+    e.preventDefault();
+    const name = pastedName(image.type, new Date());
+    void readBase64(image).then((data) => files.addBytes(name, data));
+  }
   const id = useId();
   const [value, setValue] = useState(card.draftPrompt);
   const [error, setError] = useState<string | null>(null);
@@ -565,7 +654,12 @@ function DraftPrompt({ card, onSaved }: { card: CardDetail; onSaved: () => void 
   }, [value]);
 
   return (
-    <div className="form">
+    <div
+      className={
+        dropping ? 'form attachments-zone attachments-zone--over' : 'form attachments-zone'
+      }
+      ref={zoneRef}
+    >
       <label htmlFor={id} className="field__label">
         Draft prompt
       </label>
@@ -576,11 +670,18 @@ function DraftPrompt({ card, onSaved }: { card: CardDetail; onSaved: () => void 
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onBlur={() => void save(value).catch(() => undefined)}
+        onPaste={onPaste}
         placeholder="Write and refine the prompt here. It is sent when you start the card."
       />
       {error && (
         <p role="alert" className="form__error">
           {error}
+        </p>
+      )}
+      {attachable && <AttachmentStrip core={core} card={card} actions={files} />}
+      {dropping && (
+        <p className="attachments-zone__hint" aria-hidden="true">
+          Drop to attach
         </p>
       )}
     </div>
@@ -613,6 +714,8 @@ export function IssueContextLine({ issue }: { issue: CardIssue }) {
 
 export function SetupSection({ card, onChanged }: { card: CardDetail; onChanged: () => void }) {
   const core = useCore();
+  const { state: appState } = useApp();
+  const attachable = agentSupportsAttachments(appState.agents, card);
   const modelId = useId();
   const permId = useId();
   const agentId = useId();
@@ -642,9 +745,12 @@ export function SetupSection({ card, onChanged }: { card: CardDetail; onChanged:
         <p className="muted">{NOTICE_TEXT.additionalDirsHint}</p>
       )}
       {promptEditable && card.issue !== null && <IssueContextLine issue={card.issue} />}
-      {promptEditable && <DraftPrompt card={card} onSaved={onChanged} />}
+      {promptEditable && <DraftPrompt card={card} onSaved={onChanged} attachable={attachable} />}
       {!promptEditable && card.draftPrompt !== '' && (
         <p className="muted">The prompt was sent when the session started.</p>
+      )}
+      {!promptEditable && attachable && card.attachments.length > 0 && (
+        <AttachmentStrip core={core} card={card} actions={null} />
       )}
       <div className="setup__grid">
         <label htmlFor={agentId} className="field__label">

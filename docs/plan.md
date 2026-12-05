@@ -15,7 +15,17 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 - Issue #14, GitHub issues imported as cards: contract revision 5, migration 0003, core, UI, unit, integration and fake-CLI end-to-end tests (2026-11-30). Not yet checked by the owner in the app, nor against the real `gh` (only its error messages were captured by hand, gh 2.102.0).
 
+- Issue import dialog enhancements (2026-12-01): issues already on the board are no longer listed, Select all ticks the listed issues, a milestone filter (any, none, one milestone), and a wider dialog (820 px). Contract revision `commands.md` 8 (`github_milestones_list`, the milestone filter, `GitHubIssue.milestone`). Not yet checked by the owner in the app.
+
 - Issue #13, README help and screenshots (2026-11-30): a *Using Switchyard* section with three screenshots taken by `scripts/screenshots.mjs` from an isolated test-mode app; contract revisions `commands.md` 6 (start-up scene, SIGTERM as a clean quit) and `fake-cli.md` 4 (`promptScenarios`); CLAUDE.md rules "Launch the app only in isolation" and "Keep the user docs current". SIGTERM was checked on the real debug binary (each shot quits it that way); not yet checked on a release build.
+
+- Issue #6, attachments on the draft prompt (2026-12-01): contract revisions `commands.md` 7, `schema.md` 6, `adapter.md` 4; migration 0004; attach by picker, drop or pasted image; copies under `<data dir>/attachments/<card id>/`; the `Attached files:` block on fresh launches and `--add-dir` of the folder on every launch. Unit, integration and fake-CLI end-to-end tests. Not yet checked in the built app (drag and drop through Tauri, the native multi-file picker), nor with the real CLI.
+
+- Issue #21, links in the terminal (2026-12-04): Cmd+click opens plain URLs and OSC 8 hyperlinks in the default browser through the new `url_open` command (contract revision `commands.md` 9); `http://` URLs are openable, issue links stay `https://` only. Unit and core integration tests. Not yet checked in the built app.
+- Issue #22, pipelines on pull requests (2026-12-04): `ci.yml` and `security.yml` also run on `pull_request` against `main`, with no Yontrack build, no secret and no release artefact. Proven on the open Dependabot pull requests after `@dependabot rebase`.
+- Issue #15, open the worktree in a terminal (2026-12-04): the worktree path is shown once, in the drawer header, with Copy path and **Open in terminal**; `Settings.terminalApp` (Terminal when empty) under a new External tools section of Settings. Contract revision `commands.md` 11 (`card_open_terminal`, `pathMissing`, `openFailed`, `Dialogs::app_exists` and `Dialogs::open_in_terminal`). Unit and integration tests with a recording `Dialogs`; the platform opener tested against `/usr/bin/true` and `/usr/bin/false`. Not yet checked in the built app: no terminal has actually been opened by Switchyard, with Terminal or another app.
+
+- Issue #20, Claude profiles (2026-12-04): a `CLAUDE_CONFIG_DIR` per board, an app-wide default, the directory recorded on each session and reused on resume, status line chaining from the profile's `settings.json`. Contract revisions `adapter.md` 5, `schema.md` 7, `commands.md` 10, `fake-cli.md` 5; migration 0005; core, adapter, fake CLI and UI, with unit, integration and fake-CLI tests. Not yet checked in the built app, nor with the real CLI under a profile directory (login, transcript path, status line chaining).
 
 ## In progress
 
@@ -26,7 +36,7 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 1. The owner grants GOLD to a SILVER build to make the first release from Yontrack (0.2.0), and checks the list below.
 2. The owner installs with brew on their own Mac and reports.
 3. The owner checks the items under "Not verified by anyone yet".
-4. The owner tries Import issues in the app with their own `gh` (issue #14).
+4. The owner tries Import issues in the app with their own `gh` (issue #14), milestones and Select all included.
 
 ## Before the first release from Yontrack
 
@@ -50,7 +60,12 @@ The first GOLD grant is the owner's, and the only proof of the release path. Che
 - The native folder picker in the new-card dialog.
 - The Needs me view with cards from two boards in the real app (covered by tests against the mocked core, and by a real-core test being added).
 - Installing with brew on the owner's own Mac. The release run proved it on clean CI runners only.
+- Issue #6 with the real CLI: an attached image path in the first prompt is read with no permission prompt (`adapter.md` §5.3, U). Check at the next gate's manual run and record it in `docs/spike-report.md`.
+- Issue #6 in the built app: dropping files on the prompt, the multi-file picker, pasting an image.
 - Issue #14 with the real `gh`: listing, labels, the 30 s limit, and the issue link opening in the browser.
+- Issue #21 in the built app: Cmd+click on a URL that Claude Code prints, plain or OSC 8, opens the default browser.
+- Issue #20 with the real CLI: a session under a Claude profile directory uses that directory's login, settings and transcripts, and its status line is chained.
+- The milestone filter with the real `gh` in the app (the gh commands were checked by hand on a public repository with gh 2.102.0).
 
 ## Open questions
 

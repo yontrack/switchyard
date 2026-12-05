@@ -222,6 +222,8 @@ const notificationKind = enumOf<T.NotificationKind>({
 const stopRequester = enumOf<T.StopRequester>({ user: true, appQuit: true });
 const signalMode = enumOf<T.SignalMode>({ hooks: true, activity: true });
 const errorCode = enumOf<T.ErrorCode>({
+  tooManyAttachments: true,
+  attachmentTooLarge: true,
   notFound: true,
   invalidArgument: true,
   invalidState: true,
@@ -242,6 +244,8 @@ const errorCode = enumOf<T.ErrorCode>({
   promptTooLong: true,
   githubUnavailable: true,
   githubFailed: true,
+  pathMissing: true,
+  openFailed: true,
   storage: true,
   internal: true,
 });
@@ -268,6 +272,7 @@ const dataEntity = enumOf<T.DataEntity>({
   view: true,
   settings: true,
   worktree: true,
+  claudeProfile: true,
 });
 const machineEventType = enumOf<T.MachineEventType>({
   launched: true,
@@ -454,6 +459,7 @@ const board = obj<T.Board>({
   updatedAt: int,
   cardCount: int,
   repositories: arr(boardRepository),
+  claudeProfileId: nullable(str),
 });
 const column = obj<T.Column>({
   id,
@@ -484,6 +490,7 @@ const cardSummaryShape = {
   primaryPath: nullable(str),
   branchName: nullable(str),
   issue: nullable(cardIssue),
+  attachmentCount: uint,
   repositoryPaths: arr(str),
   costUsd: nullable(num),
   hasSession: bool,
@@ -493,7 +500,26 @@ const cardSummaryShape = {
   archivedAt: nullable(int),
   updatedAt: int,
 };
+const attachmentKind = enumOf<T.AttachmentKind>({ image: true, pdf: true, other: true });
+const attachmentWarning = enumOf<T.AttachmentWarning>({
+  unreadableFormat: true,
+  textTooLarge: true,
+});
+const cardAttachment = obj<T.CardAttachment>({
+  id,
+  name: str,
+  path: str,
+  sizeBytes: uint,
+  kind: attachmentKind,
+  warning: nullable(attachmentWarning),
+  createdAt: int,
+});
 const cardSummary = obj<T.CardSummary>(cardSummaryShape);
+const attachmentSource = union<T.AttachmentSource>({
+  path: obj<Variant<T.AttachmentSource, 'path'>>({ kind: lit('path'), path: str }),
+  bytes: obj<Variant<T.AttachmentSource, 'bytes'>>({ kind: lit('bytes'), name: str, data: str }),
+});
+const attachmentPreview = obj<T.AttachmentPreview>({ mimeType: str, data: str });
 const worktreeInfo = obj<T.WorktreeInfo>({
   id,
   repoPath: str,
@@ -531,6 +557,8 @@ const cardDetail = obj<T.CardDetail>({
   genericCommand: nullable(arr(str)),
   directories: arr(cardDirectory),
   usesBoardRepositories: bool,
+  claudeConfigDir: nullable(str),
+  attachments: arr(cardAttachment),
   createdAt: int,
 });
 const worktreeStatus = obj<T.WorktreeStatus>({
@@ -592,6 +620,7 @@ const sessionRecord = obj<T.SessionRecord>({
   agent: agentKind,
   cliSessionId: nullable(str),
   cliSessionConfirmedBy: nullable(evidenceKind),
+  claudeConfigDir: nullable(str),
   createdAt: int,
   endedAt: nullable(int),
   launches: arr(launchRecord),
@@ -626,6 +655,7 @@ const adapterCapabilities = obj<T.AdapterCapabilities>({
   initialPrompt: bool,
   cost: bool,
   transcript: bool,
+  attachments: bool,
 });
 const agentInfo = obj<T.AgentInfo>({
   kind: agentKind,
@@ -651,6 +681,14 @@ const notificationSwitchesPatch = obj<Partial<Record<T.NotificationKind, boolean
   failed: opt(bool),
   answerPrompt: opt(bool),
 });
+const claudeProfile = obj<T.ClaudeProfile>({
+  id: str,
+  name: str,
+  configDir: str,
+  createdAt: int,
+  updatedAt: int,
+});
+const claudeProfilePatch = obj<T.ClaudeProfilePatch>({ name: opt(str), configDir: opt(str) });
 const settings = obj<T.Settings>({
   stuckSilenceMinutes: int,
   toolTimeoutMinutes: int,
@@ -662,6 +700,8 @@ const settings = obj<T.Settings>({
   defaultModel: nullable(str),
   defaultPermissionMode: nullable(permissionMode),
   claudePath: nullable(str),
+  defaultClaudeProfileId: str,
+  terminalApp: nullable(str),
 });
 const costTotal = obj<T.CostTotal>({
   usd: num,
@@ -680,6 +720,8 @@ const settingsPatch = obj<T.SettingsPatch>({
   defaultModel: opt(nullable(str)),
   defaultPermissionMode: opt(nullable(permissionMode)),
   claudePath: opt(nullable(str)),
+  defaultClaudeProfileId: opt(str),
+  terminalApp: opt(nullable(str)),
 });
 const cardPatch = obj<T.CardPatch>({
   title: opt(str),
@@ -707,6 +749,7 @@ const appSnapshot = obj<T.AppSnapshot>({
   views: arr(view),
   tags: arr(tag),
   settings,
+  claudeProfiles: arr(claudeProfile),
   agents: arr(agentInfo),
   startupCard: nullable(id),
 });
@@ -846,6 +889,16 @@ const requests = {
     boardId: id,
     repositoryId: nullable(id),
   }),
+  BoardSetClaudeProfileRequest: obj<T.BoardSetClaudeProfileRequest>({
+    boardId: id,
+    profileId: nullable(str),
+  }),
+  ClaudeProfileCreateRequest: obj<T.ClaudeProfileCreateRequest>({ name: str, configDir: str }),
+  ClaudeProfileUpdateRequest: obj<T.ClaudeProfileUpdateRequest>({
+    profileId: str,
+    patch: claudeProfilePatch,
+  }),
+  ClaudeProfileDeleteRequest: obj<T.ClaudeProfileDeleteRequest>({ profileId: str }),
   BoardRenameRequest: obj<T.BoardRenameRequest>({ boardId: id, name: str }),
   BoardReorderRequest: obj<T.BoardReorderRequest>({ boardId: id, toIndex: int }),
   BoardArchiveRequest: obj<T.BoardArchiveRequest>({ boardId: id }),
@@ -944,14 +997,32 @@ const requests = {
   SettingsUpdateRequest: obj<T.SettingsUpdateRequest>({ patch: settingsPatch }),
   GithubRepositoriesListRequest: obj<T.GithubRepositoriesListRequest>({ boardId: id }),
   GithubLabelsListRequest: obj<T.GithubLabelsListRequest>({ repositoryId: id }),
+  GithubMilestonesListRequest: obj<T.GithubMilestonesListRequest>({ repositoryId: id }),
   GithubIssuesListRequest: obj<T.GithubIssuesListRequest>({
     repositoryId: id,
     labels: opt(arr(str)),
+    milestone: opt(uint),
+    noMilestone: opt(bool),
     search: opt(str),
     limit: opt(uint),
   }),
   IssuesImportOptionsRequest: obj<T.IssuesImportOptionsRequest>({ boardId: id }),
   CardIssueOpenRequest: obj<T.CardIssueOpenRequest>({ cardId: id }),
+  CardOpenTerminalRequest: obj<T.CardOpenTerminalRequest>({ cardId: id }),
+  DialogPickFilesRequest: obj<T.DialogPickFilesRequest>({ title: opt(str) }),
+  UrlOpenRequest: obj<T.UrlOpenRequest>({ url: str }),
+  CardAttachmentsAddRequest: obj<T.CardAttachmentsAddRequest>({
+    cardId: id,
+    files: arr(attachmentSource),
+  }),
+  CardAttachmentRemoveRequest: obj<T.CardAttachmentRemoveRequest>({
+    cardId: id,
+    attachmentId: id,
+  }),
+  CardAttachmentPreviewRequest: obj<T.CardAttachmentPreviewRequest>({
+    cardId: id,
+    attachmentId: id,
+  }),
   IssuesImportRequest: obj<T.IssuesImportRequest>({
     boardId: id,
     columnId: id,
@@ -974,9 +1045,11 @@ const gitHubIssue = obj<T.GitHubIssue>({
   title: str,
   url: str,
   labels: arr(str),
+  milestone: nullable(str),
   createdAt: int,
   onBoard: bool,
 });
+const gitHubMilestone = obj<T.GitHubMilestone>({ number: uint, title: str });
 const gitHubIssuePage = obj<T.GitHubIssuePage>({
   repo: str,
   issues: arr(gitHubIssue),
@@ -1019,6 +1092,8 @@ const enumSchemas: Record<string, EnumInfo> = {
   DataChangeOp: dataChangeOp,
   FocusReason: focusReason,
   DetachReason: detachReason,
+  AttachmentKind: attachmentKind,
+  AttachmentWarning: attachmentWarning,
 };
 const unionSchemas: Record<string, UnionInfo> = {
   StuckReason: stuckReason,
@@ -1026,9 +1101,12 @@ const unionSchemas: Record<string, UnionInfo> = {
   ErrorDetails: errorDetails,
   CostScope: costScope,
   TerminalFrame: terminalFrame,
+  AttachmentSource: attachmentSource,
 };
 const structSchemas: Record<string, Checker> = {
   CoreError: coreError,
+  CardAttachment: cardAttachment,
+  AttachmentPreview: attachmentPreview,
   ToolInFlight: toolInFlight,
   ExitSummary: exitSummary,
   SessionStatus: sessionStatus,
@@ -1059,6 +1137,8 @@ const structSchemas: Record<string, Checker> = {
   NotificationSwitches: notificationSwitches,
   NotificationSwitchesPatch: notificationSwitchesPatch,
   Settings: settings,
+  ClaudeProfile: claudeProfile,
+  ClaudeProfilePatch: claudeProfilePatch,
   CostTotal: costTotal,
   SettingsPatch: settingsPatch,
   CardPatch: cardPatch,
@@ -1083,6 +1163,7 @@ const structSchemas: Record<string, Checker> = {
   GitHubRepository: gitHubRepository,
   GitHubIssue: gitHubIssue,
   GitHubIssuePage: gitHubIssuePage,
+  GitHubMilestone: gitHubMilestone,
   IssuesImportOptions: issuesImportOptions,
   IssuesImportResult: issuesImportResult,
   ...(requests as Record<string, Checker>),
@@ -1306,6 +1387,8 @@ describe('contract fixtures: the mocked core returns the same shapes', () => {
           (l) => typeof l === 'string',
         ),
       ).toBe(true);
+      for (const m of await core.githubMilestonesList({ repositoryId: github.repositoryId }))
+        expect(problems(gitHubMilestone, m)).toEqual([]);
       const page = await core.githubIssuesList({ repositoryId: github.repositoryId, limit: 2 });
       expect(problems(gitHubIssuePage, page)).toEqual([]);
       const options = await core.issuesImportOptions({ boardId: platform.id });

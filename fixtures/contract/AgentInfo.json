@@ -17,7 +17,8 @@
         "additionalDirs": true,
         "initialPrompt": true,
         "cost": true,
-        "transcript": true
+        "transcript": true,
+        "attachments": true
       }
     }
   },
@@ -39,7 +40,8 @@
         "additionalDirs": true,
         "initialPrompt": true,
         "cost": true,
-        "transcript": true
+        "transcript": true,
+        "attachments": true
       }
     }
   },
@@ -61,7 +63,8 @@
         "additionalDirs": true,
         "initialPrompt": true,
         "cost": true,
-        "transcript": true
+        "transcript": true,
+        "attachments": true
       }
     }
   }

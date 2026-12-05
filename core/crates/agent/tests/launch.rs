@@ -57,6 +57,7 @@ fn request(e: &Env, kind: LaunchKind) -> LaunchRequest {
         kind,
         cwd: e.cwd.clone(),
         additional_dirs: vec![],
+        attachments_dir: None,
         model: None,
         permission_mode: None,
         generic_command: None,
@@ -74,6 +75,7 @@ fn request(e: &Env, kind: LaunchKind) -> LaunchRequest {
             managed_settings_dir: None,
             project_root: None,
         },
+        claude_config_dir: None,
     }
 }
 
@@ -474,7 +476,7 @@ fn sl(command: &str) -> Value {
 }
 
 fn chained_command(e: &Env, lookup: SettingsLookup) -> Option<String> {
-    claude::find_user_status_line(&lookup, &e.cwd).and_then(|s| s.command)
+    claude::find_user_status_line(&lookup, &e.cwd, None).and_then(|s| s.command)
 }
 
 fn lookup(e: &Env) -> SettingsLookup {
@@ -526,7 +528,7 @@ fn status_line_lookup_follows_the_cli_precedence_and_stops_at_the_first_definiti
         chained_command(&e, lookup(&e)).as_deref(),
         Some("managed-b")
     );
-    let found = claude::find_user_status_line(&lookup(&e), &e.cwd).unwrap();
+    let found = claude::find_user_status_line(&lookup(&e), &e.cwd, None).unwrap();
     assert_eq!(found.source, claude::StatusLineSource::Managed);
 }
 
@@ -796,11 +798,13 @@ fn capabilities_and_identity() {
     let c = a.capabilities();
     assert!(c.hooks && c.resume && c.model_selection && c.permission_modes);
     assert!(c.additional_dirs && c.initial_prompt && c.cost && c.transcript);
+    assert!(c.attachments);
     assert_eq!(a.display_name(), "Claude Code");
     let g = GenericAdapter::with_platform(Arc::new(TestPlatform::default()));
     let c = g.capabilities();
     assert!(!(c.hooks || c.resume || c.model_selection || c.permission_modes));
     assert!(!(c.additional_dirs || c.initial_prompt || c.cost || c.transcript));
+    assert!(!c.attachments);
 }
 
 // ----- generic adapter -----
@@ -832,8 +836,10 @@ fn generic_launch_uses_the_command_and_no_files_or_token() {
         "-l".into(),
         "--x".into(),
     ]);
+    req.claude_config_dir = Some(e.root.join("profile"));
     let spec = g.build_launch(&req, None, &probe).unwrap();
     assert_eq!(spec.program, program);
+    assert!(env_values(&spec, "CLAUDE_CONFIG_DIR").is_empty());
     assert_eq!(spec.args, [OsString::from("-l"), OsString::from("--x")]);
     assert!(spec.files_written.is_empty());
     assert!(
@@ -862,4 +868,121 @@ fn generic_launch_uses_the_command_and_no_files_or_token() {
         ..by_name
     };
     assert_eq!(g.probe(&denied).program, None);
+}
+
+fn add_dir_args(kind: LaunchKind, extra: &[&str], attach: Option<&str>) -> Vec<String> {
+    let e = env();
+    let mut req = request(&e, kind);
+    req.additional_dirs = extra.iter().map(Into::into).collect();
+    req.attachments_dir = attach.map(Into::into);
+    let spec = adapter()
+        .build_launch(&req, Some(&relay(&e)), &claude_probe(&e))
+        .unwrap();
+    let args: Vec<String> = args_of(&spec, &e).into_iter().collect();
+    match args.iter().position(|a| a == "--add-dir") {
+        None => vec![],
+        Some(i) => {
+            let n = args.iter().position(|a| a == "-n").unwrap();
+            assert!(n > i);
+            args[i + 1..n].to_vec()
+        }
+    }
+}
+
+#[test]
+fn attachments_dir_follows_additional_dirs_fresh_and_resume() {
+    let fresh = || LaunchKind::Fresh { prompt: None };
+    let resume = || LaunchKind::Resume { prompt: None };
+    for kind in [fresh as fn() -> LaunchKind, resume] {
+        assert!(add_dir_args(kind(), &[], None).is_empty());
+        assert_eq!(add_dir_args(kind(), &[], Some("/att")), ["/att"]);
+        assert_eq!(
+            add_dir_args(kind(), &["/a", "/b"], Some("/att")),
+            ["/a", "/b", "/att"]
+        );
+        assert_eq!(add_dir_args(kind(), &["/a"], None), ["/a"]);
+    }
+}
+
+// ----- Claude profiles (adapter.md section 2, 5.7 step 4) -----
+
+fn env_values(spec: &switchyard_agent::LaunchSpec, k: &str) -> Vec<String> {
+    spec.env
+        .iter()
+        .filter(|(key, _)| key == k)
+        .map(|(_, v)| v.to_string_lossy().into_owned())
+        .collect()
+}
+
+#[test]
+fn a_profile_sets_claude_config_dir_and_none_leaves_it_out() {
+    let e = env();
+    let profile = e.root.join("profile");
+    let mut req = request(&e, LaunchKind::Fresh { prompt: None });
+    let without = adapter()
+        .build_launch(&req, Some(&relay(&e)), &claude_probe(&e))
+        .unwrap();
+    assert!(env_values(&without, "CLAUDE_CONFIG_DIR").is_empty());
+
+    req.claude_config_dir = Some(profile.clone());
+    // A stale value in the base environment is replaced, never duplicated.
+    req.base_env
+        .push(("CLAUDE_CONFIG_DIR".into(), "/stale".into()));
+    let with = adapter()
+        .build_launch(&req, Some(&relay(&e)), &claude_probe(&e))
+        .unwrap();
+    assert_eq!(
+        env_values(&with, "CLAUDE_CONFIG_DIR"),
+        [profile.to_string_lossy().into_owned()]
+    );
+}
+
+#[test]
+fn the_profile_is_passed_again_on_resume() {
+    let e = env();
+    let mut req = request(&e, LaunchKind::Resume { prompt: None });
+    req.claude_config_dir = Some(e.root.join("profile"));
+    let spec = adapter()
+        .build_launch(&req, Some(&relay(&e)), &claude_probe(&e))
+        .unwrap();
+    assert_eq!(env_values(&spec, "CLAUDE_CONFIG_DIR").len(), 1);
+}
+
+#[test]
+fn chaining_reads_the_profile_settings_and_ignores_the_home_file_when_a_profile_is_set() {
+    let e = env();
+    let profile = e.root.join("profile");
+    write_settings(&e.home.join(".claude/settings.json"), &sl("home-cmd"));
+    let l = SettingsLookup {
+        home_dir: e.home.clone(),
+        managed_settings_dir: None,
+        project_root: None,
+    };
+    // A profile without a settings file: the home file is not consulted.
+    assert!(claude::find_user_status_line(&l, &e.cwd, Some(&profile)).is_none());
+    write_settings(&profile.join("settings.json"), &sl("profile-cmd"));
+    let found = claude::find_user_status_line(&l, &e.cwd, Some(&profile)).unwrap();
+    assert_eq!(found.command.as_deref(), Some("profile-cmd"));
+    assert_eq!(found.source, claude::StatusLineSource::User);
+    // No profile: the home file again.
+    let found = claude::find_user_status_line(&l, &e.cwd, None).unwrap();
+    assert_eq!(found.command.as_deref(), Some("home-cmd"));
+}
+
+#[test]
+fn build_launch_chains_the_profile_status_line() {
+    let e = env();
+    let profile = e.root.join("profile");
+    write_settings(&e.home.join(".claude/settings.json"), &sl("home-cmd"));
+    write_settings(&profile.join("settings.json"), &sl("profile-cmd"));
+    let mut req = request(&e, LaunchKind::Fresh { prompt: None });
+    req.claude_config_dir = Some(profile);
+    adapter()
+        .build_launch(&req, Some(&relay(&e)), &claude_probe(&e))
+        .unwrap();
+    let chain: Value = serde_json::from_str(
+        &std::fs::read_to_string(e.runtime.join("statusline-chain.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(chain, json!({"command": "profile-cmd"}));
 }

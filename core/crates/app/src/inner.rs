@@ -67,6 +67,8 @@ pub(crate) struct Inner {
     pub timers: Arc<crate::timers::Timers>,
     /// attachment ID to card ID.
     pub attachments: Mutex<HashMap<String, String>>,
+    /// Serialises changes to a card's attachment folder (`commands.md` section 4.13).
+    pub attachment_lock: Mutex<()>,
     pub confirm_tokens: Mutex<HashMap<String, ConfirmToken>>,
     /// Bodies delivered and handled for the card's current launch.
     pub processed: Mutex<HashMap<String, Arc<AtomicU64>>>,

@@ -169,6 +169,7 @@ fn replay(spec: &Spec) -> Outcome {
         },
         cwd: tmp.path().to_path_buf(),
         additional_dirs: vec![],
+        attachments_dir: None,
         model: None,
         permission_mode: None,
         generic_command: None,
@@ -179,6 +180,7 @@ fn replay(spec: &Spec) -> Outcome {
             managed_settings_dir: None,
             project_root: None,
         },
+        claude_config_dir: None,
     };
     let launch = LaunchSpec {
         program: PathBuf::from("claude"),

@@ -339,6 +339,15 @@ mod tests {
     }
 
     #[test]
+    fn claude_config_dir_from_the_parent_is_dropped() {
+        let parent = pairs(&[("CLAUDE_CONFIG_DIR", "/elsewhere"), ("HOME", "/h")]);
+        for windows in [false, true] {
+            let env = child_env_for(&parent, OsStr::new("p"), windows);
+            assert_eq!(keys(&env), ["HOME", "PATH"], "windows={windows}");
+        }
+    }
+
+    #[test]
     fn windows_extras_and_case_insensitivity() {
         let parent = pairs(&[
             ("SystemRoot", "C:\\Windows"),

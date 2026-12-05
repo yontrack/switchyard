@@ -74,6 +74,23 @@ impl DataDir {
         self.root.join("worktrees")
     }
 
+    /// `<data>/attachments`: one folder per card inside (`commands.md` section 4.13).
+    pub fn attachments_dir(&self) -> PathBuf {
+        self.root.join("attachments")
+    }
+
+    /// `<data>/attachments/<card_id>`. Not created. `card_id` must be one plain path component.
+    pub fn card_attachments_dir(&self, card_id: &str) -> Result<PathBuf> {
+        let mut comps = Path::new(card_id).components();
+        let single = matches!(comps.next(), Some(Component::Normal(_))) && comps.next().is_none();
+        if !single {
+            return Err(PlatformError::InvalidArgument(
+                "card id is not a single path component",
+            ));
+        }
+        Ok(self.attachments_dir().join(card_id))
+    }
+
     /// Creates the root (private) and the `logs` directory.
     pub fn create_all(&self) -> Result<()> {
         create_private_dir_all(&self.root)?;
@@ -220,6 +237,30 @@ pub fn write_private_file(path: &Path, contents: &[u8]) -> Result<()> {
         let _ = fs::remove_file(&tmp);
     }
     Ok(result?)
+}
+
+/// Copies at most `limit + 1` bytes of `src` to `dst` (created or truncated, mode 0600 on Unix)
+/// and returns how many were copied; a result above `limit` means the source is too large and
+/// the caller removes `dst`.
+pub fn copy_private_file_capped(src: &Path, dst: &Path, limit: u64) -> Result<u64> {
+    use std::io::Read;
+    let input = fs::File::open(src)?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut out = options.open(dst)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dst, fs::Permissions::from_mode(0o600))?;
+    }
+    let copied = std::io::copy(&mut input.take(limit.saturating_add(1)), &mut out)?;
+    out.sync_all()?;
+    Ok(copied)
 }
 
 /// Creates an empty file with mode 0600 if it does not exist, and tightens an existing

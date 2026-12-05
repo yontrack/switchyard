@@ -72,12 +72,28 @@
     "value": "promptTooLong"
   },
   {
+    "name": "tooManyAttachments",
+    "value": "tooManyAttachments"
+  },
+  {
+    "name": "attachmentTooLarge",
+    "value": "attachmentTooLarge"
+  },
+  {
     "name": "githubUnavailable",
     "value": "githubUnavailable"
   },
   {
     "name": "githubFailed",
     "value": "githubFailed"
+  },
+  {
+    "name": "pathMissing",
+    "value": "pathMissing"
+  },
+  {
+    "name": "openFailed",
+    "value": "openFailed"
   },
   {
     "name": "storage",

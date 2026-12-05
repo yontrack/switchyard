@@ -1,6 +1,6 @@
 # Contract: fake CLI, its scenario format and the end-to-end harness
 
-Status: revision 4 (sidecar `promptScenarios`, issue #13, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: test-engineer (`core/crates/fake-cli`, `core/crates/e2e`, `fixtures/scenarios/`). Every automated test that needs an agent uses the fake. The real `claude` never runs in tests.
+Status: revision 5 (`claudeConfigDir` in the state file, issue #20, 2026-12-04); revision 4 (sidecar `promptScenarios`, issue #13, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: test-engineer (`core/crates/fake-cli`, `core/crates/e2e`, `fixtures/scenarios/`). Every automated test that needs an agent uses the fake. The real `claude` never runs in tests.
 
 ## 1. What the fake is
 
@@ -18,7 +18,7 @@ It behaves like the CLI as observed in the spike:
 | Puts the terminal in raw mode and reads keystrokes | Same; `waitInput` steps match raw bytes |
 | SIGTERM: `SessionEnd` `other`, then exit 143; SIGHUP: `SessionEnd` `other`, then exit 129 (O: `sequences/failed-sigterm.jsonl`, `sequences/failed-sighup.jsonl`) | Default signal handlers do exactly that (§3, signals); scenarios may override |
 
-**State file.** `<TMPDIR>/switchyard-fake-cli/<cli-session-id>.state.json` is written before the first step, again at exit, and on every `cost` step. It records `scenario` and `resume` (both set by each fresh launch of the session, from its scenario; a resume leaves them), `tokens` (oldest first, one per launch, the contents of the file named by `--token-file` in the settings file's first hook `args`), `cost` (`{usd, input, output, cacheRead, cacheCreation}`, the running totals, carried across resumes), and `launches`: one `{argv, scenario, cwd, cardId}` per launch, oldest first (`cardId` is `SWITCHYARD_CARD_ID`, or `null`). A Generic launch has no `--session-id`: its state file has a random UUID as its name and `tokens: []`. The state file lives in the test's temporary `TMPDIR` only; the harness may read it to assert argv.
+**State file.** `<TMPDIR>/switchyard-fake-cli/<cli-session-id>.state.json` is written before the first step, again at exit, and on every `cost` step. It records `scenario` and `resume` (both set by each fresh launch of the session, from its scenario; a resume leaves them), `tokens` (oldest first, one per launch, the contents of the file named by `--token-file` in the settings file's first hook `args`), `cost` (`{usd, input, output, cacheRead, cacheCreation}`, the running totals, carried across resumes), and `launches`: one `{argv, scenario, cwd, cardId, claudeConfigDir}` per launch, oldest first (`cardId` is `SWITCHYARD_CARD_ID`, or `null`; `claudeConfigDir` is `CLAUDE_CONFIG_DIR`, or `null`, issue #20). The fake never reads or writes inside `CLAUDE_CONFIG_DIR`. A Generic launch has no `--session-id`: its state file has a random UUID as its name and `tokens: []`. The state file lives in the test's temporary `TMPDIR` only; the harness may read it to assert argv.
 
 ## 2. Selecting the fake and the scenario
 

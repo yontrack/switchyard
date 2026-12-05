@@ -17,6 +17,7 @@ fn session(id: &str, card: &str, cli: Option<&str>, created_at: i64) -> NewSessi
         model_requested: Some("opus".into()),
         permission_mode_requested: Some(PermissionMode::Plan),
         created_at,
+        claude_config_dir: None,
         directories: vec![
             NewSessionDirectory {
                 role: DirectoryRole::Additional,

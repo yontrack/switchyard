@@ -9,7 +9,7 @@ use crate::{LATEST_VERSION, MIGRATIONS, StoreError};
 fn migration_from_empty_reaches_the_latest_version_with_no_dangling_foreign_keys() {
     let (_dir, store) = open_temp();
     assert_eq!(store.schema_version().unwrap(), LATEST_VERSION);
-    assert_eq!(LATEST_VERSION, 3);
+    assert_eq!(LATEST_VERSION, 5);
     assert_eq!(store.foreign_key_violations().unwrap(), 0);
     let mut stmt = store
         .conn
@@ -25,10 +25,12 @@ fn migration_from_empty_reaches_the_latest_version_with_no_dangling_foreign_keys
         [
             "board_repositories",
             "boards",
+            "card_attachments",
             "card_directories",
             "card_repositories",
             "card_tags",
             "cards",
+            "claude_profiles",
             "columns",
             "cost_snapshots",
             "session_directories",
@@ -58,7 +60,7 @@ fn every_table_is_strict() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 16);
+    assert_eq!(checked, 18);
 }
 
 #[test]
@@ -108,6 +110,59 @@ fn migration_0003_is_the_ddl_of_the_contract() {
     assert_eq!(MIGRATIONS[2].sql, &contract[start..end]);
 }
 
+/// Migration 0004 is the contract's DDL, byte for byte.
+#[test]
+fn migration_0004_is_the_ddl_of_the_contract() {
+    let contract = include_str!("../../../../../docs/contracts/schema.md");
+    let start = contract
+        .find("```sql\n-- 0004_card_attachments.sql")
+        .expect("contract DDL")
+        + "```sql\n".len();
+    let end = start + contract[start..].find("```").expect("end of DDL block");
+    assert_eq!(MIGRATIONS[3].sql, &contract[start..end]);
+}
+
+/// Migration 0005 is the contract's DDL, byte for byte.
+#[test]
+fn migration_0005_is_the_ddl_of_the_contract() {
+    let contract = include_str!("../../../../../docs/contracts/schema.md");
+    let start = contract
+        .find("```sql\n-- 0005_claude_profiles.sql")
+        .expect("contract DDL")
+        + "```sql\n".len();
+    let end = start + contract[start..].find("```").expect("end of DDL block");
+    assert_eq!(MIGRATIONS[4].sql, &contract[start..end]);
+}
+
+/// A database at version 3 with a card migrates: the card has no attachment.
+#[test]
+fn a_version_3_database_migrates_and_its_cards_have_no_attachments() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("db.sqlite3");
+    {
+        let conn = Connection::open(&path).unwrap();
+        for migration in &MIGRATIONS[..3] {
+            conn.execute_batch(migration.sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 3).unwrap();
+        let status = serde_json::to_string(&status(SessionState::Draft, 0)).unwrap();
+        conn.execute_batch(&format!(
+            "INSERT INTO boards (id, name, position, created_at, updated_at) VALUES ('b1','B',0,0,0);
+             INSERT INTO columns (id, board_id, name, position, created_at, updated_at) VALUES ('c1','b1','C',0,0,0);
+             INSERT INTO cards (id, board_id, column_id, position, title, agent, state_since, status_json, created_at, updated_at, uses_board_repositories)
+               VALUES ('k1','b1','c1',0,'Old card','claudeCode',0,'{status}',0,0,1);"
+        ))
+        .unwrap();
+    }
+    let store = Store::open(&path).unwrap();
+    assert_eq!(store.schema_version().unwrap(), LATEST_VERSION);
+    assert_eq!(store.foreign_key_violations().unwrap(), 0);
+    let card = store.card_get("k1").unwrap().unwrap();
+    assert_eq!(card.title, "Old card");
+    assert_eq!(card.attachment_count, 0);
+    assert!(store.attachments_list("k1").unwrap().is_empty());
+}
+
 /// A database at version 2 with a card migrates: the card keeps its fields and has no issue,
 /// the board has no import column, and the new columns and index exist.
 #[test]
@@ -129,7 +184,7 @@ fn a_version_2_database_migrates_and_its_cards_have_no_issue() {
         .unwrap();
     }
     let store = Store::open(&path).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 3);
+    assert_eq!(store.schema_version().unwrap(), LATEST_VERSION);
     assert_eq!(store.foreign_key_violations().unwrap(), 0);
     let card = store.card_get("k1").unwrap().unwrap();
     assert_eq!(card.title, "#14 Imported by hand");

@@ -16,3 +16,9 @@ pub type DirectoryId = String;
 pub type RepositoryId = String;
 /// `#rrggbb`, lowercase hex.
 pub type Color = String;
+/// A file attached to a card's draft prompt (`commands.md` section 4.13).
+pub type AttachmentId = String;
+/// A UUID, or the built-in `builtin:default` (`commands.md` section 4.14).
+pub type ClaudeProfileId = String;
+/// The built-in Default Claude profile: sets no `CLAUDE_CONFIG_DIR`.
+pub const BUILTIN_DEFAULT_PROFILE: &str = "builtin:default";

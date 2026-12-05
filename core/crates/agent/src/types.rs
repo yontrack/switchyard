@@ -74,12 +74,17 @@ pub struct LaunchRequest {
     pub kind: LaunchKind,
     pub cwd: PathBuf,
     pub additional_dirs: Vec<PathBuf>,
+    /// The card attachments folder, passed after `additional_dirs` when set (adapter.md §2).
+    pub attachments_dir: Option<PathBuf>,
     pub model: Option<String>,
     pub permission_mode: Option<PermissionMode>,
     pub generic_command: Option<Vec<String>>,
     pub size: PtySize,
     pub base_env: Vec<(OsString, OsString)>,
     pub settings_lookup: SettingsLookup,
+    /// Claude profile: `CLAUDE_CONFIG_DIR` for the child, and where status line chaining reads
+    /// the user settings (adapter.md §2, §5.7 step 4). The Generic adapter ignores it.
+    pub claude_config_dir: Option<PathBuf>,
 }
 
 // Written by hand: the title, the generic command and the environment are user content.
@@ -282,6 +287,7 @@ mod tests {
             },
             cwd: PathBuf::from("/w"),
             additional_dirs: vec![],
+            attachments_dir: None,
             model: None,
             permission_mode: None,
             generic_command: Some(vec![secret.clone()]),
@@ -292,6 +298,7 @@ mod tests {
                 managed_settings_dir: None,
                 project_root: None,
             },
+            claude_config_dir: None,
         };
         let resume = LaunchKind::Resume {
             prompt: Some(secret.clone()),

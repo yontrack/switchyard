@@ -1142,6 +1142,7 @@ pub fn run(argv: Vec<String>) -> i32 {
         "scenario": scenario.name,
         "cwd": std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
         "cardId": std::env::var("SWITCHYARD_CARD_ID").ok(),
+        "claudeConfigDir": std::env::var("CLAUDE_CONFIG_DIR").ok(),
     }));
     state.insert("launches".into(), Value::Array(launches));
     if launch.resume.is_none() {

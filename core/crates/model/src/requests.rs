@@ -18,11 +18,12 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::entities::{
-    BoardRepositoryInput, BoardRepositoryPatch, CardDirectoryInput, CardFilter, CostScope,
-    ViewDisplay, WorktreeRemoveConfirmation,
+    AttachmentSource, BoardRepositoryInput, BoardRepositoryPatch, CardDirectoryInput, CardFilter,
+    ClaudeProfilePatch, CostScope, ViewDisplay, WorktreeRemoveConfirmation,
 };
 use crate::ids::{
-    BoardId, CardId, Color, ColumnId, DirectoryId, RepositoryId, TagId, ViewId, WorktreeId,
+    AttachmentId, BoardId, CardId, ClaudeProfileId, Color, ColumnId, DirectoryId, RepositoryId,
+    TagId, ViewId, WorktreeId,
 };
 use crate::settings::SettingsPatch;
 use crate::types::{AgentKind, PermissionMode};
@@ -50,6 +51,17 @@ request!(
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
     }
+);
+request!(
+    /// `dialog_pick_files`.
+    DialogPickFilesRequest {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+    }
+);
+request!(
+    /// `url_open`: a web link clicked in a terminal (issue #21).
+    UrlOpenRequest { url: String }
 );
 
 // ---- 4.2 Boards ------------------------------------------------------------------------
@@ -106,6 +118,15 @@ pub struct BoardRepositorySetPrimaryRequest {
     pub board_id: BoardId,
     #[serde(deserialize_with = "crate::serde_helpers::required_option::deserialize")]
     pub repository_id: Option<RepositoryId>,
+}
+
+/// `profile_id` is required and nullable: `null` follows the app default.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoardSetClaudeProfileRequest {
+    pub board_id: BoardId,
+    #[serde(deserialize_with = "crate::serde_helpers::required_option::deserialize")]
+    pub profile_id: Option<ClaudeProfileId>,
 }
 
 // ---- 4.3 Columns -----------------------------------------------------------------------
@@ -444,12 +465,20 @@ request!(GithubRepositoriesListRequest { board_id: BoardId });
 request!(GithubLabelsListRequest {
     repository_id: RepositoryId
 });
+request!(GithubMilestonesListRequest {
+    repository_id: RepositoryId
+});
 request!(
-    /// `limit` absent = 100; 1..=1000, checked by the core.
+    /// `limit` absent = 100; 1..=1000, checked by the core. `milestone` (a milestone number)
+    /// and `no_milestone` exclude each other.
     GithubIssuesListRequest {
         repository_id: RepositoryId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         labels: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        milestone: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        no_milestone: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         search: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -458,6 +487,8 @@ request!(
 );
 request!(IssuesImportOptionsRequest { board_id: BoardId });
 request!(CardIssueOpenRequest { card_id: CardId });
+// card_open_terminal (section 4.9): the core resolves the primary directory itself.
+request!(CardOpenTerminalRequest { card_id: CardId });
 
 /// One issue of `IssuesImportRequest`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -504,3 +535,51 @@ impl fmt::Debug for IssuesImportRequest {
             .finish_non_exhaustive()
     }
 }
+
+// ---- 4.13 Attachments ---------------------------------------------------------------------
+
+/// `card_attachments_add`. The pasted bytes are user content: `Debug` prints counts.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardAttachmentsAddRequest {
+    pub card_id: CardId,
+    pub files: Vec<AttachmentSource>,
+}
+
+impl fmt::Debug for CardAttachmentsAddRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CardAttachmentsAddRequest")
+            .field("card_id", &self.card_id)
+            .field("files", &self.files.len())
+            .finish()
+    }
+}
+
+request!(
+    /// `card_attachment_remove`.
+    CardAttachmentRemoveRequest {
+        card_id: CardId,
+        attachment_id: AttachmentId,
+    }
+);
+request!(
+    /// `card_attachment_preview`.
+    CardAttachmentPreviewRequest {
+        card_id: CardId,
+        attachment_id: AttachmentId,
+    }
+);
+
+// ---- 4.14 Claude profiles ---------------------------------------------------------------
+
+request!(ClaudeProfileCreateRequest {
+    name: String,
+    config_dir: String,
+});
+request!(ClaudeProfileUpdateRequest {
+    profile_id: ClaudeProfileId,
+    patch: ClaudeProfilePatch,
+});
+request!(ClaudeProfileDeleteRequest {
+    profile_id: ClaudeProfileId
+});

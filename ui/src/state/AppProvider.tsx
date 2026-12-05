@@ -133,16 +133,18 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
 
   const refresh = useCallback(async () => {
     try {
-      const [boards, views, tags, settings] = await Promise.all([
+      const [boards, views, tags, settings, profiles] = await Promise.all([
         core.boardsList({}),
         core.viewsList(),
         core.tagsList(),
         core.settingsGet(),
+        core.claudeProfilesList(),
       ]);
       dispatch({ type: 'boardsLoaded', boards });
       dispatch({ type: 'viewsLoaded', views });
       dispatch({ type: 'tagsLoaded', tags });
       dispatch({ type: 'settingsLoaded', settings });
+      dispatch({ type: 'claudeProfilesLoaded', profiles });
       const current = stateRef.current;
       // A saved view deleted elsewhere: leave it for the first board instead of reading it.
       const viewSel = current.selection?.kind === 'view' ? current.selection : null;

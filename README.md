@@ -58,6 +58,18 @@ The sidebar lists your boards, then the views across boards (Needs me, All runni
 
 Boards and columns are renamed, reordered and archived from their **⋯** menus.
 
+### Claude profiles
+
+Some setups keep a separate Claude configuration, for example a work profile with its own settings, login and history, in a folder such as `~/.claude-work`. That folder is what Claude Code calls `CLAUDE_CONFIG_DIR`. Switchyard can run a board's sessions under it:
+
+1. In **Settings**, under **Claude profiles**, add a profile: a name and its folder. The folder must already exist. Switchyard never creates it and never writes in it.
+2. In **Board settings**, pick the board's **Claude profile**. **App default** follows the **Default Claude profile** chosen in Settings. **Default** is your usual `~/.claude`.
+3. A board that uses a profile shows its name in the header. An open card shows the profile its session runs under.
+
+A card keeps the profile it was first started with: resuming it always uses that folder, even after the board's profile changes, because the conversation and the login live there. Restarting a card starts a new conversation under the board's current profile. A profile used by a board, or chosen as the app default, cannot be deleted.
+
+Log a new profile in once, from a terminal: `CLAUDE_CONFIG_DIR=~/.claude-work claude`, then `/login`. A card started under a profile with no login shows Claude Code's own login prompt in its terminal instead. Switchyard never handles credentials.
+
 ### Cards
 
 Press **New card** (or **+ Add card** at the bottom of a column) and fill in:
@@ -67,6 +79,9 @@ Press **New card** (or **+ Add card** at the bottom of a column) and fill in:
 - **Model** and **Permission mode**: leave them empty to use the CLI's defaults. Settings holds the defaults for new cards.
 - **Repositories**: the board's repositories this card works on. Each checked one gets its own git worktree, on the card's branch, created when the card starts. The first is the session's working directory; the others are added with `--add-dir`.
 - **Draft prompt**: optional, and editable until you start. It is saved as you type.
+- **Attachments**: images, PDFs or any other file, added under the prompt with **Attach files**, by dropping files on the prompt, or by pasting an image into it. Each file is copied into Switchyard's data directory, at most 20 files of 20 MiB each per card. When the card starts, the list of their paths is added below the prompt and Claude may read them without asking. A warning marks a file Claude cannot read, such as a `.zip` or `.heic`, or a text file over 256 KiB; only its path is passed. Attachments can be changed while the card is a draft, or when it can be restarted.
+
+![A draft card's panel: under the prompt, a sketch with its thumbnail, a PDF spec and a .zip marked with a warning, and the Attach files button](docs/images/draft-attachments.png)
 
 Creating a card does not start it. Press **Start** in the header of the card's panel. Switchyard creates the worktrees and launches `claude` in a terminal inside the panel, with your prompt.
 
@@ -74,7 +89,7 @@ Creating a card does not start it. Press **Start** in the header of the card's p
 
 Click a card, or press Enter on it, to open its panel on the right. While a session runs, its live terminal fills the panel. The header keeps the title, the badge and the session button that applies (Start, Stop, Resume session or Restart session). **Details** in the header shows the rest on demand: the model, the start time, the API-equivalent cost estimate, the branch and worktree, the repositories, the prompt and setup, tags and colour, session details, and the Move to board, Archive and Delete buttons. A card with no terminal shows its details by default. Every button has a tooltip.
 
-You type in the terminal exactly as in your own: Switchyard does not answer anything for you. Shift+Enter adds a new line to the prompt instead of sending it. The panel can be widened by dragging its left edge, or expanded to the full window with **Expand**.
+You type in the terminal exactly as in your own: Switchyard does not answer anything for you. Shift+Enter adds a new line to the prompt instead of sending it. Cmd+click a link in the terminal to open it in your default browser; only `https://` and `http://` links open. The panel can be widened by dragging its left edge, or expanded to the full window with **Expand**.
 
 ### What the badge says
 
@@ -101,6 +116,7 @@ Needs permission, Waiting for me, Stuck and Failed also show a desktop notificat
 - **Move to board** sends a card to another board. Cards are dragged between columns of one board, with the mouse or with Space and the arrow keys.
 - **Archive** hides a card, a column or a board. The **Archived** dialog restores them. **Delete** removes a card with its session history and cost record, after asking; its worktrees stay on disk.
 - A worktree is removed from the card's details, with **Remove worktree**. Its branch is kept. If it has uncommitted changes, Switchyard asks a second time.
+- The card's details show the path of its worktree once, at the top, with **Copy path** and **Open in terminal**. Open in terminal opens that folder in Terminal, or in the terminal application set in Settings, under External tools (an application name such as iTerm or Ghostty, or a bundle ID). It appears once the worktree exists, and not after it is removed.
 
 ### Views and filters
 
@@ -108,7 +124,7 @@ The filter bar above a board searches its cards and filters them by state, model
 
 ### Importing GitHub issues
 
-**Import issues** on a board lists the open issues of its repositories that are on GitHub, through your own `gh` CLI (installed and logged in with `gh auth login`). Pick issues, a column and a prompt template (placeholders `{{number}}`, `{{title}}`, `{{url}}`, `{{repo}}`). Each issue becomes a draft card titled `#<number> <title>`, at most once per board. When the card starts, the issue link is added above its prompt, so Claude can read the issue itself.
+**Import issues** on a board lists the open issues of its repositories that are on GitHub, through your own `gh` CLI (installed and logged in with `gh auth login`). Narrow the list by title, labels or milestone (or issues with no milestone), then tick issues one by one or with **Select all**, which ticks every issue listed. Issues already on the board are left out of the list; the count line says how many. Then pick a column and a prompt template (placeholders `{{number}}`, `{{title}}`, `{{url}}`, `{{repo}}`). Each issue becomes a draft card titled `#<number> <title>`, at most once per board. When the card starts, the issue link is added above its prompt, so Claude can read the issue itself.
 
 ## Upgrade
 
@@ -131,9 +147,9 @@ This leaves your data in place. To delete it too, remove the data directory belo
 
 ## Where your data lives
 
-In the per-user data directory: `~/Library/Application Support/io.github.yontrack.switchyard`. It holds the SQLite database (boards, cards, prompts, settings), the log files, and the git worktrees the app creates for cards.
+In the per-user data directory: `~/Library/Application Support/io.github.yontrack.switchyard`. It holds the SQLite database (boards, cards, prompts, settings), the copies of files attached to prompts, the log files, and the git worktrees the app creates for cards.
 
-Switchyard writes nothing under `~/.claude` and never edits your Claude settings. Each session gets its configuration through command-line flags and environment variables at launch. The Claude Code CLI writes its own transcripts and state, as it always does.
+Switchyard writes nothing under `~/.claude`, or in the folder of a Claude profile, and never edits your Claude settings. Each session gets its configuration through command-line flags and environment variables at launch. The Claude Code CLI writes its own transcripts and state, as it always does.
 
 ## Privacy
 

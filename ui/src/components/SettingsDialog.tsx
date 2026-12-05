@@ -16,6 +16,7 @@ import {
   type SettingsForm,
 } from '../domain/settings';
 import { useApp, useCore } from '../state/AppProvider';
+import { ClaudeProfilesSection } from './ClaudeProfiles';
 import { Dialog } from './Dialog';
 import { MODEL_SUGGESTIONS, PERMISSION_MODES } from './NewCardDialog';
 
@@ -137,7 +138,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Dialog title="Settings" onClose={onClose} wide>
+    <Dialog title="Settings" onClose={onClose} size="wide">
       <form onSubmit={submit}>
         <div className="dialog__body form settings">
           <p className="muted">
@@ -316,6 +317,54 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                 {errors.claudePath}
               </p>
             )}
+          </section>
+
+          <ClaudeProfilesSection
+            defaultProfileId={form.defaultClaudeProfileId}
+            onDefaultChange={(id) => set({ defaultClaudeProfileId: id })}
+          />
+          <section aria-label="External tools">
+            <h3 className="archived__heading">External tools</h3>
+            <div className="setting">
+              <label htmlFor={fieldId('terminalApp')} className="field__label">
+                Terminal application (empty: Terminal)
+              </label>
+              <div className="setting__control">
+                <input
+                  id={fieldId('terminalApp')}
+                  className="input"
+                  value={form.terminalApp}
+                  placeholder="Terminal"
+                  aria-invalid={errors.terminalApp !== undefined}
+                  aria-describedby={describe('terminalApp', true)}
+                  onChange={(e) => {
+                    set({ terminalApp: e.target.value });
+                    setErrors((x) => ({ ...x, terminalApp: undefined }));
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  aria-label="Reset Terminal application to Terminal"
+                  disabled={form.terminalApp === ''}
+                  onClick={() => {
+                    set({ terminalApp: '' });
+                    setErrors((x) => ({ ...x, terminalApp: undefined }));
+                  }}
+                >
+                  Default (Terminal)
+                </button>
+              </div>
+              <p id={`${fieldId('terminalApp')}-hint`} className="muted setting__hint">
+                Open in terminal, in a card&apos;s details, opens its folder with this app. An
+                application name, such as iTerm or Ghostty, or a bundle ID.
+              </p>
+              {errors.terminalApp && (
+                <p id={`${fieldId('terminalApp')}-error`} role="alert" className="form__error">
+                  {errors.terminalApp}
+                </p>
+              )}
+            </div>
           </section>
 
           {errors.form && (

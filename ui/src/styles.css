@@ -823,6 +823,9 @@ textarea {
 .dialog--wide {
   width: min(560px, calc(100vw - 32px));
 }
+.dialog--large {
+  width: min(820px, calc(100vw - 32px));
+}
 .dialog__title {
   font-size: 18px;
   margin-bottom: 12px;
@@ -1389,22 +1392,39 @@ div.toast__main {
   flex-wrap: wrap;
 }
 .import-issues__filters .input--search {
-  flex: 1 1 200px;
+  flex: 1 1 240px;
+}
+.import-issues__filters .field__label {
+  margin: 0;
+}
+.import-issues__milestone {
+  flex: 0 1 200px;
+  width: auto;
+}
+.import-issues__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 0 8px;
+}
+.import-issues__head .muted {
+  margin-left: 6px;
 }
 .issue-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 320px;
+  max-height: 360px;
   overflow-y: auto;
   border: 1px solid var(--line);
   border-radius: 6px;
 }
 .issue-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto 10rem;
   align-items: baseline;
-  flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--line);
 }
@@ -1422,21 +1442,32 @@ div.toast__main {
 .issue-row__labels {
   display: inline-flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
+}
+.issue-row__milestone {
+  font-size: 12px;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* At phone width the labels and the milestone go under the title. */
+@media (max-width: 600px) {
+  .issue-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .issue-row__labels,
+  .issue-row__milestone {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
 }
 .chip--label {
   font-size: 11px;
   border: 1px solid var(--line);
   border-radius: 999px;
   padding: 0 6px;
-}
-/* Greyed out, but the text keeps a readable contrast (WCAG 1.4.3): the colour, not opacity. */
-.issue-row--on-board {
-  color: var(--text-dim);
-}
-.issue-row__note {
-  font-size: 12px;
-  font-style: italic;
 }
 .gh-problem {
   padding: 8px 10px;
@@ -1483,4 +1514,146 @@ div.toast__main {
 }
 .drawer__info[hidden] {
   display: none;
+}
+
+/* Attachments on the draft prompt (issue #6) */
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.attachments__list {
+  display: contents;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 4px 2px 6px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--bg-input);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.attachment__icon {
+  display: inline-flex;
+  color: var(--text-dim);
+}
+.attachment__thumb {
+  width: 28px;
+  height: 28px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.attachment__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+.attachment__warning {
+  display: inline-flex;
+  color: var(--st-permission);
+}
+.attachment__remove {
+  display: inline-flex;
+  padding: 2px;
+  color: var(--text-dim);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.attachment__remove:hover:not(:disabled),
+.attachment__remove:focus-visible {
+  color: var(--text);
+  background: var(--bg-card-hover);
+}
+.attachments-zone {
+  position: relative;
+  border-radius: 8px;
+}
+.attachments-zone--over {
+  outline: 2px dashed var(--accent-soft);
+  outline-offset: 4px;
+  background: rgba(99, 102, 241, 0.08);
+}
+.attachments-zone__hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--accent-soft);
+}
+.card__attachments {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+/* ---- Claude profiles (issue #20) ---- */
+
+.chip--profile {
+  display: inline-block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--bg-input);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 10px;
+}
+.claude-profile {
+  margin: 2px 0;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.cprofiles {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cprofile {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+.cprofile__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cprofile__path {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+.cprofile__actions,
+.cprofile__buttons {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.cprofile__edit {
+  margin-top: 6px;
+}
+.cprofile__add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
 }

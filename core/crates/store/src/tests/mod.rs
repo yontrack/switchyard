@@ -8,7 +8,9 @@ use tempfile::TempDir;
 
 use crate::{NewCard, Store};
 
+mod attachments;
 mod cards;
+mod claude_profiles;
 mod costs;
 mod events;
 mod issues;
@@ -80,6 +82,7 @@ pub(crate) fn card_with_session(store: &mut Store, card: &str, session: &str) {
             model_requested: None,
             permission_mode_requested: None,
             created_at: 10,
+            claude_config_dir: None,
             directories: vec![],
         })
         .unwrap();

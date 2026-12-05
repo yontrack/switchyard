@@ -20,6 +20,8 @@ pub const COMMANDS: &[&str] = &[
     "app_snapshot",
     "app_quit",
     "dialog_pick_directory",
+    "dialog_pick_files",
+    "url_open",
     "boards_list",
     "board_get",
     "board_create",
@@ -32,6 +34,7 @@ pub const COMMANDS: &[&str] = &[
     "board_repository_remove",
     "board_repository_reorder",
     "board_repository_set_primary",
+    "board_set_claude_profile",
     "column_create",
     "column_rename",
     "column_reorder",
@@ -75,15 +78,24 @@ pub const COMMANDS: &[&str] = &[
     "worktree_status",
     "worktree_create",
     "worktree_remove",
+    "card_open_terminal",
     "costs_totals",
     "settings_get",
     "settings_update",
+    "claude_profiles_list",
+    "claude_profile_create",
+    "claude_profile_update",
+    "claude_profile_delete",
     "github_repositories_list",
     "github_labels_list",
+    "github_milestones_list",
     "github_issues_list",
     "issues_import_options",
     "card_issue_open",
     "issues_import",
+    "card_attachments_add",
+    "card_attachment_remove",
+    "card_attachment_preview",
 ];
 
 /// A missing `req` is `None` (Tauri would otherwise answer with its own argument error string)
@@ -155,6 +167,8 @@ pub async fn app_quit(
     Ok(())
 }
 command!(dialog_pick_directory, DialogPickDirectoryRequest => Option<String>);
+command!(dialog_pick_files, DialogPickFilesRequest => Vec<String>);
+command!(url_open, UrlOpenRequest => ());
 // 4.2 Boards
 command!(boards_list, BoardsListRequest => Vec<Board>);
 command!(board_get, BoardGetRequest => BoardView);
@@ -217,6 +231,7 @@ command!(worktree_list, WorktreeListRequest => Vec<WorktreeInfo>);
 command!(worktree_status, WorktreeStatusRequest => WorktreeStatus);
 command!(worktree_create, WorktreeCreateRequest => CardDirectory);
 command!(worktree_remove, WorktreeRemoveRequest => ());
+command!(card_open_terminal, CardOpenTerminalRequest => ());
 // 4.10 Costs and 4.11 Settings
 command!(costs_totals, CostsTotalsRequest => CostTotal);
 command!(settings_get => Settings);
@@ -224,10 +239,21 @@ command!(settings_update, SettingsUpdateRequest => Settings);
 // 4.12 GitHub issues imported as cards
 command!(github_repositories_list, GithubRepositoriesListRequest => Vec<GitHubRepository>);
 command!(github_labels_list, GithubLabelsListRequest => Vec<String>);
+command!(github_milestones_list, GithubMilestonesListRequest => Vec<GitHubMilestone>);
 command!(github_issues_list, GithubIssuesListRequest => GitHubIssuePage);
 command!(issues_import_options, IssuesImportOptionsRequest => IssuesImportOptions);
 command!(card_issue_open, CardIssueOpenRequest => ());
 command!(issues_import, IssuesImportRequest => IssuesImportResult);
+// 4.13 Attachments
+command!(board_set_claude_profile, BoardSetClaudeProfileRequest => Board);
+command!(card_attachments_add, CardAttachmentsAddRequest => Vec<CardAttachment>);
+command!(card_attachment_remove, CardAttachmentRemoveRequest => Vec<CardAttachment>);
+command!(card_attachment_preview, CardAttachmentPreviewRequest => AttachmentPreview);
+// 4.14 Claude profiles
+command!(claude_profiles_list => Vec<ClaudeProfile>);
+command!(claude_profile_create, ClaudeProfileCreateRequest => ClaudeProfile);
+command!(claude_profile_update, ClaudeProfileUpdateRequest => ClaudeProfile);
+command!(claude_profile_delete, ClaudeProfileDeleteRequest => ());
 
 /// `terminal_attach`: the request plus the ordered `Channel` the frames go to
 /// (`commands.md` section 4.8). JS: `invoke('terminal_attach', { req, onFrame: channel })`.
@@ -275,7 +301,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), COMMANDS.len());
-        assert_eq!(COMMANDS.len(), 67);
+        assert_eq!(COMMANDS.len(), 79);
     }
 
     /// The same names are in the build script (which generates `allow-<command>` permissions)

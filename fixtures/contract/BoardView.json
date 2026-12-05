@@ -11,7 +11,8 @@
         "createdAt": 1764374400000,
         "updatedAt": 1764374401500,
         "cardCount": 0,
-        "repositories": []
+        "repositories": [],
+        "claudeProfileId": null
       },
       "columns": [],
       "cards": []
@@ -60,7 +61,8 @@
             "branchPrefix": "",
             "primary": false
           }
-        ]
+        ],
+        "claudeProfileId": "builtin:default"
       },
       "columns": [
         {
@@ -107,6 +109,7 @@
           "primaryPath": null,
           "branchName": null,
           "issue": null,
+          "attachmentCount": 0,
           "repositoryPaths": [],
           "costUsd": null,
           "hasSession": false,
@@ -164,6 +167,7 @@
           "primaryPath": "/Users/dev/repo",
           "branchName": null,
           "issue": null,
+          "attachmentCount": 0,
           "repositoryPaths": [
             "/Users/dev/repo",
             "/Users/dev/other"
@@ -191,7 +195,8 @@
         "createdAt": 1764374400000,
         "updatedAt": 1764374401500,
         "cardCount": 0,
-        "repositories": []
+        "repositories": [],
+        "claudeProfileId": "0190a0b0-0000-7000-8000-0000000000c1"
       },
       "columns": [
         {

@@ -104,6 +104,13 @@ pub(crate) enum LaunchKind {
     Resume,
 }
 
+/// The attached files of a launch.
+#[derive(Default)]
+struct LaunchAttachments {
+    paths: Vec<PathBuf>,
+    dir: Option<PathBuf>,
+}
+
 /// What a launch needs, after the request has been validated.
 struct LaunchPlan {
     card: CardRow,
@@ -119,6 +126,11 @@ struct LaunchPlan {
     model: Option<String>,
     permission_mode: Option<switchyard_model::PermissionMode>,
     prompt: Option<String>,
+    /// The card's attachments folder, for an agent with the `attachments` capability and a
+    /// card that has attachments (`commands.md` section 4.13).
+    attachments_dir: Option<PathBuf>,
+    /// The profile directory recorded on the session (`commands.md` section 4.14).
+    claude_config_dir: Option<PathBuf>,
     size: PtySize,
 }
 
@@ -248,6 +260,27 @@ impl Inner {
 
     // ---- start and resume ---------------------------------------------------------------
 
+    /// The attachments a launch of `card` hands to the agent: nothing unless the adapter has
+    /// the capability and the card has attachments.
+    fn attachments_for_launch(
+        &self,
+        card: &CardRow,
+        capable: bool,
+    ) -> Result<LaunchAttachments, CoreError> {
+        if !capable || card.attachment_count == 0 {
+            return Ok(LaunchAttachments::default());
+        }
+        let dtos = self.card_attachments(&card.id)?;
+        let dir = self
+            .data
+            .card_attachments_dir(&card.id)
+            .map_err(|_| internal("the attachments folder of the card cannot be named"))?;
+        Ok(LaunchAttachments {
+            paths: dtos.into_iter().map(|a| PathBuf::from(a.path)).collect(),
+            dir: Some(dir),
+        })
+    }
+
     fn load_card(&self, card_id: &str) -> Result<CardRow, CoreError> {
         let card = self
             .db(|s| s.card_get(card_id))?
@@ -302,6 +335,14 @@ impl Inner {
             }
         }
         self.check_directories_exist(&dirs)?;
+        // The profile of the board, recorded on the new session. Generic ignores profiles.
+        let claude_config_dir = match card.agent {
+            AgentKind::ClaudeCode => self.resolve_profile_dir(&card.board_id)?,
+            AgentKind::Generic => None,
+        };
+        if let Some(dir) = &claude_config_dir {
+            self.check_profile_dir(dir)?;
+        }
         // (2) probe, before anything is created.
         let generic_program = card
             .generic_command
@@ -349,6 +390,7 @@ impl Inner {
             model_requested: card.model.clone(),
             permission_mode_requested: card.permission_mode,
             created_at: self.now(),
+            claude_config_dir: claude_config_dir.clone(),
             directories: effective
                 .iter()
                 .map(|(d, path)| NewSessionDirectory {
@@ -370,16 +412,16 @@ impl Inner {
             .filter(|(d, _)| d.role == DirectoryRole::Additional)
             .map(|(_, p)| PathBuf::from(p))
             .collect();
-        let prompt = self
-            .adapter(card.agent)
-            .capabilities()
+        let capabilities = self.adapter(card.agent).capabilities();
+        let attachments = self.attachments_for_launch(&card, capabilities.attachments)?;
+        let prompt = capabilities
             .initial_prompt
             // A fresh launch of an imported card gives the agent its issue (`commands.md`
-            // section 4.12); a resume never does.
+            // section 4.12), then the attached files (section 4.13); a resume never does.
             .then(|| {
-                effective_prompt(&crate::github::fresh_launch_prompt(
-                    card.issue.as_ref(),
-                    &card.draft_prompt,
+                effective_prompt(&crate::attachments::with_block(
+                    &crate::github::fresh_launch_prompt(card.issue.as_ref(), &card.draft_prompt),
+                    &attachments.paths,
                 ))
             })
             .flatten();
@@ -395,6 +437,8 @@ impl Inner {
             model: card.model.clone(),
             permission_mode: card.permission_mode,
             prompt,
+            attachments_dir: attachments.dir,
+            claude_config_dir: claude_config_dir.map(PathBuf::from),
             size,
             card,
         };
@@ -436,6 +480,9 @@ impl Inner {
                 ));
             }
         }
+        if let Some(dir) = &session.claude_config_dir {
+            self.check_profile_dir(dir)?;
+        }
         let probe = self.probe_agent(card.agent, None).await;
         if probe.program.is_none() {
             return Err(err(
@@ -455,6 +502,9 @@ impl Inner {
             .collect();
         // `--model` only when the card has one; the mode: the card's, else the one observed.
         let permission_mode = card.permission_mode.or(session.permission_mode_observed);
+        let attachments_dir = self
+            .attachments_for_launch(&card, self.adapter(card.agent).capabilities().attachments)?
+            .dir;
         let plan = LaunchPlan {
             adapter: Arc::clone(self.adapter(card.agent)),
             kind: LaunchKind::Resume,
@@ -467,6 +517,8 @@ impl Inner {
             model: card.model.clone(),
             permission_mode,
             prompt: req.prompt.as_deref().and_then(effective_prompt),
+            attachments_dir,
+            claude_config_dir: session.claude_config_dir.clone().map(PathBuf::from),
             size,
             card,
         };
@@ -603,6 +655,7 @@ impl Inner {
             },
             cwd: plan.cwd.clone(),
             additional_dirs: plan.additional_dirs.clone(),
+            attachments_dir: plan.attachments_dir.clone(),
             model: plan.model.clone(),
             permission_mode: plan.permission_mode,
             generic_command: plan.card.generic_command.clone(),
@@ -613,6 +666,7 @@ impl Inner {
                 managed_settings_dir: self.managed_settings_dir.clone(),
                 project_root,
             },
+            claude_config_dir: plan.claude_config_dir.clone(),
         };
 
         // (4) build the launch spec.

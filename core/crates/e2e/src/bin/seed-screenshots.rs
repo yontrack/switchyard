@@ -5,7 +5,7 @@
 //! nothing is written outside `--out`.
 //!
 //! ```text
-//! seed-screenshots --out <empty dir> --shot <board|terminal|permission> \
+//! seed-screenshots --out <empty dir> --shot <board|terminal|permission|attachments> \
 //!     --fake-cli <switchyard-fake-cli> --relay <switchyard-relay>
 //! ```
 //!
@@ -83,9 +83,15 @@ const DRAFTS: [Job; 3] = [
     },
 ];
 
+/// A one-page PDF with no content, for the spec attachment.
+const MINIMAL_PDF: &[u8] = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n\
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n\
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\n\
+trailer<</Root 1 0 R>>\n%%EOF\n";
+
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: seed-screenshots --out <empty dir> --shot <board|terminal|permission> \
+        "usage: seed-screenshots --out <empty dir> --shot <board|terminal|permission|attachments> \
          --fake-cli <path> --relay <path>"
     );
     ExitCode::from(2)
@@ -113,7 +119,7 @@ async fn main() -> ExitCode {
     let (Some(out), Some(shot), Some(fake), Some(relay)) = (out, shot, fake, relay) else {
         return usage();
     };
-    if !["board", "terminal", "permission"].contains(&shot.as_str()) {
+    if !["board", "terminal", "permission", "attachments"].contains(&shot.as_str()) {
         return usage();
     }
     match seed(&out, &shot, &fake, &relay).await {
@@ -401,8 +407,37 @@ async fn seed(
     };
     let create = |column: &str, job: &Job| core.card_create(make(&board, column, job));
     let mut ids = Vec::new();
+    let mut drafts = Vec::new();
     for job in &DRAFTS {
-        create(&columns[0], job).await.map_err(api("card_create"))?;
+        drafts.push(create(&columns[0], job).await.map_err(api("card_create"))?);
+    }
+    // The attachments shot (issue #6): the wishlist draft holds a sketch, a spec and an archive
+    // the agent cannot read, so the strip shows a thumbnail, a PDF and a warning.
+    if shot == "attachments" {
+        use base64::Engine as _;
+        let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+        let files = vec![
+            AttachmentSource::Bytes {
+                name: "wishlist-sketch.png".into(),
+                data: b64(include_bytes!(
+                    "../../../../../fixtures/screenshots/wishlist-sketch.png"
+                )),
+            },
+            AttachmentSource::Bytes {
+                name: "wishlist-spec.pdf".into(),
+                data: b64(MINIMAL_PDF),
+            },
+            AttachmentSource::Bytes {
+                name: "design-assets.zip".into(),
+                data: b64(b"PK\x03\x04\x14\x00\x00\x00\x00\x00"),
+            },
+        ];
+        core.card_attachments_add(CardAttachmentsAddRequest {
+            card_id: drafts[0].id.clone(),
+            files,
+        })
+        .await
+        .map_err(api("card_attachments_add"))?;
     }
     let running = create(&columns[1], &RUNNING)
         .await
@@ -464,9 +499,17 @@ async fn seed(
     let open_card = match shot {
         "terminal" => Some(running.id.clone()),
         "permission" => Some(permission.id.clone()),
+        "attachments" => Some(drafts[0].id.clone()),
         _ => None,
     };
-    let mut scene = json!({ "start": [running.id, permission.id, waiting.id] });
+    // The attachments shot starts only the running card: the notifications of the others would
+    // cover the strip.
+    let start = if shot == "attachments" {
+        json!([running.id])
+    } else {
+        json!([running.id, permission.id, waiting.id])
+    };
+    let mut scene = json!({ "start": start });
     if let Some(id) = open_card {
         scene["openCard"] = json!(id);
     }

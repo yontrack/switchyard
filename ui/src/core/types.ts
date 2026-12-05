@@ -17,6 +17,8 @@ export type WorktreeId = string;
 /** A board repository (commands.md section 4.2). */
 export type RepositoryId = string;
 export type DirectoryId = string;
+/** A UUID, or the built-in 'builtin:default' (commands.md 4.14). */
+export type ClaudeProfileId = string;
 /** '#rrggbb', lowercase hex. */
 export type Color = string;
 
@@ -58,10 +60,18 @@ export type ErrorCode =
   | 'worktreeInUse'
   | 'columnNotEmpty'
   | 'promptTooLong'
+  /** A card would hold more than 20 attachments; details.kind = 'limit' (commands.md 4.13). */
+  | 'tooManyAttachments'
+  /** A file is over 20 MiB; details.kind = 'limit' (commands.md 4.13). */
+  | 'attachmentTooLarge'
   /** gh is missing or not logged in, or the repository is not on GitHub (commands.md 4.12). */
   | 'githubUnavailable'
   /** gh returned any other error (commands.md 4.12). */
   | 'githubFailed'
+  /** card_open_terminal: the card's primary directory does not exist on disk (commands.md 4.9). */
+  | 'pathMissing'
+  /** card_open_terminal: the terminal application could not open it (commands.md 4.9). */
+  | 'openFailed'
   | 'storage'
   | 'internal';
 
@@ -140,6 +150,8 @@ export interface Board {
   cardCount: number;
   /** By position (commands.md section 4.2). */
   repositories: BoardRepository[];
+  /** null: the app default (Settings.defaultClaudeProfileId), commands.md 4.14. */
+  claudeProfileId: ClaudeProfileId | null;
 }
 
 export interface BoardRepository {
@@ -198,6 +210,8 @@ export interface CardSummary {
   branchName: string | null;
   /** The GitHub issue the card was imported from (commands.md 4.12); null for cards created by hand. */
   issue: CardIssue | null;
+  /** Attachments on the draft prompt (commands.md 4.13). */
+  attachmentCount: number;
   repositoryPaths: string[];
   costUsd: number | null;
   hasSession: boolean;
@@ -261,7 +275,34 @@ export interface CardDetail extends CardSummary {
   directories: CardDirectory[];
   /** false: explicit directories (cards created before revision 4). */
   usesBoardRepositories: boolean;
+  /** The current session's recorded profile directory (4.14); null: no session, or the Default profile. */
+  claudeConfigDir: string | null;
+  /** In the order they were added (commands.md 4.13). */
+  attachments: CardAttachment[];
   createdAt: EpochMs;
+}
+
+export type AttachmentId = string;
+export type AttachmentKind = 'image' | 'pdf' | 'other';
+export type AttachmentWarning = 'unreadableFormat' | 'textTooLarge';
+
+export interface CardAttachment {
+  id: AttachmentId;
+  name: string;
+  path: string;
+  sizeBytes: number;
+  kind: AttachmentKind;
+  warning: AttachmentWarning | null;
+  createdAt: EpochMs;
+}
+
+export type AttachmentSource =
+  { kind: 'path'; path: string } | { kind: 'bytes'; name: string; data: string };
+
+export interface AttachmentPreview {
+  mimeType: string;
+  /** Base64 bytes of the image. */
+  data: string;
 }
 
 export interface WorktreeStatus {
@@ -323,6 +364,8 @@ export interface SessionRecord {
   agent: AgentKind;
   cliSessionId: string | null;
   cliSessionConfirmedBy: 'sessionStart' | 'hook' | 'statusLine' | 'transcript' | null;
+  /** Recorded at creation (4.14); null: the Default profile, or a Generic session. */
+  claudeConfigDir: string | null;
   createdAt: EpochMs;
   endedAt: EpochMs | null;
   launches: LaunchRecord[];
@@ -362,6 +405,8 @@ export interface AdapterCapabilities {
   initialPrompt: boolean;
   cost: boolean;
   transcript: boolean;
+  /** Files attached to the draft prompt reach the agent (commands.md 4.13). */
+  attachments: boolean;
 }
 
 export interface AgentInfo {
@@ -386,6 +431,10 @@ export interface Settings {
   defaultModel: string | null;
   defaultPermissionMode: PermissionMode | null;
   claudePath: string | null;
+  /** Default 'builtin:default'; the profile of boards whose claudeProfileId is null (4.14). */
+  defaultClaudeProfileId: ClaudeProfileId;
+  /** The terminal application for card_open_terminal, a name or a bundle ID; null is Terminal. */
+  terminalApp: string | null;
 }
 
 export interface CostTotal {
@@ -406,9 +455,26 @@ export interface SettingsPatch {
   defaultModel?: string | null;
   defaultPermissionMode?: PermissionMode | null;
   claudePath?: string | null;
+  defaultClaudeProfileId?: ClaudeProfileId;
+  terminalApp?: string | null;
 }
 
-export type DataEntity = 'board' | 'column' | 'card' | 'tag' | 'view' | 'settings' | 'worktree';
+/** A named Claude configuration directory (commands.md 4.14). */
+export interface ClaudeProfile {
+  id: ClaudeProfileId;
+  name: string;
+  configDir: string;
+  createdAt: EpochMs;
+  updatedAt: EpochMs;
+}
+
+export interface ClaudeProfilePatch {
+  name?: string;
+  configDir?: string;
+}
+
+export type DataEntity =
+  'board' | 'column' | 'card' | 'tag' | 'view' | 'settings' | 'worktree' | 'claudeProfile';
 
 // ---- Commands (commands.md section 4) ----
 
@@ -418,6 +484,8 @@ export interface AppSnapshot {
   views: View[];
   tags: Tag[];
   settings: Settings;
+  /** By name; the built-in Default is not listed (4.14). */
+  claudeProfiles: ClaudeProfile[];
   agents: AgentInfo[];
   /** The card to open once the snapshot is applied. Null except in test mode with a scene. */
   startupCard: CardId | null;
@@ -495,6 +563,24 @@ export interface AppQuitRequest {
 }
 export interface DialogPickDirectoryRequest {
   title?: string;
+}
+export interface DialogPickFilesRequest {
+  title?: string;
+}
+export interface UrlOpenRequest {
+  url: string;
+}
+export interface CardAttachmentsAddRequest {
+  cardId: CardId;
+  files: AttachmentSource[];
+}
+export interface CardAttachmentRemoveRequest {
+  cardId: CardId;
+  attachmentId: AttachmentId;
+}
+export interface CardAttachmentPreviewRequest {
+  cardId: CardId;
+  attachmentId: AttachmentId;
 }
 export interface BoardsListRequest {
   includeArchived?: boolean;
@@ -738,9 +824,16 @@ export interface GitHubIssue {
   title: string;
   url: string;
   labels: string[];
+  /** The milestone title; null without one. */
+  milestone: string | null;
   createdAt: EpochMs;
   /** A card of the repository's board, archived included, has this issue. */
   onBoard: boolean;
+}
+export interface GitHubMilestone {
+  /** What github_issues_list takes as `milestone`. */
+  number: number;
+  title: string;
 }
 export interface IssuesImportOptions {
   /** The template history, most recent first; never empty. */
@@ -776,9 +869,16 @@ export interface GithubRepositoriesListRequest {
 export interface GithubLabelsListRequest {
   repositoryId: RepositoryId;
 }
+export interface GithubMilestonesListRequest {
+  repositoryId: RepositoryId;
+}
 export interface GithubIssuesListRequest {
   repositoryId: RepositoryId;
   labels?: string[];
+  /** A milestone number; excludes `noMilestone: true`. */
+  milestone?: number;
+  /** Only issues without a milestone. */
+  noMilestone?: boolean;
   search?: string;
   /** 1..1000, default 100. */
   limit?: number;
@@ -787,6 +887,9 @@ export interface IssuesImportOptionsRequest {
   boardId: BoardId;
 }
 export interface CardIssueOpenRequest {
+  cardId: CardId;
+}
+export interface CardOpenTerminalRequest {
   cardId: CardId;
 }
 
@@ -902,3 +1005,20 @@ export type TerminalFrame =
   | { kind: 'resized'; seq: number; cols: number; rows: number }
   | { kind: 'exited'; seq: number; exit: ExitSummary }
   | { kind: 'detached'; seq: number; reason: DetachReason };
+
+export interface ClaudeProfileCreateRequest {
+  name: string;
+  configDir: string;
+}
+export interface ClaudeProfileUpdateRequest {
+  profileId: ClaudeProfileId;
+  patch: ClaudeProfilePatch;
+}
+export interface ClaudeProfileDeleteRequest {
+  profileId: ClaudeProfileId;
+}
+export interface BoardSetClaudeProfileRequest {
+  boardId: BoardId;
+  /** null: follow the app default. */
+  profileId: ClaudeProfileId | null;
+}

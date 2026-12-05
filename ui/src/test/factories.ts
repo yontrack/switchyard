@@ -35,6 +35,7 @@ export function makeCard(overrides: Partial<CardSummary> = {}): CardSummary {
     primaryPath: null,
     branchName: null,
     issue: null,
+    attachmentCount: 0,
     repositoryPaths: [],
     costUsd: null,
     hasSession: false,
@@ -55,6 +56,8 @@ export function makeDetail(overrides: Partial<CardDetail> = {}): CardDetail {
     genericCommand: null,
     directories: [],
     usesBoardRepositories: true,
+    claudeConfigDir: null,
+    attachments: [],
     createdAt: 1_000,
     ...overrides,
   };

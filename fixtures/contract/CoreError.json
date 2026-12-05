@@ -204,6 +204,30 @@
     }
   },
   {
+    "name": "tooManyAttachments with limit details",
+    "value": {
+      "code": "tooManyAttachments",
+      "message": "a card holds at most 20 attachments",
+      "details": {
+        "kind": "limit",
+        "limit": 20,
+        "actual": 22
+      }
+    }
+  },
+  {
+    "name": "attachmentTooLarge with limit details",
+    "value": {
+      "code": "attachmentTooLarge",
+      "message": "a file is larger than 20 MiB",
+      "details": {
+        "kind": "limit",
+        "limit": 20971520,
+        "actual": 31457280
+      }
+    }
+  },
+  {
     "name": "storage",
     "value": {
       "code": "storage",
@@ -233,6 +257,22 @@
         "problem": "failed",
         "stderrFirstLine": "HTTP 502: Bad Gateway"
       }
+    }
+  },
+  {
+    "name": "pathMissing",
+    "value": {
+      "code": "pathMissing",
+      "message": "the card's directory does not exist",
+      "details": null
+    }
+  },
+  {
+    "name": "openFailed",
+    "value": {
+      "code": "openFailed",
+      "message": "the terminal could not be opened",
+      "details": null
     }
   },
   {

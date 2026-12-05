@@ -39,6 +39,7 @@ fn cli_session_id_can_change() {
             model_requested: None,
             permission_mode_requested: None,
             created_at: 5,
+            claude_config_dir: None,
             directories: vec![],
         })
         .unwrap();

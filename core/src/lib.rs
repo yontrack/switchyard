@@ -93,6 +93,7 @@ fn build_config<R: Runtime>(
     startup: startup::Startup,
     overrides: Overrides,
 ) -> Result<AppCoreConfig, Box<dyn std::error::Error>> {
+    let test_mode = matches!(startup.policy, switchyard_app::AgentPolicy::TestOnly { .. });
     let data = switchyard_platform::paths::DataDir::resolve(startup.data_dir)?;
     let relay_program = match overrides.relay_program {
         Some(path) => path,
@@ -117,9 +118,12 @@ fn build_config<R: Runtime>(
         notifier: overrides
             .notifier
             .unwrap_or_else(|| Arc::new(TauriNotifier(app.clone()))),
-        dialogs: overrides
-            .dialogs
-            .unwrap_or_else(|| Arc::new(TauriDialogs(app.clone()))),
+        dialogs: overrides.dialogs.unwrap_or_else(|| {
+            Arc::new(TauriDialogs {
+                app: app.clone(),
+                test_mode,
+            })
+        }),
         github: overrides.github,
     })
 }
@@ -417,6 +421,8 @@ pub fn build_app<R: Runtime>(
             commands::app_snapshot,
             commands::app_quit,
             commands::dialog_pick_directory,
+            commands::dialog_pick_files,
+            commands::url_open,
             commands::boards_list,
             commands::board_get,
             commands::board_create,
@@ -429,6 +435,7 @@ pub fn build_app<R: Runtime>(
             commands::board_repository_remove,
             commands::board_repository_reorder,
             commands::board_repository_set_primary,
+            commands::board_set_claude_profile,
             commands::column_create,
             commands::column_rename,
             commands::column_reorder,
@@ -472,15 +479,24 @@ pub fn build_app<R: Runtime>(
             commands::worktree_status,
             commands::worktree_create,
             commands::worktree_remove,
+            commands::card_open_terminal,
             commands::costs_totals,
             commands::settings_get,
             commands::settings_update,
             commands::github_repositories_list,
             commands::github_labels_list,
+            commands::github_milestones_list,
             commands::github_issues_list,
             commands::issues_import_options,
             commands::card_issue_open,
             commands::issues_import,
+            commands::card_attachments_add,
+            commands::card_attachment_remove,
+            commands::card_attachment_preview,
+            commands::claude_profiles_list,
+            commands::claude_profile_create,
+            commands::claude_profile_update,
+            commands::claude_profile_delete,
         ])
         .build(context)
 }

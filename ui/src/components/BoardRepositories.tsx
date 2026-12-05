@@ -27,6 +27,7 @@ import { userMessage } from '../domain/errors';
 import { repositoryLabel, reorderTarget } from '../domain/repositories';
 import { useApp, useCore } from '../state/AppProvider';
 import { Dialog } from './Dialog';
+import { BoardProfileSelect } from './ClaudeProfiles';
 import { Menu } from './Menu';
 
 /** What the repository list shows for one entry. */
@@ -292,6 +293,7 @@ export function BoardSettingsDialog({
   const core = useCore();
   const { state, actions } = useApp();
   const [local, setLocal] = useState<Board | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const known = state.boards.find((b) => b.id === boardId) ?? null;
   // The result of the last command is the freshest; the app state catches up after a refresh.
   const board = local !== null && local.updatedAt >= (known?.updatedAt ?? 0) ? local : known;
@@ -318,12 +320,26 @@ export function BoardSettingsDialog({
     <Dialog
       title={board ? `Board settings: ${board.name}` : 'Board settings'}
       onClose={onClose}
-      wide
+      size="wide"
     >
       <div className="dialog__body form">
         <h3 className="dialog__subtitle">Repositories</h3>
         <p className="dialog__hint muted">{REPOSITORIES_HINT}</p>
         <RepositoryList repositories={board?.repositories ?? []} controller={controller} />
+        <h3 className="dialog__subtitle">Claude profile</h3>
+        <BoardProfileSelect
+          value={board?.claudeProfileId ?? null}
+          disabled={board === null}
+          onChange={(profileId) => {
+            setProfileError(null);
+            void apply(core.boardSetClaudeProfile({ boardId, profileId })).then(setProfileError);
+          }}
+        />
+        {profileError && (
+          <p role="alert" className="form__error">
+            {profileError}
+          </p>
+        )}
       </div>
       <div className="dialog__actions">
         <button type="button" className="btn btn--primary" onClick={onClose} data-autofocus>
@@ -412,6 +428,7 @@ export function NewBoardDialog({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [profileId, setProfileId] = useState<string | null>(null);
   const draft = useDraftRepositories();
   const valid = name.trim().length > 0 && [...name.trim()].length <= 200;
 
@@ -426,6 +443,8 @@ export function NewBoardDialog({ onClose }: { onClose: () => void }) {
         name: name.trim(),
         ...(repositories.length > 0 ? { repositories } : {}),
       });
+      // board_create has no profile field: the choice is applied right after (commands.md 4.14).
+      if (profileId !== null) await core.boardSetClaudeProfile({ boardId: board.id, profileId });
       await actions.refresh();
       actions.selectBoard(board.id);
       onClose();
@@ -436,7 +455,7 @@ export function NewBoardDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Dialog title="New board" onClose={onClose} wide>
+    <Dialog title="New board" onClose={onClose} size="wide">
       <form onSubmit={(e) => void submit(e)}>
         <div className="dialog__body form">
           <label htmlFor={nameId} className="field__label">
@@ -453,6 +472,8 @@ export function NewBoardDialog({ onClose }: { onClose: () => void }) {
           <h3 className="dialog__subtitle">Repositories</h3>
           <p className="dialog__hint muted">{REPOSITORIES_HINT}</p>
           <RepositoryList repositories={draft.rows} controller={draft.controller} />
+          <h3 className="dialog__subtitle">Claude profile</h3>
+          <BoardProfileSelect value={profileId} onChange={setProfileId} />
           {error && (
             <p role="alert" className="form__error">
               {error}

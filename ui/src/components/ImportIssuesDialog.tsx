@@ -6,6 +6,7 @@ import type {
   Column,
   CoreError,
   GitHubIssuePage,
+  GitHubMilestone,
   GitHubProblem,
   GitHubRepository,
   RepositoryId,
@@ -85,10 +86,27 @@ interface Props {
   onClose: () => void;
 }
 
+/** The milestone filter: any milestone, none, or one milestone by number. */
+type MilestoneChoice = '' | 'none' | `${number}`;
+
+function milestoneFilter(choice: MilestoneChoice): { milestone?: number; noMilestone?: true } {
+  if (choice === '') return {};
+  if (choice === 'none') return { noMilestone: true };
+  return { milestone: Number(choice) };
+}
+
+/** `42 open issues`, then what is not shown: those already on the board, and more on GitHub. */
+export function issueCountText(shown: number, onBoard: number, hasMore: boolean): string {
+  const parts = [`${shown} open ${shown === 1 ? 'issue' : 'issues'}`];
+  if (onBoard > 0) parts.push(`${onBoard} already on this board, not listed`);
+  if (hasMore) parts.push('more on GitHub');
+  return parts.join(' · ');
+}
+
 /**
- * Import GitHub issues as draft cards (issue #14). After an import the dialog stays open with the
- * result in a status line, the imported issues greyed out, so that the user can read it and import
- * more; Close leaves.
+ * Import GitHub issues as draft cards (issue #14). Issues already on the board are not
+ * listed. After an import the dialog stays open with the result in a status line, the imported
+ * issues gone from the list, so that the user can read it and import more; Close leaves.
  */
 export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
   const core = useCore();
@@ -97,6 +115,8 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
   const ids = {
     repo: useId(),
     search: useId(),
+    milestone: useId(),
+    selectAll: useId(),
     column: useId(),
     template: useId(),
     history: useId(),
@@ -115,6 +135,11 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
     null,
   );
   const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
+  const [milestonesOf, setMilestonesOf] = useState<{
+    repositoryId: RepositoryId;
+    list: GitHubMilestone[];
+  } | null>(null);
+  const [milestone, setMilestone] = useState<MilestoneChoice>('');
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
   const [limit, setLimit] = useState(ISSUE_PAGE);
@@ -134,6 +159,7 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
   const queryKey = JSON.stringify([
     repositoryId,
     selectedLabels,
+    milestone,
     debounced.trim(),
     limit,
     reload,
@@ -170,15 +196,22 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [core, boardId, attempt]);
 
-  // The labels of the selected repository.
+  // The labels and the milestones of the selected repository.
   useEffect(() => {
     if (repositoryId === null) return;
     let cancelled = false;
+    // The issue list reports the same failures.
     core.githubLabelsList({ repositoryId }).then(
       (list) => {
         if (!cancelled) setLabelsOf({ repositoryId, list });
       },
-      () => undefined, // the issue list reports the same failure
+      () => undefined,
+    );
+    core.githubMilestonesList({ repositoryId }).then(
+      (list) => {
+        if (!cancelled) setMilestonesOf({ repositoryId, list });
+      },
+      () => undefined,
     );
     return () => {
       cancelled = true;
@@ -200,6 +233,7 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
         repositoryId,
         limit,
         ...(selectedLabels.length > 0 ? { labels: selectedLabels } : {}),
+        ...milestoneFilter(milestone),
         ...(debounced.trim() !== '' ? { search: debounced.trim() } : {}),
       })
       .then(
@@ -229,6 +263,7 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
   function chooseRepository(id: RepositoryId) {
     setRepositoryId(id);
     setSelectedLabels([]);
+    setMilestone('');
     setSearch('');
     setDebounced('');
     setLimit(ISSUE_PAGE);
@@ -244,14 +279,21 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
   }
 
   const labels = labelsOf !== null && labelsOf.repositoryId === repositoryId ? labelsOf.list : [];
+  const milestones =
+    milestonesOf !== null && milestonesOf.repositoryId === repositoryId ? milestonesOf.list : [];
   // The previous page stays on screen while the next one loads, for the same repository only.
   const page = answer !== null && answer.repositoryId === repositoryId ? answer.page : null;
   const listing = repositoryId !== null && answer?.key !== queryKey;
   const listError = answer !== null && answer.key === queryKey ? answer.error : null;
   const resolved = github?.find((g) => g.repositoryId === repositoryId) ?? null;
-  const issues = page?.issues ?? [];
-  // Only issues still listed and not on the board are imported.
-  const chosen = issues.filter((i) => selected.has(i.number) && !i.onBoard);
+  const listed = page?.issues ?? [];
+  // Issues already on the board are not shown, and so never imported from here.
+  const issues = listed.filter((i) => !i.onBoard);
+  const onBoardCount = listed.length - issues.length;
+  // Only issues still shown are imported.
+  const chosen = issues.filter((i) => selected.has(i.number));
+  const allChosen = issues.length > 0 && chosen.length === issues.length;
+  const someChosen = chosen.length > 0 && !allChosen;
   const valid =
     chosen.length > 0 &&
     template.trim() !== '' &&
@@ -262,6 +304,17 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
     chosen.length === 0
       ? 'Import'
       : `Import ${chosen.length} ${chosen.length === 1 ? 'issue' : 'issues'}`;
+
+  function toggleAll() {
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const i of issues) {
+        if (allChosen) next.delete(i.number);
+        else next.add(i.number);
+      }
+      return next;
+    });
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -303,7 +356,7 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
   };
 
   return (
-    <Dialog title="Import issues" onClose={onClose} wide>
+    <Dialog title="Import issues" onClose={onClose} size="large">
       <form onSubmit={submit}>
         <div className="dialog__body form import-issues">
           {ghProblem !== null ? (
@@ -365,6 +418,23 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
                         )
                       }
                     />
+                    <label htmlFor={ids.milestone} className="field__label">
+                      Milestone
+                    </label>
+                    <select
+                      id={ids.milestone}
+                      className="input import-issues__milestone"
+                      value={milestone}
+                      onChange={(e) => setMilestone(e.target.value as MilestoneChoice)}
+                    >
+                      <option value="">Any milestone</option>
+                      <option value="none">No milestone</option>
+                      {milestones.map((m) => (
+                        <option key={m.number} value={String(m.number)}>
+                          {m.title}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   {selectedLabels.length > 0 && (
                     <p className="muted">
@@ -374,55 +444,65 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
                   {listError !== null && <Failure message={listError} onRetry={retry} />}
                   {page !== null && (
                     <>
-                      <p className="muted" aria-live="polite">
-                        {listing
-                          ? 'Loading issues…'
-                          : `${issues.length} open ${issues.length === 1 ? 'issue' : 'issues'}${page.hasMore ? ' shown, more on GitHub' : ''}`}
-                      </p>
+                      <div className="import-issues__head">
+                        <input
+                          id={ids.selectAll}
+                          type="checkbox"
+                          checked={allChosen}
+                          ref={(box) => {
+                            if (box) box.indeterminate = someChosen;
+                          }}
+                          disabled={issues.length === 0}
+                          onChange={toggleAll}
+                        />
+                        <label htmlFor={ids.selectAll}>Select all</label>
+                        <span className="muted" aria-live="polite">
+                          {listing
+                            ? 'Loading issues…'
+                            : issueCountText(issues.length, onBoardCount, page.hasMore)}
+                          {chosen.length > 0 && ` · ${chosen.length} chosen`}
+                        </span>
+                      </div>
                       <ul className="issue-list" aria-label="Issues" aria-busy={listing}>
                         {issues.map((issue) => {
                           const boxId = `${ids.repo}-issue-${issue.number}`;
-                          const noteId = `${boxId}-note`;
                           return (
-                            <li
-                              key={issue.number}
-                              data-number={issue.number}
-                              className={
-                                issue.onBoard ? 'issue-row issue-row--on-board' : 'issue-row'
-                              }
-                            >
+                            <li key={issue.number} data-number={issue.number} className="issue-row">
                               <input
                                 id={boxId}
                                 type="checkbox"
-                                checked={!issue.onBoard && selected.has(issue.number)}
-                                disabled={issue.onBoard}
-                                aria-describedby={issue.onBoard ? noteId : undefined}
+                                checked={selected.has(issue.number)}
                                 onChange={() => toggleIssue(issue.number)}
                               />
                               <label htmlFor={boxId} className="issue-row__title">
                                 <span className="issue-row__number">#{issue.number}</span>{' '}
                                 {issue.title}
                               </label>
-                              {issue.labels.length > 0 && (
-                                <span className="issue-row__labels">
-                                  {issue.labels.map((l) => (
-                                    <span key={l} className="chip chip--label">
-                                      {l}
-                                    </span>
-                                  ))}
-                                </span>
-                              )}
-                              {issue.onBoard && (
-                                <span id={noteId} className="issue-row__note">
-                                  Already on this board
-                                </span>
-                              )}
+                              <span className="issue-row__labels">
+                                {issue.labels.map((l) => (
+                                  <span key={l} className="chip chip--label">
+                                    {l}
+                                  </span>
+                                ))}
+                              </span>
+                              <span className="issue-row__milestone">
+                                {issue.milestone !== null && (
+                                  <>
+                                    <span className="visually-hidden">Milestone </span>
+                                    {issue.milestone}
+                                  </>
+                                )}
+                              </span>
                             </li>
                           );
                         })}
                       </ul>
                       {issues.length === 0 && !listing && (
-                        <p className="muted">No open issue matches.</p>
+                        <p className="muted">
+                          {onBoardCount > 0
+                            ? 'Every matching issue is already on this board.'
+                            : 'No open issue matches.'}
+                        </p>
                       )}
                       {page.hasMore && (
                         <button

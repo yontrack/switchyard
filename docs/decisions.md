@@ -355,3 +355,73 @@ The owner settled the design in a grilling session (issue #13). Contract revisio
 - **The launched app gets `HOME` and `TMPDIR` inside the temporary directory**, so the fake's state files and the web view's storage stay out of the owner's.
 - **The capture needs the Screen Recording permission** for the app that hosts the agent's session. The owner granted it on 2026-11-30 to the installed Switchyard. Because releases are signed ad hoc, macOS may ask again after an upgrade.
 - **The `readme-*` scenarios cover no state-machine rows** and are exempt from the required-scenario table (`fake-cli.md` §5), though their `expect` lists run in the end-to-end suite.
+
+## 2026-11-30: attachments on the draft prompt (issue #6)
+
+The owner settled the design in a grilling session (issue #6). Contract revisions: `commands.md` 7, `schema.md` 6, `adapter.md` 4.
+
+- **Paths in the prompt, not `@` mentions.** The CLI has no flag to attach a file to the first prompt. The docs describe Read returning images and PDFs, and reads inside `--add-dir` directories needing no permission; they say nothing of `@` expansion in the positional prompt. The real-CLI check is left to the next gate's manual run.
+- **The core composes the `Attached files:` block**, next to the issue context of issue #14, rather than the adapter as the issue text says. It is a plain list of paths, not CLI syntax, and composing it in one place keeps the `promptTooLong` check on the whole passed prompt. The adapter only adds `attachments_dir` to `--add-dir`, which is CLI-specific.
+- **The attachments are listed on `CardDetail`, with a count on `CardSummary`**, instead of a separate list command: the drawer already loads `CardDetail`, and the count lets the delete confirmation mention them from the board.
+- **Thumbnails come from `card_attachment_preview`** (base64 bytes), not from the asset protocol, so the web view gets no file-system scope.
+- **The warning is computed once, from the copy**: a NUL byte in the first 8 KiB marks a binary the Read tool refuses, without keeping a list of extensions.
+- **Copies are not encrypted.** They sit in the per-user app data directory with mode 0600, like the database that holds the prompts.
+
+## 2026-12-01: issue import dialog: imported issues hidden, Select all, milestone filter, wider
+
+The owner asked for the four changes and chose layout A of three proposed (the current single column, wider, with the search, Labels and Milestone filters on one row and Select all over the list). Contract revision: `commands.md` 8.
+
+- **Milestones need a contract change**: `github_milestones_list` (new, `gh api --paginate --slurp repos/<repo>/milestones?state=open&per_page=100`), `milestone` and `noMilestone` on `github_issues_list`, and `GitHubIssue.milestone` (the title). Checked against gh 2.102.0 on a public repository: `--milestone <number>` and `--json milestone` work, alone and with `--search`.
+- **The filter takes the milestone number, not its title**, because gh reads a numeric value as a number, so a milestone titled `2026` would otherwise be ambiguous.
+- **No milestone is `no:milestone` in the search query**, since `--milestone` has no "none" value. `milestone` and `noMilestone` are two fields rather than one tri-state field (§1), and both at once is `invalidArgument`.
+- **Imported issues are filtered out in the UI, not by gh**: gh cannot exclude a list of numbers. They still count against the page of 100, so a page can show fewer rows; the count line says how many were left out, and Load more fetches further.
+- **Select all ticks the issues listed, never issues not yet loaded**, by the owner's choice: nothing is imported that the user has not seen.
+- **`Dialog` takes `size: 'wide' | 'large'`** instead of the `wide` flag; the import dialog is `large`, 820 px.
+- **No screenshot is re-taken**: none of the README screenshots shows the import dialog.
+
+
+## 2026-12-04: links in the terminal open on Cmd+click (issue #21)
+
+Diagnosed with a failing test: `TerminalView` loaded no link addon, so plain URLs were never links, and set no `linkHandler`, so an OSC 8 hyperlink fell back to xterm's default (`confirm()`, then `window.open()`), which does not reach the system browser from the webview. The UI also had no command to open an arbitrary URL. Contract revision: `commands.md` 9.
+
+- **A new command, `url_open { url }`**, rather than widening `card_issue_open` or adding Tauri's opener plugin: it goes through the same `Dialogs::open_url` and platform module as the issue link, so there is one opener and one place that checks URLs.
+- **`http://` is now openable** in the platform module, for the local servers a session prints (`http://localhost:3000`). Issue URLs stay `https://` only: `valid_issue_url` checks the scheme itself.
+- **Cmd+click, not a plain click**, the macOS terminal convention (Terminal, iTerm2, VS Code): a plain click still focuses the terminal and starts a selection without opening anything.
+- **One handler for both kinds of link**, `ui/src/terminal/links.ts`: `@xterm/addon-web-links` 0.12.0 (the release for xterm 6) for plain URLs, and `linkHandler` with `allowNonHttpProtocols: false` for OSC 8. The UI refuses anything but `https://` and `http://` before calling the core, which checks again.
+- **No screenshot is re-taken**: a Cmd+click leaves nothing on screen to show.
+
+## 2026-12-04: pipelines on pull requests (issue #22)
+
+Dependabot's pull requests had no checks: `ci.yml` and `security.yml` ran only on pushes to `main`. Both now also run on `pull_request` against `main`. The owner settled the choices beforehand, in issue #22.
+
+- **Plain `pull_request`, never `pull_request_target`**: the run gets a read-only token and no Actions secrets, which Dependabot's runs never get anyway.
+- **Every job runs, the security scans included.** A dependency bump is exactly where a vulnerability or licence regression appears. CodeQL analyses every language on a pull request, because the "unchanged since the last analysis" shortcut is computed for `main` only, and the gate reads the pull request's own alerts (`refs/pull/<n>/merge`).
+- **No Yontrack on a pull request.** A Yontrack build is a release candidate and a pull request head never is. The `yontrack` job still runs, because it computes the version the `build` job stamps, but skips registration. Every link step is skipped, and with it every Validate step, as is the report job of `security.yml`. This was preferred to skipping the job, which would have skipped every job that needs it.
+- **The `build` job runs but uploads no `app-adhoc`**: the run proves the app builds and bundles, and leaves nothing a release could pick up. A release resolves its CI run through Yontrack, which never sees a pull request run, so this is a second barrier.
+- **Concurrency is unchanged**: a pull request's ref is `refs/pull/<n>/merge`, so its runs only cancel each other, never a run of `main`.
+- **No branch protection or ruleset.** The checks are informative and the owner merges on green. Trunk-based pushes to `main` are untouched.
+
+## 2026-12-04: Claude profiles (issue #20)
+
+The owner settled the design in a grilling session on issue #20. Contract revisions: `adapter.md` 5, `schema.md` 7 (migration 0005), `commands.md` 10 (§4.14), `fake-cli.md` 5.
+
+- **A profile is a `CLAUDE_CONFIG_DIR`, not an extra `--settings` file.** The docs (env-vars, claude-directory, authentication, checked 2026-12-04) say the variable moves every `~/.claude` path, `.claude.json`, the transcripts and the login, the Keychain entry included. That is what "an installation with its own settings" means in practice. A second settings file layered on `~/.claude` is out of scope. The docs say nothing on whether `--settings` may be repeated.
+- **Per board, with an app-wide default and no per-card override.** `boards.claude_profile_id` is null to follow `Settings.defaultClaudeProfileId`. It has no foreign key, because it may hold `builtin:default`.
+- **The directory is recorded on the session, not on the card.** A restart creates a new session, which is a new conversation, so it takes the board's current profile. A resume always reuses the recorded directory, because the transcript and the login live there.
+- **A copy of the path, not a profile reference**, in `sessions.claude_config_dir`. Editing or deleting a profile therefore never strands a session. Deleting a profile that a board (archived ones included) or the app default names is refused.
+- **The parent environment's `CLAUDE_CONFIG_DIR` stays dropped.** The allowlist already drops it. A profile is the only way to set it, so what the board shows is what the session gets.
+- **The status line chaining follows the profile.** It reads `<profile>/settings.json` instead of `~/.claude/settings.json`, the same file the CLI reads. Every profile directory is read-only to Switchyard, like `~/.claude`.
+- **Validation:** the path must be absolute after `~` expansion and an existing directory. It is not created, not canonicalised and not inspected. A profile with no login shows the CLI's own login flow, and Switchyard does nothing about credentials.
+
+## 2026-12-04: open the worktree in a terminal (issue #15)
+
+The owner settled the design in a grilling session (issue #15). Contract revision: `commands.md` 11.
+
+- **macOS has no default terminal setting**, so the app is chosen in Settings (`terminalApp`, a name or a bundle ID), with Terminal.app when it is empty. Detecting the terminal Switchyard was started from (`TERM_PROGRAM`) was rejected: the app is usually started from the Dock or Finder.
+- **The path is shown once**, in the drawer header with Copy path and Open in terminal. The worktree row keeps its branch and Remove worktree.
+- **The core resolves the folder from the card ID**; the UI never sends a path, so the command cannot be used to open an arbitrary folder. A `newWorktree` directory opens only while its worktree exists and is not removed; the repository is never opened in its place.
+- **The installed check has no side effect.** The issue named `open -Ra`, but `-R` reveals the app in Finder. Instead a name is looked for as `<name>.app` in `/Applications`, `/Applications/Utilities`, `/System/Applications`, `/System/Applications/Utilities` and `~/Applications`, then asked of Spotlight as an application bundle of that file name; a bundle ID is asked of Spotlight (`mdfind kMDItemCFBundleIdentifier`, case-insensitive like `open -b`). With Spotlight indexing off, an app outside those folders is refused although `open -a` would find it.
+- **The button shows for an in-place directory without checking the folder**: `CardDirectory` carries no `exists` flag for it, and adding one is a contract change for a legacy mode the UI no longer offers. A missing folder gives `pathMissing` and the inline message.
+- **A bundle ID opens with `open -b`, a name with `open -a`.** A value is a bundle ID when it is dotted, made of letters, digits and hyphens, and does not end in `.app`. Names that start with `-`, contain `/` or a control character are refused before anything runs.
+- **In test mode no terminal is launched**: the app's `Dialogs` answers true and logs that it did not open one, so a test build never opens an app outside its own window.
+- **No screenshot is re-taken**: none of the README screenshots shows the details of a card whose worktree exists.

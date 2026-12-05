@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use common::*;
 use serde_json::json;
-use switchyard_app::{CoreEvent, GitHubError, GitHubIssueData, GitHubOps};
+use switchyard_app::{
+    CoreEvent, GitHubError, GitHubIssueData, GitHubOps, IssueFilter, MilestoneFilter,
+};
 use switchyard_model::*;
 
 fn code<T: std::fmt::Debug>(result: Result<T, CoreError>) -> ErrorCode {
@@ -31,6 +33,7 @@ fn invalid_field<T: std::fmt::Debug>(result: Result<T, CoreError>) -> String {
 struct IssuesCall {
     repo: String,
     labels: Vec<String>,
+    milestone: MilestoneFilter,
     search: Option<String>,
     limit: u32,
 }
@@ -40,10 +43,11 @@ struct IssuesCall {
 struct FakeGitHub {
     repos: Mutex<HashMap<PathBuf, Result<String, GitHubError>>>,
     labels: Mutex<Vec<String>>,
+    milestones: Mutex<Vec<GitHubMilestone>>,
     issues: Mutex<Vec<GitHubIssueData>>,
     /// Returned by every call when set.
     fail: Mutex<Option<GitHubError>>,
-    /// Returned by `list_labels` and `list_issues` when set.
+    /// Returned by `list_labels`, `list_milestones` and `list_issues` when set.
     fail_lists: Mutex<Option<GitHubError>>,
     calls: Mutex<Vec<IssuesCall>>,
     /// Every `resolve_repository` call, by path.
@@ -107,17 +111,24 @@ impl GitHubOps for FakeGitHub {
         Ok(self.labels.lock().unwrap().clone())
     }
 
+    fn list_milestones(&self, _repo: &str) -> Result<Vec<GitHubMilestone>, GitHubError> {
+        if let Some(e) = self.fail_lists.lock().unwrap().clone() {
+            return Err(e);
+        }
+        Ok(self.milestones.lock().unwrap().clone())
+    }
+
     fn list_issues(
         &self,
         repo: &str,
-        labels: &[String],
-        search: Option<&str>,
+        filter: &IssueFilter,
         limit: u32,
     ) -> Result<Vec<GitHubIssueData>, GitHubError> {
         self.calls.lock().unwrap().push(IssuesCall {
             repo: repo.to_string(),
-            labels: labels.to_vec(),
-            search: search.map(str::to_string),
+            labels: filter.labels.clone(),
+            milestone: filter.milestone,
+            search: filter.search.clone(),
             limit,
         });
         if let Some(e) = self.fail_lists.lock().unwrap().clone() {
@@ -134,6 +145,7 @@ fn gh_issue(number: u64, title: &str, created_at: i64) -> GitHubIssueData {
         title: title.into(),
         url: format!("https://github.com/o/r/issues/{number}"),
         labels: vec!["bug".into()],
+        milestone: None,
         created_at,
     }
 }
@@ -245,6 +257,8 @@ impl Setup {
             .github_issues_list(GithubIssuesListRequest {
                 repository_id: self.repo_two(),
                 labels: None,
+                milestone: None,
+                no_milestone: None,
                 search: None,
                 limit,
             })
@@ -515,6 +529,8 @@ async fn a_core_in_test_mode_without_a_fake_never_reaches_github() {
         .github_issues_list(GithubIssuesListRequest {
             repository_id: board.repositories[0].id.clone(),
             labels: None,
+            milestone: None,
+            no_milestone: None,
             search: None,
             limit: None,
         })
@@ -578,6 +594,8 @@ async fn issues_are_listed_newest_first_with_has_more_and_on_board() {
         .github_issues_list(GithubIssuesListRequest {
             repository_id: s.repo_two(),
             labels: Some(vec!["bug".into(), " ".into(), "help wanted".into()]),
+            milestone: None,
+            no_milestone: None,
             search: Some("  login ".into()),
             limit: Some(10),
         })
@@ -588,6 +606,7 @@ async fn issues_are_listed_newest_first_with_has_more_and_on_board() {
         &IssuesCall {
             repo: "o/r".into(),
             labels: vec!["bug".into(), "help wanted".into()],
+            milestone: MilestoneFilter::Any,
             search: Some("login".into()),
             limit: 11
         }
@@ -596,6 +615,8 @@ async fn issues_are_listed_newest_first_with_has_more_and_on_board() {
         .github_issues_list(GithubIssuesListRequest {
             repository_id: s.repo_two(),
             labels: None,
+            milestone: None,
+            no_milestone: None,
             search: Some("   ".into()),
             limit: None,
         })
@@ -612,6 +633,102 @@ async fn issues_are_listed_newest_first_with_has_more_and_on_board() {
     *s.fake.fail_lists.lock().unwrap() =
         Some(GitHubError::new(GitHubProblem::NotAuthenticated, None));
     assert_eq!(code(s.list(None).await), ErrorCode::GithubUnavailable);
+    s.h.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn milestones_are_listed_and_filter_the_issues() {
+    let s = Setup::new().await;
+    let milestones = vec![
+        GitHubMilestone {
+            number: 4,
+            title: "0.3".into(),
+        },
+        GitHubMilestone {
+            number: 2,
+            title: "Backlog".into(),
+        },
+    ];
+    *s.fake.milestones.lock().unwrap() = milestones.clone();
+    let listed = s
+        .core()
+        .github_milestones_list(GithubMilestonesListRequest {
+            repository_id: s.repo_two(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(listed, milestones, "in GitHub's order");
+    assert_eq!(
+        code(
+            s.core()
+                .github_milestones_list(GithubMilestonesListRequest {
+                    repository_id: "nope".into(),
+                })
+                .await
+        ),
+        ErrorCode::NotFound
+    );
+
+    // The milestone title reaches the page.
+    let mut issue = gh_issue(7, "T", 1_000);
+    issue.milestone = Some("0.3".into());
+    *s.fake.issues.lock().unwrap() = vec![issue];
+    let page = s.list(None).await.unwrap();
+    assert_eq!(page.issues[0].milestone.as_deref(), Some("0.3"));
+
+    let with = |milestone: Option<u64>, no_milestone: Option<bool>| GithubIssuesListRequest {
+        repository_id: s.repo_two(),
+        labels: None,
+        milestone,
+        no_milestone,
+        search: None,
+        limit: None,
+    };
+    let last = || s.fake.calls.lock().unwrap().last().unwrap().milestone;
+    s.core()
+        .github_issues_list(with(Some(4), None))
+        .await
+        .unwrap();
+    assert_eq!(last(), MilestoneFilter::Number(4));
+    s.core()
+        .github_issues_list(with(None, Some(true)))
+        .await
+        .unwrap();
+    assert_eq!(last(), MilestoneFilter::None);
+    s.core()
+        .github_issues_list(with(Some(4), Some(false)))
+        .await
+        .unwrap();
+    assert_eq!(last(), MilestoneFilter::Number(4));
+    s.core()
+        .github_issues_list(with(None, Some(false)))
+        .await
+        .unwrap();
+    assert_eq!(last(), MilestoneFilter::Any);
+
+    // Both at once, or milestone 0, are refused before gh runs.
+    let calls = s.fake.calls.lock().unwrap().len();
+    assert_eq!(
+        invalid_field(s.core().github_issues_list(with(Some(4), Some(true))).await),
+        "milestone"
+    );
+    assert_eq!(
+        invalid_field(s.core().github_issues_list(with(Some(0), None)).await),
+        "milestone"
+    );
+    assert_eq!(s.fake.calls.lock().unwrap().len(), calls);
+
+    *s.fake.fail_lists.lock().unwrap() = Some(GitHubError::new(GitHubProblem::Failed, None));
+    assert_eq!(
+        code(
+            s.core()
+                .github_milestones_list(GithubMilestonesListRequest {
+                    repository_id: s.repo_two(),
+                })
+                .await
+        ),
+        ErrorCode::GithubFailed
+    );
     s.h.finish().await;
 }
 

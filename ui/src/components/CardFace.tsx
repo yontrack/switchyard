@@ -8,6 +8,7 @@ import {
   silentFor,
 } from '../domain/format';
 import type { CardNotice, CardSummary, Tag } from '../core/types';
+import { Icon } from './icons';
 import { IssueChip } from './IssueChip';
 import { StateBadge } from './StateBadge';
 
@@ -92,6 +93,16 @@ export function CardFace({
       )}
       {meta.length > 0 && <p className="card__meta">{meta.join(' · ')}</p>}
       {boardName && <p className="card__meta">{boardName}</p>}
+      {card.attachmentCount > 0 && (
+        <p
+          className="card__attachments"
+          title={`${card.attachmentCount} ${card.attachmentCount === 1 ? 'attachment' : 'attachments'}`}
+        >
+          <Icon name="paperclip" />
+          <span className="visually-hidden">Attachments: </span>
+          {card.attachmentCount}
+        </p>
+      )}
       {cardTags.length > 0 && (
         <div className="card__tags">
           {cardTags.map((t) => (

@@ -1,0 +1,22 @@
+[
+  {
+    "name": "a profile",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-0000000000c1",
+      "name": "Work",
+      "configDir": "/Users/dev/.claude-work",
+      "createdAt": 1764374400000,
+      "updatedAt": 1764374401500
+    }
+  },
+  {
+    "name": "a profile with a Unicode name",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-0000000000c2",
+      "name": "Perso 🏠",
+      "configDir": "/Users/dev/Library/Claude Perso",
+      "createdAt": 1764374400000,
+      "updatedAt": 1764374400000
+    }
+  }
+]

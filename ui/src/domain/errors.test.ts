@@ -24,11 +24,35 @@ const CODES: ErrorCode[] = [
   'worktreeInUse',
   'columnNotEmpty',
   'promptTooLong',
+  'tooManyAttachments',
+  'attachmentTooLarge',
   'githubUnavailable',
   'githubFailed',
+  'pathMissing',
+  'openFailed',
   'storage',
   'internal',
 ];
+
+describe('attachment errors (issue #6)', () => {
+  it('names the limits, the size in MiB', () => {
+    expect(
+      userMessage(
+        makeError('attachmentTooLarge', 'x', {
+          kind: 'limit',
+          limit: 20_971_520,
+          actual: 31_457_280,
+        }),
+      ),
+    ).toBe('That file is too large to attach: 30 MiB, the limit is 20 MiB per file.');
+    expect(
+      userMessage(makeError('tooManyAttachments', 'x', { kind: 'limit', limit: 20, actual: 22 })),
+    ).toBe('Too many attachments: the request would leave 22, the limit is 20 per card.');
+    expect(userMessage(makeError('tooManyAttachments', 'x'))).toBe(
+      'A card can hold at most 20 attachments.',
+    );
+  });
+});
 
 describe('userMessage (N8)', () => {
   it('has a sentence for every error code, and never echoes the core message but for internal', () => {

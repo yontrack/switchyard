@@ -27,12 +27,13 @@ fn command_of(request_type: &str) -> String {
     out
 }
 
-const NO_REQUEST: [&str; 5] = [
+const NO_REQUEST: [&str; 6] = [
     "app_snapshot",
     "tags_list",
     "views_list",
     "agents_list",
     "settings_get",
+    "claude_profiles_list",
 ];
 
 /// Every `<Command>Request` fixture file, as (type name, file name).
@@ -67,8 +68,13 @@ fn check_result(cmd: &str, value: &Value) {
         "app_snapshot" => roundtrips::<AppSnapshot>(cmd, value),
         "app_quit" | "card_delete" | "tag_delete" | "view_delete" | "session_stop"
         | "session_write" | "session_resize" | "terminal_detach" | "terminal_ack"
-        | "worktree_remove" => assert!(value.is_null(), "{cmd}: void is null"),
+        | "worktree_remove" | "url_open" => assert!(value.is_null(), "{cmd}: void is null"),
         "dialog_pick_directory" => assert!(value.is_null() || value.is_string()),
+        "dialog_pick_files" => roundtrips::<Vec<String>>(cmd, value),
+        "card_attachments_add" | "card_attachment_remove" => {
+            roundtrips::<Vec<CardAttachment>>(cmd, value)
+        }
+        "card_attachment_preview" => roundtrips::<AttachmentPreview>(cmd, value),
         "boards_list" | "board_reorder" => roundtrips::<Vec<Board>>(cmd, value),
         "board_get" => roundtrips::<BoardView>(cmd, value),
         "board_create"
@@ -79,7 +85,8 @@ fn check_result(cmd: &str, value: &Value) {
         | "board_repository_update"
         | "board_repository_remove"
         | "board_repository_reorder"
-        | "board_repository_set_primary" => roundtrips::<Board>(cmd, value),
+        | "board_repository_set_primary"
+        | "board_set_claude_profile" => roundtrips::<Board>(cmd, value),
         "column_create" | "column_rename" | "column_archive" | "column_unarchive" => {
             roundtrips::<Column>(cmd, value)
         }
@@ -110,9 +117,15 @@ fn check_result(cmd: &str, value: &Value) {
         "settings_get" | "settings_update" => roundtrips::<Settings>(cmd, value),
         "github_repositories_list" => roundtrips::<Vec<GitHubRepository>>(cmd, value),
         "github_labels_list" => roundtrips::<Vec<String>>(cmd, value),
+        "github_milestones_list" => roundtrips::<Vec<GitHubMilestone>>(cmd, value),
         "github_issues_list" => roundtrips::<GitHubIssuePage>(cmd, value),
         "issues_import_options" => roundtrips::<IssuesImportOptions>(cmd, value),
         "issues_import" => roundtrips::<IssuesImportResult>(cmd, value),
+        "claude_profiles_list" => roundtrips::<Vec<ClaudeProfile>>(cmd, value),
+        "claude_profile_create" | "claude_profile_update" => {
+            roundtrips::<ClaudeProfile>(cmd, value)
+        }
+        "claude_profile_delete" => assert!(value.is_null(), "{cmd}: void is null"),
         "card_issue_open" => assert!(value.is_null(), "{cmd}: void is null"),
         other => panic!("no result type for {other}"),
     }

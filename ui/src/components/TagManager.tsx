@@ -34,7 +34,7 @@ export function TagManager({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Dialog title="Tags" onClose={onClose} wide>
+    <Dialog title="Tags" onClose={onClose} size="wide">
       <div className="dialog__body">
         <ul className="tag-list">
           {state.tags.length === 0 && <li className="muted">No tags yet.</li>}
