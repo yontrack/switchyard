@@ -1,6 +1,6 @@
 # Contract: agent adapters, hook relay, worktrees and the session rules
 
-Status: revision 6 (instructions, issue #10, 2026-12-05: `LaunchRequest.instructions`, the per-launch instructions file, §5.3, §6, §10); revision 5 (Claude profiles, issue #20, 2026-12-04: `LaunchRequest.claude_config_dir`, §5.4, §5.7, §6, §9); revision 4 (attachments, issue #6, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: adapter-engineer (`core/crates/agent`, `core/crates/relay`, `core/crates/worktree`). The core engineer calls these interfaces from `switchyard-app` and implements the platform module (§9). Evidence: `docs/spike-report.md` (cited as "spike §n") and `fixtures/spike/**`. Tested CLI points: **2.1.273 and 2.1.326**, macOS arm64 only.
+Status: revision 7 (a Generic relaunch also from `stopped`, issue #26, 2026-12-05); revision 6 (instructions, issue #10, 2026-12-05: `LaunchRequest.instructions`, the per-launch instructions file, §5.3, §6, §10); revision 5 (Claude profiles, issue #20, 2026-12-04: `LaunchRequest.claude_config_dir`, §5.4, §5.7, §6, §9); revision 4 (attachments, issue #6, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: adapter-engineer (`core/crates/agent`, `core/crates/relay`, `core/crates/worktree`). The core engineer calls these interfaces from `switchyard-app` and implements the platform module (§9). Evidence: `docs/spike-report.md` (cited as "spike §n") and `fixtures/spike/**`. Tested CLI points: **2.1.273 and 2.1.326**, macOS arm64 only.
 
 Marking: **O** observed in the spike, **D** docs only, **U** unverified (a design assumption to check in the Phase 3 manual run).
 
@@ -404,7 +404,7 @@ The Claude Code adapter always runs it; in hooks mode the machine only records t
 - `probe`: resolve `genericCommand[0]` on `ctx.path_env` (or use it as a path if it contains a separator), subject to `ctx.allow_path_lookup` and `ctx.allowed_program` as in §5.2. No version. Under `AgentPolicy::TestOnly` no PATH lookup happens, so `genericCommand[0]` must be the absolute path of the fake (`fake-cli.md` §2).
 - `build_launch` (with `relay: None`): `program` = resolved `genericCommand[0]`, `args` = the rest, `env` = `base_env` + `TERM`, `COLORTERM`, `SWITCHYARD_CARD_ID`, `cwd` = primary. No files, no token. The draft prompt is not passed.
 - `AgentSession`: `on_hook`/`on_status_line` return nothing; `poll` returns only detector events.
-- Relaunch: `session_start` from `ended`/`failed` creates a new session (commands.md §4.7).
+- Relaunch: `session_start` from `ended`/`stopped`/`failed` creates a new session (commands.md §4.7).
 
 ## 8. Worktrees (`core/crates/worktree`)
 

@@ -37,7 +37,7 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## In progress
 
-- Nothing.
+- Issue #26, spaces with fixed state columns, the `stopped` state, fixed card order, flags and the collapsible icon panel (started 2026-12-05). Step 1: contract changes (architect). Then, in worktrees: the state machine (`stopped`), the core (migration 0007 with backup, retired columns and custom views, flags, settings), the UI; then README, screenshots and a review.
 
 ## Next
 
