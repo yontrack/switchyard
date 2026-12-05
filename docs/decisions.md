@@ -573,3 +573,11 @@ Choices made by the engineers while implementing the issue #26 contracts, accept
 - **Views have the same filter row as spaces** (search, Model, Repository, Tags, Flagged), without the State filter, because the state is the view itself. The search intersects `cards_search` with the view's cards.
 - **⌥⌘←/→ and ⌘\ are handled on `window` in the capture phase,** and the xterm key handler lets them through, so they work with the focus in the terminal.
 - **`@dnd-kit` stays,** for the reordering of board repositories. Only card drag and drop is gone.
+- **Layout limits (UI fixes after review):**
+  - Space columns are `minmax(176px, 1fr)`, so all five fit at 1280 px with the expanded panel; below that the space scrolls sideways.
+  - With a card open, the single-column strip keeps at least 300 px. The card panel's displayed width is clamped to keep it, but the saved width changes only when the user resizes.
+  - The strip's header turns compact under 640 px.
+- **Monogram colours** start at `hsl(h 52% 34%)` and are darkened until white text reaches 4.6:1, for every hue.
+- **Shortcuts are ignored while a modal dialog is open.**
+- **The start-up scene finishes starting its cards before it reports the start-up card.** The "never follow" rule fixes the open card's column when its summary first arrives, so a scene card read while still a draft would stay on Draft. Test mode only.
+- **The Spaces filter keeps archived spaces on write** (commands.md §3, amended). Reads leave them out, so without this a toggle in the UI would drop them for good.
