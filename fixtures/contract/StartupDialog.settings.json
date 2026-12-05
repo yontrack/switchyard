@@ -1,0 +1,16 @@
+[
+  {
+    "name": "Settings on a tab",
+    "value": {
+      "kind": "settings",
+      "tab": "instructions"
+    }
+  },
+  {
+    "name": "Settings, General",
+    "value": {
+      "kind": "settings",
+      "tab": "general"
+    }
+  }
+]
