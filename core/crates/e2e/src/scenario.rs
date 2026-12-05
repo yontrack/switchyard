@@ -47,6 +47,19 @@ where
     Ok(Some(Option::<String>::deserialize(d)?))
 }
 
+/// The `remoteControl` expectation: only the fields given are checked
+/// (`pending: null` is given, and means no pending command).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteControlExpectation {
+    #[serde(default)]
+    pub requested: Option<bool>,
+    #[serde(default)]
+    pub active: Option<bool>,
+    #[serde(default, deserialize_with = "double_option")]
+    pub pending: Option<Option<String>>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Expectation {
@@ -73,6 +86,11 @@ pub struct Expectation {
     pub resumable: Option<bool>,
     #[serde(default)]
     pub restartable: Option<bool>,
+    #[serde(default)]
+    pub remote_control: Option<RemoteControlExpectation>,
+    /// `TestClock::advance` by this many ms, after `advanceTimer`.
+    #[serde(default)]
+    pub advance_ms: Option<u64>,
     #[serde(default)]
     pub within_ms: Option<u64>,
     #[serde(default)]
@@ -138,6 +156,9 @@ pub struct Plan {
     /// An empty draft prompt (the fake then runs `no-prompt`).
     pub empty_draft: bool,
     pub chain: Option<Chain>,
+    /// The card is created titled `Remote Control card`, with the switch given (Remote Control
+    /// scenarios only; `fake-cli.md` section 5).
+    pub remote_control: Option<bool>,
 }
 
 impl Plan {
@@ -151,6 +172,10 @@ impl Plan {
             "resume" => Some(Chain::Resume {
                 earlier: "happy-path",
                 prompt: None,
+            }),
+            "remote-control-resume" => Some(Chain::Resume {
+                earlier: "remote-control-launch",
+                prompt: Some("@scenario remote-control-resume".into()),
             }),
             "restart-after-decline" => Some(Chain::Restart {
                 earlier: "trust-declined",
@@ -172,6 +197,9 @@ impl Plan {
             }),
             empty_draft: name == "no-prompt",
             chain,
+            remote_control: name
+                .starts_with("remote-control-")
+                .then_some(name != "remote-control-mid-session"),
         }
     }
 }

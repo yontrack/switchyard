@@ -24,7 +24,18 @@ const ROW_FINDINGS: &[(&str, &str, &[&str])] = &[];
 /// with the contract: documented findings. The test asserts the run fails with a message that
 /// contains the text, and fails if it passes (the finding is fixed).
 /// `(scenario, finding id, text the failure message contains)`.
-const RUN_FINDINGS: &[(&str, &str, &str)] = &[];
+///
+/// `RC-1`: `adapter.md` section 5.9 has the adapter emit `RemoteControl { active }` only for
+/// the first body of a launch and when the value changes, while `commands.md` section 4.7 raises
+/// `remoteControlInactive` only when an `active: false` output arrives 30 s after the request
+/// point. A launch whose first hook (`SessionStart`, milliseconds after the spawn) already says
+/// "not connected" never emits `false` again, so the notice cannot appear (the scenario row of
+/// `fake-cli.md` section 5 describes exactly that flow). Needs a contract decision.
+const RUN_FINDINGS: &[(&str, &str, &str)] = &[(
+    "remote-control-unavailable",
+    "RC-1",
+    "notices are [], expected [\"remoteControlInactive\"]",
+)];
 
 async fn scenario_test(name: &str) {
     let result = run_scenario(name).await;
@@ -133,6 +144,10 @@ scenario_tests! {
     permission_next_events_while_waiting => "permission-next-events-while-waiting",
     rate_limit_prompt => "rate-limit-prompt",
     rate_limit => "rate-limit",
+    remote_control_launch => "remote-control-launch",
+    remote_control_mid_session => "remote-control-mid-session",
+    remote_control_resume => "remote-control-resume",
+    remote_control_unavailable => "remote-control-unavailable",
     rejected_calls => "rejected-calls",
     repeated_failures => "repeated-failures",
     restart_after_decline => "restart-after-decline",

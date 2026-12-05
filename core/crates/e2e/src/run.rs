@@ -100,6 +100,8 @@ impl Launch {
                         outputs.insert(id.clone());
                     }
                 }
+                // Bytes the core types itself (`CORE:`, Remote Control) need no `typeAnswer`.
+                "waitInput" if step.note.as_deref().is_some_and(|n| n.starts_with("CORE:")) => {}
                 "waitInput" => waits.push((
                     step.id.clone(),
                     step.match_bytes.clone().expect("waitInput has a match"),
@@ -274,14 +276,23 @@ impl Run {
             } else {
                 (Some(format!("@scenario {}", first.name)), None)
             };
+            let title = if self.plan.remote_control.is_some() {
+                // The name the argv assertion expects (`fake-cli.md` section 5).
+                "Remote Control card".to_owned()
+            } else {
+                format!("e2e {} {n}", first.name)
+            };
             let card = self
                 .rig
-                .create_card(CardSpec {
-                    title: format!("e2e {} {n}", first.name),
-                    draft,
-                    generic_command,
-                    directories: vec![in_place(&dir)],
-                })
+                .create_card_with(
+                    CardSpec {
+                        title,
+                        draft,
+                        generic_command,
+                        directories: vec![in_place(&dir)],
+                    },
+                    self.plan.remote_control,
+                )
                 .await;
             self.cards.push(CardRun {
                 id: card.id.clone(),
@@ -417,7 +428,81 @@ impl Run {
                 .await
                 .map_err(|e| format!("{label}: {e}"))?;
         }
+        if self.plan.remote_control.is_some() {
+            self.assert_remote_control_argv(scenario)
+                .await
+                .map_err(|e| format!("scenario `{}` argv: {e}", scenario.name))?;
+        }
         Ok(())
+    }
+
+    /// The launch's argv, from the fake's state file, holds `--remote-control=<name>` exactly
+    /// when the card's switch was on at that launch (`fake-cli.md` section 5), with the name
+    /// `<title> · <first 8 of card ID>` (`commands.md` section 4.7).
+    async fn assert_remote_control_argv(&self, scenario: &Scenario) -> Res<()> {
+        let want_flag = scenario.name != "remote-control-mid-session";
+        // The launch of this phase: the second for the resume chain, else the first.
+        let n = if scenario.name == "remote-control-resume" {
+            2
+        } else {
+            1
+        };
+        let card = &self.cards[0];
+        let history = self
+            .rig
+            .core()
+            .session_history(SessionHistoryRequest {
+                card_id: card.id.clone(),
+            })
+            .await
+            .map_err(|e| format!("session_history: {e:?}"))?;
+        let cli_id = history
+            .iter()
+            .find_map(|s| s.cli_session_id.clone())
+            .ok_or("the session has no CLI session id")?;
+        let path = self
+            .rig
+            .tmpdir
+            .join("switchyard-fake-cli")
+            .join(format!("{cli_id}.state.json"));
+        let deadline = Instant::now() + WAIT;
+        let launch = loop {
+            let found = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .and_then(|v| v["launches"].as_array().and_then(|a| a.get(n - 1).cloned()));
+            if let Some(found) = found {
+                break found;
+            }
+            if Instant::now() > deadline {
+                return Err(format!("no state file with {n} launches"));
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        };
+        let argv: Vec<String> = launch["argv"]
+            .as_array()
+            .ok_or("the launch has no argv")?
+            .iter()
+            .filter_map(|a| a.as_str().map(str::to_owned))
+            .collect();
+        let id8: String = card.id.chars().take(8).collect();
+        let expected = format!("--remote-control={} \u{b7} {id8}", card.title);
+        let flags: Vec<&String> = argv
+            .iter()
+            .filter(|a| a.starts_with("--remote-control"))
+            .collect();
+        match (want_flag, flags.as_slice()) {
+            (true, [one]) if **one == expected => Ok(()),
+            (false, []) => Ok(()),
+            _ => Err(format!(
+                "expected {} but the argv has {flags:?}",
+                if want_flag {
+                    format!("exactly `{expected}`")
+                } else {
+                    "no --remote-control flag".to_owned()
+                }
+            )),
+        }
     }
 
     async fn expectation(&mut self, scenario: &Scenario, exp: &Expectation) -> Res<()> {
@@ -441,6 +526,10 @@ impl Run {
                 other => return Err(format!("unknown advanceTimer `{other}`")),
             };
             self.note(format!("advancing the clock for {kind}"));
+            self.rig.clock.advance(ms).await;
+        }
+        if let Some(ms) = exp.advance_ms {
+            self.note(format!("advancing the clock by {ms} ms"));
             self.rig.clock.advance(ms).await;
         }
         // 3. The checks.
@@ -676,6 +765,21 @@ impl Run {
                         })
                         .await
                         .map_err(|e| format!("session_write failed: {e:?}"))?;
+                }
+            }
+            "remoteControlOn" | "remoteControlOff" => {
+                for card in &self.cards {
+                    self.rig
+                        .core()
+                        .card_update(CardUpdateRequest {
+                            card_id: card.id.clone(),
+                            patch: CardPatch {
+                                remote_control: Some(action == "remoteControlOn"),
+                                ..Default::default()
+                            },
+                        })
+                        .await
+                        .map_err(|e| format!("card_update failed: {e:?}"))?;
                 }
             }
             "stop" => {
@@ -1000,6 +1104,7 @@ fn has_checks(exp: &Expectation) -> bool {
         || exp.session_end_reason.is_some()
         || exp.resumable.is_some()
         || exp.restartable.is_some()
+        || exp.remote_control.is_some()
 }
 
 /// `None` when the card matches every field the expectation names, else why not.
@@ -1059,6 +1164,37 @@ fn mismatch(detail: &CardDetail, exp: &Expectation) -> Option<String> {
             "restartable is {}, expected {want}",
             detail.restartable
         ));
+    }
+    if let Some(want) = &exp.remote_control {
+        let got = &detail.remote_control;
+        let pending = got.pending.and_then(|p| {
+            serde_json::to_value(p)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+        });
+        if let Some(w) = want.requested
+            && got.requested != w
+        {
+            return Some(format!(
+                "remoteControl.requested is {}, expected {w}",
+                got.requested
+            ));
+        }
+        if let Some(w) = want.active
+            && got.active != w
+        {
+            return Some(format!(
+                "remoteControl.active is {}, expected {w}",
+                got.active
+            ));
+        }
+        if let Some(w) = &want.pending
+            && &pending != w
+        {
+            return Some(format!(
+                "remoteControl.pending is {pending:?}, expected {w:?}"
+            ));
+        }
     }
     None
 }
