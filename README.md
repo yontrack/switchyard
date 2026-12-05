@@ -133,7 +133,7 @@ Needs permission, Waiting for me, Stuck and Failed also show a desktop notificat
 
 ### Keeping the Mac awake
 
-Turn on **Keep the computer awake while a session is working** in Settings, under Power, and the Mac does not go to sleep on its own while a session is starting, running or stuck. Sessions that wait for you do not count, so once every session waits for you the Mac may sleep again. The display still turns off and locks as usual, and closing the lid still puts the Mac to sleep. While it is in effect, a coffee cup with **Awake** shows at the bottom of the sidebar; its tooltip says how many sessions are working. `pmset -g assertions` lists it as `Switchyard: N sessions running`. It is off by default.
+Turn on **Keep the computer awake while a session is working** in Settings, on the **Notifications and timers** tab under Power, and the Mac does not go to sleep on its own while a session is starting, running or stuck. Sessions that wait for you do not count, so once every session waits for you the Mac may sleep again. The display still turns off and locks as usual, and closing the lid still puts the Mac to sleep. While it is in effect, a coffee cup with **Awake** shows at the bottom of the sidebar; its tooltip says how many sessions are working. `pmset -g assertions` lists it as `Switchyard: N sessions running`. It is off by default.
 
 ### Views and filters
 
