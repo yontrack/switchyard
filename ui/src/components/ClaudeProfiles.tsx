@@ -269,7 +269,7 @@ export function ClaudeProfilesSection({
       <h3 className="archived__heading">Claude profiles</h3>
       <p className="muted">
         A profile is a Claude configuration directory (CLAUDE_CONFIG_DIR) with its own settings,
-        login and transcripts. Each board picks one in Board settings. Switchyard never creates the
+        login and transcripts. Each space picks one in Space settings. Switchyard never creates the
         directory or reads what is inside it. A profile that is not logged in yet shows the CLI's
         own login in the card's terminal.
       </p>
@@ -358,7 +358,7 @@ export function ClaudeProfilesSection({
         ))}
       </select>
       <p className="muted setting__hint">
-        Used by boards that do not pick a profile. Saved with the other settings.
+        Used by spaces that do not pick a profile. Saved with the other settings.
       </p>
     </section>
   );
@@ -397,7 +397,7 @@ export function BoardProfileSelect({
         ))}
       </select>
       <p className="muted setting__hint">
-        The CLAUDE_CONFIG_DIR of the sessions started on this board from now on. A card keeps the
+        The CLAUDE_CONFIG_DIR of the sessions started in this space from now on. A card keeps the
         profile it first launched with.
       </p>
     </>

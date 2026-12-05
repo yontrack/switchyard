@@ -9,7 +9,7 @@ import type {
   CoreError,
   PermissionMode,
 } from '../core/types';
-import { NOTICE_TEXT, formatAgo } from '../domain/format';
+import { NOTICE_TEXT, formatAgo, isFinishedState } from '../domain/format';
 import { useApp, useCore } from '../state/AppProvider';
 import { ConfirmDialog } from './Dialog';
 import { issueRef } from './IssueChip';
@@ -41,7 +41,7 @@ export function noticeText(notice: CardNotice, now: number = Date.now()): string
     case 'cliVersionUntested':
       return `Untested CLI version ${notice.found}. Tested range: ${notice.testedRange}. The session still runs, but some signals may be missing.`;
     case 'instructionsStale': {
-      const what = notice.level === 'board' ? 'Board instructions' : 'Global instructions';
+      const what = notice.level === 'board' ? 'Space instructions' : 'Global instructions';
       if (notice.fetchedAt !== null) {
         return `${what} from ${notice.url}: ${notice.error}. Last successful fetch ${formatAgo(notice.fetchedAt, now)}.`;
       }
@@ -506,27 +506,27 @@ export function RepositoriesSection({
       {editable && !card.usesBoardRepositories && (
         <div className="repo-section__legacy">
           <p className="muted">
-            These directories were set before boards had repositories. They are kept as they are.
+            These directories were set before spaces had repositories. They are kept as they are.
           </p>
           <button
             type="button"
             className="btn"
-            title="Stop using these directories and follow the board repositories"
+            title="Stop using these directories and follow the space repositories"
             onClick={() => setConfirming(true)}
           >
             <Icon name="repositories" />
-            Use board repositories
+            Use space repositories
           </button>
         </div>
       )}
       {errorLine}
       {confirming && (
         <ConfirmDialog
-          title="Use board repositories"
+          title="Use space repositories"
           danger={false}
           message={
             <>
-              This card will stop using its own directories and use the repositories of its board
+              This card will stop using its own directories and use the repositories of its space
               instead
               {primaryRepository
                 ? `, starting with ${repositoryLabel(primaryRepository)}`
@@ -534,7 +534,7 @@ export function RepositoriesSection({
               . The directories now stored on the card are discarded.
             </>
           }
-          confirmLabel="Use board repositories"
+          confirmLabel="Use space repositories"
           onCancel={() => setConfirming(false)}
           onConfirm={() => {
             setConfirming(false);
@@ -732,9 +732,8 @@ export function SetupSection({ card, onChanged }: { card: CardDetail; onChanged:
   const [command, setCommand] = useState(card.genericCommand?.join(' ') ?? '');
   const [error, setError] = useState<string | null>(null);
   const state = card.status.state;
-  const live = state !== 'draft' && state !== 'ended' && state !== 'failed';
-  const promptEditable =
-    state === 'draft' || ((state === 'ended' || state === 'failed') && card.restartable);
+  const live = state !== 'draft' && !isFinishedState(state);
+  const promptEditable = state === 'draft' || (isFinishedState(state) && card.restartable);
 
   async function patch(p: Parameters<typeof core.cardUpdate>[0]['patch']) {
     setError(null);

@@ -9,6 +9,7 @@ export const STATE_LABEL: Record<SessionState, string> = {
   stuck: 'Stuck',
   failed: 'Failed',
   ended: 'Ended',
+  stopped: 'Stopped',
 };
 
 /** The badge label: a running card waiting on background tasks counts them (issue #25). */
@@ -26,20 +27,13 @@ export const ALL_STATES: readonly SessionState[] = [
   'waitingForMe',
   'stuck',
   'failed',
+  'stopped',
   'ended',
 ];
 
-/** Order of the groups of a `boardByState` view (commands.md section 3, card order in a view). */
-export const VIEW_STATE_ORDER: readonly SessionState[] = [
-  'needsPermission',
-  'stuck',
-  'failed',
-  'waitingForMe',
-  'running',
-  'starting',
-  'ended',
-  'draft',
-];
+/** The process is gone: ended, stopped (Switchyard quit or crashed) or failed. */
+export const isFinishedState = (state: SessionState): boolean =>
+  state === 'ended' || state === 'stopped' || state === 'failed';
 
 const LIVE_STATES: readonly SessionState[] = [
   'starting',
@@ -101,10 +95,7 @@ export function modelLabel(card: Pick<CardSummary, 'model' | 'resolvedModel'>): 
 /** Time the session has run: since the first launch while live, until the exit once over. */
 export function cardElapsed(card: CardSummary, now: number): string | null {
   if (card.status.state === 'draft' || card.sessionStartedAt === null) return null;
-  const end =
-    (card.status.state === 'ended' || card.status.state === 'failed') && card.status.exit
-      ? card.status.exit.at
-      : now;
+  const end = isFinishedState(card.status.state) && card.status.exit ? card.status.exit.at : now;
   return formatElapsed(end - card.sessionStartedAt);
 }
 
@@ -142,8 +133,6 @@ export const NOTICE_TEXT = {
 export function failedBeforeStart(card: CardSummary): boolean {
   const state = card.status.state;
   return (
-    (state === 'failed' || state === 'ended') &&
-    card.restartable &&
-    card.status.exit?.reachedSessionStart === false
+    isFinishedState(state) && card.restartable && card.status.exit?.reachedSessionStart === false
   );
 }

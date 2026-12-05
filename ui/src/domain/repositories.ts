@@ -13,7 +13,7 @@ export function repositoryLabel(repo: { displayName: string | null; path: string
 }
 
 /**
- * Rule 8 of issue #4 (commands.md 4.4): the card's primary directory is the board's primary
+ * Rule 8 of issue #4 (commands.md 4.4): the card's primary directory is the space's primary
  * repository if it is checked, else the first checked repository in board order.
  */
 export function primaryOfSelection(

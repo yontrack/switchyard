@@ -1,5 +1,6 @@
 import { NOTICE_TEXT } from '../domain/format';
 import { EMPTY_FILTER, type UiFilter } from '../domain/filters';
+import { groupOf, neighbourGroup } from '../domain/columns';
 import type {
   AgentInfo,
   AppSnapshot,
@@ -12,8 +13,6 @@ import type {
   CardStatusEvent,
   StartupDialog,
   CardSummary,
-  Column,
-  ColumnId,
   NotificationEvent,
   QuitRequestedEvent,
   SessionExitedEvent,
@@ -21,6 +20,8 @@ import type {
   SessionMetadataEvent,
   SessionStatus,
   Settings,
+  SettingsPatch,
+  StateGroup,
   ClaudeProfile,
   Tag,
   View,
@@ -60,7 +61,6 @@ export interface AppState {
   claudeProfiles: ClaudeProfile[];
   agents: AgentInfo[];
   selection: Selection;
-  columns: Column[];
   cards: Record<CardId, CardSummary>;
   /** Card order of the selected view, as returned by the core. */
   viewOrder: CardId[];
@@ -69,6 +69,13 @@ export interface AppState {
   metadata: Record<CardId, SessionMetadata>;
   unseen: Record<CardId, UnseenLive>;
   openCardId: CardId | null;
+  /**
+   * The one column a space shows while a card is open: the open card's column when it opened,
+   * and it does not follow the card afterwards (issue #26). Null while no card is open.
+   */
+  columnFocus: StateGroup | null;
+  /** The recent flag messages, most recent first (commands.md 4.16). */
+  flagMessages: string[];
   filter: UiFilter;
   /** `cards_search` result for the active filter, or null when no filter is active. */
   matchIds: CardId[] | null;
@@ -93,13 +100,14 @@ export const initialState: AppState = {
   claudeProfiles: [],
   agents: [],
   selection: null,
-  columns: [],
   cards: {},
   viewOrder: [],
   cardSeq: {},
   metadata: {},
   unseen: {},
   openCardId: null,
+  columnFocus: null,
+  flagMessages: [],
   filter: EMPTY_FILTER,
   matchIds: null,
   dataVersion: 0,
@@ -116,6 +124,10 @@ export type Action =
   | { type: 'viewsLoaded'; views: View[] }
   | { type: 'tagsLoaded'; tags: Tag[] }
   | { type: 'settingsLoaded'; settings: Settings }
+  | { type: 'settingsPatched'; patch: SettingsPatch }
+  | { type: 'flagMessagesLoaded'; messages: string[] }
+  | { type: 'switchColumn'; delta: -1 | 1 }
+  | { type: 'setColumnFocus'; group: StateGroup }
   | { type: 'claudeProfilesLoaded'; profiles: ClaudeProfile[] }
   | { type: 'boardLoaded'; view: BoardView }
   | { type: 'viewLoaded'; viewId: ViewId; cards: CardSummary[] }
@@ -125,7 +137,6 @@ export type Action =
   | { type: 'matches'; ids: CardId[] | null }
   | { type: 'cardRead'; card: CardSummary }
   | { type: 'cardRemoved'; cardId: CardId }
-  | { type: 'moveLocal'; cardId: CardId; toColumnId: ColumnId; toIndex: number }
   | { type: 'cardStatus'; event: CardStatusEvent }
   | { type: 'cardNotices'; event: CardNoticesEvent }
   | { type: 'sessionMetadata'; event: SessionMetadataEvent }
@@ -201,15 +212,6 @@ function remember(state: AppState, cardId: CardId, part: UnseenLive): AppState {
   return { ...state, unseen: { ...state.unseen, [cardId]: { ...state.unseen[cardId], ...part } } };
 }
 
-function renumber(cards: Record<CardId, CardSummary>, columnId: ColumnId, ids: CardId[]) {
-  const next = { ...cards };
-  ids.forEach((id, index) => {
-    const c = next[id];
-    if (c) next[id] = { ...c, columnId, position: index };
-  });
-  return next;
-}
-
 export function reducer(state: AppState, action: Action): AppState {
   return reduceMain(state, action);
 }
@@ -242,12 +244,31 @@ function reduceMain(state: AppState, action: Action): AppState {
       return { ...state, tags: action.tags };
     case 'settingsLoaded':
       return { ...state, settings: action.settings };
+    case 'settingsPatched': {
+      // Optimistic: the core's answer replaces it (`settingsLoaded`). Notifications merge.
+      if (!state.settings) return state;
+      const { notifications, ...rest } = action.patch;
+      const merged: Settings = { ...state.settings };
+      Object.assign(merged, rest);
+      if (notifications) merged.notifications = { ...merged.notifications, ...notifications };
+      return { ...state, settings: merged };
+    }
+    case 'flagMessagesLoaded':
+      return { ...state, flagMessages: action.messages };
+    case 'setColumnFocus':
+      return state.openCardId === null ? state : { ...state, columnFocus: action.group };
+    case 'switchColumn': {
+      if (state.openCardId === null) return state;
+      const open = state.cards[state.openCardId];
+      const from = state.columnFocus ?? (open ? groupOf(open.status.state) : 'draft');
+      return { ...state, columnFocus: neighbourGroup(from, action.delta) };
+    }
     case 'claudeProfilesLoaded':
       return { ...state, claudeProfiles: action.profiles };
     case 'boardLoaded': {
-      const { board, columns, cards } = action.view;
+      const { board, cards } = action.view;
       if (state.selection?.kind !== 'board' || state.selection.boardId !== board.id) return state;
-      // Cards of other boards stay (the open card, a view). This board's cards that are not in the
+      // Cards of other boards stay (the open card, a view). This space's cards that are not in the
       // read are gone, but those that are keep their state so that `mergeCardRead` can refuse an
       // older read (events.md section 2: whichever has the higher sequence wins).
       const present = new Set(cards.map((c) => c.id));
@@ -255,7 +276,7 @@ function reduceMain(state: AppState, action: Action): AppState {
       for (const [id, c] of Object.entries(state.cards)) {
         if (c.boardId !== board.id || present.has(id)) keep[id] = c;
       }
-      let next: AppState = { ...state, columns, cards: keep };
+      let next: AppState = { ...state, cards: keep };
       for (const card of cards) next = withCard(next, card);
       return next;
     }
@@ -268,9 +289,17 @@ function reduceMain(state: AppState, action: Action): AppState {
       return next;
     }
     case 'select':
-      return { ...state, selection: action.selection, columns: [], matchIds: null, viewOrder: [] };
-    case 'openCard':
-      return { ...state, openCardId: action.cardId };
+      return { ...state, selection: action.selection, matchIds: null, viewOrder: [] };
+    case 'openCard': {
+      if (action.cardId === null) return { ...state, openCardId: null, columnFocus: null };
+      if (action.cardId === state.openCardId) return state;
+      const card = state.cards[action.cardId];
+      return {
+        ...state,
+        openCardId: action.cardId,
+        columnFocus: card ? groupOf(card.status.state) : null,
+      };
+    }
     case 'setFilter':
       return { ...state, filter: action.filter };
     case 'matches':
@@ -286,22 +315,8 @@ function reduceMain(state: AppState, action: Action): AppState {
         cards,
         viewOrder: state.viewOrder.filter((id) => id !== action.cardId),
         openCardId: state.openCardId === action.cardId ? null : state.openCardId,
+        columnFocus: state.openCardId === action.cardId ? null : state.columnFocus,
       };
-    }
-    case 'moveLocal': {
-      const card = state.cards[action.cardId];
-      if (!card) return state;
-      const inColumn = (columnId: ColumnId) =>
-        Object.values(state.cards)
-          .filter((c) => c.columnId === columnId && c.id !== card.id && c.archivedAt === null)
-          .sort((a, b) => a.position - b.position)
-          .map((c) => c.id);
-      const source = inColumn(card.columnId);
-      const dest = action.toColumnId === card.columnId ? source : inColumn(action.toColumnId);
-      dest.splice(Math.min(Math.max(action.toIndex, 0), dest.length), 0, card.id);
-      let cards = renumber(state.cards, card.columnId, source);
-      cards = renumber(cards, action.toColumnId, dest);
-      return { ...state, cards };
     }
     case 'cardStatus': {
       const e = action.event;

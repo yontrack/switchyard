@@ -31,15 +31,15 @@ export function RepositoryChecklist({
           Repositories
         </h3>
         <p className="muted">
-          This board has no repositories.{' '}
+          This space has no repositories.{' '}
           <button
             type="button"
             className="link"
-            title="Open the board settings to add a repository"
+            title="Open the space settings to add a repository"
             onClick={onOpenSettings}
           >
             <Icon name="settings" />
-            Open board settings
+            Open space settings
           </button>{' '}
           to add one.
         </p>
@@ -66,10 +66,10 @@ export function RepositoryChecklist({
               {repo.primary && (
                 <span
                   className="muted"
-                  title="The board's default repository, preselected on new cards"
+                  title="The space's default repository, preselected on new cards"
                 >
                   {' '}
-                  ★ board default
+                  ★ space default
                 </span>
               )}
               {primary?.id === repo.id && (

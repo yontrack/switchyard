@@ -30,6 +30,9 @@ const SETTINGS: Settings = {
   terminalApp: null,
   keepAwake: false,
   instructions: { text: '', source: null },
+  cardDetail: 'full',
+  panelCollapsed: false,
+  viewSpaceFilter: [],
 };
 
 describe('buildPatch', () => {

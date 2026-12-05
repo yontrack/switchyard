@@ -3,7 +3,6 @@ import { toCoreError } from '../core/api';
 import type {
   BoardId,
   BoardRepository,
-  Column,
   CoreError,
   GitHubIssuePage,
   GitHubMilestone,
@@ -82,7 +81,6 @@ function defaultRepository(
 
 interface Props {
   boardId: BoardId;
-  columns: Column[];
   onClose: () => void;
 }
 
@@ -98,7 +96,7 @@ function milestoneFilter(choice: MilestoneChoice): { milestone?: number; noMiles
 /** `42 open issues`, then what is not shown: those already on the board, and more on GitHub. */
 export function issueCountText(shown: number, onBoard: number, hasMore: boolean): string {
   const parts = [`${shown} open ${shown === 1 ? 'issue' : 'issues'}`];
-  if (onBoard > 0) parts.push(`${onBoard} already on this board, not listed`);
+  if (onBoard > 0) parts.push(`${onBoard} already on this space, not listed`);
   if (hasMore) parts.push('more on GitHub');
   return parts.join(' · ');
 }
@@ -108,7 +106,7 @@ export function issueCountText(shown: number, onBoard: number, hasMore: boolean)
  * listed. After an import the dialog stays open with the result in a status line, the imported
  * issues gone from the list, so that the user can read it and import more; Close leaves.
  */
-export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
+export function ImportIssuesDialog({ boardId, onClose }: Props) {
   const core = useCore();
   const { state, actions } = useApp();
   const boardRepos = state.boards.find((b) => b.id === boardId)?.repositories ?? [];
@@ -117,7 +115,6 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
     search: useId(),
     milestone: useId(),
     selectAll: useId(),
-    column: useId(),
     template: useId(),
     history: useId(),
     placeholders: useId(),
@@ -130,7 +127,6 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
   const [repositoryId, setRepositoryId] = useState<RepositoryId | null>(null);
   const [templates, setTemplates] = useState<string[]>([]);
   const [template, setTemplate] = useState('');
-  const [columnId, setColumnId] = useState<string>('');
   const [labelsOf, setLabelsOf] = useState<{ repositoryId: RepositoryId; list: string[] } | null>(
     null,
   );
@@ -179,7 +175,6 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
         setGitHub(repos);
         setTemplates(options.templates);
         setTemplate((current) => (current === '' ? (options.templates[0] ?? '') : current));
-        setColumnId((current) => (current === '' ? (options.columnId ?? '') : current));
         setRepositoryId((current) => current ?? defaultRepository(boardRepos, repos));
       } catch (e) {
         if (cancelled) return;
@@ -295,11 +290,7 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
   const allChosen = issues.length > 0 && chosen.length === issues.length;
   const someChosen = chosen.length > 0 && !allChosen;
   const valid =
-    chosen.length > 0 &&
-    template.trim() !== '' &&
-    columnId !== '' &&
-    resolved?.repo != null &&
-    repositoryId !== null;
+    chosen.length > 0 && template.trim() !== '' && resolved?.repo != null && repositoryId !== null;
   const importLabel =
     chosen.length === 0
       ? 'Import'
@@ -325,7 +316,6 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
     try {
       const outcome = await core.issuesImport({
         boardId,
-        columnId,
         repositoryId,
         repo: resolved.repo,
         issues: chosen.map((i) => ({ number: i.number, title: i.title, url: i.url })),
@@ -391,7 +381,7 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
               </select>
               {repositoryId === null && (
                 <p className="muted">
-                  None of this board's repositories is on GitHub, so there is nothing to import.
+                  None of this space's repositories is on GitHub, so there is nothing to import.
                 </p>
               )}
 
@@ -500,7 +490,7 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
                       {issues.length === 0 && !listing && (
                         <p className="muted">
                           {onBoardCount > 0
-                            ? 'Every matching issue is already on this board.'
+                            ? 'Every matching issue is already on this space.'
                             : 'No open issue matches.'}
                         </p>
                       )}
@@ -523,23 +513,6 @@ export function ImportIssuesDialog({ boardId, columns, onClose }: Props) {
                   )}
                 </>
               )}
-
-              <label htmlFor={ids.column} className="field__label">
-                Column
-              </label>
-              <select
-                id={ids.column}
-                className="input"
-                value={columnId}
-                onChange={(e) => setColumnId(e.target.value)}
-              >
-                {columnId === '' && <option value="">Choose a column</option>}
-                {columns.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
 
               <label htmlFor={ids.template} className="field__label">
                 Prompt template

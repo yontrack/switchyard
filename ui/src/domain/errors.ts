@@ -22,7 +22,6 @@ export const ERROR_TEXT: Record<Exclude<ErrorCode, 'internal'>, string> = {
   branchNotFound: 'The branch of this worktree no longer exists.',
   worktreePathOccupied: 'The worktree folder already holds something else.',
   worktreeInUse: 'Stop the session that uses this worktree first.',
-  columnNotEmpty: 'Move or archive the cards in this column first.',
   promptTooLong: 'The prompt is too long. Shorten it and try again.',
   tooManyAttachments: 'A card can hold at most 20 attachments.',
   attachmentTooLarge: 'That file is too large to attach. The limit is 20 MiB per file.',
@@ -55,7 +54,7 @@ export function userMessage(value: unknown): string {
     d?.kind === 'validation' &&
     d.reason === 'issueAlreadyOnBoard'
   ) {
-    return 'That board already has a card for this issue.';
+    return 'That space already has a card for this issue.';
   }
   if (
     error.code === 'invalidArgument' &&
@@ -63,7 +62,7 @@ export function userMessage(value: unknown): string {
     d.field === 'instructions' &&
     d.reason === 'tooLarge'
   ) {
-    return 'The instructions are over 256 KB, so the session cannot start. Shorten the global instructions in Settings or the board instructions in Board settings.';
+    return 'The instructions are over 256 KB, so the session cannot start. Shorten the global instructions in Settings or the space instructions in Space settings.';
   }
   if (error.code === 'invalidArgument' && d?.kind === 'validation') {
     return `${base} Check the ${d.field} (${d.reason}).`;

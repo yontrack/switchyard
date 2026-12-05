@@ -106,7 +106,7 @@ describe('deleting a profile in use', () => {
   });
   it('names the boards and the app default in the refusal', () => {
     expect(inUseMessage(work, boards, { defaultClaudeProfileId: 'p-work' })).toBe(
-      'Work cannot be deleted: it is used by board Platform, board Infra, the app default. Choose another profile there first.',
+      'Work cannot be deleted: it is used by space Platform, space Infra, the app default. Choose another profile there first.',
     );
   });
   it('still explains a refusal that names no board in the snapshot (an archived board)', () => {

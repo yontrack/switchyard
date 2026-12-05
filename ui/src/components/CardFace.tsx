@@ -7,7 +7,7 @@ import {
   modelLabel,
   silentFor,
 } from '../domain/format';
-import type { CardNotice, CardSummary, Tag } from '../core/types';
+import type { CardDetailMode, CardNotice, CardSummary, Tag } from '../core/types';
 import { Icon } from './icons';
 import { IssueChip } from './IssueChip';
 import { StateBadge } from './StateBadge';
@@ -36,24 +36,38 @@ interface CardFaceProps {
   tags: readonly Tag[];
   now: number;
   selected?: boolean;
-  dragging?: boolean;
-  /** Board name, for cards shown outside their board (views). */
+  /** Space name, for cards shown outside their space (views). */
   boardName?: string;
   /**
-   * The board lays the issue's button over this card, outside the draggable slot, so that it is
-   * not nested in another control: the face then keeps only the chip's room, hidden.
+   * 'full' (the default) is the whole face; 'reduced' keeps the title, the space name in views,
+   * the state badge and the flag icon (Settings.cardDetail).
+   */
+  detail?: CardDetailMode;
+  /**
+   * The space lays the issue's button over this card, outside the card's own button, so that it
+   * is not nested in another control: the face then keeps only the chip's room, hidden.
    */
   issueSlot?: boolean;
 }
 
-/** The face of a card: title, state badge, agent, model, tags, elapsed time and issue. */
+/** The flag icon of a flagged card, in the accent colour; its tooltip carries the message. */
+export function FlagIcon({ message }: { message: string | null }) {
+  const label = message === null ? 'Flagged' : `Flagged: ${message}`;
+  return (
+    <span className="card__flag" role="img" aria-label={label} title={label}>
+      <Icon name="flag" />
+    </span>
+  );
+}
+
+/** The face of a card: title, state badge, agent, model, tags, elapsed time, issue and flag. */
 export function CardFace({
   card,
   tags,
   now,
   selected,
-  dragging,
   boardName,
+  detail = 'full',
   issueSlot,
 }: CardFaceProps) {
   const cardTags = card.tagIds
@@ -72,14 +86,37 @@ export function CardFace({
   const style = card.color ? ({ '--card-color': card.color } as CSSProperties) : undefined;
   const classes = ['card'];
   if (selected) classes.push('card--selected');
-  if (dragging) classes.push('card--dragging');
   if (card.color) classes.push('card--colored');
+  const heading = (
+    <div className="card__heading">
+      <h3 className="card__title">{card.title}</h3>
+      {card.flagged && <FlagIcon message={card.flagMessage} />}
+    </div>
+  );
+  const status = (
+    <div className="card__status">
+      <StateBadge state={card.status.state} backgroundTasks={card.status.backgroundTasks} />
+    </div>
+  );
+  if (detail === 'reduced') {
+    classes.push('card--reduced');
+    return (
+      <article className={classes.join(' ')} style={style} data-state={card.status.state}>
+        {heading}
+        {boardName && <p className="card__meta">{boardName}</p>}
+        {status}
+      </article>
+    );
+  }
   return (
     <article className={classes.join(' ')} style={style} data-state={card.status.state}>
-      <h3 className="card__title">{card.title}</h3>
-      <div className="card__status">
-        <StateBadge state={card.status.state} backgroundTasks={card.status.backgroundTasks} />
-      </div>
+      {heading}
+      {card.flagged && card.flagMessage !== null && (
+        <p className="card__flag-message" title={card.flagMessage}>
+          {card.flagMessage}
+        </p>
+      )}
+      {status}
       {card.branchName !== null && (
         <p className="card__branch" title={`Branch ${card.branchName}`}>
           <span className="chip chip--branch">

@@ -1,4 +1,5 @@
-import type { Board, CardSummary, Column, ColumnId, Tag, View } from '../core/types';
+import type { Board, CardSummary, StateGroup, Tag, View } from '../core/types';
+import { byCreation, groupOf } from '../domain/columns';
 import type { AppState } from './reducer';
 
 export function currentBoard(state: AppState): Board | null {
@@ -13,23 +14,33 @@ export function currentView(state: AppState): View | null {
   return state.views.find((v) => v.id === id) ?? null;
 }
 
-/** Cards of the selected board, active only. */
+/** Cards of the selected board, active only, in card order (creation time, then id). */
 export function boardCards(state: AppState): CardSummary[] {
   if (state.selection?.kind !== 'board') return [];
   const id = state.selection.boardId;
-  return Object.values(state.cards).filter((c) => c.boardId === id && c.archivedAt === null);
+  return Object.values(state.cards)
+    .filter((c) => c.boardId === id && c.archivedAt === null)
+    .sort(byCreation);
 }
 
-/** The cards of one column, by position, narrowed by the active search result. */
-export function columnCards(state: AppState, columnId: ColumnId): CardSummary[] {
+/** The cards of one column, narrowed by the active search result. */
+export function groupCards(state: AppState, group: StateGroup): CardSummary[] {
   const match = state.matchIds === null ? null : new Set(state.matchIds);
-  return boardCards(state)
-    .filter((c) => c.columnId === columnId && (match === null || match.has(c.id)))
-    .sort((a, b) => a.position - b.position);
+  return boardCards(state).filter(
+    (c) => groupOf(c.status.state) === group && (match === null || match.has(c.id)),
+  );
 }
 
+/** Cards of the column on the board, ignoring the filter (for counts like "2 / 5"). */
+export function groupTotal(state: AppState, group: StateGroup): number {
+  return boardCards(state).filter((c) => groupOf(c.status.state) === group).length;
+}
+
+/** The cards of the selected view, as the core listed them, narrowed by the active search. */
 export function viewCardList(state: AppState): CardSummary[] {
+  const match = state.matchIds === null ? null : new Set(state.matchIds);
   return state.viewOrder
+    .filter((id) => match === null || match.has(id))
     .map((id) => state.cards[id])
     .filter((c): c is CardSummary => c !== undefined);
 }
@@ -42,11 +53,9 @@ export function tagsById(tags: readonly Tag[]): Map<string, Tag> {
   return new Map(tags.map((t) => [t.id, t]));
 }
 
-export function visibleColumns(state: AppState): Column[] {
-  return [...state.columns].sort((a, b) => a.position - b.position);
-}
-
-/** Cards that exist on the board for a column, ignoring the filter (for counts like "2 of 5"). */
-export function columnTotal(state: AppState, columnId: ColumnId): number {
-  return boardCards(state).filter((c) => c.columnId === columnId).length;
+/** The column a space shows while a card is open, or null while none is open. */
+export function focusedGroup(state: AppState): StateGroup | null {
+  if (state.openCardId === null) return null;
+  const open = state.cards[state.openCardId];
+  return state.columnFocus ?? (open ? groupOf(open.status.state) : 'draft');
 }

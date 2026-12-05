@@ -1,13 +1,6 @@
 import { useId, useState, type FormEvent } from 'react';
 import { userMessage } from '../domain/errors';
-import type {
-  AgentKind,
-  BoardId,
-  Column,
-  ColumnId,
-  PermissionMode,
-  RepositoryId,
-} from '../core/types';
+import type { AgentKind, BoardId, PermissionMode, RepositoryId } from '../core/types';
 import { AGENT_LABEL } from '../domain/format';
 import { useApp, useCore } from '../state/AppProvider';
 import { BoardSettingsDialog } from './BoardRepositories';
@@ -31,17 +24,14 @@ export const MODEL_SUGGESTIONS = ['haiku', 'sonnet', 'opus', 'fable'];
 
 interface Props {
   boardId: BoardId;
-  columns: Column[];
-  initialColumnId: ColumnId;
   onClose: () => void;
 }
 
-export function NewCardDialog({ boardId, columns, initialColumnId, onClose }: Props) {
+export function NewCardDialog({ boardId, onClose }: Props) {
   const core = useCore();
   const { state, actions } = useApp();
   const settings = state.settings;
   const [title, setTitle] = useState('');
-  const [columnId, setColumnId] = useState(initialColumnId);
   const [agent, setAgent] = useState<AgentKind>(settings?.defaultAgent ?? 'claudeCode');
   const [model, setModel] = useState(settings?.defaultModel ?? '');
   const [permission, setPermission] = useState<PermissionMode | ''>(
@@ -50,7 +40,7 @@ export function NewCardDialog({ boardId, columns, initialColumnId, onClose }: Pr
   const [command, setCommand] = useState('');
   const [prompt, setPrompt] = useState('');
   const repositories = state.boards.find((b) => b.id === boardId)?.repositories ?? [];
-  // A new card preselects the board's primary repository (issue #4, decision 7).
+  // A new card preselects the space's primary repository (issue #4, decision 7).
   const [checked, setChecked] = useState<ReadonlySet<RepositoryId>>(
     () => new Set(repositories.filter((r) => r.primary).map((r) => r.id)),
   );
@@ -59,7 +49,6 @@ export function NewCardDialog({ boardId, columns, initialColumnId, onClose }: Pr
   const [busy, setBusy] = useState(false);
   const ids = {
     title: useId(),
-    column: useId(),
     agent: useId(),
     model: useId(),
     perm: useId(),
@@ -78,7 +67,6 @@ export function NewCardDialog({ boardId, columns, initialColumnId, onClose }: Pr
     try {
       const card = await core.cardCreate({
         boardId,
-        columnId,
         title: title.trim(),
         model: model.trim() === '' ? null : model.trim(),
         permissionMode: permission === '' ? null : permission,
@@ -111,21 +99,6 @@ export function NewCardDialog({ boardId, columns, initialColumnId, onClose }: Pr
             maxLength={200}
             data-autofocus
           />
-          <label htmlFor={ids.column} className="field__label">
-            Column
-          </label>
-          <select
-            id={ids.column}
-            className="input"
-            value={columnId}
-            onChange={(e) => setColumnId(e.target.value)}
-          >
-            {columns.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
           <label htmlFor={ids.agent} className="field__label">
             Agent
           </label>

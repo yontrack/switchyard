@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { makeCard, makeStatus } from '../test/factories';
 import {
   COST_LABEL,
-  VIEW_STATE_ORDER,
   cardElapsed,
   formatCost,
   formatElapsed,
@@ -13,7 +12,6 @@ import {
   EMPTY_FILTER,
   distinctModels,
   distinctRepositories,
-  groupByState,
   isFilterActive,
   toCardFilter,
   toggle,
@@ -98,13 +96,14 @@ describe('formatting', () => {
 });
 
 describe('filters and counts', () => {
-  it('detects an active filter and builds a board-scoped CardFilter', () => {
+  it('detects an active filter and builds a space-scoped CardFilter', () => {
     expect(isFilterActive(EMPTY_FILTER)).toBe(false);
-    expect(toCardFilter(EMPTY_FILTER, 'b')).toBeNull();
+    expect(toCardFilter(EMPTY_FILTER, ['b'])).toBeNull();
+    expect(isFilterActive({ ...EMPTY_FILTER, flagged: true })).toBe(true);
     expect(isFilterActive({ ...EMPTY_FILTER, text: '   ' })).toBe(false);
     const filter = toCardFilter(
       { ...EMPTY_FILTER, text: ' billing ', tagIds: ['t'], states: ['running'], models: ['opus'] },
-      'b',
+      ['b'],
     );
     expect(filter).toEqual({
       boardIds: ['b'],
@@ -113,6 +112,18 @@ describe('filters and counts', () => {
       tagIds: ['t'],
       states: ['running'],
       models: ['opus'],
+    });
+  });
+
+  it('sends the Flagged toggle as CardFilter.flagged, and the spaces of a view as boardIds', () => {
+    expect(toCardFilter({ ...EMPTY_FILTER, flagged: true }, [])).toEqual({
+      tagMode: 'any',
+      flagged: true,
+    });
+    expect(toCardFilter({ ...EMPTY_FILTER, flagged: true }, ['a', 'b'])).toEqual({
+      tagMode: 'any',
+      boardIds: ['a', 'b'],
+      flagged: true,
     });
   });
 
@@ -135,19 +146,6 @@ describe('filters and counts', () => {
     ];
     expect(distinctModels(cards)).toEqual(['opus', 'sonnet']);
     expect(distinctRepositories(cards)).toEqual(['/a', '/b']);
-  });
-
-  it('groups a board-by-state view in the contract order and drops empty groups', () => {
-    const cards = [
-      makeCard({ status: makeStatus('running') }),
-      makeCard({ status: makeStatus('needsPermission') }),
-      makeCard({ status: makeStatus('running') }),
-    ];
-    const groups = groupByState(cards, VIEW_STATE_ORDER);
-    expect(groups.map((g) => [g.state, g.cards.length])).toEqual([
-      ['needsPermission', 1],
-      ['running', 2],
-    ]);
   });
 });
 
