@@ -19,6 +19,8 @@ import { ImportIssuesDialog } from './ImportIssuesDialog';
 import { importBlocker } from '../domain/issues';
 import { TagManager } from './TagManager';
 
+const cardsText = (n: number) => `${n} ${n === 1 ? 'card' : 'cards'}`;
+
 function ColumnView({ group, onAddCard }: { group: StateGroup; onAddCard: () => void }) {
   const { state, actions } = useApp();
   const core = useCore();
@@ -34,10 +36,7 @@ function ColumnView({ group, onAddCard }: { group: StateGroup; onAddCard: () => 
   async function archiveAll() {
     const archived = await actions.guard(core.cardsArchive({ cardIds: cards.map((c) => c.id) }));
     if (archived) {
-      actions.info(
-        'Archived',
-        `${archived.length === 1 ? '1 card' : `${archived.length} cards`} archived.`,
-      );
+      actions.info('Archived', `${cardsText(archived.length)} archived.`);
     }
     await actions.refresh();
   }
@@ -46,8 +45,11 @@ function ColumnView({ group, onAddCard }: { group: StateGroup; onAddCard: () => 
     <section className="column" aria-label={`Column ${label}`} data-group={group}>
       <header className="column__header">
         <h2 className="column__name">{label}</h2>
-        <span className="column__count" aria-label={`${count} cards`}>
+        <span className="column__count" aria-hidden="true">
           {filtered ? `${count} / ${total}` : total}
+        </span>
+        <span className="visually-hidden">
+          {filtered ? `${count} of ${cardsText(total)}` : cardsText(total)}
         </span>
         {group === 'ended' && (
           <Menu
@@ -83,8 +85,8 @@ function ColumnView({ group, onAddCard }: { group: StateGroup; onAddCard: () => 
       {archiving && (
         <ConfirmDialog
           title="Archive all"
-          message={`Archive all ${count === 1 ? '1 card' : `${count} cards`} in the ${label} column${filtered ? ' that match the filters' : ''}? You can restore them from Archived.`}
-          confirmLabel={`Archive ${count === 1 ? '1 card' : `${count} cards`}`}
+          message={`Archive all ${cardsText(count)} in the ${label} column${filtered ? ' that match the filters' : ''}? You can restore them from Archived.`}
+          confirmLabel={`Archive ${cardsText(count)}`}
           onCancel={() => setArchiving(false)}
           onConfirm={() => {
             setArchiving(false);
@@ -240,8 +242,8 @@ export function BoardView() {
             <span
               className="chip chip--profile"
               title="The Claude profile of the sessions started in this space"
-              aria-label={`Claude profile ${profileChip}`}
             >
+              <span className="visually-hidden">Claude profile </span>
               {profileChip}
             </span>
           )}

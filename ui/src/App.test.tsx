@@ -54,11 +54,13 @@ describe('main window', () => {
   it('shows spaces with counts, the six views with the Needs me count highlighted, and New space', async () => {
     await renderDemo();
     const nav = screen.getByRole('navigation', { name: 'Spaces and views' });
-    expect(within(nav).getByRole('button', { name: /Platform/ })).toHaveTextContent('9');
-    expect(within(nav).getByRole('button', { name: /Mobile app/ })).toHaveTextContent('4');
-    const needsMe = within(nav).getByRole('button', { name: /Needs me/ });
-    expect(needsMe).toHaveTextContent('4');
-    expect(within(needsMe).getByLabelText(/4 cards/)).toHaveClass('nav-item__count--hot');
+    // The count is shown as a number; the row's name says "N cards".
+    expect(within(nav).getByRole('button', { name: 'Platform, 9 cards' })).toHaveTextContent('9');
+    expect(within(nav).getByRole('button', { name: 'Mobile app, 4 cards' })).toHaveTextContent('4');
+    const needsMe = within(nav).getByRole('button', {
+      name: 'Needs me, 4 cards, needs attention',
+    });
+    expect(needsMe.querySelector('.nav-item__count--hot')).toHaveTextContent(/^4$/);
     const views = within(within(nav).getByRole('list', { name: 'Views' }));
     expect(views.getAllByRole('button').map((b) => b.textContent)).toEqual([
       'Needs me4',
@@ -83,7 +85,13 @@ describe('main window', () => {
       'Column Stopped',
       'Column Ended',
     ]);
+    // The count reads "N cards" (singular for one) from visually hidden text, not a span label.
+    const one = screen.getByRole('region', { name: 'Column Working' });
+    expect(one.querySelector('.column__count')).toHaveAttribute('aria-hidden', 'true');
+    expect(one.querySelector('.column__count')).not.toHaveAttribute('aria-label');
+    expect(within(one).getByText('1 card')).toHaveClass('visually-hidden');
     const needsMe = screen.getByRole('region', { name: 'Column Needs me' });
+    expect(within(needsMe).getByText('3 cards')).toHaveClass('visually-hidden');
     // Creation order, whatever the exact state; the badge shows the exact state.
     expect(
       within(needsMe)

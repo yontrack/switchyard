@@ -20,6 +20,18 @@ const VIEW_ICON: Record<string, IconName> = {
 
 const cardsText = (n: number) => `${n} ${n === 1 ? 'card' : 'cards'}`;
 
+/** The count of a row, shown as a number; the row's button carries `, N cards` in its name. */
+function RowCount({ count, hot = false }: { count: number; hot?: boolean }) {
+  return (
+    <span
+      className={hot ? 'nav-item__count nav-item__count--hot' : 'nav-item__count'}
+      aria-hidden="true"
+    >
+      {count}
+    </span>
+  );
+}
+
 function Monogram({ board }: { board: Board }) {
   return (
     <span className="monogram" style={{ background: spaceColor(board.id) }} aria-hidden="true">
@@ -56,28 +68,21 @@ function ViewItem({
   const classes = ['nav-item'];
   if (selected) classes.push('nav-item--selected');
   if (collapsed) classes.push('nav-item--rail');
-  const count = (
-    <span
-      className={view.highlight ? 'nav-item__count nav-item__count--hot' : 'nav-item__count'}
-      {...(collapsed ? { 'aria-hidden': true } : { 'aria-label': cardsText(view.count) })}
-    >
-      {view.count}
-    </span>
-  );
   return (
     <li>
       <button
         type="button"
         className={classes.join(' ')}
         aria-current={selected ? 'page' : undefined}
-        {...(collapsed ? { 'aria-label': label, title: label } : {})}
+        aria-label={label}
+        {...(collapsed ? { title: label } : {})}
         onClick={onSelect}
       >
         <span className="nav-item__icon">
           <Icon name={icon} />
         </span>
         {!collapsed && <span className="nav-item__name">{view.name}</span>}
-        {count}
+        <RowCount count={view.count} hot={view.highlight} />
       </button>
     </li>
   );
@@ -104,16 +109,15 @@ function SpaceItem({
         type="button"
         className={classes.join(' ')}
         aria-current={selected ? 'page' : undefined}
-        {...(collapsed ? { 'aria-label': label, title: label } : {})}
+        aria-label={label}
+        {...(collapsed ? { title: label } : {})}
         onClick={onSelect}
       >
         <Monogram board={board} />
         {!collapsed && (
           <>
             <span className="nav-item__name">{board.name}</span>
-            <span className="nav-item__count" aria-label={cardsText(board.cardCount)}>
-              {board.cardCount}
-            </span>
+            <RowCount count={board.cardCount} />
           </>
         )}
       </button>
@@ -138,7 +142,8 @@ function BottomRow({
       className={
         collapsed ? 'nav-item nav-item--rail nav-item--bottom' : 'nav-item nav-item--bottom'
       }
-      {...(collapsed ? { 'aria-label': label, title: label } : {})}
+      aria-label={label}
+      {...(collapsed ? { title: label } : {})}
       onClick={onClick}
     >
       <span className="nav-item__icon">

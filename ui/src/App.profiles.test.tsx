@@ -163,7 +163,7 @@ describe('Claude profiles in Settings', () => {
     const boards = await core.boardsList({});
     await core.boardSetClaudeProfile({ boardId: boards[0]?.id ?? '', profileId });
     // The app state catches up through the data-changed event: the header chip shows it.
-    await screen.findByLabelText('Claude profile Work');
+    await screen.findByText(profileChip('Work'));
     const dialog = await openSettings();
     const row = await within(dialog).findByRole('listitem', { name: 'Claude profile Work' });
     fireEvent.click(within(row).getByRole('button', { name: 'Delete Work' }));
@@ -190,13 +190,19 @@ describe('Claude profiles in Settings', () => {
   });
 });
 
+/** The header chip of a space's Claude profile: its text, with the hidden "Claude profile". */
+const profileChip =
+  (name: string) =>
+  (_: string, el: Element | null): boolean =>
+    el?.classList.contains('chip--profile') === true && el.textContent === `Claude profile ${name}`;
+
 describe('Claude profile of a board', () => {
   it('picks the profile in Space settings, and the header chip follows', async () => {
     const core = await renderApp((c) => {
       c.seedProfile('Work', '/Users/demo/w');
     });
     const main = screen.getByRole('main', { name: 'Space Work' });
-    expect(within(main).queryByLabelText(/^Claude profile /)).toBeNull();
+    expect(main.querySelector('.chip--profile')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Space settings' }));
     const dialog = await screen.findByRole('dialog', { name: /Space settings/ });
     const select = within(dialog).getByLabelText('Claude profile') as HTMLSelectElement;
@@ -211,9 +217,9 @@ describe('Claude profile of a board', () => {
         (await core.claudeProfilesList())[0]?.id,
       ),
     );
-    expect(await within(main).findByLabelText('Claude profile Work')).toBeTruthy();
+    expect(await within(main).findByText(profileChip('Work'))).toBeTruthy();
     fireEvent.change(select, { target: { value: 'builtin:default' } });
-    await waitFor(() => expect(within(main).queryByLabelText('Claude profile Work')).toBeNull());
+    await waitFor(() => expect(within(main).queryByText(profileChip('Work'))).toBeNull());
   });
 
   it('shows the chip of the app default profile for a board that follows it', async () => {
@@ -223,6 +229,6 @@ describe('Claude profile of a board', () => {
     const lab = (await core.claudeProfilesList())[0];
     await core.settingsUpdate({ patch: { defaultClaudeProfileId: lab?.id ?? '' } });
     const main = screen.getByRole('main', { name: 'Space Work' });
-    expect(await within(main).findByLabelText('Claude profile Lab')).toBeTruthy();
+    expect(await within(main).findByText(profileChip('Lab'))).toBeTruthy();
   });
 });
