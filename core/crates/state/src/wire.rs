@@ -16,6 +16,7 @@ pub enum SessionState {
     Stuck,
     Failed,
     Ended,
+    Stopped,
 }
 
 impl SessionState {

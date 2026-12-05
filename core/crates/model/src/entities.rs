@@ -13,8 +13,8 @@ use switchyard_state::{CardNotice, EpochMs, ExitSummary, SessionStatus};
 
 use crate::error::GitHubProblem;
 use crate::ids::{
-    AttachmentId, BoardId, CardId, ClaudeProfileId, Color, ColumnId, DirectoryId, LaunchId,
-    RepositoryId, SessionId, TagId, ViewId, WorktreeId,
+    AttachmentId, BoardId, CardId, ClaudeProfileId, Color, DirectoryId, LaunchId, RepositoryId,
+    SessionId, TagId, ViewId, WorktreeId,
 };
 use crate::settings::Settings;
 use crate::types::{AdapterCapabilities, AgentKind, ModelInfo, PermissionMode, WorktreeInfo};
@@ -210,30 +210,19 @@ pub struct ClaudeProfilePatch {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Column {
-    pub id: ColumnId,
-    pub board_id: BoardId,
-    pub name: String,
-    pub position: u32,
-    pub archived_at: Option<EpochMs>,
-    pub card_count: u32,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Tag {
     pub id: TagId,
     pub name: String,
     pub color: Color,
 }
 
-/// Non-archived; cards by column then position.
+/// The board's non-archived cards, in card order (`commands.md` section 3); the UI groups
+/// them into the five state columns.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BoardView {
     pub seq: u64,
     pub board: Board,
-    pub columns: Vec<Column>,
     pub cards: Vec<CardSummary>,
 }
 
@@ -243,11 +232,13 @@ pub struct BoardView {
 pub struct CardSummary {
     pub id: CardId,
     pub board_id: BoardId,
-    pub column_id: ColumnId,
-    pub position: u32,
     pub title: String,
     pub color: Option<Color>,
     pub tag_ids: Vec<TagId>,
+    /// `commands.md` section 4.16; never changed by the state machine, archive or move.
+    pub flagged: bool,
+    /// `None` when not flagged, or flagged without a message. User text: never logged.
+    pub flag_message: Option<String>,
     pub agent: AgentKind,
     /// The requested alias or ID; `None` is the CLI default.
     pub model: Option<String>,
@@ -274,12 +265,14 @@ pub struct CardSummary {
     pub cost_usd: Option<f64>,
     pub has_session: bool,
     pub resumable: bool,
-    /// For an ended or failed card, `resumable || restartable`.
+    /// For an ended, stopped or failed card, `resumable || restartable`.
     pub restartable: bool,
     /// `seq` of the last `sy:card-status` or `sy:card-notices` for this card in this app run;
     /// 0 if none (`events.md` section 2).
     pub live_seq: u64,
     pub archived_at: Option<EpochMs>,
+    /// The card's order key (`commands.md` section 3); never changes.
+    pub created_at: EpochMs,
     pub updated_at: EpochMs,
 }
 
@@ -316,7 +309,6 @@ pub struct CardDetail {
     /// The current session's recorded profile directory (`commands.md` 4.14); `None`: no
     /// session, or the Default profile.
     pub claude_config_dir: Option<String>,
-    pub created_at: EpochMs,
 }
 
 // Written by hand: the draft prompt, the generic command and the title are user content and
@@ -326,7 +318,6 @@ impl std::fmt::Debug for CardDetail {
         f.debug_struct("CardDetail")
             .field("id", &self.summary.id)
             .field("board_id", &self.summary.board_id)
-            .field("column_id", &self.summary.column_id)
             .field("title_len", &self.summary.title.len())
             .field("draft_prompt_len", &self.draft_prompt.len())
             .field(
@@ -452,7 +443,7 @@ pub enum TagMode {
     All,
 }
 
-/// Also stored as JSON in `views.filter_json` (`schema.md`). Every field is optional.
+/// Every field is optional.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CardFilter {
@@ -474,32 +465,27 @@ pub struct CardFilter {
     pub repositories: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub board_ids: Option<Vec<BoardId>>,
-    /// Only ended or failed cards whose `status.since` is within this window.
+    /// Only ended, stopped or failed cards whose `status.since` is within this window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_within_ms: Option<u64>,
+    /// `true`: flagged cards only; `false`: unflagged cards only; absent: both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flagged: Option<bool>,
     /// Default false; archived boards' cards count as archived.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub include_archived: Option<bool>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ViewDisplay {
-    List,
-    BoardByState,
-}
-
+/// Every view is built in and shown as a list (`commands.md` sections 3 and 4.6).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
-    /// Custom: a UUID. Built-in: `builtin:allRunning`, `builtin:needsMe`, `builtin:recentlyEnded`.
+    /// One of the six built-in IDs (`builtin:needsMe`, ...).
     pub id: ViewId,
     pub name: String,
-    pub built_in: bool,
     pub filter: CardFilter,
-    pub display: ViewDisplay,
     pub position: u32,
-    /// Cards matching now.
+    /// Cards matching now, over every board (never limited by `Settings.viewSpaceFilter`).
     pub count: u32,
     /// True for `builtin:needsMe` when `count > 0`.
     pub highlight: bool,
@@ -537,8 +523,15 @@ pub struct CostTotal {
     deny_unknown_fields
 )]
 pub enum CostScope {
-    Board { board_id: BoardId },
-    View { view_id: ViewId },
+    Board {
+        board_id: BoardId,
+    },
+    /// `board_ids`: as `view_cards` (`commands.md` section 4.6).
+    View {
+        view_id: ViewId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        board_ids: Option<Vec<BoardId>>,
+    },
 }
 
 /// A tab of the Settings dialog, as the start-up scene names it (`commands.md` section 4.1).
@@ -594,7 +587,7 @@ pub struct AppSnapshot {
     pub seq: u64,
     /// Non-archived, by position.
     pub boards: Vec<Board>,
-    /// Built-ins first, then custom by position.
+    /// The six built-ins, by position, counts over every board.
     pub views: Vec<View>,
     pub tags: Vec<Tag>,
     pub settings: Settings,
@@ -701,7 +694,8 @@ impl std::fmt::Debug for WorktreesRemoveConfirmation {
 )]
 pub enum WorktreesScope {
     Card { card_id: CardId },
-    Column { column_id: ColumnId },
+    /// 1 to 1,000 IDs, archived or not (issue #26; replaced the `column` scope).
+    Cards { card_ids: Vec<CardId> },
     Board { board_id: BoardId },
 }
 
@@ -810,9 +804,6 @@ pub struct GitHubMilestone {
 pub struct IssuesImportOptions {
     /// The template history, most recent first; never empty.
     pub templates: Vec<String>,
-    /// The last import column of the board if still active, else its first active column;
-    /// `None` with no column.
-    pub column_id: Option<ColumnId>,
 }
 
 /// `issues_import`.

@@ -26,8 +26,9 @@ fn status_json() -> Value {
 
 fn summary_json() -> Value {
     json!({
-        "id": "c1", "boardId": "b1", "columnId": "col1", "position": 0,
+        "id": "c1", "boardId": "b1",
         "title": "Fix the build", "color": "#aabbcc", "tagIds": ["t1", "t2"],
+        "flagged": true, "flagMessage": "Check the logs",
         "agent": "claudeCode", "model": "opus",
         "resolvedModel": {"id": "claude-opus-4", "displayName": "Opus 4"},
         "status": status_json(),
@@ -35,7 +36,8 @@ fn summary_json() -> Value {
         "sessionStartedAt": 1700000000500i64,
         "primaryPath": "/work/repo", "branchName": "sy/fix-the-build", "issue": null, "attachmentCount": 0, "repositoryPaths": ["/work/repo", "/work/other"],
         "costUsd": 0.0105, "hasSession": true, "resumable": false, "restartable": false,
-        "liveSeq": 12, "archivedAt": null, "updatedAt": 1700000002000i64
+        "liveSeq": 12, "archivedAt": null, "createdAt": 1699999999000i64,
+        "updatedAt": 1700000002000i64
     })
 }
 
@@ -68,7 +70,6 @@ fn error_codes_are_the_contract_strings() {
         (ErrorCode::BranchNotFound, "branchNotFound"),
         (ErrorCode::WorktreePathOccupied, "worktreePathOccupied"),
         (ErrorCode::WorktreeInUse, "worktreeInUse"),
-        (ErrorCode::ColumnNotEmpty, "columnNotEmpty"),
         (ErrorCode::PromptTooLong, "promptTooLong"),
         (ErrorCode::GithubUnavailable, "githubUnavailable"),
         (ErrorCode::GithubFailed, "githubFailed"),
@@ -141,10 +142,6 @@ fn board_column_tag() {
         "id": "b1", "name": "Old", "position": 0, "archivedAt": 99,
         "createdAt": 1, "updatedAt": 2, "cardCount": 0, "repositories": [], "claudeProfileId": "builtin:default", "instructions": {"text": "", "source": null}, "ignoreGlobalInstructions": false
     }));
-    rt::<Column>(json!({
-        "id": "col1", "boardId": "b1", "name": "Doing", "position": 1, "archivedAt": null,
-        "cardCount": 3
-    }));
     rt::<Tag>(json!({"id": "t1", "name": "bug", "color": "#ff0000"}));
 }
 
@@ -156,8 +153,6 @@ fn card_summary_and_board_view() {
         "seq": 41,
         "board": {"id": "b1", "name": "Main", "position": 0, "archivedAt": null,
                   "createdAt": 1, "updatedAt": 2, "cardCount": 1, "repositories": [], "claudeProfileId": null, "instructions": {"text": "", "source": null}, "ignoreGlobalInstructions": false},
-        "columns": [{"id": "col1", "boardId": "b1", "name": "Doing", "position": 0,
-                     "archivedAt": null, "cardCount": 1}],
         "cards": [summary_json()]
     }));
 }
@@ -181,8 +176,7 @@ fn card_detail_is_the_summary_plus_its_own_fields_at_one_level() {
         "usesBoardRepositories": true,
         "attachments": [{"id": "a1", "name": "shot.png", "path": "/data/attachments/c1/shot.png",
             "sizeBytes": 10, "kind": "image", "warning": null, "createdAt": 1_700_000_000_100_i64}],
-        "claudeConfigDir": null,
-        "createdAt": 1700000000000i64
+        "claudeConfigDir": null
     });
     literal
         .as_object_mut()
@@ -282,18 +276,26 @@ fn card_filter_and_views() {
         "text": "fix", "tagIds": ["t1"], "tagMode": "all",
         "states": ["running", "needsPermission"], "models": ["opus"],
         "repositories": ["/r"], "boardIds": ["b1"], "endedWithinMs": 86400000,
-        "includeArchived": true
+        "flagged": true, "includeArchived": true
     }));
     assert!(serde_json::from_value::<CardFilter>(json!({"nope": 1})).is_err());
     rt::<View>(json!({
-        "id": "builtin:needsMe", "name": "Needs me", "builtIn": true,
+        "id": "builtin:needsMe", "name": "Needs me",
         "filter": {"states": ["needsPermission", "waitingForMe", "stuck", "failed"]},
-        "display": "list", "position": 0, "count": 2, "highlight": true
+        "position": 0, "count": 2, "highlight": true
     }));
     rt::<View>(json!({
-        "id": "v1", "name": "Mine", "builtIn": false, "filter": {},
-        "display": "boardByState", "position": 3, "count": 0, "highlight": false
+        "id": "builtin:flagged", "name": "Flagged", "filter": {"flagged": true},
+        "position": 5, "count": 0, "highlight": false
     }));
+    // The removed fields are not part of a view any more.
+    assert!(
+        serde_json::from_value::<View>(json!({
+            "id": "v1", "name": "Mine", "builtIn": false, "filter": {},
+            "display": "boardByState", "position": 3, "count": 0, "highlight": false
+        }))
+        .is_ok_and(|v| serde_json::to_value(v).unwrap().get("display").is_none())
+    );
 }
 
 #[test]
@@ -317,7 +319,8 @@ fn settings_and_patch_wire_forms() {
         "notifications": {"needsPermission": true, "waitingForMe": true, "stuck": false,
                           "failed": true, "answerPrompt": true},
         "defaultAgent": "claudeCode", "defaultModel": null, "defaultPermissionMode": "plan",
-        "claudePath": null, "defaultClaudeProfileId": "builtin:default", "terminalApp": "iTerm", "keepAwake": true, "instructions": {"text": "Be kind.", "source": {"url": "file:///r", "ref": null, "path": ""}}
+        "claudePath": null, "defaultClaudeProfileId": "builtin:default", "terminalApp": "iTerm", "keepAwake": true, "instructions": {"text": "Be kind.", "source": {"url": "file:///r", "ref": null, "path": ""}},
+        "cardDetail": "reduced", "panelCollapsed": true, "viewSpaceFilter": ["b1", "b2"]
     }));
     // Empty patch: every field unchanged.
     let empty: SettingsPatch = rt(json!({}));
@@ -337,6 +340,10 @@ fn settings_and_patch_wire_forms() {
     rt::<SettingsPatch>(json!({"claudePath": "/x/claude"}));
     rt::<SettingsPatch>(json!({"terminalApp": null}));
     rt::<SettingsPatch>(json!({"keepAwake": true}));
+    rt::<SettingsPatch>(json!({
+        "cardDetail": "reduced", "panelCollapsed": true, "viewSpaceFilter": []
+    }));
+    assert!(serde_json::from_value::<SettingsPatch>(json!({"cardDetail": "tiny"})).is_err());
     // A null switch in the notifications patch is treated as absent.
     let n: NotificationSwitchesPatch = serde_json::from_value(json!({"stuck": null})).unwrap();
     assert_eq!(n, NotificationSwitchesPatch::default());
@@ -355,7 +362,8 @@ fn totals_scopes_snapshot_and_small_results() {
             board_id: "b1".into()
         }
     );
-    rt::<CostScope>(json!({"kind": "view", "viewId": "builtin:allRunning"}));
+    rt::<CostScope>(json!({"kind": "view", "viewId": "builtin:working"}));
+    rt::<CostScope>(json!({"kind": "view", "viewId": "builtin:working", "boardIds": ["b1"]}));
     rt::<AppSnapshot>(json!({
         "seq": 7, "boards": [], "views": [], "tags": [],
         "settings": {
@@ -364,7 +372,8 @@ fn totals_scopes_snapshot_and_small_results() {
             "notifications": {"needsPermission": true, "waitingForMe": true, "stuck": true,
                               "failed": true, "answerPrompt": true},
             "defaultAgent": "generic", "defaultModel": "haiku", "defaultPermissionMode": null,
-            "claudePath": "/c", "defaultClaudeProfileId": "p1", "terminalApp": null, "keepAwake": false, "instructions": {"text": "", "source": null}
+            "claudePath": "/c", "defaultClaudeProfileId": "p1", "terminalApp": null, "keepAwake": false, "instructions": {"text": "", "source": null},
+            "cardDetail": "full", "panelCollapsed": false, "viewSpaceFilter": []
         },
         "claudeProfiles": [{"id": "p1", "name": "Work", "configDir": "/p/work", "createdAt": 1, "updatedAt": 2}],
         "agents": [], "startupCard": null, "startupDialog": null, "keepAwakeSessions": 0
@@ -377,7 +386,8 @@ fn totals_scopes_snapshot_and_small_results() {
             "notifications": {"needsPermission": true, "waitingForMe": true, "stuck": true,
                               "failed": true, "answerPrompt": true},
             "defaultAgent": "generic", "defaultModel": "haiku", "defaultPermissionMode": null,
-            "claudePath": "/c", "defaultClaudeProfileId": "builtin:default", "terminalApp": null, "keepAwake": false, "instructions": {"text": "", "source": null}
+            "claudePath": "/c", "defaultClaudeProfileId": "builtin:default", "terminalApp": null, "keepAwake": false, "instructions": {"text": "", "source": null},
+            "cardDetail": "full", "panelCollapsed": false, "viewSpaceFilter": []
         },
         "claudeProfiles": [],
         "agents": [], "startupCard": "c1",
@@ -452,7 +462,8 @@ fn event_payloads() {
         "seq": 9,
         "changes": [{"entity": "card", "ids": ["c1"], "op": "upsert"},
                     {"entity": "worktree", "ids": [], "op": "delete"},
-                    {"entity": "claudeProfile", "ids": ["p1"], "op": "upsert"}]
+                    {"entity": "claudeProfile", "ids": ["p1"], "op": "upsert"},
+                    {"entity": "flagMessages", "ids": [], "op": "upsert"}]
     }));
     rt::<QuitRequestedEvent>(json!({"seq": 10, "liveSessionCount": 2, "cardIds": ["a", "b"]}));
 }
@@ -499,27 +510,19 @@ fn every_request_round_trips_and_rejects_unknown_fields() {
     request::<BoardsListRequest>(json!({}));
     request::<BoardsListRequest>(json!({"includeArchived": true}));
     request::<BoardGetRequest>(json!({"boardId": "b"}));
-    request::<BoardGetRequest>(json!({"boardId": "b", "includeArchived": true}));
     request::<BoardCreateRequest>(json!({"name": "n"}));
     request::<BoardRenameRequest>(json!({"boardId": "b", "name": "n"}));
     request::<BoardReorderRequest>(json!({"boardId": "b", "toIndex": 2}));
     request::<BoardArchiveRequest>(json!({"boardId": "b"}));
     request::<BoardUnarchiveRequest>(json!({"boardId": "b"}));
 
-    request::<ColumnCreateRequest>(json!({"boardId": "b", "name": "n"}));
-    request::<ColumnCreateRequest>(json!({"boardId": "b", "name": "n", "toIndex": 0}));
-    request::<ColumnRenameRequest>(json!({"columnId": "c", "name": "n"}));
-    request::<ColumnReorderRequest>(json!({"columnId": "c", "toIndex": 1}));
-    request::<ColumnArchiveRequest>(json!({"columnId": "c"}));
-    request::<ColumnUnarchiveRequest>(json!({"columnId": "c"}));
-
     request::<CardGetRequest>(json!({"cardId": "c"}));
     request::<CardCreateRequest>(json!({
-        "boardId": "b", "columnId": "c", "title": "t", "model": null, "permissionMode": null
+        "boardId": "b", "title": "t", "model": null, "permissionMode": null
     }));
     request::<CardCreateRequest>(json!({
-        "boardId": "b", "columnId": "c", "title": "t", "model": "opus", "permissionMode": "plan",
-        "toIndex": 1, "draftPrompt": "p", "agent": "generic", "genericCommand": ["sh", "-c", "x"],
+        "boardId": "b", "title": "t", "model": "opus", "permissionMode": "plan",
+        "draftPrompt": "p", "agent": "generic", "genericCommand": ["sh", "-c", "x"],
         "color": "#112233", "tagIds": ["t"],
         "directories": [{"role": "primary", "path": "/p", "mode": "inPlace"}]
     }));
@@ -527,10 +530,17 @@ fn every_request_round_trips_and_rejects_unknown_fields() {
     request::<CardSetDirectoriesRequest>(json!({
         "cardId": "c", "directories": [{"role": "primary", "path": "/p", "mode": "inPlace"}]
     }));
-    request::<CardMoveRequest>(json!({
-        "cardId": "c", "toBoardId": "b", "toColumnId": "col", "toIndex": 0
-    }));
+    request::<CardMoveRequest>(json!({"cardId": "c", "toBoardId": "b"}));
     request::<CardArchiveRequest>(json!({"cardId": "c"}));
+    request::<CardsArchiveRequest>(json!({"cardIds": ["c", "d"]}));
+    request::<CardSetFlagRequest>(json!({"cardId": "c", "flagged": true}));
+    request::<CardSetFlagRequest>(json!({"cardId": "c", "flagged": true, "message": "m"}));
+    request::<FlagMessageRemoveRequest>(json!({"message": "m"}));
+    // `message: null` is accepted and means no message.
+    let flag: CardSetFlagRequest =
+        serde_json::from_value(json!({"cardId": "c", "flagged": false, "message": null}))
+            .unwrap();
+    assert_eq!(flag.message, None);
     request::<GithubRepositoriesListRequest>(json!({"boardId": "b"}));
     request::<GithubLabelsListRequest>(json!({"repositoryId": "r"}));
     request::<GithubMilestonesListRequest>(json!({"repositoryId": "r"}));
@@ -549,12 +559,11 @@ fn every_request_round_trips_and_rejects_unknown_fields() {
     request::<CardAttachmentRemoveRequest>(json!({"cardId": "c", "attachmentId": "a"}));
     request::<CardAttachmentPreviewRequest>(json!({"cardId": "c", "attachmentId": "a"}));
     request::<IssuesImportRequest>(json!({
-        "boardId": "b", "columnId": "col", "repositoryId": "r", "repo": "o/r",
+        "boardId": "b", "repositoryId": "r", "repo": "o/r",
         "issues": [{"number": 14, "title": "T", "url": "https://github.com/o/r/issues/14"}],
         "template": "Work on issue #{{number}}: {{title}}"
     }));
     request::<CardUnarchiveRequest>(json!({"cardId": "c"}));
-    request::<CardUnarchiveRequest>(json!({"cardId": "c", "toColumnId": "col"}));
     request::<CardDeleteRequest>(json!({"cardId": "c", "confirmed": false}));
     request::<CardSetTagsRequest>(json!({"cardId": "c", "tagIds": []}));
     request::<CardSetColorRequest>(json!({"cardId": "c", "color": null}));
@@ -567,13 +576,7 @@ fn every_request_round_trips_and_rejects_unknown_fields() {
     request::<TagDeleteRequest>(json!({"tagId": "t"}));
 
     request::<ViewCardsRequest>(json!({"viewId": "builtin:needsMe"}));
-    request::<ViewCreateRequest>(json!({"name": "n", "filter": {}, "display": "list"}));
-    request::<ViewUpdateRequest>(json!({"viewId": "v"}));
-    request::<ViewUpdateRequest>(json!({
-        "viewId": "v", "name": "n", "filter": {"states": ["ended"]}, "display": "boardByState"
-    }));
-    request::<ViewReorderRequest>(json!({"viewId": "v", "toIndex": 0}));
-    request::<ViewDeleteRequest>(json!({"viewId": "v"}));
+    request::<ViewCardsRequest>(json!({"viewId": "builtin:needsMe", "boardIds": ["b1"]}));
 
     request::<SessionStartRequest>(json!({"cardId": "c", "cols": 120, "rows": 40}));
     request::<SessionResumeRequest>(json!({"cardId": "c", "cols": 120, "rows": 40}));
@@ -639,13 +642,13 @@ fn required_nullable_request_fields_must_be_present() {
     // `model` and `permissionMode` are `T | null` (required) in CardCreateRequest.
     assert!(
         serde_json::from_value::<CardCreateRequest>(json!({
-            "boardId": "b", "columnId": "c", "title": "t", "permissionMode": null
+            "boardId": "b", "title": "t", "permissionMode": null
         }))
         .is_err()
     );
     assert!(
         serde_json::from_value::<CardCreateRequest>(json!({
-            "boardId": "b", "columnId": "c", "title": "t", "model": null
+            "boardId": "b", "title": "t", "model": null
         }))
         .is_err()
     );
@@ -657,11 +660,9 @@ fn required_nullable_request_fields_must_be_present() {
 fn requests_with_prompt_or_terminal_text_never_print_it() {
     let create = CardCreateRequest {
         board_id: "b".into(),
-        column_id: "c".into(),
         title: "TITLE-TEXT".into(),
         model: None,
         permission_mode: None,
-        to_index: None,
         draft_prompt: Some("PROMPT-TEXT".into()),
         agent: None,
         generic_command: None,
@@ -721,8 +722,7 @@ fn debug_output_never_shows_prompts_or_terminal_content() {
     literal.as_object_mut().unwrap().extend(
         json!({
             "draftPrompt": marker, "permissionMode": null,
-            "genericCommand": [marker], "directories": [], "usesBoardRepositories": false, "attachments": [], "claudeConfigDir": null,
-            "createdAt": 1
+            "genericCommand": [marker], "directories": [], "usesBoardRepositories": false, "attachments": [], "claudeConfigDir": null
         })
         .as_object()
         .unwrap()
@@ -795,7 +795,7 @@ fn github_issue_types() {
         }]
     }));
     rt::<GitHubMilestone>(json!({"number": 3, "title": "0.3"}));
-    rt::<IssuesImportOptions>(json!({"templates": ["A"], "columnId": null}));
+    rt::<IssuesImportOptions>(json!({"templates": ["A"]}));
     rt::<IssuesImportResult>(json!({"cards": [summary], "skipped": [2, 3]}));
     // The issue body is not part of an import.
     assert!(
@@ -806,7 +806,7 @@ fn github_issue_types() {
     );
     // The template and the titles stay out of `Debug`.
     let req: IssuesImportRequest = serde_json::from_value(json!({
-        "boardId": "b", "columnId": "c", "repositoryId": "r", "repo": "o/r",
+        "boardId": "b", "repositoryId": "r", "repo": "o/r",
         "issues": [{"number": 1, "title": "secret title", "url": "u"}],
         "template": "secret template"
     }))

@@ -5,7 +5,7 @@ use switchyard_state::NotificationKind;
 
 use crate::entities::Instructions;
 use crate::error::{CoreError, ErrorCode, ErrorDetails};
-use crate::ids::{BUILTIN_DEFAULT_PROFILE, ClaudeProfileId};
+use crate::ids::{BUILTIN_DEFAULT_PROFILE, BoardId, ClaudeProfileId};
 use crate::types::{AgentKind, PermissionMode};
 
 /// `Settings.notifications`. The JSON keys are the `NotificationKind` values, so this has the
@@ -44,6 +44,18 @@ impl Default for NotificationSwitches {
         }
     }
 }
+
+/// `Settings.cardDetail`: the card face in spaces and views (issue #26).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CardDetailMode {
+    #[default]
+    Full,
+    Reduced,
+}
+
+/// The most entries `Settings.viewSpaceFilter` accepts (`commands.md` section 3).
+pub const VIEW_SPACE_FILTER_MAX: usize = 1000;
 
 /// Absent = unchanged; not tri-state (a switch is never null). A `null` is treated as absent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -92,6 +104,13 @@ pub struct Settings {
     pub keep_awake: bool,
     /// Global instructions (`commands.md` section 4.15); default no text, no source.
     pub instructions: Instructions,
+    /// Default `full` (issue #26).
+    pub card_detail: CardDetailMode,
+    /// Default `false`: the left panel is expanded (issue #26).
+    pub panel_collapsed: bool,
+    /// Default `[]` (every board): the boards the views list, shared by every view. On read,
+    /// IDs that name no non-archived board are left out by the core (`commands.md` section 3).
+    pub view_space_filter: Vec<BoardId>,
 }
 
 /// The terminal application used when `Settings.terminal_app` is `None`: Terminal.app.
@@ -121,6 +140,9 @@ impl Default for Settings {
             terminal_app: None,
             keep_awake: false,
             instructions: Instructions::default(),
+            card_detail: CardDetailMode::Full,
+            panel_collapsed: false,
+            view_space_filter: Vec::new(),
         }
     }
 }
@@ -176,6 +198,14 @@ pub struct SettingsPatch {
     /// Replaces the whole value (`commands.md` section 4.15).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub instructions: Option<Instructions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_detail: Option<CardDetailMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel_collapsed: Option<bool>,
+    /// Replaces the whole list; `[]` = every board. Whether each ID names an existing,
+    /// non-archived board is the core's check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_space_filter: Option<Vec<BoardId>>,
 }
 
 fn invalid(field: &str, reason: &str) -> CoreError {
@@ -212,6 +242,9 @@ impl Settings {
                 "degradedAfterSeconds",
                 "must not be less than startupNoticeSeconds",
             ));
+        }
+        if self.view_space_filter.len() > VIEW_SPACE_FILTER_MAX {
+            return Err(invalid("viewSpaceFilter", "tooMany"));
         }
         Ok(())
     }
@@ -275,6 +308,20 @@ impl Settings {
         }
         if let Some(v) = &patch.instructions {
             next.instructions = v.clone();
+        }
+        if let Some(v) = patch.card_detail {
+            next.card_detail = v;
+        }
+        if let Some(v) = patch.panel_collapsed {
+            next.panel_collapsed = v;
+        }
+        if let Some(v) = &patch.view_space_filter {
+            if v.len() > VIEW_SPACE_FILTER_MAX {
+                return Err(invalid("viewSpaceFilter", "tooMany"));
+            }
+            // Duplicates are dropped, the first occurrence kept (`commands.md` section 3).
+            let mut seen = std::collections::HashSet::new();
+            next.view_space_filter = v.iter().filter(|id| seen.insert(*id)).cloned().collect();
         }
         next.validate()?;
         Ok(next)
@@ -439,6 +486,33 @@ mod tests {
             .unwrap();
         assert!(on.keep_awake);
         assert_eq!(on.with_patch(&SettingsPatch::default()).unwrap(), on);
+    }
+
+    #[test]
+    fn issue_26_fields_default_and_patch() {
+        let base = Settings::default();
+        assert_eq!(base.card_detail, CardDetailMode::Full);
+        assert!(!base.panel_collapsed);
+        assert!(base.view_space_filter.is_empty());
+        let next = base
+            .with_patch(&SettingsPatch {
+                card_detail: Some(CardDetailMode::Reduced),
+                panel_collapsed: Some(true),
+                view_space_filter: Some(vec!["b".into(), "a".into(), "b".into()]),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(next.card_detail, CardDetailMode::Reduced);
+        assert!(next.panel_collapsed);
+        assert_eq!(next.view_space_filter, vec!["b".to_string(), "a".to_string()]);
+        let too_many = SettingsPatch {
+            view_space_filter: Some((0..=VIEW_SPACE_FILTER_MAX).map(|i| i.to_string()).collect()),
+            ..Default::default()
+        };
+        assert_eq!(
+            base.with_patch(&too_many).unwrap_err().code,
+            ErrorCode::InvalidArgument
+        );
     }
 
     #[test]

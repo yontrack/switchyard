@@ -19,12 +19,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::entities::{
     AttachmentSource, BoardRepositoryInput, BoardRepositoryPatch, CardDirectoryInput, CardFilter,
-    ClaudeProfilePatch, CostScope, Instructions, ViewDisplay, WorktreeRemoveConfirmation,
+    ClaudeProfilePatch, CostScope, Instructions, WorktreeRemoveConfirmation,
     WorktreesRemoveConfirmation, WorktreesScope,
 };
 use crate::ids::{
-    AttachmentId, BoardId, CardId, ClaudeProfileId, Color, ColumnId, DirectoryId, RepositoryId,
-    TagId, ViewId, WorktreeId,
+    AttachmentId, BoardId, CardId, ClaudeProfileId, Color, DirectoryId, RepositoryId, TagId,
+    ViewId, WorktreeId,
 };
 use crate::settings::SettingsPatch;
 use crate::types::{AgentKind, PermissionMode};
@@ -75,12 +75,8 @@ request!(
     }
 );
 request!(
-    /// `board_get`. `include_archived` adds the board's archived columns (`commands.md` 4.2).
-    BoardGetRequest {
-        board_id: BoardId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        include_archived: Option<bool>,
-    }
+    /// `board_get`.
+    BoardGetRequest { board_id: BoardId }
 );
 request!(BoardCreateRequest {
     name: String,
@@ -139,32 +135,6 @@ pub struct BoardSetInstructionsRequest {
     pub ignore_global_instructions: bool,
 }
 
-// ---- 4.3 Columns -----------------------------------------------------------------------
-
-request!(
-    /// `to_index` absent = last.
-    ColumnCreateRequest {
-        board_id: BoardId,
-        name: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        to_index: Option<u32>,
-    }
-);
-request!(ColumnRenameRequest {
-    column_id: ColumnId,
-    name: String
-});
-request!(ColumnReorderRequest {
-    column_id: ColumnId,
-    to_index: u32
-});
-request!(ColumnArchiveRequest {
-    column_id: ColumnId
-});
-request!(ColumnUnarchiveRequest {
-    column_id: ColumnId
-});
-
 // ---- 4.4 Cards -------------------------------------------------------------------------
 
 request!(CardGetRequest { card_id: CardId });
@@ -175,15 +145,11 @@ request!(CardGetRequest { card_id: CardId });
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CardCreateRequest {
     pub board_id: BoardId,
-    pub column_id: ColumnId,
     pub title: String,
     #[serde(deserialize_with = "crate::serde_helpers::required_option::deserialize")]
     pub model: Option<String>,
     #[serde(deserialize_with = "crate::serde_helpers::required_option::deserialize")]
     pub permission_mode: Option<PermissionMode>,
-    /// Absent = last.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub to_index: Option<u32>,
     /// Absent = `''`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft_prompt: Option<String>,
@@ -210,7 +176,6 @@ impl fmt::Debug for CardCreateRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CardCreateRequest")
             .field("board_id", &self.board_id)
-            .field("column_id", &self.column_id)
             .field("title_len", &self.title.len())
             .field("agent", &self.agent)
             .field(
@@ -228,7 +193,7 @@ pub struct CardPatch {
     /// Any time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// Draft, or ended/failed and restartable; else `invalidState`.
+    /// Draft, or ended/stopped/failed and restartable; else `invalidState`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft_prompt: Option<String>,
     /// No session yet, else `invalidState`.
@@ -281,22 +246,21 @@ request!(CardSetDirectoriesRequest {
     card_id: CardId,
     directories: Vec<CardDirectoryInput>,
 });
-request!(CardMoveRequest {
-    card_id: CardId,
-    to_board_id: BoardId,
-    to_column_id: ColumnId,
-    /// Among the destination column's non-archived cards after removal from the source;
-    /// 0 is the top, a value above the count is last.
-    to_index: u32,
-});
+request!(
+    /// `card_move`: to another board; the card keeps its creation-time place (`commands.md` 4.4).
+    CardMoveRequest {
+        card_id: CardId,
+        to_board_id: BoardId,
+    }
+);
 request!(CardArchiveRequest { card_id: CardId });
 request!(
-    /// `to_column_id` absent: its column if active, else the board's first.
-    CardUnarchiveRequest {
-        card_id: CardId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        to_column_id: Option<ColumnId>,
-    }
+    /// `cards_archive`: 1 to 1,000 IDs, all archived or none (`commands.md` 4.4).
+    CardsArchiveRequest { card_ids: Vec<CardId> }
+);
+request!(
+    /// `card_unarchive`: restores the card in its creation-time place.
+    CardUnarchiveRequest { card_id: CardId }
 );
 request!(CardDeleteRequest {
     card_id: CardId,
@@ -335,29 +299,14 @@ request!(TagDeleteRequest { tag_id: TagId });
 
 // ---- 4.6 Views -------------------------------------------------------------------------
 
-request!(ViewCardsRequest { view_id: ViewId });
-request!(ViewCreateRequest {
-    name: String,
-    filter: CardFilter,
-    display: ViewDisplay,
-});
 request!(
-    /// Not tri-state: no field is nullable.
-    ViewUpdateRequest {
+    /// `view_cards`. `board_ids` absent or empty: every board (`commands.md` 4.6).
+    ViewCardsRequest {
         view_id: ViewId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        filter: Option<CardFilter>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        display: Option<ViewDisplay>,
+        board_ids: Option<Vec<BoardId>>,
     }
 );
-request!(ViewReorderRequest {
-    view_id: ViewId,
-    to_index: u32
-});
-request!(ViewDeleteRequest { view_id: ViewId });
 
 // ---- 4.7 Sessions ----------------------------------------------------------------------
 
@@ -530,7 +479,6 @@ impl fmt::Debug for IssueToImport {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct IssuesImportRequest {
     pub board_id: BoardId,
-    pub column_id: ColumnId,
     /// The board repository the issues come from.
     pub repository_id: RepositoryId,
     /// `owner/name` from `github_repositories_list`.
@@ -545,7 +493,6 @@ impl fmt::Debug for IssuesImportRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("IssuesImportRequest")
             .field("board_id", &self.board_id)
-            .field("column_id", &self.column_id)
             .field("repository_id", &self.repository_id)
             .field("issues", &self.issues.len())
             .field("template_len", &self.template.len())
@@ -611,4 +558,42 @@ pub struct InstructionsPreviewRequest {
     pub board_id: Option<BoardId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh: Option<bool>,
+}
+
+// ---- 4.16 Flags ------------------------------------------------------------------------
+
+/// `card_set_flag`. `message` absent and `null` mean the same: no message (`commands.md`
+/// 4.16). The message is user text: `Debug` prints its length only.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardSetFlagRequest {
+    pub card_id: CardId,
+    pub flagged: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+impl fmt::Debug for CardSetFlagRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CardSetFlagRequest")
+            .field("card_id", &self.card_id)
+            .field("flagged", &self.flagged)
+            .field("message_len", &self.message.as_ref().map(String::len))
+            .finish()
+    }
+}
+
+/// `flag_message_remove`. The message is user text: `Debug` prints its length only.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FlagMessageRemoveRequest {
+    pub message: String,
+}
+
+impl fmt::Debug for FlagMessageRemoveRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FlagMessageRemoveRequest")
+            .field("message_len", &self.message.len())
+            .finish()
+    }
 }

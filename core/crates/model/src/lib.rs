@@ -19,7 +19,8 @@ pub mod types;
 pub use entities::*;
 pub use requests::*;
 pub use settings::{
-    DEFAULT_TERMINAL_APP, NotificationSwitches, NotificationSwitchesPatch, Settings, SettingsPatch,
+    CardDetailMode, DEFAULT_TERMINAL_APP, NotificationSwitches, NotificationSwitchesPatch,
+    Settings, SettingsPatch, VIEW_SPACE_FILTER_MAX,
 };
 
 pub use error::{ConfirmationKind, CoreError, ErrorCode, ErrorDetails, GitHubProblem};
@@ -30,7 +31,7 @@ pub use events::{
     TerminalFrame,
 };
 pub use ids::{
-    AttachmentId, BUILTIN_DEFAULT_PROFILE, BoardId, CardId, ClaudeProfileId, Color, ColumnId,
+    AttachmentId, BUILTIN_DEFAULT_PROFILE, BoardId, CardId, ClaudeProfileId, Color,
     DirectoryId, LaunchId, RepositoryId, SessionId, TagId, ViewId, WorktreeId,
 };
 pub use types::{

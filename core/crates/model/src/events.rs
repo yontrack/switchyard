@@ -61,7 +61,21 @@ pub struct SessionMetadataEvent {
 #[serde(rename_all = "camelCase")]
 pub enum ExitOutcome {
     Ended,
+    /// An app quit (T28e) or a process lost at start-up (T29), issue #26.
+    Stopped,
     Failed,
+}
+
+impl ExitOutcome {
+    /// The outcome of a launch whose card is now in `state` (`events.md` `sy:session-exited`,
+    /// `schema.md` section 3f): `failed`, `stopped`, else `ended`.
+    pub fn of_state(state: switchyard_state::SessionState) -> ExitOutcome {
+        match state {
+            switchyard_state::SessionState::Failed => ExitOutcome::Failed,
+            switchyard_state::SessionState::Stopped => ExitOutcome::Stopped,
+            _ => ExitOutcome::Ended,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -117,13 +131,13 @@ pub struct KeepAwakeEvent {
 #[serde(rename_all = "camelCase")]
 pub enum DataEntity {
     Board,
-    Column,
     Card,
     Tag,
-    View,
     Settings,
     Worktree,
     ClaudeProfile,
+    /// The recent flag messages changed; always `ids: []` (`commands.md` section 4.16).
+    FlagMessages,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

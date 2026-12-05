@@ -24,7 +24,6 @@ pub enum ErrorCode {
     BranchNotFound,
     WorktreePathOccupied,
     WorktreeInUse,
-    ColumnNotEmpty,
     PromptTooLong,
     /// A card would hold more than 20 attachments; `details.kind = 'limit'`
     /// (`commands.md` section 4.13).

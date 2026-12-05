@@ -1,10 +1,9 @@
 //! ID aliases (`commands.md` sections 1 and 3).
 
 pub type BoardId = String;
-pub type ColumnId = String;
 pub type CardId = String;
 pub type TagId = String;
-/// Custom: UUID; built-in: `builtin:allRunning`, `builtin:needsMe`, `builtin:recentlyEnded`.
+/// One of the six built-in view IDs (`builtin:needsMe`, ...; `commands.md` section 3).
 pub type ViewId = String;
 /// Switchyard's session record.
 pub type SessionId = String;
