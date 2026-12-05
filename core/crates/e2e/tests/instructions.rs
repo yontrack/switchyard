@@ -187,12 +187,12 @@ async fn the_composed_text_reaches_the_cli_on_a_fresh_launch_and_again_on_a_resu
     );
     let commit = git_out(&rig, &src, &["rev-parse", "HEAD"]);
     let expected = format!(
-        "Board instructions override global instructions where they conflict.\n\n\
+        "Space instructions override global instructions where they conflict.\n\n\
          ## Global instructions\n\n\
          Source: {url} @ default branch ({short}), rules/global.md\n\n\
          From the repository.\n\n\
          Global inline.\n\n\
-         ## Board instructions \u{2014} E2E\n\n\
+         ## Space instructions \u{2014} E2E\n\n\
          Board inline.\n",
         url = url_of(&src),
         short = &commit[..12],
