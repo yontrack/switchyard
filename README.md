@@ -142,6 +142,16 @@ Needs permission, Waiting for me, Stuck and Failed also show a desktop notificat
 
 Turn on **Keep the computer awake while a session is working** in Settings, on the **Notifications and timers** tab under Power, and the Mac does not go to sleep on its own while a session is starting, running or stuck. Sessions that wait for you do not count, so once every session waits for you the Mac may sleep again. The display still turns off and locks as usual, and closing the lid still puts the Mac to sleep. While it is in effect, a coffee cup with **Awake** shows at the bottom of the sidebar; its tooltip says how many sessions are working. `pmset -g assertions` lists it as `Switchyard: N sessions running`. It is off by default.
 
+### Remote Control
+
+A Claude Code card can also be watched and driven from claude.ai or the Claude app, with Claude Code's own Remote Control. The session still runs on your Mac, in the card's terminal; Remote Control only lets you reach it from elsewhere. It needs Claude Code signed in with a claude.ai subscription: an API key, a long-lived token, Bedrock, Vertex or Foundry, or a policy that turns Remote Control off does not work, and the CLI says so in the terminal.
+
+- **The switch.** The New card dialog and the card's details have a **Remote Control** switch (Claude Code cards only). It is off by default; **Turn on Remote Control for new cards** in Settings, on the **Notifications and timers** tab, sets the default for new cards. When the switch is on, the session starts, and resumes, with Remote Control requested, named after the card.
+- **A card that is already running.** Switch it on or off at any time, and nothing is stopped or restarted. Switchyard waits until the card is **Waiting for me**, so it never cuts into a turn, and then types `/remote-control` for you. The details say "Will turn on when the card is waiting for you."
+- **Turning it off.** The CLI has no plain off command. Switching it off on a connected card opens the CLI's Remote Control panel in the terminal once the card waits for you, and you disconnect there. The details say so.
+- **The badge.** A small **Remote** badge shows on the card and in the terminal header while Remote Control is connected. It follows what the CLI reports, so it also shows when you typed `/remote-control` yourself, and it updates at the CLI's next hook event or status line, not instantly.
+- **Requested but not active.** If the switch is on and the CLI has still not connected after about half a minute, the card shows "Remote Control requested but not active. See the CLI's message in the terminal."
+
 ### Views and filters
 
 The filter bar above a board searches its cards and filters them by state, model, repository and tag. **Save as view** keeps a filter as a view across boards, shown as a list or as a board grouped by state. Tags are created with the board's **Tags** button and set on a card in its panel.
