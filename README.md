@@ -1,10 +1,10 @@
 # Switchyard
 
-Switchyard is a desktop app that manages AI coding sessions as cards on kanban boards. Each card holds a prompt, a working directory and a live terminal running the Claude Code CLI. The badge on a card shows what its session is doing: running, needs permission, waiting for you, stuck, ended.
+Switchyard is a desktop app that manages AI coding sessions as cards on kanban spaces. Each card holds a prompt, a working directory and a live terminal running the Claude Code CLI. The badge on a card shows what its session is doing: running, needs permission, waiting for you, stuck, ended.
 
 It is a front end for the Claude Code CLI that is already installed on your Mac. It never calls a model API itself.
 
-![A Switchyard board with cards in several columns: some running, one needing permission, one waiting for you, some ended](docs/images/board.png)
+![A Switchyard space with cards in the Draft, Working, Needs me and Stopped columns (the Ended column is further right, past the window's edge), and the left panel expanded](docs/images/space.png)
 
 ## Requirements
 
@@ -48,25 +48,37 @@ Because the signature is ad hoc, it changes with every release. macOS may ask ag
 
 ## Using Switchyard
 
-### Boards, columns and repositories
+### Spaces, columns and repositories
 
-The sidebar lists your boards, then the views across boards (Needs me, All running, Recently ended), then your saved views. Its bottom buttons are New board, Archived and Settings.
+A **space** groups the cards of one project. The left panel lists your spaces, then the views across spaces, with **New space**, **Archived** and **Settings** at the bottom.
 
-1. Press **New board**, name it, and add one or more git repositories with **+ Add repository**. One of them is the default, preselected on new cards.
-2. A new board has no columns. Add them with **+ New column**, for example To do, Doing, Review and Done. Columns are yours: moving a card between them starts or stops nothing.
-3. **Board settings** edits the repositories: display name, the branch prefix (`sy/` by default) and where new branches start (the repository's `HEAD` by default, or for example `origin/main`).
+1. Press **New space**, name it, and add one or more git repositories with **+ Add repository**. One of them is the default, preselected on new cards.
+2. **Space settings** edits the repositories: display name, the branch prefix (`sy/` by default) and where new branches start (the repository's `HEAD` by default, or for example `origin/main`).
 
-Boards and columns are renamed, reordered and archived from their **⋯** menus.
+Every space has the same five columns, in this order: **Draft**, **Working** (starting, running), **Needs me** (needs permission, waiting for me, stuck, failed), **Stopped** and **Ended**. They cannot be added, renamed or reordered. A card sits in the column of its session state, and the badge on it still shows the exact state. Only a change of state moves a card. There is no dragging, and inside a column, and in every view, cards are in creation order, oldest first, so they never jump around. A new card lands at the bottom of Draft.
+
+**Stopped** and **Ended** both mean the session is over, for different reasons:
+
+- **Stopped**: Switchyard ended it, because you quit the app or it crashed. Nothing was decided, so the card waits in Stopped and **Resume session** continues the same conversation.
+- **Ended**: you decided it: the **Stop** button, `/exit`, or the CLI closing normally.
+
+The **Ended** column has **Archive all**, which asks first and gives the count, and **Remove worktrees…** for the cards in it.
+
+The window has room for about four columns next to the expanded left panel; the space scrolls sideways to the others. Collapse the panel (see below) for more room.
+
+![The same space with the left panel collapsed to its icon rail: the space monograms, the view icons with their counts, and the New space, Archived and Settings icons](docs/images/rail.png)
+
+The left panel collapses to a narrow rail of icons with the button at its top, with the logo when collapsed, or with **⌘\**. The rail keeps the counts, and the amber badge of Needs me. Every icon has a tooltip. The panel remembers its state.
 
 ### Claude profiles
 
-Some setups keep a separate Claude configuration, for example a work profile with its own settings, login and history, in a folder such as `~/.claude-work`. That folder is what Claude Code calls `CLAUDE_CONFIG_DIR`. Switchyard can run a board's sessions under it:
+Some setups keep a separate Claude configuration, for example a work profile with its own settings, login and history, in a folder such as `~/.claude-work`. That folder is what Claude Code calls `CLAUDE_CONFIG_DIR`. Switchyard can run a space's sessions under it:
 
 1. In **Settings**, on the **Claude profiles** tab, add a profile: a name and its folder. The folder must already exist. Switchyard never creates it and never writes in it.
-2. In **Board settings**, pick the board's **Claude profile**. **App default** follows the **Default Claude profile** chosen in Settings. **Default** is your usual `~/.claude`.
-3. A board that uses a profile shows its name in the header. An open card shows the profile its session runs under.
+2. In **Space settings**, pick the space's **Claude profile**. **App default** follows the **Default Claude profile** chosen in Settings. **Default** is your usual `~/.claude`.
+3. A space that uses a profile shows its name in the header. An open card shows the profile its session runs under.
 
-A card keeps the profile it was first started with: resuming it always uses that folder, even after the board's profile changes, because the conversation and the login live there. Restarting a card starts a new conversation under the board's current profile. A profile used by a board, or chosen as the app default, cannot be deleted.
+A card keeps the profile it was first started with: resuming it always uses that folder, even after the space's profile changes, because the conversation and the login live there. Restarting a card starts a new conversation under the space's current profile. A profile used by a space, or chosen as the app default, cannot be deleted.
 
 Log a new profile in once, from a terminal: `CLAUDE_CONFIG_DIR=~/.claude-work claude`, then `/login`. A card started under a profile with no login shows Claude Code's own login prompt in its terminal instead. Switchyard never handles credentials.
 
@@ -74,14 +86,14 @@ Log a new profile in once, from a terminal: `CLAUDE_CONFIG_DIR=~/.claude-work cl
 
 Instructions are text that Switchyard adds to Claude's system prompt in every session it starts or resumes, for example house rules shared by a team. They come on top of Claude Code's own prompt and of your `CLAUDE.md` files, and nothing is written to the repository.
 
-- **Global instructions** are on the **Instructions** tab of **Settings**. **Board instructions** are in **Board settings**, under **Instructions**.
+- **Global instructions** are on the **Instructions** tab of **Settings**. **Space instructions** are in **Space settings**, under **Instructions**.
 - At each level, type the text in the box, point to a git repository, or both. A repository source is a URL (`https://`, `ssh://`, `git@host:owner/repo.git` or `file:///…`), an optional branch or tag (the default branch when empty) and a path: a Markdown file, or a folder whose `.md` files are joined in name order (the repository root when empty).
-- The order is: global repository, global text, board repository, board text. Claude is told that board instructions win where they conflict. Tick **Ignore global instructions** for a board where the global rules do not fit.
-- **Preview effective instructions**, in Board settings, shows exactly what a session on that board receives, with each repository's commit.
+- The order is: global repository, global text, space repository, space text. Claude is told that space instructions win where they conflict. Tick **Ignore global instructions** for a space where the global rules do not fit.
+- **Preview effective instructions**, in Space settings, shows exactly what a session on that space receives, with each repository's commit.
 
 ![The Instructions tab of Settings: a repository URL, the default branch and the team-rules folder, the commit fetched under a minute ago, and one line of inline text](docs/images/settings-instructions.png)
 
-![The effective instructions of the Storefront board: the global part from the team-rules folder and the inline text, then the board part from backend.md, and the two sources with their commits](docs/images/instructions-preview.png)
+![The effective instructions of the Storefront space: the global part from the team-rules folder and the inline text, then the space part from backend.md, and the two sources with their commits](docs/images/instructions-preview.png)
 
 Switchyard fetches a repository when you save it, when you press **Refresh**, and each time a card starts or resumes, with your own git and its credentials (SSH agent, credential helper or `gh auth setup-git`). It never asks for or stores a password, and refuses a URL that contains one. A fetch that takes more than 10 seconds or fails falls back to the last copy fetched, and the card says so. With no copy yet, the session starts without that source.
 
@@ -89,12 +101,12 @@ Changes apply to new sessions and to resumes. A running session keeps the instru
 
 ### Cards
 
-Press **New card** (or **+ Add card** at the bottom of a column) and fill in:
+Press **New card** (or **+ Add card** at the bottom of the Draft column) and fill in:
 
 - **Title**. It also names the branch: the branch prefix plus the title, until the card first starts.
 - **Agent**: Claude Code, or Generic terminal with a command of your choice.
 - **Model** and **Permission mode**: leave them empty to use the CLI's defaults. Settings holds the defaults for new cards.
-- **Repositories**: the board's repositories this card works on. Each checked one gets its own git worktree, on the card's branch, created when the card starts. The first is the session's working directory; the others are added with `--add-dir`.
+- **Repositories**: the space's repositories this card works on. Each checked one gets its own git worktree, on the card's branch, created when the card starts. The first is the session's working directory; the others are added with `--add-dir`.
 - **Draft prompt**: optional, and editable until you start. It is saved as you type.
 - **Attachments**: images, PDFs or any other file, added under the prompt with **Attach files**, by dropping files on the prompt, or by pasting an image into it. Each file is copied into Switchyard's data directory, at most 20 files of 20 MiB each per card. When the card starts, the list of their paths is added below the prompt and Claude may read them without asking. A warning marks a file Claude cannot read, such as a `.zip` or `.heic`, or a text file over 256 KiB; only its path is passed. Attachments can be changed while the card is a draft, or when it can be restarted.
 
@@ -104,7 +116,7 @@ Creating a card does not start it. Press **Start** in the header of the card's p
 
 ![An open card: its live Claude Code terminal fills the panel](docs/images/card-terminal.png)
 
-Click a card, or press Enter on it, to open its panel on the right. While a session runs, its live terminal fills the panel. The header keeps the title, the badge and the session button that applies (Start, Stop, Resume session or Restart session). **Details** in the header shows the rest on demand: the model, the start time, the API-equivalent cost estimate, the branch and worktree, the repositories, the prompt and setup, tags and colour, session details, and the Move to board, Archive and Delete buttons. A card with no terminal shows its details by default. Every button has a tooltip.
+Click a card, or press Enter on it, to open its panel on the right. In a space, the other columns then give way: the space shows one column at a time, with a switch above it (`Draft 2 · Needs me 3 · Working 2 · Stopped 1 · Ended 2`) that starts on the card's column. Click a name in the switch, or press **⌥⌘←** and **⌥⌘→**, which work in the terminal too. The column does not follow the card if its state changes, so the screen stays still. Closing the panel brings the five columns back. While a session runs, its live terminal fills the panel. The header keeps the title, the badge and the session button that applies (Start, Stop, Resume session or Restart session). **Details** in the header shows the rest on demand: the model, the start time, the API-equivalent cost estimate, the branch and worktree, the repositories, the prompt and setup, tags and colour, session details, and the Move to space, Archive and Delete buttons. A card with no terminal shows its details by default. Every button has a tooltip.
 
 You type in the terminal exactly as in your own: Switchyard does not answer anything for you. Shift+Enter adds a new line to the prompt instead of sending it. Cmd+click a link in the terminal to open it in your default browser; only `https://` and `http://` links open. The panel can be widened by dragging its left edge, or expanded to the full window with **Expand**.
 
@@ -121,20 +133,21 @@ The badge comes from the CLI's own hook events, not from reading the terminal.
 | Waiting for me | Claude finished its turn and waits for your next message. |
 | Stuck | Running but silent for a while (5 minutes by default), a tool running too long, repeated tool failures, or a rate limit. |
 | Failed | The CLI exited with an error that Switchyard did not cause. |
+| Stopped | Switchyard ended the session: you quit the app, or it crashed. Resumable. |
 | Ended | The session closed normally, or you stopped it. |
 
 ![A card whose badge reads Needs permission, with the permission question in its terminal](docs/images/needs-permission.png)
 
-Needs permission, Waiting for me, Stuck and Failed also show a desktop notification and a toast in the app; clicking the toast opens the card. Each kind can be turned off in Settings, where the thresholds of Stuck are set too. The **Needs me** view gathers the cards that wait for you, across all boards.
+Needs permission, Waiting for me, Stuck and Failed also show a desktop notification and a toast in the app; clicking the toast opens the card. Each kind can be turned off in Settings, where the thresholds of Stuck are set too. The **Needs me** view gathers the cards that wait for you, across all spaces.
 
 ### Stopping, resuming and finishing
 
 - **Stop** ends a live session. **Resume session** continues it later, with the same conversation, model and directories. If it cannot be resumed (for example the CLI never really started), **Restart session** starts a new one from the draft prompt.
-- **Move to board** sends a card to another board. Cards are dragged between columns of one board, with the mouse or with Space and the arrow keys.
-- **Archive** hides a card, a column or a board. The **Archived** dialog restores them. **Delete** removes a card with its session history and cost record, after asking. The Archive and Delete dialogs of a card that has a worktree carry an **Also remove its worktrees** checkbox: ticked by default on Delete, unticked on Archive. A card without a worktree is archived at once, as before. Branches are always kept.
+- **Move to space** sends a card to another space. It is the only way to move a card by hand.
+- **Archive** hides a card or a space. **Archive all** in the Ended column archives its cards at once. The **Archived** dialog restores them. **Delete** removes a card with its session history and cost record, after asking. The Archive and Delete dialogs of a card that has a worktree carry an **Also remove its worktrees** checkbox: ticked by default on Delete, unticked on Archive. A card without a worktree is archived at once, as before. Branches are always kept.
 - A worktree is removed from the card's details, with **Remove worktree**. Its branch is kept. If it has uncommitted changes, Switchyard asks a second time.
-- The **⋯** menu of a board has **Remove worktrees…** for every card of the board, archived cards included. The menu of a column has it for the cards currently in that column. The dialog lists the worktrees (their paths, how many have uncommitted changes) and nothing is archived. The **Archive board** dialog has the same **Also remove its worktrees** checkbox, unticked by default.
-- When any worktree about to be removed has uncommitted changes, a second dialog lists them with their changed-file counts and offers **Remove anyway**, **Keep them** (the clean worktrees go, the dirty ones stay on disk, and the card or board is still archived or deleted) or **Cancel** (nothing is removed and the card or board stays as it was). Worktrees are removed first: if a removal fails, the card is not archived or deleted and the error is shown. A card with a running session is skipped and reported; archiving a board stops if one of its cards is running.
+- The **⋯** menu of a space has **Remove worktrees…** for every card of the space, archived cards included. The **Ended** column has it for the cards currently in it. The dialog lists the worktrees (their paths, how many have uncommitted changes) and nothing is archived. The **Archive space** dialog has the same **Also remove its worktrees** checkbox, unticked by default.
+- When any worktree about to be removed has uncommitted changes, a second dialog lists them with their changed-file counts and offers **Remove anyway**, **Keep them** (the clean worktrees go, the dirty ones stay on disk, and the card or space is still archived or deleted) or **Cancel** (nothing is removed and the card or space stays as it was). Worktrees are removed first: if a removal fails, the card is not archived or deleted and the error is shown. A card with a running session is skipped and reported; archiving a space stops if one of its cards is running.
 - Unarchiving a card keeps its worktrees removed. The next **Start** or **Restart session** creates them again on the kept branch, at the same path.
 - The card's details show the path of its worktree once, at the top, with **Copy path** and **Open in terminal**. Open in terminal opens that folder in Terminal, or in the terminal application set in Settings, under External tools (an application name such as iTerm or Ghostty, or a bundle ID). It appears once the worktree exists, and not after it is removed.
 
@@ -142,13 +155,30 @@ Needs permission, Waiting for me, Stuck and Failed also show a desktop notificat
 
 Turn on **Keep the computer awake while a session is working** in Settings, on the **Notifications and timers** tab under Power, and the Mac does not go to sleep on its own while a session is starting, running or stuck. Sessions that wait for you do not count, so once every session waits for you the Mac may sleep again. The display still turns off and locks as usual, and closing the lid still puts the Mac to sleep. While it is in effect, a coffee cup with **Awake** shows at the bottom of the sidebar; its tooltip says how many sessions are working. `pmset -g assertions` lists it as `Switchyard: N sessions running`. It is off by default.
 
-### Views and filters
+### Views, filters and flags
 
-The filter bar above a board searches its cards and filters them by state, model, repository and tag. **Save as view** keeps a filter as a view across boards, shown as a list or as a board grouped by state. Tags are created with the board's **Tags** button and set on a card in its panel.
+The left panel lists six **views** that span every space, always the same. Each is a list in creation order, oldest first, with its count. Needs me turns amber while its count is above 0.
+
+| View | Cards |
+| --- | --- |
+| Needs me | Needs permission, waiting for me, stuck or failed. |
+| Working | Starting or running. |
+| Stopped | Stopped. |
+| Recently ended | Ended in the last 24 hours. |
+| Drafts | Not started yet. |
+| Flagged | Every flagged card. |
+
+Each view has a **Spaces** filter to list the cards of some spaces only. One filter is shared by all the views and remembered between launches. The counts in the left panel ignore it, so a filtered view never hides a card from the Needs me badge.
+
+The filter bar, in spaces and in views, searches the cards and filters them by state, model, repository and tag, and has a **Flagged** toggle that keeps the flagged cards. Tags are created with the space's **Tags** button and set on a card in its panel.
+
+The **Full / Reduced** switch in the header of spaces and views picks the card face: Full is the whole card, Reduced only the title (with the space's name, in views) and the state badge. It applies to every space and view, with or without an open card, and is remembered. Full is the default.
+
+**Flags** mark a card you want to find again. Flag a card with the **Flag** button in its panel, or **Flag…** in its **⋯** menu. The popover takes an optional message of up to 200 characters, and lists the 10 messages you used last, shared by all cards: pick one to fill the field, edit it if you like, then press **Flag**. **Clear flag** removes it. A flagged card shows a flag icon by its title, with the message under it in Full (see Test the coupon rules in the first screenshot). A flag never moves the card, and stays through state changes, archiving and moving to another space. It sends no notification and is never sent to the session.
 
 ### Importing GitHub issues
 
-**Import issues** on a board lists the open issues of its repositories that are on GitHub, through your own `gh` CLI (installed and logged in with `gh auth login`). Narrow the list by title, labels or milestone (or issues with no milestone), then tick issues one by one or with **Select all**, which ticks every issue listed. Issues already on the board are left out of the list; the count line says how many. Then pick a column and a prompt template (placeholders `{{number}}`, `{{title}}`, `{{url}}`, `{{repo}}`). Each issue becomes a draft card titled `#<number> <title>`, at most once per board. When the card starts, the issue link is added above its prompt, so Claude can read the issue itself.
+**Import issues** on a space lists the open issues of its repositories that are on GitHub, through your own `gh` CLI (installed and logged in with `gh auth login`). Narrow the list by title, labels or milestone (or issues with no milestone), then tick issues one by one or with **Select all**, which ticks every issue listed. Issues already on the space are left out of the list; the count line says how many. Then pick a prompt template (placeholders `{{number}}`, `{{title}}`, `{{url}}`, `{{repo}}`). Each issue becomes a card in Draft titled `#<number> <title>`, at most once per space. When the card starts, the issue link is added above its prompt, so Claude can read the issue itself.
 
 ## Upgrade
 
@@ -171,7 +201,7 @@ This leaves your data in place. To delete it too, remove the data directory belo
 
 ## Where your data lives
 
-In the per-user data directory: `~/Library/Application Support/io.github.yontrack.switchyard`. It holds the SQLite database (boards, cards, prompts, settings, instructions), the copies of files attached to prompts, the cached copies of instruction repositories, the log files, and the git worktrees the app creates for cards.
+In the per-user data directory: `~/Library/Application Support/io.github.yontrack.switchyard`. It holds the SQLite database (spaces, cards, prompts, settings, instructions), the copies of files attached to prompts, the cached copies of instruction repositories, the log files, and the git worktrees the app creates for cards.
 
 Switchyard writes nothing under `~/.claude`, or in the folder of a Claude profile, and never edits your Claude settings. Each session gets its configuration through command-line flags and environment variables at launch. The Claude Code CLI writes its own transcripts and state, as it always does.
 
@@ -205,7 +235,7 @@ No hook fires until it is answered, so the card stays in Starting and shows "Wai
 - macOS on Apple silicon only. Linux and Windows are not supported.
 - Terminal scrollback is not saved. After a restart the terminal shows what the session prints from then on.
 - Tested with Claude Code CLI 2.1.273 to 2.1.326. Outside that range the session still launches, with a notice on the card that the version is untested. It may behave differently.
-- Boards, columns and cards can be archived and restored from the Archived dialog.
+- Spaces and cards can be archived and restored from the Archived dialog.
 
 ## Development
 
