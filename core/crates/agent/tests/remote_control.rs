@@ -48,12 +48,15 @@ fn the_first_value_is_emitted_whether_on_or_off() {
 }
 
 #[test]
-fn a_repeat_emits_nothing_and_a_change_emits_again() {
+fn a_repeat_is_emitted_again_like_a_change() {
     let mut s = session();
     assert_eq!(rc(&s.on_hook(&prompt(MINE), &ctx(Some(false)), 1)), [false]);
-    assert!(rc(&s.on_hook(&prompt(MINE), &ctx(Some(false)), 2)).is_empty());
+    assert_eq!(rc(&s.on_hook(&prompt(MINE), &ctx(Some(false)), 2)), [false]);
     assert_eq!(rc(&s.on_hook(&prompt(MINE), &ctx(Some(true)), 3)), [true]);
-    assert!(rc(&s.on_status_line(&status(MINE), &ctx(Some(true)), 4)).is_empty());
+    assert_eq!(
+        rc(&s.on_status_line(&status(MINE), &ctx(Some(true)), 4)),
+        [true]
+    );
     assert_eq!(
         rc(&s.on_status_line(&status(MINE), &ctx(Some(false)), 5)),
         [false]
@@ -68,11 +71,11 @@ fn a_status_line_can_be_the_first_and_a_hook_the_second() {
         rc(&s.on_status_line(&status(MINE), &ctx(Some(true)), 1)),
         [true]
     );
-    assert!(rc(&s.on_hook(&prompt(MINE), &ctx(Some(true)), 2)).is_empty());
+    assert_eq!(rc(&s.on_hook(&prompt(MINE), &ctx(Some(true)), 2)), [true]);
 }
 
 #[test]
-fn no_header_emits_nothing_and_does_not_change_what_was_last_emitted() {
+fn no_header_emits_nothing() {
     let mut s = session();
     assert!(rc(&s.on_hook(&prompt(MINE), &ctx(None), 1)).is_empty());
     assert_eq!(rc(&s.on_hook(&prompt(MINE), &ctx(Some(true)), 2)), [true]);
@@ -81,7 +84,7 @@ fn no_header_emits_nothing_and_does_not_change_what_was_last_emitted() {
         rc(&s.on_status_line(&status(MINE), &ctx(None), 4)).is_empty(),
         "None is not a disconnect"
     );
-    assert!(rc(&s.on_hook(&prompt(MINE), &ctx(Some(true)), 5)).is_empty());
+    assert_eq!(rc(&s.on_hook(&prompt(MINE), &ctx(Some(true)), 5)), [true]);
 }
 
 #[test]

@@ -29,8 +29,6 @@ pub struct ClaudeSession {
     last_permission_mode: Option<PermissionMode>,
     /// The status line or `SessionStart` has named the model (README erratum 17).
     model_given: bool,
-    /// The last `RemoteControl { active }` emitted in this launch (`adapter.md` section 5.9).
-    last_remote_control: Option<bool>,
     dropped: u64,
 }
 
@@ -47,7 +45,6 @@ impl ClaudeSession {
             pending_edges: Vec::new(),
             last_permission_mode: None,
             model_given: false,
-            last_remote_control: None,
             dropped: 0,
         }
     }
@@ -83,14 +80,10 @@ impl ClaudeSession {
         }
     }
 
-    /// Emit `RemoteControl` for an accepted body when the relay's flag is known and is the
-    /// first one or differs from the last emitted.
+    /// Emit `RemoteControl` for every accepted body whose relay flag is known, repeats included
+    /// (`adapter.md` section 5.9).
     fn note_remote_control(&mut self, ctx: &DeliveryContext, out: &mut Vec<AdapterOutput>) {
-        if let Some(active) = ctx
-            .remote_control
-            .filter(|a| self.last_remote_control != Some(*a))
-        {
-            self.last_remote_control = Some(active);
+        if let Some(active) = ctx.remote_control {
             out.push(AdapterOutput::RemoteControl { active });
         }
     }
