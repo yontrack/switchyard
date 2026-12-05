@@ -33,6 +33,8 @@ fn the_snapshot_carries_the_scenes_open_card_and_a_failing_start_is_skipped() {
     let h = Harness::with_scene(Scene {
         start: vec!["no-such-card".into()],
         open_card: Some("card-1".into()),
+        snapshot: None,
+        ..Default::default()
     });
     assert_eq!(h.ok0("app_snapshot")["startupCard"], json!("card-1"));
     // The failed start did not stop the app.

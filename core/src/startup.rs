@@ -1,5 +1,6 @@
 //! How the app binary configures the `AppCore` (`commands.md` section 5, "The app binary").
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -26,12 +27,81 @@ pub struct Scene {
     pub start: Vec<CardId>,
     #[serde(default)]
     pub open_card: Option<CardId>,
+    /// Render the main web view to a PNG, then quit (issue #23).
+    #[serde(default)]
+    pub snapshot: Option<SnapshotSpec>,
+    /// Entries written into the web view's `localStorage` before the page's scripts run.
+    #[serde(default)]
+    pub web_storage: BTreeMap<String, String>,
+}
+
+/// Limits of the scene's `webStorage` (`commands.md` section 5).
+pub const MAX_WEB_STORAGE_ENTRIES: usize = 32;
+pub const MAX_WEB_STORAGE_CHARS: usize = 1024;
+
+/// The initialisation script that writes `entries` into `localStorage`, or `None` if there are
+/// none. Keys and values travel as one JSON array, which is a valid JavaScript expression, so no
+/// character of them can end the string or the statement.
+pub fn web_storage_script(entries: &BTreeMap<String, String>) -> Option<String> {
+    if entries.is_empty() {
+        return None;
+    }
+    let pairs: Vec<[&str; 2]> = entries
+        .iter()
+        .map(|(k, v)| [k.as_str(), v.as_str()])
+        .collect();
+    let json = serde_json::to_string(&pairs).ok()?;
+    Some(format!(
+        "(function(){{try{{var e={json};for(var i=0;i<e.length;i++){{window.localStorage.setItem(e[i][0],e[i][1]);}}}}catch(_){{}}}})();"
+    ))
+}
+
+/// Default and upper bound of the snapshot's `settleMs`.
+pub const DEFAULT_SETTLE_MS: u64 = 8000;
+pub const MAX_SETTLE_MS: u64 = 120_000;
+
+/// The scene's `snapshot` (`commands.md` section 5): where to write the PNG, and how long to wait
+/// after the page has loaded.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SnapshotSpec {
+    pub path: PathBuf,
+    #[serde(default = "default_settle_ms")]
+    pub settle_ms: u64,
+}
+
+fn default_settle_ms() -> u64 {
+    DEFAULT_SETTLE_MS
 }
 
 fn read_scene(path: &std::ffi::OsStr) -> Result<Scene, StartupRefused> {
     let text = std::fs::read_to_string(path)
         .map_err(|_| StartupRefused("SWITCHYARD_SCENE cannot be read"))?;
-    serde_json::from_str(&text).map_err(|_| StartupRefused("SWITCHYARD_SCENE is not a valid scene"))
+    parse_scene(&text)
+}
+
+fn parse_scene(text: &str) -> Result<Scene, StartupRefused> {
+    let scene: Scene = serde_json::from_str(text)
+        .map_err(|_| StartupRefused("SWITCHYARD_SCENE is not a valid scene"))?;
+    if let Some(snapshot) = &scene.snapshot
+        && (!snapshot.path.is_absolute()
+            || snapshot.path.extension().is_none_or(|e| e != "png")
+            || snapshot.settle_ms > MAX_SETTLE_MS)
+    {
+        return Err(StartupRefused(
+            "SWITCHYARD_SCENE snapshot needs an absolute .png path and settleMs of 0 to 120000",
+        ));
+    }
+    if scene.web_storage.len() > MAX_WEB_STORAGE_ENTRIES
+        || scene.web_storage.iter().any(|(k, v)| {
+            k.chars().count() > MAX_WEB_STORAGE_CHARS || v.chars().count() > MAX_WEB_STORAGE_CHARS
+        })
+    {
+        return Err(StartupRefused(
+            "SWITCHYARD_SCENE webStorage allows 32 entries, keys and values up to 1024 characters",
+        ));
+    }
+    Ok(scene)
 }
 
 /// Why the app refuses to start. Exit code 2 with one line on stderr.
@@ -104,6 +174,73 @@ mod tests {
             .map(|(k, v)| ((*k).to_string(), OsString::from(*v)))
             .collect();
         move |k| map.get(k).cloned()
+    }
+
+    #[test]
+    fn the_snapshot_is_parsed_and_validated() {
+        let abs = if cfg!(windows) {
+            "C:\\\\x.png"
+        } else {
+            "/x/y.png"
+        };
+        let scene = parse_scene(&format!(r#"{{"snapshot":{{"path":"{abs}"}}}}"#)).unwrap();
+        let spec = scene.snapshot.unwrap();
+        assert_eq!(spec.path, PathBuf::from(abs));
+        assert_eq!(spec.settle_ms, DEFAULT_SETTLE_MS);
+        let scene = parse_scene(&format!(
+            r#"{{"snapshot":{{"path":"{abs}","settleMs":0}}}}"#
+        ))
+        .unwrap();
+        assert_eq!(scene.snapshot.unwrap().settle_ms, 0);
+        let scene = parse_scene(&format!(
+            r#"{{"start":["a"],"snapshot":{{"path":"{abs}","settleMs":120000}}}}"#
+        ))
+        .unwrap();
+        assert_eq!(scene.snapshot.unwrap().settle_ms, 120_000);
+        assert_eq!(parse_scene("{}").unwrap().snapshot, None);
+        for bad in [
+            r#"{"snapshot":{"path":"rel/y.png"}}"#.to_string(),
+            r#"{"snapshot":{}}"#.to_string(),
+            r#"{"snapshot":{"path":"/x/y.txt"}}"#.to_string(),
+            format!(r#"{{"snapshot":{{"path":"{abs}","settleMs":120001}}}}"#),
+            format!(r#"{{"snapshot":{{"path":"{abs}","settleMs":-1}}}}"#),
+            format!(r#"{{"snapshot":{{"path":"{abs}","extra":1}}}}"#),
+        ] {
+            assert!(parse_scene(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn web_storage_is_parsed_validated_and_encoded_safely() {
+        let scene = parse_scene(r#"{"webStorage":{"switchyard.drawerWidth":"900"}}"#).unwrap();
+        assert_eq!(scene.web_storage["switchyard.drawerWidth"], "900");
+        assert_eq!(parse_scene("{}").unwrap().web_storage.len(), 0);
+        let max = "x".repeat(MAX_WEB_STORAGE_CHARS);
+        assert!(parse_scene(&format!(r#"{{"webStorage":{{"k":"{max}"}}}}"#)).is_ok());
+        let too_long = "x".repeat(MAX_WEB_STORAGE_CHARS + 1);
+        assert!(parse_scene(&format!(r#"{{"webStorage":{{"k":"{too_long}"}}}}"#)).is_err());
+        assert!(parse_scene(&format!(r#"{{"webStorage":{{"{too_long}":"v"}}}}"#)).is_err());
+        let many: String = (0..=MAX_WEB_STORAGE_ENTRIES)
+            .map(|i| format!(r#""k{i}":"v""#))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert!(parse_scene(&format!(r#"{{"webStorage":{{{many}}}}}"#)).is_err());
+        let many: String = (0..MAX_WEB_STORAGE_ENTRIES)
+            .map(|i| format!(r#""k{i}":"v""#))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert!(parse_scene(&format!(r#"{{"webStorage":{{{many}}}}}"#)).is_ok());
+        assert!(parse_scene(r#"{"webStorage":{"k":1}}"#).is_err());
+        assert!(parse_scene(r#"{"webStorage":["a"]}"#).is_err());
+
+        assert_eq!(web_storage_script(&BTreeMap::new()), None);
+        let nasty = "\"');alert(1);//\u{2028}\n</script>";
+        let entries = BTreeMap::from([("a\"b".to_string(), nasty.to_string())]);
+        let script = web_storage_script(&entries).unwrap();
+        // The only code is the fixed wrapper: the data is one JSON array literal.
+        let json = serde_json::to_string(&[["a\"b", nasty]]).unwrap();
+        assert!(script.contains(&format!("var e={json};")));
+        assert!(!script.contains('\n'));
     }
 
     #[test]
@@ -203,7 +340,9 @@ mod tests {
             test(Some(&full)).unwrap().scene,
             Scene {
                 start: vec!["c1".into(), "c2".into()],
-                open_card: Some("c2".into())
+                open_card: Some("c2".into()),
+                snapshot: None,
+                web_storage: BTreeMap::new(),
             }
         );
         let empty = write("empty.json", "{}");

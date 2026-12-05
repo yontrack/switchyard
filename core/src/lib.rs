@@ -186,6 +186,102 @@ fn spawn_scene_start<R: Runtime>(app: &AppHandle<R>, scene: startup::Scene) {
     });
 }
 
+#[cfg(not(target_os = "macos"))]
+fn place_off_screen<R: Runtime>(_window: &tauri::WebviewWindow<R>) {}
+
+#[cfg(target_os = "macos")]
+fn place_off_screen<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+    let _ = window.with_webview(|webview| {
+        // SAFETY: main thread, live window.
+        let _ = unsafe {
+            switchyard_platform::snapshot::keep_window_off_screen(
+                webview.inner(),
+                webview.ns_window(),
+            )
+        };
+    });
+}
+
+/// Test mode (`commands.md` section 5, "Web storage in test mode"): the windows of the config get
+/// a non-persistent data store. WebKit keys persistent storage to the bundle identifier, which an
+/// installed Switchyard shares, so a test-mode app must not read or write it.
+fn use_non_persistent_web_storage(config: &mut tauri::Config) {
+    for window in &mut config.app.windows {
+        window.incognito = true;
+    }
+}
+
+/// Exit code of a failed snapshot (`commands.md` section 5).
+const EXIT_SNAPSHOT_FAILED: i32 = 3;
+
+/// Set when the main web view has finished loading its page.
+struct PageLoaded(Arc<std::sync::atomic::AtomicBool>);
+
+/// The scene's `snapshot` (`commands.md` section 5, issue #23): the window stays off the visible
+/// screen, and once the page has loaded and `settle_ms` has passed the main web view is rendered
+/// to a PNG, then the app quits through the SIGTERM path: exit 0 if the file is written, 3
+/// otherwise with one line on stderr.
+fn spawn_snapshot<R: Runtime>(app: &AppHandle<R>, spec: startup::SnapshotSpec) {
+    let app = app.clone();
+    let loaded = app.state::<PageLoaded>().0.clone();
+    std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while !loaded.load(std::sync::atomic::Ordering::SeqCst) {
+            if std::time::Instant::now() > deadline {
+                finish_snapshot(&app, Err("the page did not load in 120 s".to_string()));
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(spec.settle_ms));
+        let Some(window) = app.get_webview_window("main") else {
+            finish_snapshot(&app, Err("there is no main window".to_string()));
+            return;
+        };
+        let handle = app.clone();
+        let path = spec.path;
+        #[cfg(not(target_os = "macos"))]
+        let result: Result<(), String> = {
+            let _ = (&handle, &path);
+            Err("snapshots need macOS".to_string())
+        };
+        #[cfg(target_os = "macos")]
+        let result = window.with_webview(move |webview| {
+            let finish_handle = handle.clone();
+            // SAFETY: `with_webview` runs this closure on the main thread, and the pointers are
+            // the live web view and window of the main webview.
+            unsafe {
+                if let Err(e) = switchyard_platform::snapshot::keep_window_off_screen(
+                    webview.inner(),
+                    webview.ns_window(),
+                ) {
+                    tracing::warn!(error = %e, "the window could not be kept off screen");
+                }
+                switchyard_platform::snapshot::snapshot_to_png(webview.inner(), &path, move |r| {
+                    finish_snapshot(&finish_handle, r.map_err(|e| e.to_string()))
+                });
+            }
+        });
+        #[cfg(target_os = "macos")]
+        let result = result.map_err(|e| e.to_string());
+        if let Err(e) = result {
+            finish_snapshot(&app, Err(e));
+        }
+    });
+}
+
+fn finish_snapshot<R: Runtime>(app: &AppHandle<R>, result: Result<(), String>) {
+    let code = match result {
+        Ok(()) => 0,
+        Err(reason) => {
+            eprintln!("switchyard: the snapshot failed: {reason}");
+            EXIT_SNAPSHOT_FAILED
+        }
+    };
+    tracing::info!(code, "snapshot done, quitting");
+    app.state::<AppExit>().exit(code);
+}
+
 /// SIGTERM is a clean quit (`commands.md` section 5): the same as the Dock's Quit, with no
 /// question. `AppExit::exit(0)` ends the run loop, and `RunEvent::Exit` ([`on_exit`]) stops every
 /// live session. A second SIGTERM while that runs is received and dropped.
@@ -348,6 +444,21 @@ pub fn build_app<R: Runtime>(
     overrides: Overrides,
 ) -> tauri::Result<tauri::App<R>> {
     let with_menu = !overrides.no_menu;
+    let mut context = context;
+    // Windows whose creation waits for set-up, so that they get the scene's `webStorage` script.
+    let mut deferred_windows = Vec::new();
+    if matches!(startup.policy, switchyard_app::AgentPolicy::TestOnly { .. }) {
+        use_non_persistent_web_storage(context.config_mut());
+        if !startup.scene.web_storage.is_empty() {
+            for window in &mut context.config_mut().app.windows {
+                if window.create {
+                    window.create = false;
+                    deferred_windows.push(window.clone());
+                }
+            }
+        }
+    }
+    let deferred_windows = std::cell::Cell::new(Some(deferred_windows));
     let state = std::cell::Cell::new(Some((startup, overrides)));
     let builder = if with_menu {
         builder.menu(app_menu)
@@ -355,7 +466,15 @@ pub fn build_app<R: Runtime>(
         builder
     };
     builder
+        .manage(PageLoaded(Arc::default()))
         .on_menu_event(on_menu_event)
+        .on_page_load(|webview, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished
+                && let Some(flag) = webview.app_handle().try_state::<PageLoaded>()
+            {
+                flag.0.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        })
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
@@ -399,7 +518,25 @@ pub fn build_app<R: Runtime>(
             };
             app.manage(core);
             app.manage(scene.clone());
+            // The windows are created now, after the core is open, with the web storage script.
+            if let (Some(script), Some(windows)) = (
+                startup::web_storage_script(&scene.web_storage),
+                deferred_windows.take(),
+            ) {
+                for config in &windows {
+                    tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+                        .initialization_script(script.clone())
+                        .build()?;
+                }
+            }
+            let snapshot = scene.snapshot.clone();
             spawn_scene_start(app.handle(), scene);
+            if let Some(spec) = snapshot.filter(|_| test_mode) {
+                if let Some(window) = app.get_webview_window("main") {
+                    place_off_screen(&window);
+                }
+                spawn_snapshot(app.handle(), spec);
+            }
             spawn_sigterm_listener(app.handle());
             tracing::info!("switchyard started");
             if test_mode {
@@ -571,6 +708,15 @@ pub fn on_run_event<R: Runtime>(handle: &AppHandle<R>, event: RunEvent) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn test_mode_windows_are_incognito() {
+        let mut context = super::context::<tauri::Wry>();
+        assert!(context.config().app.windows.iter().all(|w| !w.incognito));
+        super::use_non_persistent_web_storage(context.config_mut());
+        assert!(!context.config().app.windows.is_empty());
+        assert!(context.config().app.windows.iter().all(|w| w.incognito));
+    }
+
     #[test]
     fn harness_runs() {
         assert_eq!(env!("CARGO_PKG_NAME"), "switchyard");

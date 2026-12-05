@@ -6,8 +6,12 @@
 //!
 //! ```text
 //! seed-screenshots --out <empty dir> --shot <board|terminal|permission|attachments> \
-//!     --fake-cli <switchyard-fake-cli> --relay <switchyard-relay>
+//!     --fake-cli <switchyard-fake-cli> --relay <switchyard-relay> \
+//!     [--snapshot <absolute .png path> [--settle-ms <0..120000>]]
 //! ```
+//!
+//! With `--snapshot` the scene carries `"snapshot"` (issue #23): the app renders its own web view
+//! to that PNG, off screen, then quits.
 //!
 //! It prints `SWITCHYARD_DATA_DIR=`, `SWITCHYARD_FAKE_CLI=` and `SWITCHYARD_SCENE=` lines, plus
 //! `HOME=` and `TMPDIR=` lines the launched app needs so that its children stay inside `--out`.
@@ -92,7 +96,8 @@ trailer<</Root 1 0 R>>\n%%EOF\n";
 fn usage() -> ExitCode {
     eprintln!(
         "usage: seed-screenshots --out <empty dir> --shot <board|terminal|permission|attachments> \
-         --fake-cli <path> --relay <path>"
+         --fake-cli <path> --relay <path> \
+         [--snapshot <absolute .png path> [--settle-ms <n>]]"
     );
     ExitCode::from(2)
 }
@@ -103,6 +108,8 @@ async fn main() -> ExitCode {
     let mut shot = None;
     let mut fake = None;
     let mut relay = None;
+    let mut snapshot = None;
+    let mut settle_ms = None;
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
         let Some(value) = args.next() else {
@@ -113,16 +120,25 @@ async fn main() -> ExitCode {
             "--shot" => shot = Some(value),
             "--fake-cli" => fake = Some(PathBuf::from(value)),
             "--relay" => relay = Some(PathBuf::from(value)),
+            "--snapshot" => snapshot = Some(PathBuf::from(value)),
+            "--settle-ms" => match value.parse::<u64>() {
+                Ok(ms) => settle_ms = Some(ms),
+                Err(_) => return usage(),
+            },
             _ => return usage(),
         }
     }
     let (Some(out), Some(shot), Some(fake), Some(relay)) = (out, shot, fake, relay) else {
         return usage();
     };
+    if settle_ms.is_some() && snapshot.is_none() {
+        return usage();
+    }
+    let snapshot = snapshot.map(|path| (path, settle_ms));
     if !["board", "terminal", "permission", "attachments"].contains(&shot.as_str()) {
         return usage();
     }
-    match seed(&out, &shot, &fake, &relay).await {
+    match seed(&out, &shot, &fake, &relay, snapshot.as_ref()).await {
         Ok(lines) => {
             for line in lines {
                 println!("{line}");
@@ -222,6 +238,7 @@ async fn seed(
     shot: &str,
     fake_src: &Path,
     relay: &Path,
+    snapshot: Option<&(PathBuf, Option<u64>)>,
 ) -> Result<Vec<String>, String> {
     if out.exists()
         && std::fs::read_dir(out)
@@ -512,6 +529,20 @@ async fn seed(
     let mut scene = json!({ "start": start });
     if let Some(id) = open_card {
         scene["openCard"] = json!(id);
+    }
+    // The fake CLI's longest line is about 111 columns. The card panel opens at 560 px by default,
+    // about 70 columns, so the terminal shots set the panel's width (`STORAGE_KEY` in
+    // `ui/src/components/Drawer.tsx`). At 880 px the pane held about 109 columns and that line
+    // wrapped; 920 px holds about 114. The panel's maximum is the window's width minus 320 (960
+    // at 1280 px) and its minimum 380.
+    if shot == "terminal" || shot == "permission" {
+        scene["webStorage"] = json!({ "switchyard.drawerWidth": "920" });
+    }
+    if let Some((path, settle_ms)) = snapshot {
+        scene["snapshot"] = json!({ "path": path });
+        if let Some(ms) = settle_ms {
+            scene["snapshot"]["settleMs"] = json!(ms);
+        }
     }
     let scene_path = out.join("scene.json");
     std::fs::write(&scene_path, scene.to_string()).map_err(|e| e.to_string())?;

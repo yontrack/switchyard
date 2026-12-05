@@ -3413,7 +3413,13 @@ dependencies = [
 name = "switchyard-platform"
 version = "0.0.0-dev"
 dependencies = [
+ "block2",
  "libc",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-foundation",
+ "objc2-web-kit",
  "portable-pty",
  "tempfile",
  "thiserror 2.0.21",

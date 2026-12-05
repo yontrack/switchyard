@@ -5,10 +5,13 @@
 // test mode, the fake CLI, and a fresh temporary data directory per shot, seeded by
 // `seed-screenshots`. It never touches the real data directory nor runs the real `claude`.
 //
-// For each shot: seed a temporary directory, launch the app's binary with SWITCHYARD_TEST_MODE,
-// SWITCHYARD_DATA_DIR, SWITCHYARD_FAKE_CLI and SWITCHYARD_SCENE, wait for its window, capture
-// that window only (`screencapture -l`), quit the app with SIGTERM (a clean quit), and delete
-// the temporary directory. No click or keystroke is sent to the desktop.
+// For each shot: seed a temporary directory (the seeder writes the scene, with a `snapshot` for the
+// output PNG and `settleMs`), launch the app's binary with SWITCHYARD_TEST_MODE,
+// SWITCHYARD_DATA_DIR, SWITCHYARD_FAKE_CLI and SWITCHYARD_SCENE, and wait for it to exit. The app
+// renders its own web view to the PNG (WKWebView takeSnapshot, 2x, off screen, so no Screen
+// Recording permission is needed), then quits cleanly: exit 0 once the file is written, 3 if the
+// snapshot failed. On a timeout the script sends SIGTERM and fails. The temporary directory is
+// deleted. No click or keystroke is sent to the desktop.
 //
 // Shots: board, terminal, permission, attachments (default: all four).
 import './rust-path.mjs';
@@ -82,19 +85,6 @@ for (const path of [app, seeder, fake, relay]) {
   }
 }
 
-// The window number, once the window is on screen.
-async function waitForWindow(pid, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const r = spawnSync('swift', [join(root, 'scripts', 'window-id.swift'), String(pid)], {
-      encoding: 'utf8',
-    });
-    if (r.status === 0 && r.stdout.trim() !== '') return r.stdout.trim();
-    await sleep(500);
-  }
-  throw new Error('the app window did not appear');
-}
-
 async function waitForExit(child, timeoutMs) {
   if (child.exitCode !== null || child.signalCode !== null) return true;
   return Promise.race([
@@ -108,6 +98,8 @@ async function takeShot(shot) {
   let child = null;
   try {
     const env = {};
+    const target = join(root, 'docs', 'images', SHOTS[shot]);
+    mkdirSync(dirname(target), { recursive: true });
     const printed = run(seeder, [
       '--out',
       out,
@@ -117,6 +109,10 @@ async function takeShot(shot) {
       fake,
       '--relay',
       relay,
+      '--snapshot',
+      target,
+      '--settle-ms',
+      String(Math.round(settleSeconds * 1000)),
     ]);
     for (const line of printed.split('\n')) {
       const m = /^(SWITCHYARD_[A-Z_]+|TMPDIR|HOME)=(.*)$/.exec(line.trim());
@@ -130,11 +126,14 @@ async function takeShot(shot) {
       env: { ...process.env, ...env, SWITCHYARD_TEST_MODE: '1' },
       stdio: ['ignore', 'ignore', 'inherit'],
     });
-    const windowId = await waitForWindow(child.pid, 60_000);
-    await sleep(settleSeconds * 1000);
-    const target = join(root, 'docs', 'images', SHOTS[shot]);
-    mkdirSync(dirname(target), { recursive: true });
-    run('screencapture', ['-x', '-o', '-l', windowId, target]);
+    child.once('error', () => {});
+    // The app renders its own web view and quits: exit 0 once the file is written.
+    const exited = await waitForExit(child, 60_000 + settleSeconds * 1000);
+    if (!exited) throw new Error('the app did not write its snapshot and quit in time');
+    if (child.exitCode !== 0) {
+      throw new Error(`the app exited with ${child.exitCode ?? child.signalCode} (3: snapshot failed)`);
+    }
+    if (!existsSync(target)) throw new Error(`the snapshot ${target} was not written`);
     const kb = Math.round(statSync(target).size / 1024);
     console.log(`${shot}: ${target} (${kb} KB)`);
     if (kb > 600) console.warn(`${shot}: larger than the 500 KB guideline`);

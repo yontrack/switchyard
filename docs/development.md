@@ -49,10 +49,10 @@ For each shot it:
 1. builds the fake CLI, the relay, the seeder and the debug app (skipped with `--no-build`);
 2. runs `target/debug/seed-screenshots` into a fresh temporary directory: sample git repositories, a data directory with two boards and their cards (the two ended ones are run to completion headless with the fake CLI), a copy of the fake with a `promptScenarios` sidecar, and `scene.json`;
 3. launches `Switchyard.app/Contents/MacOS/switchyard` with `SWITCHYARD_TEST_MODE=1`, that data directory, the fake, the scene, and `HOME` and `TMPDIR` inside the temporary directory. The scene starts the live cards (`fixtures/scenarios/readme-*.json`) and opens the shot's card;
-4. waits for the window (`scripts/window-id.swift` reads its number from the window list), lets it settle (8 s by default), and captures that window only with `screencapture -x -o -l`;
-5. sends SIGTERM to the app's PID, a clean quit, and deletes the temporary directory.
+4. waits for the app to exit. The scene carries a `snapshot` (the output PNG and `settleMs`, 8 s by default): once the page has loaded and the settle time has passed, the app renders its own web view to that PNG with `WKWebView takeSnapshot` (2x, web content only, no title bar or shadow), then quits cleanly. The scene's `webStorage` gives the terminal shots a card panel wide enough for the fake CLI's 100 columns. On a timeout the script sends SIGTERM and fails; an exit code other than 0 fails the shot (3 means the snapshot failed);
+5. deletes the temporary directory.
 
-It never touches the real data directory, never runs the real `claude`, and sends no click or keystroke. The process that runs it needs the macOS Screen Recording permission: without it, `screencapture` fails with "could not create image from window". The app's window comes to the front while each shot is taken.
+The window is made fully transparent and click-through and moved off screen, so nothing shows, and no Screen Recording permission is needed: the app draws its own content. It never touches the real data directory, never runs the real `claude`, and sends no click or keystroke. In test mode the web view's storage is non-persistent, so the installed app's settings (such as the panel width) never leak in. Keep the display awake while it runs: a sleeping display makes WebKit stop painting xterm's canvas.
 
 ## Checks
 
