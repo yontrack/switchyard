@@ -20,6 +20,7 @@ const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789a
 struct Received {
     request_line: String,
     token: Option<String>,
+    remote_control: Option<String>,
     body: Vec<u8>,
 }
 
@@ -96,11 +97,12 @@ fn serve(mut stream: TcpStream, status: u16, tx: &Sender<Received>) {
     let head = String::from_utf8_lossy(&data[..head_end]).into_owned();
     let mut lines = head.split("\r\n");
     let request_line = lines.next().unwrap().to_owned();
-    let (mut token, mut len) = (None, 0usize);
+    let (mut token, mut remote_control, mut len) = (None, None, 0usize);
     for l in lines {
         if let Some((k, v)) = l.split_once(':') {
             match k.to_ascii_lowercase().as_str() {
                 "x-switchyard-token" => token = Some(v.trim().to_owned()),
+                "x-switchyard-remote-control" => remote_control = Some(v.trim().to_owned()),
                 "content-length" => len = v.trim().parse().unwrap(),
                 _ => {}
             }
@@ -120,6 +122,7 @@ fn serve(mut stream: TcpStream, status: u16, tx: &Sender<Received>) {
     let _ = tx.send(Received {
         request_line,
         token,
+        remote_control,
         body,
     });
 }
@@ -137,8 +140,22 @@ fn token_file(dir: &Path) -> PathBuf {
 }
 
 fn run_relay(args: &[String], stdin: &[u8]) -> (Output, Duration) {
+    run_relay_with_bridge(args, stdin, None)
+}
+
+/// `bridge` is the value of `CLAUDE_CODE_BRIDGE_SESSION_ID` for the relay, or unset.
+fn run_relay_with_bridge(
+    args: &[String],
+    stdin: &[u8],
+    bridge: Option<&str>,
+) -> (Output, Duration) {
     let started = Instant::now();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_switchyard-relay"))
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_switchyard-relay"));
+    cmd.env_remove("CLAUDE_CODE_BRIDGE_SESSION_ID");
+    if let Some(v) = bridge {
+        cmd.env("CLAUDE_CODE_BRIDGE_SESSION_ID", v);
+    }
+    let mut child = cmd
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -371,4 +388,27 @@ fn statusline_chains_to_the_users_command_and_passes_output_and_exit_code() {
     assert_eq!(out.stdout, b"USER-STATUSLINE");
     assert_eq!(out.status.code(), Some(4));
     server.rx.recv_timeout(Duration::from_secs(10)).unwrap();
+}
+
+#[test]
+fn both_modes_report_only_whether_the_bridge_variable_is_set() {
+    let secret = "bridge-session-abc123";
+    for (sub, path) in [("hook", "/v1/hook/c"), ("statusline", "/v1/statusline/c")] {
+        for (bridge, want) in [(Some(secret), "1"), (Some(""), "0"), (None, "0")] {
+            let server = TestServer::start(Mode::Answer(204));
+            let dir = scratch(&format!("rc-{sub}-{want}-{}", bridge.map_or(9, str::len)));
+            let url = server.url(path);
+            let (out, _) =
+                run_relay_with_bridge(&args(sub, &url, &token_file(&dir)), b"{}", bridge);
+            assert_eq!(out.status.code(), Some(0));
+            let got = server.rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert_eq!(
+                got.remote_control.as_deref(),
+                Some(want),
+                "{sub} {bridge:?}"
+            );
+            let all = [out.stdout, out.stderr, got.body].concat();
+            assert!(!String::from_utf8_lossy(&all).contains(secret));
+        }
+    }
 }

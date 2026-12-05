@@ -75,7 +75,13 @@ fn map_io(e: &std::io::Error) -> PostError {
 
 /// POST `body` with the token header and return the HTTP status code. `total` bounds the
 /// whole exchange: connect, write and read of the status line.
-pub fn post(url: &str, token: &str, body: &[u8], total: Duration) -> Result<u16, PostError> {
+pub fn post(
+    url: &str,
+    token: &str,
+    remote_control: bool,
+    body: &[u8],
+    total: Duration,
+) -> Result<u16, PostError> {
     let deadline = Instant::now() + total;
     let target = parse_url(url)?;
     let addrs = (target.host.as_str(), target.port)
@@ -96,16 +102,7 @@ pub fn post(url: &str, token: &str, body: &[u8], total: Duration) -> Result<u16,
     let mut stream = stream.ok_or(PostError::Connect)?;
     let _ = stream.set_nodelay(true);
 
-    let mut request = format!(
-        "POST {} HTTP/1.1\r\nHost: {}:{}\r\nX-Switchyard-Token: {}\r\n\
-         Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        target.path,
-        target.host,
-        target.port,
-        token,
-        body.len()
-    )
-    .into_bytes();
+    let mut request = request_head(&target, token, remote_control, body.len()).into_bytes();
     request.extend_from_slice(body);
 
     // Writes may block on a full socket buffer while the server is hung: bound each one.
@@ -136,6 +133,20 @@ pub fn post(url: &str, token: &str, body: &[u8], total: Duration) -> Result<u16,
         }
     }
     parse_status(&head).ok_or(PostError::BadResponse)
+}
+
+fn request_head(target: &Target, token: &str, remote_control: bool, len: usize) -> String {
+    format!(
+        "POST {} HTTP/1.1\r\nHost: {}:{}\r\nX-Switchyard-Token: {}\r\n\
+         X-Switchyard-Remote-Control: {}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        target.path,
+        target.host,
+        target.port,
+        token,
+        u8::from(remote_control),
+        len
+    )
 }
 
 fn parse_status(head: &[u8]) -> Option<u16> {
@@ -173,6 +184,17 @@ mod tests {
         );
         assert_eq!(parse_url("http://:80/").err(), Some(PostError::BadUrl));
         assert_eq!(parse_url("http://h:80/a b").err(), Some(PostError::BadUrl));
+    }
+
+    #[test]
+    fn request_head_carries_the_remote_control_flag() {
+        let t = parse_url("http://127.0.0.1:5555/v1/hook/c").unwrap();
+        assert!(
+            request_head(&t, "tok", true, 3).contains("\r\nX-Switchyard-Remote-Control: 1\r\n")
+        );
+        assert!(
+            request_head(&t, "tok", false, 3).contains("\r\nX-Switchyard-Remote-Control: 0\r\n")
+        );
     }
 
     #[test]

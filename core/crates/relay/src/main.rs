@@ -95,11 +95,23 @@ fn deliver(
     if token.is_empty() || token.bytes().any(|b| !(0x21..=0x7e).contains(&b)) {
         return Err("the token file is empty or malformed");
     }
-    match http::post(url, token, body, timeout) {
+    match http::post(url, token, remote_control_active(), body, timeout) {
         Ok(status) if (200..300).contains(&status) => Ok(()),
         Ok(_) => Err("endpoint refused the delivery"),
         Err(e) => Err(e.describe()),
     }
+}
+
+/// The CLI sets this to the Remote Control session ID while a connection is active
+/// (`adapter.md` section 5.9). Only whether it is set and non-empty is used.
+const BRIDGE_SESSION_VAR: &str = "CLAUDE_CODE_BRIDGE_SESSION_ID";
+
+fn remote_control_active() -> bool {
+    is_set_and_non_empty(std::env::var_os(BRIDGE_SESSION_VAR).as_deref())
+}
+
+fn is_set_and_non_empty(value: Option<&std::ffi::OsStr>) -> bool {
+    value.is_some_and(|v| !v.is_empty())
 }
 
 /// Stdin to EOF, or `None` after `limit` (a CLI that never closes the pipe must not hang us).
@@ -115,4 +127,17 @@ fn read_stdin(limit: Duration) -> Option<Vec<u8>> {
 
 fn warn(message: &str) {
     let _ = writeln!(std::io::stderr(), "switchyard-relay: {message}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_set_and_non_empty;
+    use std::ffi::OsStr;
+
+    #[test]
+    fn only_a_non_empty_value_counts_as_set() {
+        assert!(is_set_and_non_empty(Some(OsStr::new("session_x"))));
+        assert!(!is_set_and_non_empty(Some(OsStr::new(""))));
+        assert!(!is_set_and_non_empty(None));
+    }
 }
