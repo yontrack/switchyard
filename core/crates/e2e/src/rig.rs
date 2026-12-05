@@ -79,7 +79,6 @@ pub struct Rig {
     pub notifier: Arc<Recorder>,
     pub core: Option<AppCore>,
     pub board: Option<Board>,
-    pub column: Option<Column>,
 }
 
 impl Rig {
@@ -129,7 +128,6 @@ impl Rig {
             notifier: Arc::new(Recorder::default()),
             core: None,
             board: None,
-            column: None,
         };
         rig.open_core().await;
         rig
@@ -264,8 +262,8 @@ exec '{real}' "${{args[@]}}"
         self.core.as_ref().expect("the app is running")
     }
 
-    /// Sets `claudePath` to the fake (the contract's first step), then creates the board and
-    /// column the cards go on.
+    /// Sets `claudePath` to the fake (the contract's first step), then creates the board the
+    /// cards go on.
     pub async fn prepare_board(&mut self) {
         let fake = self.fake.to_string_lossy().into_owned();
         self.core()
@@ -285,31 +283,18 @@ exec '{real}' "${{args[@]}}"
             })
             .await
             .expect("board_create");
-        let column = self
-            .core()
-            .column_create(ColumnCreateRequest {
-                board_id: board.id.clone(),
-                name: "Work".into(),
-                to_index: None,
-            })
-            .await
-            .expect("column_create");
         self.board = Some(board);
-        self.column = Some(column);
     }
 
     /// A card on the rig's board with one in-place primary directory.
     pub async fn create_card(&self, spec: CardSpec) -> CardDetail {
         let board = self.board.as_ref().expect("board");
-        let column = self.column.as_ref().expect("column");
         self.core()
             .card_create(CardCreateRequest {
                 board_id: board.id.clone(),
-                column_id: column.id.clone(),
                 title: spec.title,
                 model: None,
                 permission_mode: None,
-                to_index: None,
                 draft_prompt: spec.draft,
                 agent: spec.generic_command.as_ref().map(|_| AgentKind::Generic),
                 generic_command: spec.generic_command,

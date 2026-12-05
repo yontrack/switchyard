@@ -296,7 +296,7 @@ impl Ctx {
             .await
             .map_err(|e| format!("AppCore::open: {e:?}"))?;
         self.core = Some(core);
-        if self.sget("column").is_none() {
+        if self.sget("board").is_none() {
             let board = self
                 .core()
                 .board_create(BoardCreateRequest {
@@ -305,17 +305,7 @@ impl Ctx {
                 })
                 .await
                 .map_err(|e| format!("board_create: {e:?}"))?;
-            let column = self
-                .core()
-                .column_create(ColumnCreateRequest {
-                    board_id: board.id.clone(),
-                    name: "Work".into(),
-                    to_index: None,
-                })
-                .await
-                .map_err(|e| format!("column_create: {e:?}"))?;
             self.state.insert("board".into(), json!(board.id));
-            self.state.insert("column".into(), json!(column.id));
             self.save_state();
         }
         Ok(())
@@ -385,11 +375,9 @@ impl Ctx {
             .core()
             .card_create(CardCreateRequest {
                 board_id: self.sget("board").unwrap_or_default(),
-                column_id: self.sget("column").unwrap_or_default(),
                 title: title.to_owned(),
                 model: Some("haiku".into()),
                 permission_mode: mode,
-                to_index: None,
                 draft_prompt: Some(draft.to_owned()),
                 agent: None,
                 generic_command: None,

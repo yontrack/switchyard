@@ -22,7 +22,7 @@ fn input(path: &std::path::Path, primary: bool) -> BoardRepositoryInput {
     }
 }
 
-/// A board with `repos`, one column, and a draft card on it that runs `app-quit`.
+/// A board with `repos` and a draft card on it that runs `app-quit`.
 async fn board_and_card(
     rig: &Rig,
     repos: Vec<BoardRepositoryInput>,
@@ -37,24 +37,13 @@ async fn board_and_card(
         })
         .await
         .unwrap();
-    let column = rig
-        .core()
-        .column_create(ColumnCreateRequest {
-            board_id: board.id.clone(),
-            name: "Work".into(),
-            to_index: None,
-        })
-        .await
-        .unwrap();
     let card = rig
         .core()
         .card_create(CardCreateRequest {
             board_id: board.id.clone(),
-            column_id: column.id,
             title: title.into(),
             model: None,
             permission_mode: None,
-            to_index: None,
             draft_prompt: Some("@scenario app-quit".into()),
             agent: None,
             generic_command: None,
