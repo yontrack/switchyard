@@ -36,7 +36,7 @@ These rules bind every agent, the orchestrator included.
 ## Toolchain
 
 - Rust comes from rustup, installed with Homebrew and keg-only. Prefix shell commands that need `cargo` or `rustc` with `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"`.
-- Node 23 and npm 10 are installed. Use npm, not pnpm or yarn.
+- Node 24 (as in CI) and npm 11 are installed. Use npm, not pnpm or yarn.
 - The tested Claude Code CLI version is recorded in `docs/spike-report.md`.
 
 ## Architecture invariants
