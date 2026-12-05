@@ -348,6 +348,38 @@ const stuckReason = union<T.StuckReason>({
   }),
   rateLimit: obj<Variant<T.StuckReason, 'rateLimit'>>({ kind: lit('rateLimit') }),
 });
+const instructionLevel = enumOf<T.InstructionLevel>({ global: true, board: true });
+const instructionSource = obj<T.InstructionSource>({ url: str, ref: nullable(str), path: str });
+const instructions = obj<T.Instructions>({ text: str, source: nullable(instructionSource) });
+const instructionSourceStatus = obj<T.InstructionSourceStatus>({
+  level: instructionLevel,
+  url: str,
+  ref: nullable(str),
+  path: str,
+  commit: nullable(str),
+  fetchedAt: nullable(int),
+  error: nullable(str),
+});
+const instructionsPreview = obj<T.InstructionsPreview>({
+  text: str,
+  bytes: int,
+  overWarning: bool,
+  overLimit: bool,
+  sources: arr(instructionSourceStatus),
+});
+const launchInstructions = obj<T.LaunchInstructions>({
+  sha256: str,
+  bytes: int,
+  sources: arr(
+    obj<T.LaunchInstructions['sources'][number]>({
+      level: instructionLevel,
+      url: str,
+      ref: nullable(str),
+      path: str,
+      commit: nullable(str),
+    }),
+  ),
+});
 const cardNotice = union<T.CardNotice>({
   answerPromptInTerminal: obj<Variant<T.CardNotice, 'answerPromptInTerminal'>>({
     kind: lit('answerPromptInTerminal'),
@@ -376,6 +408,13 @@ const cardNotice = union<T.CardNotice>({
   }),
   transcriptUnavailable: obj<Variant<T.CardNotice, 'transcriptUnavailable'>>({
     kind: lit('transcriptUnavailable'),
+  }),
+  instructionsStale: obj<Variant<T.CardNotice, 'instructionsStale'>>({
+    kind: lit('instructionsStale'),
+    level: instructionLevel,
+    url: str,
+    fetchedAt: nullable(int),
+    error: str,
   }),
 });
 const errorDetails = union<T.ErrorDetails>({
@@ -461,6 +500,8 @@ const board = obj<T.Board>({
   cardCount: int,
   repositories: arr(boardRepository),
   claudeProfileId: nullable(str),
+  instructions,
+  ignoreGlobalInstructions: bool,
 });
 const column = obj<T.Column>({
   id,
@@ -614,6 +655,7 @@ const launchRecord = obj<T.LaunchRecord>({
   exit: nullable(exitSummary),
   degraded: bool,
   cliVersion: nullable(str),
+  instructions: nullable(launchInstructions),
 });
 const sessionRecord = obj<T.SessionRecord>({
   id,
@@ -704,6 +746,7 @@ const settings = obj<T.Settings>({
   defaultClaudeProfileId: str,
   terminalApp: nullable(str),
   keepAwake: bool,
+  instructions,
 });
 const costTotal = obj<T.CostTotal>({
   usd: num,
@@ -725,6 +768,7 @@ const settingsPatch = obj<T.SettingsPatch>({
   defaultClaudeProfileId: opt(str),
   terminalApp: opt(nullable(str)),
   keepAwake: opt(bool),
+  instructions: opt(instructions),
 });
 const cardPatch = obj<T.CardPatch>({
   title: opt(str),
@@ -897,6 +941,15 @@ const requests = {
   BoardSetClaudeProfileRequest: obj<T.BoardSetClaudeProfileRequest>({
     boardId: id,
     profileId: nullable(str),
+  }),
+  BoardSetInstructionsRequest: obj<T.BoardSetInstructionsRequest>({
+    boardId: id,
+    instructions,
+    ignoreGlobalInstructions: bool,
+  }),
+  InstructionsPreviewRequest: obj<T.InstructionsPreviewRequest>({
+    boardId: nullable(id),
+    refresh: opt(bool),
   }),
   ClaudeProfileCreateRequest: obj<T.ClaudeProfileCreateRequest>({ name: str, configDir: str }),
   ClaudeProfileUpdateRequest: obj<T.ClaudeProfileUpdateRequest>({
@@ -1143,6 +1196,9 @@ const structSchemas: Record<string, Checker> = {
   NotificationSwitchesPatch: notificationSwitchesPatch,
   Settings: settings,
   ClaudeProfile: claudeProfile,
+  Instructions: instructions,
+  InstructionSource: instructionSource,
+  InstructionsPreview: instructionsPreview,
   ClaudeProfilePatch: claudeProfilePatch,
   CostTotal: costTotal,
   SettingsPatch: settingsPatch,

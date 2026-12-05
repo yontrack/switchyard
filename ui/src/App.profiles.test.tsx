@@ -54,7 +54,10 @@ async function renderApp(seed?: (core: MockCore, boardId: string) => void) {
 async function openSettings(): Promise<HTMLElement> {
   const sidebar = within(screen.getByRole('navigation', { name: 'Boards and views' }));
   fireEvent.click(sidebar.getByRole('button', { name: 'Settings' }));
-  return screen.findByRole('dialog', { name: 'Settings' });
+  const dialog = await screen.findByRole('dialog', { name: 'Settings' });
+  // The dialog is in tabs; the profiles have their own.
+  fireEvent.click(within(dialog).getByRole('tab', { name: 'Claude profiles' }));
+  return dialog;
 }
 
 describe('Claude profiles in Settings', () => {

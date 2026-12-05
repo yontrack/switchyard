@@ -29,6 +29,7 @@ const SETTINGS: Settings = {
   defaultClaudeProfileId: 'builtin:default',
   terminalApp: null,
   keepAwake: false,
+  instructions: { text: '', source: null },
 };
 
 describe('buildPatch', () => {

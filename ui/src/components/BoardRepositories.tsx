@@ -26,6 +26,7 @@ import type {
 import { userMessage } from '../domain/errors';
 import { repositoryLabel, reorderTarget } from '../domain/repositories';
 import { useApp, useCore } from '../state/AppProvider';
+import { BoardInstructionsSection } from './BoardInstructions';
 import { Dialog } from './Dialog';
 import { BoardProfileSelect } from './ClaudeProfiles';
 import { Menu } from './Menu';
@@ -339,6 +340,16 @@ export function BoardSettingsDialog({
           <p role="alert" className="form__error">
             {profileError}
           </p>
+        )}
+        <h3 className="dialog__subtitle">Instructions</h3>
+        {board && (
+          <BoardInstructionsSection
+            board={board}
+            onSaved={async (saved) => {
+              setLocal(saved);
+              await actions.refresh();
+            }}
+          />
         )}
       </div>
       <div className="dialog__actions">

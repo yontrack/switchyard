@@ -1,3 +1,10 @@
+import {
+  formFromInstructions,
+  instructionErrorFrom,
+  instructionsFromForm,
+  sameInstructions,
+  type InstructionsForm,
+} from './instructions';
 import type {
   AgentKind,
   CoreError,
@@ -73,6 +80,7 @@ export interface SettingsForm {
   /** '' is Terminal. */
   terminalApp: string;
   keepAwake: boolean;
+  instructions: InstructionsForm;
 }
 
 export function formFromSettings(s: Settings): SettingsForm {
@@ -92,6 +100,7 @@ export function formFromSettings(s: Settings): SettingsForm {
     defaultClaudeProfileId: s.defaultClaudeProfileId,
     terminalApp: s.terminalApp ?? '',
     keepAwake: s.keepAwake,
+    instructions: formFromInstructions(s.instructions),
   };
 }
 
@@ -152,6 +161,8 @@ export function buildPatch(initial: Settings, form: SettingsForm): SettingsPatch
   const terminal = form.terminalApp.trim() === '' ? null : form.terminalApp.trim();
   if (terminal !== initial.terminalApp) patch.terminalApp = terminal;
   if (form.keepAwake !== initial.keepAwake) patch.keepAwake = form.keepAwake;
+  const instructions = instructionsFromForm(form.instructions);
+  if (!sameInstructions(instructions, initial.instructions)) patch.instructions = instructions;
   return patch;
 }
 
@@ -159,6 +170,8 @@ export function buildPatch(initial: Settings, form: SettingsForm): SettingsPatch
 export function fieldErrorFrom(error: CoreError): { field: string; message: string } | null {
   const d = error.details;
   if (error.code !== 'invalidArgument' || d?.kind !== 'validation') return null;
+  const instruction = instructionErrorFrom(error);
+  if (instruction) return instruction;
   const numeric = NUMERIC_FIELDS.find((f) => f.key === d.field);
   if (numeric) {
     if (d.reason === 'belowStartupNotice') {

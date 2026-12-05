@@ -77,7 +77,9 @@ const sidebar = () => within(screen.getByRole('navigation'));
 
 async function openSettings() {
   fireEvent.click(sidebar().getByRole('button', { name: 'Settings' }));
-  return screen.findByRole('dialog', { name: 'Settings' });
+  const dialog = await screen.findByRole('dialog', { name: 'Settings' });
+  fireEvent.click(within(dialog).getByRole('tab', { name: 'Notifications and timers' }));
+  return dialog;
 }
 
 describe('keep the computer awake', () => {

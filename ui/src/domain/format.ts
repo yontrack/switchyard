@@ -70,6 +70,11 @@ export function formatElapsed(ms: number): string {
   return `${Math.floor(hours / 24)} d`;
 }
 
+/** "2 h ago", "<1 min ago". */
+export function formatAgo(then: number, now: number): string {
+  return `${formatElapsed(now - then)} ago`;
+}
+
 export function formatCost(usd: number): string {
   if (usd > 0 && usd < 0.01) return '<$0.01';
   return `$${usd.toFixed(2)}`;

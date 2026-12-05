@@ -140,7 +140,17 @@ export type CardNotice =
   | { kind: 'turnError'; error: string; at: EpochMs }
   | { kind: 'sharedWorkingDirectory'; path: string; otherCardIds: CardId[] }
   | { kind: 'cliVersionUntested'; found: string; testedRange: string }
-  | { kind: 'transcriptUnavailable' };
+  | { kind: 'transcriptUnavailable' }
+  | InstructionsStaleNotice;
+
+/** A repo source's fetch failed at launch (commands.md 4.15). `fetchedAt` null: no cached copy, skipped. */
+export interface InstructionsStaleNotice {
+  kind: 'instructionsStale';
+  level: InstructionLevel;
+  url: string;
+  fetchedAt: EpochMs | null;
+  error: string;
+}
 
 export interface Board {
   id: BoardId;
@@ -154,6 +164,10 @@ export interface Board {
   repositories: BoardRepository[];
   /** null: the app default (Settings.defaultClaudeProfileId), commands.md 4.14. */
   claudeProfileId: ClaudeProfileId | null;
+  /** commands.md 4.15. */
+  instructions: Instructions;
+  /** true: Settings.instructions is not used for this board's sessions (4.15). */
+  ignoreGlobalInstructions: boolean;
 }
 
 export interface BoardRepository {
@@ -358,6 +372,8 @@ export interface LaunchRecord {
   exit: ExitSummary | null;
   degraded: boolean;
   cliVersion: string | null;
+  /** 4.15; null: no instructions were passed (or a launch before revision 13). */
+  instructions: LaunchInstructions | null;
 }
 
 export interface SessionRecord {
@@ -439,6 +455,8 @@ export interface Settings {
   terminalApp: string | null;
   /** Default false: keep the computer awake while a session is starting, running or stuck. */
   keepAwake: boolean;
+  /** Global instructions (4.15); default { text: '', source: null }. */
+  instructions: Instructions;
 }
 
 export interface CostTotal {
@@ -462,6 +480,8 @@ export interface SettingsPatch {
   defaultClaudeProfileId?: ClaudeProfileId;
   terminalApp?: string | null;
   keepAwake?: boolean;
+  /** Replaces the whole value (4.15). */
+  instructions?: Instructions;
 }
 
 /** A named Claude configuration directory (commands.md 4.14). */
@@ -1034,4 +1054,66 @@ export interface BoardSetClaudeProfileRequest {
   boardId: BoardId;
   /** null: follow the app default. */
   profileId: ClaudeProfileId | null;
+}
+
+// ---- Instructions (commands.md section 4.15) ----
+
+export type InstructionLevel = 'global' | 'board';
+
+export interface InstructionSource {
+  /** Trimmed: https://, ssh://, scp-style or file:///. */
+  url: string;
+  /** null: the remote's default branch. */
+  ref: string | null;
+  /** Relative to the repository root, '/'-separated; '' is the root. */
+  path: string;
+}
+
+export interface Instructions {
+  /** Inline Markdown, '' when none; at most 262144 UTF-8 bytes. */
+  text: string;
+  source: InstructionSource | null;
+}
+
+export interface InstructionSourceStatus {
+  level: InstructionLevel;
+  url: string;
+  ref: string | null;
+  path: string;
+  /** Full SHA of the cached copy used; null: no cached copy. */
+  commit: string | null;
+  fetchedAt: EpochMs | null;
+  /** The last fetch's error, or a content error of the cached copy. */
+  error: string | null;
+}
+
+export interface InstructionsPreview {
+  text: string;
+  bytes: number;
+  overWarning: boolean;
+  overLimit: boolean;
+  sources: InstructionSourceStatus[];
+}
+
+export interface LaunchInstructions {
+  sha256: string;
+  bytes: number;
+  sources: {
+    level: InstructionLevel;
+    url: string;
+    ref: string | null;
+    path: string;
+    commit: string | null;
+  }[];
+}
+
+export interface InstructionsPreviewRequest {
+  /** null: the global level alone. */
+  boardId: BoardId | null;
+  refresh?: boolean;
+}
+export interface BoardSetInstructionsRequest {
+  boardId: BoardId;
+  instructions: Instructions;
+  ignoreGlobalInstructions: boolean;
 }

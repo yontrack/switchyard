@@ -14,6 +14,8 @@ const board: Board = {
   cardCount: 0,
   repositories: [],
   claudeProfileId: null,
+  instructions: { text: '', source: null },
+  ignoreGlobalInstructions: false,
 };
 
 function run(state: AppState, ...actions: Action[]): AppState {

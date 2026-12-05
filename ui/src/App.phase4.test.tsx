@@ -250,6 +250,10 @@ describe('settings screen', () => {
     fireEvent.click(sidebar().getByRole('button', { name: 'Settings' }));
     return screen.findByRole('dialog', { name: 'Settings' });
   }
+  /** The dialog is in tabs: bring one forward before querying by role inside it. */
+  function openTab(dialog: HTMLElement, name: string) {
+    fireEvent.click(within(dialog).getByRole('tab', { name }));
+  }
 
   it('round-trips every field and sends only what changed', async () => {
     const { core } = twoBoards();
@@ -266,6 +270,7 @@ describe('settings screen', () => {
     number('Repeated tool failures', '7');
     number('Start-up notice after (seconds)', '12');
     number('Degraded mode after (seconds)', '90');
+    openTab(dialog, 'Notifications and timers');
     for (const label of [
       'Needs permission',
       'Waiting for me',
@@ -332,10 +337,16 @@ describe('settings screen', () => {
       defaultClaudeProfileId: 'builtin:default',
       terminalApp: null,
       keepAwake: false,
+      instructions: { text: '', source: null },
     });
 
     // Reopened, the dialog shows what was saved; emptied nullable fields are sent as null.
     dialog = await openSettings();
+    // The dialog opens on the tab used last.
+    expect(within(dialog).getByRole('tab', { name: 'Notifications and timers' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     expect(within(dialog).getByLabelText('Stuck after silence (minutes)')).toHaveValue('8');
     expect(within(dialog).getByRole('checkbox', { name: 'Stuck' })).not.toBeChecked();
     expect(within(dialog).getByLabelText('Default permission mode')).toHaveValue('plan');
@@ -366,6 +377,7 @@ describe('settings screen', () => {
     render(<App core={core} />);
     await screen.findByRole('main', { name: 'Board One' });
     const dialog = await openSettings();
+    openTab(dialog, 'Notifications and timers');
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Stuck' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save settings' }));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
@@ -538,6 +550,7 @@ describe('notifications follow the switches', () => {
     // Turn "Needs permission" off in the settings screen.
     fireEvent.click(sidebar().getByRole('button', { name: 'Settings' }));
     const dialog = await screen.findByRole('dialog', { name: 'Settings' });
+    fireEvent.click(within(dialog).getByRole('tab', { name: 'Notifications and timers' }));
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Needs permission' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save settings' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull());

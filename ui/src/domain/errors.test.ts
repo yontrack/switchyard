@@ -113,3 +113,19 @@ describe('userMessage (N8)', () => {
     ).toBe('That board already has a card for this issue.');
   });
 });
+
+describe('the instructions size error at launch (issue #10)', () => {
+  it('says what to shorten when a session cannot start', () => {
+    const message = userMessage(
+      makeError('invalidArgument', 'x', {
+        kind: 'validation',
+        field: 'instructions',
+        reason: 'tooLarge',
+      }),
+    );
+    expect(message).toContain('over 256 KB');
+    expect(message).toContain('cannot start');
+    expect(message).toContain('Board settings');
+    expect(message).not.toContain('(tooLarge)');
+  });
+});

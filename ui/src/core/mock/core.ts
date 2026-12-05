@@ -1,5 +1,18 @@
 import { makeError, type CoreApi, type Unsubscribe } from '../api';
 import { base64ToText, textToBase64 } from '../base64';
+import {
+  INSTRUCTIONS_LIMIT_BYTES,
+  composeInstructions,
+  emptyInstructions,
+  fakeDigest,
+  previewOf,
+  readSource,
+  sourceStatus,
+  utf8Length,
+  type FakeRepository,
+  type FetchRecord,
+  type LevelParts,
+} from './instructions';
 import type {
   ErrorDetails,
   AttachmentKind,
@@ -92,6 +105,13 @@ import type {
   ClaudeProfileUpdateRequest,
   ClaudeProfileId,
   BoardSetClaudeProfileRequest,
+  BoardSetInstructionsRequest,
+  InstructionLevel,
+  LaunchInstructions,
+  InstructionSource,
+  Instructions,
+  InstructionsPreview,
+  InstructionsPreviewRequest,
   Tag,
   TagCreateRequest,
   TagDeleteRequest,
@@ -183,6 +203,12 @@ const STEPS: readonly Step[] = [
   'turnStopped',
   'sessionEnded',
 ];
+
+/** What the launch passes as instructions (4.15), and the notices of fetches that failed. */
+interface PreparedInstructions {
+  record: LaunchInstructions | null;
+  notices: CardNotice[];
+}
 
 interface Run {
   cardId: CardId;
@@ -365,12 +391,17 @@ const DEFAULT_SETTINGS: Settings = {
   defaultClaudeProfileId: BUILTIN_PROFILE,
   terminalApp: null,
   keepAwake: false,
+  instructions: emptyInstructions(),
 };
 
 const clone = <T>(value: T): T => structuredClone(value);
 
 function fail(code: ErrorCode, message: string, details: ErrorDetails | null = null): never {
   throw makeError(code, message, details);
+}
+/** Any C0 control character, which the contract refuses in a URL, a ref and a path. */
+function hasControl(text: string): boolean {
+  return [...text].some((ch) => (ch.codePointAt(0) ?? 0) < 0x20);
 }
 function invalid(field: string, reason: string): never {
   throw makeError('invalidArgument', `Invalid ${field}: ${reason}`, {
@@ -480,6 +511,9 @@ export class MockCore implements CoreApi {
   private readonly customViews = new Map<ViewId, View>();
   private settings: Settings = clone(DEFAULT_SETTINGS);
   private readonly claudeProfiles = new Map<ClaudeProfileId, ClaudeProfile>();
+  /** What the mock "remote" holds per URL (it cannot run git): see `seedInstructionRepository`. */
+  private readonly fakeRepositories = new Map<string, FakeRepository>();
+  private readonly instructionFetches = new Map<string, FetchRecord>();
   private readonly agents: AgentInfo[] = clone(MOCK_AGENTS);
   /** Settable by tests before the UI starts; returned by `appSnapshot`. */
   startupCard: CardId | null;
@@ -682,6 +716,8 @@ export class MockCore implements CoreApi {
       cardCount: 0,
       repositories: [],
       claudeProfileId: null,
+      instructions: emptyInstructions(),
+      ignoreGlobalInstructions: false,
     };
     this.boards.set(board.id, board);
     const columns = columnNames.map((n, i): Column => {
@@ -814,6 +850,7 @@ export class MockCore implements CoreApi {
             exit: null,
             degraded: false,
             cliVersion: '2.1.300',
+            instructions: null,
           },
         ],
       };
@@ -1875,6 +1912,8 @@ export class MockCore implements CoreApi {
       cardCount: 0,
       repositories: [],
       claudeProfileId: null,
+      instructions: emptyInstructions(),
+      ignoreGlobalInstructions: false,
     };
     this.boards.set(board.id, board);
     for (const fields of checked) this.insertRepository(board.id, fields);
@@ -2485,8 +2524,18 @@ export class MockCore implements CoreApi {
     agent.versionTested = versionTested;
   }
 
-  private launch(card: CardDetail, cols: number, rows: number, fresh: boolean): SessionStartResult {
+  private launch(
+    card: CardDetail,
+    cols: number,
+    rows: number,
+    fresh: boolean,
+    prepared: PreparedInstructions | null,
+  ): SessionStartResult {
     const now = this.now();
+    if (prepared) {
+      const kept = card.notices.filter((n) => n.kind !== 'instructionsStale');
+      this.setNotices(card, [...kept, ...prepared.notices]);
+    }
     let record = this.sessions.get(card.id)?.[0];
     if (fresh || !record) {
       record = {
@@ -2516,6 +2565,7 @@ export class MockCore implements CoreApi {
       exit: null,
       degraded: false,
       cliVersion: '2.1.300',
+      instructions: prepared?.record ?? null,
     });
     card.hasSession = true;
     card.sessionStartedAt = card.sessionStartedAt ?? now;
@@ -2550,7 +2600,10 @@ export class MockCore implements CoreApi {
     this.schedule(run);
     // No sy:data-changed: card state changes are announced by sy:card-status alone (events.md 3).
     const warnings = card.notices.filter(
-      (n) => n.kind === 'sharedWorkingDirectory' || n.kind === 'cliVersionUntested',
+      (n) =>
+        n.kind === 'sharedWorkingDirectory' ||
+        n.kind === 'cliVersionUntested' ||
+        n.kind === 'instructionsStale',
     );
     return {
       sessionId: record.id,
@@ -2601,8 +2654,9 @@ export class MockCore implements CoreApi {
     this.checkLaunchable(card);
     this.checkProfileDirectory(card, null);
     this.storeFollowingDirectories(card);
+    const prepared = this.prepareInstructions(card);
     this.ensureWorktrees(card);
-    return this.launch(card, req.cols, req.rows, true);
+    return this.launch(card, req.cols, req.rows, true, prepared);
   }
 
   async sessionResume(req: SessionResumeRequest): Promise<SessionStartResult> {
@@ -2616,7 +2670,8 @@ export class MockCore implements CoreApi {
     }
     const recorded = this.sessions.get(card.id)?.[0]?.claudeConfigDir ?? null;
     if (recorded !== null) this.checkProfileDirectory(card, recorded);
-    return this.launch(card, req.cols, req.rows, false);
+    const prepared = this.prepareInstructions(card);
+    return this.launch(card, req.cols, req.rows, false, prepared);
   }
 
   async sessionStop(req: SessionStopRequest): Promise<void> {
@@ -2985,6 +3040,7 @@ export class MockCore implements CoreApi {
       next.terminalApp = p.terminalApp;
     }
     if (p.keepAwake !== undefined) next.keepAwake = p.keepAwake;
+    if (p.instructions !== undefined) next.instructions = this.checkInstructions(p.instructions);
     this.settings = next;
     this.changed([{ entity: 'settings', ids: ['settings'], op: 'upsert' }]);
     this.settleAwake();
@@ -3093,6 +3149,187 @@ export class MockCore implements CoreApi {
     board.updatedAt = this.now();
     this.changed([{ entity: 'board', ids: [board.id], op: 'upsert' }]);
     return this.boardOut(board);
+  }
+
+  // ---------------------------------------------------------------- 4.15 Instructions
+
+  /**
+   * Test and demo hook: the "remote" at `url`. The mock cannot run git; a URL that is not
+   * seeded fails its fetch with 'not available in the mock core'. The ref is not distinguished.
+   */
+  seedInstructionRepository(url: string, repository: FakeRepository): void {
+    this.fakeRepositories.set(url, clone(repository));
+  }
+
+  /** commands.md 4.15 validation, with the same fields and reasons as the core. */
+  private checkInstructions(input: Instructions): Instructions {
+    if (utf8Length(input.text) > INSTRUCTIONS_LIMIT_BYTES) invalid('instructions.text', 'tooLong');
+    if (input.source === null) return { text: input.text, source: null };
+    const url = input.source.url.trim();
+    if (url === '' || url.startsWith('-') || /\s/.test(url) || hasControl(url)) {
+      invalid('instructions.source.url', 'unsupportedScheme');
+    }
+    if (utf8Length(url) > 2048) invalid('instructions.source.url', 'tooLong');
+    const scheme = /^(https|ssh|file):\/\//.exec(url);
+    const scp = /^([^@/:]+@)?[^@/:]+:[^/].*$/.test(url) && !url.includes('://');
+    if (!scheme && !scp) invalid('instructions.source.url', 'unsupportedScheme');
+    if (scheme && scheme[1] !== 'file' && /^[a-z]+:\/\/[^/@]+:[^/@]*@/.test(url)) {
+      invalid('instructions.source.url', 'credentialsInUrl');
+    }
+    if (scheme?.[1] === 'file' && !url.startsWith('file:///')) {
+      invalid('instructions.source.url', 'unsupportedScheme');
+    }
+    const ref = input.source.ref === null ? '' : input.source.ref.trim();
+    if (
+      ref.startsWith('-') ||
+      /[\s~^:?*[\\]/.test(ref) ||
+      hasControl(ref) ||
+      ref.includes('..') ||
+      ref.includes('@{') ||
+      ref.endsWith('/') ||
+      ref.endsWith('.')
+    ) {
+      invalid('instructions.source.ref', 'invalidRef');
+    }
+    const path = input.source.path.trim().replace(/^\/+|\/+$/g, '');
+    if (
+      path.includes('\\') ||
+      hasControl(path) ||
+      path.split('/').some((part) => part === '.' || part === '..')
+    ) {
+      invalid('instructions.source.path', 'invalidPath');
+    }
+    return { text: input.text, source: { url, ref: ref === '' ? null : ref, path } };
+  }
+
+  private fetchKey(source: InstructionSource): string {
+    return `${source.url}\n${source.ref ?? ''}`;
+  }
+
+  /** One fetch, as the core does it: a failure keeps the previous commit and time. */
+  private fetchInstructionSource(source: InstructionSource): void {
+    const key = this.fetchKey(source);
+    const previous = this.instructionFetches.get(key);
+    const remote = this.fakeRepositories.get(source.url);
+    this.instructionFetches.set(
+      key,
+      remote
+        ? { commit: remote.commit, fetchedAt: this.now(), error: null }
+        : {
+            commit: previous?.commit ?? null,
+            fetchedAt: previous?.fetchedAt ?? null,
+            error: 'not available in the mock core',
+          },
+    );
+  }
+
+  /** The parts of one level, read from what the cache holds now. */
+  private levelParts(
+    level: InstructionLevel,
+    instructions: Instructions,
+  ): { parts: LevelParts; status: ReturnType<typeof sourceStatus> | null } {
+    const source = instructions.source;
+    if (source === null)
+      return { parts: { source, content: null, inline: instructions.text }, status: null };
+    const cache = this.instructionFetches.get(this.fetchKey(source));
+    const remote = this.fakeRepositories.get(source.url);
+    let content: LevelParts['content'] = null;
+    let contentError: string | null = null;
+    if (cache?.commit && remote) {
+      const read = readSource(remote.files, source.path);
+      if ('content' in read) content = { text: read.content, commit: cache.commit };
+      else contentError = read.error;
+    }
+    return {
+      parts: { source, content, inline: instructions.text },
+      status: sourceStatus(level, source, cache, contentError),
+    };
+  }
+
+  private composeFor(boardId: BoardId | null): InstructionsPreview {
+    const global = this.levelParts('global', this.settings.instructions);
+    const board = boardId === null ? null : this.requireBoard(boardId);
+    const boardParts = board ? this.levelParts('board', board.instructions) : null;
+    const ignore = board?.ignoreGlobalInstructions ?? false;
+    const text = composeInstructions(
+      global.parts,
+      boardParts?.parts ?? { source: null, content: null, inline: '' },
+      board?.name ?? null,
+      ignore,
+    );
+    const sources = [ignore ? null : global.status, boardParts?.status ?? null].filter(
+      (s): s is NonNullable<typeof s> => s !== null,
+    );
+    return previewOf(text, sources);
+  }
+
+  async instructionsPreview(req: InstructionsPreviewRequest): Promise<InstructionsPreview> {
+    if (req.boardId !== null) this.requireBoard(req.boardId);
+    if (req.refresh) {
+      const board = req.boardId === null ? null : this.requireBoard(req.boardId);
+      const sources = [
+        board?.ignoreGlobalInstructions ? null : this.settings.instructions.source,
+        board?.instructions.source ?? null,
+      ];
+      for (const source of sources) if (source) this.fetchInstructionSource(source);
+    }
+    return this.composeFor(req.boardId);
+  }
+
+  async boardSetInstructions(req: BoardSetInstructionsRequest): Promise<Board> {
+    const board = this.requireBoard(req.boardId);
+    board.instructions = this.checkInstructions(req.instructions);
+    board.ignoreGlobalInstructions = req.ignoreGlobalInstructions;
+    board.updatedAt = this.now();
+    this.changed([{ entity: 'board', ids: [board.id], op: 'upsert' }]);
+    return this.boardOut(board);
+  }
+
+  /**
+   * At launch of a Claude Code card (4.15): fetch each source taking part, compose, refuse over
+   * the limit, and describe what the launch passed. Null for any other agent.
+   */
+  private prepareInstructions(card: CardDetail): PreparedInstructions | null {
+    if (card.agent !== 'claudeCode') return null;
+    const board = this.requireBoard(card.boardId);
+    const levels: [InstructionLevel, Instructions][] = [];
+    if (!board.ignoreGlobalInstructions) levels.push(['global', this.settings.instructions]);
+    levels.push(['board', board.instructions]);
+    for (const [, instructions] of levels) {
+      if (instructions.source) this.fetchInstructionSource(instructions.source);
+    }
+    const preview = this.composeFor(board.id);
+    if (preview.overLimit) invalid('instructions', 'tooLarge');
+    const notices: CardNotice[] = [];
+    for (const [level, instructions] of levels) {
+      const source = instructions.source;
+      if (!source) continue;
+      const status = preview.sources.find((s) => s.level === level);
+      if (status?.error) {
+        notices.push({
+          kind: 'instructionsStale',
+          level,
+          url: source.url,
+          fetchedAt: status.fetchedAt,
+          error: status.error,
+        });
+      }
+    }
+    const record =
+      preview.text === ''
+        ? null
+        : {
+            sha256: fakeDigest(preview.text),
+            bytes: preview.bytes,
+            sources: preview.sources.map(({ level, url, ref, path, commit }) => ({
+              level,
+              url,
+              ref,
+              path,
+              commit,
+            })),
+          };
+    return { record, notices };
   }
 
   // ---------------------------------------------------------------- 4.12 GitHub issues as cards

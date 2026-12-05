@@ -9,7 +9,7 @@ import type {
   CoreError,
   PermissionMode,
 } from '../core/types';
-import { NOTICE_TEXT } from '../domain/format';
+import { NOTICE_TEXT, formatAgo } from '../domain/format';
 import { useApp, useCore } from '../state/AppProvider';
 import { ConfirmDialog } from './Dialog';
 import { issueRef } from './IssueChip';
@@ -24,7 +24,7 @@ import { MODEL_SUGGESTIONS, PERMISSION_MODES } from './NewCardDialog';
 
 // ---------------------------------------------------------------- notices
 
-export function noticeText(notice: CardNotice): string {
+export function noticeText(notice: CardNotice, now: number = Date.now()): string {
   switch (notice.kind) {
     case 'answerPromptInTerminal':
       return NOTICE_TEXT.answerPromptDetail;
@@ -40,6 +40,13 @@ export function noticeText(notice: CardNotice): string {
       return `Shared working directory: ${notice.path} is used in place by ${notice.otherCardIds.length} other active ${notice.otherCardIds.length === 1 ? 'card' : 'cards'}. Use a worktree to keep their changes apart.`;
     case 'cliVersionUntested':
       return `Untested CLI version ${notice.found}. Tested range: ${notice.testedRange}. The session still runs, but some signals may be missing.`;
+    case 'instructionsStale': {
+      const what = notice.level === 'board' ? 'Board instructions' : 'Global instructions';
+      if (notice.fetchedAt !== null) {
+        return `${what}: using the cached copy from ${formatAgo(notice.fetchedAt, now)} (fetch failed: ${notice.error})`;
+      }
+      return `${what} from ${notice.url} were skipped: no cached copy (${notice.error})`;
+    }
   }
 }
 

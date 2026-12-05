@@ -69,6 +69,9 @@ import type {
   ClaudeProfileDeleteRequest,
   ClaudeProfileUpdateRequest,
   BoardSetClaudeProfileRequest,
+  BoardSetInstructionsRequest,
+  InstructionsPreview,
+  InstructionsPreviewRequest,
   SettingsUpdateRequest,
   Tag,
   TagCreateRequest,
@@ -135,6 +138,7 @@ export interface CoreApi {
   boardRepositoryReorder(req: BoardRepositoryReorderRequest): Promise<Board>;
   boardRepositorySetPrimary(req: BoardRepositorySetPrimaryRequest): Promise<Board>;
   boardSetClaudeProfile(req: BoardSetClaudeProfileRequest): Promise<Board>;
+  boardSetInstructions(req: BoardSetInstructionsRequest): Promise<Board>;
   // 4.3 Columns
   columnCreate(req: ColumnCreateRequest): Promise<Column>;
   columnRename(req: ColumnRenameRequest): Promise<Column>;
@@ -200,6 +204,8 @@ export interface CoreApi {
   claudeProfileCreate(req: ClaudeProfileCreateRequest): Promise<ClaudeProfile>;
   claudeProfileUpdate(req: ClaudeProfileUpdateRequest): Promise<ClaudeProfile>;
   claudeProfileDelete(req: ClaudeProfileDeleteRequest): Promise<void>;
+  // 4.15 Instructions
+  instructionsPreview(req: InstructionsPreviewRequest): Promise<InstructionsPreview>;
   // 4.12 GitHub issues imported as cards
   githubRepositoriesList(req: GithubRepositoriesListRequest): Promise<GitHubRepository[]>;
   githubLabelsList(req: GithubLabelsListRequest): Promise<string[]>;

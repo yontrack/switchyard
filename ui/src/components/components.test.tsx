@@ -4,7 +4,7 @@ import { ALL_STATES, STATE_LABEL } from '../domain/format';
 import { makeCard, makeStatus } from '../test/factories';
 import type { CardNotice, Tag } from '../core/types';
 import { CardFace } from './CardFace';
-import { IssueContextLine, NoticeList } from './DrawerSections';
+import { IssueContextLine, NoticeList, noticeText } from './DrawerSections';
 import { IssueChip } from './IssueChip';
 import { StateBadge } from './StateBadge';
 
@@ -163,6 +163,55 @@ describe('NoticeList', () => {
     expect(items[5]).toContain('2.2.0');
     expect(items[5]).toContain('2.1.273 – 2.1.326');
     expect(items[6]).toContain('transcript');
+  });
+
+  it('says which instructions came from a cached copy, and how old it is (issue #10)', () => {
+    const now = 1_000_000_000;
+    expect(
+      noticeText(
+        {
+          kind: 'instructionsStale',
+          level: 'board',
+          url: 'git@github.com:acme/ai-rules.git',
+          fetchedAt: now - 2 * 60 * MIN,
+          error: 'fatal: Could not read from remote repository.',
+        },
+        now,
+      ),
+    ).toBe(
+      'Board instructions: using the cached copy from 2 h ago (fetch failed: fatal: Could not read from remote repository.)',
+    );
+    expect(
+      noticeText(
+        {
+          kind: 'instructionsStale',
+          level: 'global',
+          url: 'https://github.com/acme/rules.git',
+          fetchedAt: null,
+          error: 'timed out after 10 s',
+        },
+        now,
+      ),
+    ).toBe(
+      'Global instructions from https://github.com/acme/rules.git were skipped: no cached copy (timed out after 10 s)',
+    );
+  });
+
+  it('lists the instructionsStale notice with the others', () => {
+    render(
+      <NoticeList
+        notices={[
+          {
+            kind: 'instructionsStale',
+            level: 'global',
+            url: 'https://github.com/acme/rules.git',
+            fetchedAt: null,
+            error: 'timed out after 10 s',
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByRole('listitem')).toHaveTextContent('were skipped: no cached copy');
   });
 
   it('renders nothing for an empty list', () => {

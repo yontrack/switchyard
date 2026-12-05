@@ -57,6 +57,14 @@ export function userMessage(value: unknown): string {
   ) {
     return 'That board already has a card for this issue.';
   }
+  if (
+    error.code === 'invalidArgument' &&
+    d?.kind === 'validation' &&
+    d.field === 'instructions' &&
+    d.reason === 'tooLarge'
+  ) {
+    return 'The instructions are over 256 KB, so the session cannot start. Shorten the global instructions in Settings or the board instructions in Board settings.';
+  }
   if (error.code === 'invalidArgument' && d?.kind === 'validation') {
     return `${base} Check the ${d.field} (${d.reason}).`;
   }
