@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import cssModule from '../styles.css?raw';
+import { hueColor } from './spaces';
 
 const css: string = cssModule;
 
@@ -54,5 +55,22 @@ describe('N10: state badge colours meet WCAG AA (4.5:1 for small text)', () => {
     for (const bg of Object.values(SURFACES)) {
       expect(contrast(variable('--text-dim'), variable(bg))).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+describe('space monograms: white 12 px bold text meets WCAG AA (4.5:1) on every hue', () => {
+  it('passes for each hue from 0 to 359', () => {
+    const failing: string[] = [];
+    for (let hue = 0; hue < 360; hue++) {
+      const colour = hueColor(hue);
+      const ratio = contrast('#ffffff', colour);
+      if (ratio < 4.5) failing.push(`${hue}: ${colour} ${ratio.toFixed(2)}`);
+    }
+    expect(failing).toEqual([]);
+  });
+
+  it('keeps the colour of a hue that already passes at 34% lightness', () => {
+    // Blue is dark at 34% lightness already: it is not darkened further.
+    expect(contrast('#ffffff', hueColor(220))).toBeGreaterThan(7);
   });
 });

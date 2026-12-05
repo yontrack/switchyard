@@ -67,7 +67,7 @@ describe('space monograms', () => {
   it('derives a stable colour from the ID, and different IDs usually differ', () => {
     const id = '0190a0b0-0000-7000-8000-000000000003';
     expect(spaceColor(id)).toBe(spaceColor(id));
-    expect(spaceColor(id)).toMatch(/^hsl\(\d+ 52% 34%\)$/);
+    expect(spaceColor(id)).toMatch(/^#[0-9a-f]{6}$/);
     const colours = new Set(
       Array.from({ length: 20 }, (_, i) =>
         spaceColor(`0190a0b0-0000-7000-8000-${String(i).padStart(12, '0')}`),
