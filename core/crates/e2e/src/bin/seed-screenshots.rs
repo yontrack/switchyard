@@ -534,8 +534,9 @@ async fn seed(
     // about 70 columns, so the terminal shots set the panel's width (`STORAGE_KEY` in
     // `ui/src/components/Drawer.tsx`). At 880 px the pane held about 109 columns and that line
     // wrapped; 920 px holds about 114. The panel's maximum is the window's width minus 320 (960
-    // at 1280 px) and its minimum 380.
-    if shot == "terminal" || shot == "permission" {
+    // at 1280 px) and its minimum 380. The attachments shot needs the same width, or the
+    // attachments under the draft prompt fall below the bottom of the panel.
+    if shot == "terminal" || shot == "permission" || shot == "attachments" {
         scene["webStorage"] = json!({ "switchyard.drawerWidth": "920" });
     }
     if let Some((path, settle_ms)) = snapshot {
