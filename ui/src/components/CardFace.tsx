@@ -78,7 +78,7 @@ export function CardFace({
     <article className={classes.join(' ')} style={style} data-state={card.status.state}>
       <h3 className="card__title">{card.title}</h3>
       <div className="card__status">
-        <StateBadge state={card.status.state} />
+        <StateBadge state={card.status.state} backgroundAgents={card.status.backgroundAgents} />
       </div>
       {card.branchName !== null && (
         <p className="card__branch" title={`Branch ${card.branchName}`}>

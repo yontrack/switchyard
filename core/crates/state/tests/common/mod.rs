@@ -59,7 +59,8 @@ pub fn contract_rows() -> &'static BTreeSet<String> {
 
 /// The `running→` rows of section 5.3 (their `row` is the second row, they appear as `via`).
 pub const RUNNING_ARROW_ROWS: &[&str] = &[
-    "T04", "T04b", "T37", "T38", "T41", "T42", "T43", "T48", "T49b", "T50", "T51e",
+    "T04", "T04b", "T37", "T38", "T39b", "T41", "T42", "T43", "T47c", "T48", "T49b", "T50", "T51e",
+    "T51f",
 ];
 
 /// Section 6, item 1: the rows that may request a notification, and the kind they request.
@@ -226,7 +227,13 @@ pub fn denied_sub(tool_name: &str) -> E {
     }
 }
 pub fn turn_stopped() -> E {
-    E::TurnStopped
+    E::TurnStopped {
+        background_agents: 0,
+    }
+}
+/// `turnStopped` with background agents still in flight (issue #25).
+pub fn turn_stopped_with(background_agents: u32) -> E {
+    E::TurnStopped { background_agents }
 }
 pub fn turn_failed(error: &str) -> E {
     E::TurnFailed {
@@ -298,7 +305,7 @@ pub fn is_signal(e: &E) -> bool {
             | E::ToolBatchFinished { .. }
             | E::PermissionRequested { .. }
             | E::PermissionDenied { .. }
-            | E::TurnStopped
+            | E::TurnStopped { .. }
             | E::TurnFailed { .. }
             | E::IdlePrompt
             | E::QuotaAutoResumed

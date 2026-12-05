@@ -84,7 +84,7 @@ pub(crate) fn is_hook(e: &E) -> bool {
             | E::ToolBatchFinished { .. }
             | E::PermissionRequested { .. }
             | E::PermissionDenied { .. }
-            | E::TurnStopped
+            | E::TurnStopped { .. }
             | E::TurnFailed { .. }
             | E::IdlePrompt
             | E::QuotaAutoResumed
@@ -174,10 +174,29 @@ fn reason_silence(r: &StuckReason) -> bool {
 
 // ----- shared row bodies -----
 
-/// T10 and T45.
+/// T10 and T45. A main turn re-reads the background agents at its own `turnStopped`.
 fn prompt_started(m: &mut SessionMachine) {
     m.failures = 0;
+    m.background_agents = 0;
     m.rm_turn_notices();
+}
+
+/// `backgroundAgents` of a `turnStopped`; 0 for any other event.
+fn background_agents(c: &Ctx) -> u32 {
+    match c.event {
+        E::TurnStopped { background_agents } => *background_agents,
+        _ => 0,
+    }
+}
+
+/// `turnStopped` with background agents still in flight (T17b, T39c; T39b, T47c, T51f lead to T17b).
+fn stopped_with_background(c: &Ctx) -> bool {
+    background_agents(c) > 0
+}
+
+/// `turnStopped` with no background agent in flight (T17, T39, T47, T51).
+fn stopped_alone(c: &Ctx) -> bool {
+    matches!(c.event, E::TurnStopped { .. }) && !stopped_with_background(c)
 }
 
 /// T13 and T13c: a failed tool call that counts.
@@ -566,7 +585,7 @@ pub(crate) static STATE_ROWS: &[Row] = &[
             c.event,
             E::PromptSubmitted { .. }
                 | E::PermissionDenied { .. }
-                | E::TurnStopped
+                | E::TurnStopped { .. }
                 | E::TurnFailed { .. }
                 | E::IdlePrompt
         ) || is_tool(c.event))
@@ -769,8 +788,19 @@ pub(crate) static STATE_ROWS: &[Row] = &[
         "T17",
         &[S::Running],
         Mode::Hooks,
-        |_, c| matches!(c.event, E::TurnStopped),
+        |_, c| stopped_alone(c),
         |m, _, sc| to_waiting(m, sc)
+    ),
+    row!(
+        "T17b",
+        &[S::Running],
+        Mode::Hooks,
+        |_, c| stopped_with_background(c),
+        |m, c, _| {
+            m.clear();
+            m.background_agents = background_agents(c);
+            Flow::Stay
+        }
     ),
     row!(
         "T18",
@@ -965,8 +995,26 @@ pub(crate) static STATE_ROWS: &[Row] = &[
         "T39",
         &[S::NeedsPermission],
         Mode::Hooks,
-        |_, c| matches!(c.event, E::TurnStopped),
+        |_, c| stopped_alone(c),
         |m, _, sc| to_waiting(m, sc)
+    ),
+    row!(
+        "T39b",
+        &[S::NeedsPermission],
+        Mode::Hooks,
+        |m, c| stopped_with_background(c) && !m.permission_subagent,
+        |_, _, _| Flow::RunningThen
+    ),
+    row!(
+        "T39c",
+        &[S::NeedsPermission],
+        Mode::Hooks,
+        |m, c| stopped_with_background(c) && m.permission_subagent,
+        |m, c, _| {
+            // A background agent's dialog is still on screen: the main Stop does not answer it.
+            m.background_agents = background_agents(c);
+            Flow::Stay
+        }
     ),
     row!(
         "T40",
@@ -1051,17 +1099,24 @@ pub(crate) static STATE_ROWS: &[Row] = &[
         Mode::Hooks,
         |_, c| matches!(
             c.event,
-            E::TurnStopped
-                | E::IdlePrompt
+            E::IdlePrompt
                 | E::StatusLine
                 | E::PermissionDenied { .. }
                 | E::TurnFailed { .. }
                 | E::QuotaAutoResumed
                 | E::OtherHook { .. }
                 | E::TranscriptActivity
-        ) || is_tool(c.event)
+        ) || stopped_alone(c)
+            || is_tool(c.event)
             || is_transcript(c.event),
         |_, _, _| Flow::Stay
+    ),
+    row!(
+        "T47c",
+        &[S::WaitingForMe],
+        Mode::Hooks,
+        |_, c| stopped_with_background(c),
+        |_, _, _| Flow::RunningThen
     ),
     row!(
         "T47b",
@@ -1085,8 +1140,15 @@ pub(crate) static STATE_ROWS: &[Row] = &[
         "T51",
         &[S::Stuck],
         Mode::Hooks,
-        |_, c| matches!(c.event, E::TurnStopped | E::IdlePrompt),
+        |_, c| stopped_alone(c) || matches!(c.event, E::IdlePrompt),
         |m, _, sc| to_waiting(m, sc)
+    ),
+    row!(
+        "T51f",
+        &[S::Stuck],
+        Mode::Hooks,
+        |_, c| stopped_with_background(c),
+        |_, _, _| Flow::RunningThen
     ),
     row!(
         "T51b",

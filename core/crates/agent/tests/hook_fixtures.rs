@@ -106,7 +106,9 @@ fn expected(body: &Value, seen: &mut HashSet<String>) -> E {
                 subagent,
             },
         },
-        "Stop" => E::TurnStopped,
+        "Stop" => E::TurnStopped {
+            background_agents: 0,
+        },
         "SessionEnd" => E::SessionEnded {
             reason: str_of(body, "reason").unwrap(),
         },
@@ -367,7 +369,7 @@ fn replaying_a_whole_recorded_session_gives_the_expected_event_stream() {
             E::ToolSucceeded { .. } => "toolSucceeded",
             E::ToolFailed { .. } => "toolFailed",
             E::ToolBatchFinished { .. } => "toolBatchFinished",
-            E::TurnStopped => "turnStopped",
+            E::TurnStopped { .. } => "turnStopped",
             E::IdlePrompt => "idlePrompt",
             E::SessionEnded { .. } => "sessionEnded",
             E::OtherHook { .. } => "otherHook",

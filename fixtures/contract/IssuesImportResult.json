@@ -22,7 +22,8 @@
             "mode": "hooks",
             "lastSignalAt": null,
             "stopRequestedBy": null,
-            "exit": null
+            "exit": null,
+            "backgroundAgents": 0
           },
           "notices": [],
           "sessionStartedAt": null,

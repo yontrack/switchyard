@@ -151,6 +151,7 @@ scenario_tests! {
     stuck_exits_timer => "stuck-exits-timer",
     stuck_subagent => "stuck-subagent",
     subagent_noise => "subagent-noise",
+    background_agents => "background-agents",
     tool_timeout => "tool-timeout",
     trust_declined => "trust-declined",
     trust_dialog => "trust-dialog",

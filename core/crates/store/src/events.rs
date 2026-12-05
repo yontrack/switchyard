@@ -29,6 +29,7 @@ pub const EVENT_DETAIL_KEYS: &[&str] = &[
     "toolName",
     "isInterrupt",
     "rejectedCalls",
+    "backgroundAgents",
     "reason",
     "error",
     "name",

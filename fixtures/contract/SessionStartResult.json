@@ -12,7 +12,8 @@
         "mode": "hooks",
         "lastSignalAt": null,
         "stopRequestedBy": null,
-        "exit": null
+        "exit": null,
+        "backgroundAgents": 0
       },
       "warnings": []
     }
@@ -30,7 +31,8 @@
         "mode": "hooks",
         "lastSignalAt": null,
         "stopRequestedBy": null,
-        "exit": null
+        "exit": null,
+        "backgroundAgents": 0
       },
       "warnings": [
         {

@@ -81,6 +81,10 @@ struct HookBody {
     error: Soft<String>,
     #[serde(default)]
     reason: Soft<String>,
+    /// `Stop` (and `SubagentStop`) only. An entry's `description` and `command` are never
+    /// kept: only `type` and `status` are read.
+    #[serde(default)]
+    background_tasks: Soft<Vec<Soft<BackgroundTask>>>,
 }
 
 /// Only `PostToolBatch` needs these, and `tool_response` is borrowed, never copied.
@@ -96,6 +100,50 @@ struct BatchCall<'a> {
     tool_use_id: Soft<String>,
     #[serde(default, borrow)]
     tool_response: Option<&'a serde_json::value::RawValue>,
+}
+
+#[derive(Deserialize)]
+struct BackgroundTask {
+    #[serde(default, rename = "type")]
+    kind: Soft<String>,
+    #[serde(default)]
+    status: Soft<String>,
+}
+
+/// Background task types that are agents doing work for this session. Background shells and
+/// monitors are left out: a dev server or a log tail may run for the whole session.
+const BACKGROUND_AGENT_TYPES: &[&str] = &["subagent", "workflow"];
+
+/// Statuses of a task that no longer runs. The docs leave the values open, so any other
+/// status, or none, counts as in flight.
+const FINISHED_TASK_STATUSES: &[&str] = &[
+    "completed",
+    "failed",
+    "killed",
+    "stopped",
+    "cancelled",
+    "canceled",
+];
+
+/// The number of background agents in flight in a `Stop` body (`adapter.md` section 5.5).
+fn count_background_agents(tasks: Option<Vec<Soft<BackgroundTask>>>) -> u32 {
+    let running = tasks
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|t| t.0)
+        .filter(|t| {
+            t.kind
+                .0
+                .as_deref()
+                .is_some_and(|k| BACKGROUND_AGENT_TYPES.contains(&k))
+                && !t
+                    .status
+                    .0
+                    .as_deref()
+                    .is_some_and(|s| FINISHED_TASK_STATUSES.contains(&s))
+        })
+        .count();
+    u32::try_from(running).unwrap_or(u32::MAX)
 }
 
 /// The first characters of the JSON text of a rejected call's `tool_response` string.
@@ -119,6 +167,8 @@ pub(crate) struct ParsedHook {
     pub reason: Option<String>,
     /// `(tool_use_id, tool_response is a string starting with <tool_use_error>)` per call.
     pub batch: Vec<(Option<String>, bool)>,
+    /// `Stop` only: background agents still in flight.
+    pub background_agents: u32,
 }
 
 // Written by hand: `error`, `reason` and the transcript path come from the CLI and can hold
@@ -140,6 +190,7 @@ impl std::fmt::Debug for ParsedHook {
             .field("error_len", &self.error.as_ref().map(String::len))
             .field("reason_len", &self.reason.as_ref().map(String::len))
             .field("batch", &self.batch.len())
+            .field("background_agents", &self.background_agents)
             .finish()
     }
 }
@@ -173,6 +224,11 @@ pub(crate) fn parse_hook(body: &[u8]) -> Option<ParsedHook> {
     } else {
         Vec::new()
     };
+    let background_agents = if event_name == "Stop" {
+        count_background_agents(b.background_tasks.0)
+    } else {
+        0
+    };
     Some(ParsedHook {
         session_id: b.session_id.0,
         transcript_path: b.transcript_path.0,
@@ -192,6 +248,7 @@ pub(crate) fn parse_hook(body: &[u8]) -> Option<ParsedHook> {
         error: b.error.0,
         reason: b.reason.0,
         batch,
+        background_agents,
     })
 }
 
@@ -286,7 +343,9 @@ pub(crate) fn map_event(p: &ParsedHook, seen_tools: &mut HashSet<String>) -> Mac
         },
         // Contracts README erratum 16: a `Stop` with a non-empty `agent_id` is a subagent's and
         // maps to `otherHook`, not `turnStopped` (untested against the real CLI).
-        "Stop" if !subagent => MachineEvent::TurnStopped,
+        "Stop" if !subagent => MachineEvent::TurnStopped {
+            background_agents: p.background_agents,
+        },
         "StopFailure" => MachineEvent::TurnFailed {
             error: p.error.clone().unwrap_or_else(|| "unknown".to_owned()),
         },
@@ -400,6 +459,66 @@ mod tests {
             e => panic!("{e:?}"),
         }
         assert!(seen.is_empty(), "batched ids are forgotten");
+    }
+
+    fn stopped_with(background_tasks: &str) -> MachineEvent {
+        let json = format!(r#"{{"hook_event_name":"Stop","background_tasks":{background_tasks}}}"#);
+        map_event(&parse(&json), &mut HashSet::new())
+    }
+
+    fn stopped(background_agents: u32) -> MachineEvent {
+        MachineEvent::TurnStopped { background_agents }
+    }
+
+    #[test]
+    fn stop_counts_the_background_agents_still_in_flight() {
+        assert_eq!(
+            stopped_with(
+                r#"[{"id":"a1","type":"subagent","status":"running","description":"Core work","agent_type":"core-engineer"},
+                    {"id":"a2","type":"subagent","status":"running","description":"UI work"},
+                    {"id":"w1","type":"workflow","status":"running","name":"review"}]"#
+            ),
+            stopped(3)
+        );
+    }
+
+    #[test]
+    fn background_shells_and_monitors_do_not_count() {
+        assert_eq!(
+            stopped_with(
+                r#"[{"id":"s1","type":"shell","status":"running","command":"npm run dev"},
+                    {"id":"m1","type":"monitor","status":"running"},
+                    {"id":"a1","type":"subagent","status":"running"}]"#
+            ),
+            stopped(1)
+        );
+    }
+
+    #[test]
+    fn finished_background_agents_do_not_count() {
+        assert_eq!(
+            stopped_with(
+                r#"[{"id":"a1","type":"subagent","status":"completed"},
+                    {"id":"a2","type":"subagent","status":"failed"},
+                    {"id":"a3","type":"subagent","status":"killed"}]"#
+            ),
+            stopped(0)
+        );
+    }
+
+    #[test]
+    fn missing_or_malformed_background_tasks_count_as_none() {
+        let mut seen = HashSet::new();
+        assert_eq!(
+            map_event(&parse(r#"{"hook_event_name":"Stop"}"#), &mut seen),
+            stopped(0)
+        );
+        assert_eq!(stopped_with(r#""oops""#), stopped(0));
+        assert_eq!(stopped_with("[]"), stopped(0));
+        assert_eq!(
+            stopped_with(r#"[7, {"type":3}, {"status":"running"}]"#),
+            stopped(0)
+        );
     }
 
     #[test]

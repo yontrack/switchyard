@@ -66,6 +66,8 @@ pub struct Expectation {
     #[serde(default)]
     pub tool_in_flight: Option<bool>,
     #[serde(default)]
+    pub background_agents: Option<u32>,
+    #[serde(default)]
     pub session_end_reason: Option<String>,
     #[serde(default)]
     pub resumable: Option<bool>,

@@ -84,7 +84,9 @@ fn random_event(r: &mut Rng) -> E {
             },
             subagent: sub,
         },
-        10 => E::TurnStopped,
+        10 => E::TurnStopped {
+            background_agents: if r.chance(30) { 2 } else { 0 },
+        },
         11 => turn_failed(r.pick(&["rate_limit", "server_error", "billing_error"])),
         12 => E::IdlePrompt,
         13 => E::QuotaAutoResumed,

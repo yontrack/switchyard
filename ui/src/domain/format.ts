@@ -11,6 +11,13 @@ export const STATE_LABEL: Record<SessionState, string> = {
   ended: 'Ended',
 };
 
+/** The badge label: a running card waiting on background agents counts them (issue #25). */
+export function stateLabel(state: SessionState, backgroundAgents = 0): string {
+  if (state !== 'running' || backgroundAgents <= 0) return STATE_LABEL[state];
+  const noun = backgroundAgents === 1 ? 'background agent' : 'background agents';
+  return `${STATE_LABEL[state]} · ${backgroundAgents} ${noun}`;
+}
+
 export const ALL_STATES: readonly SessionState[] = [
   'draft',
   'starting',

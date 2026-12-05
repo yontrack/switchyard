@@ -1,6 +1,6 @@
 # Contract: fake CLI, its scenario format and the end-to-end harness
 
-Status: revision 5 (`claudeConfigDir` in the state file, issue #20, 2026-12-04); revision 4 (sidecar `promptScenarios`, issue #13, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: test-engineer (`core/crates/fake-cli`, `core/crates/e2e`, `fixtures/scenarios/`). Every automated test that needs an agent uses the fake. The real `claude` never runs in tests.
+Status: revision 6 (scenario `background-agents`, expectation `backgroundAgents`, issue #25, 2026-12-05); revision 5 (`claudeConfigDir` in the state file, issue #20, 2026-12-04); revision 4 (sidecar `promptScenarios`, issue #13, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: test-engineer (`core/crates/fake-cli`, `core/crates/e2e`, `fixtures/scenarios/`). Every automated test that needs an agent uses the fake. The real `claude` never runs in tests.
 
 ## 1. What the fake is
 
@@ -77,6 +77,7 @@ interface Expectation {
   notification?: NotificationKind | null; // a kind: one of that kind was emitted for the card since the previous
                                        // expectation was checked; null: none was, checked at the end of withinMs
   toolInFlight?: boolean;              // CardSummary.status.toolInFlight !== null
+  backgroundAgents?: number;           // CardSummary.status.backgroundAgents (issue #25)
   sessionEndReason?: string;           // CardSummary.status.exit.sessionEndReason
   resumable?: boolean;                 // CardSummary.resumable
   restartable?: boolean;               // CardSummary.restartable
@@ -85,7 +86,7 @@ interface Expectation {
 }
 ```
 
-Order within one expectation: wait for `afterStep` (§7.1); then `advanceTimer`; then check `state`, `stuckReason`, `notices`, `notification`, `toolInFlight`, `sessionEndReason`, `resumable` and `restartable` within `withinMs`; then perform `appAction`. `restart` calls `session_start` on an ended or failed card; `crash` calls `AppCore::crash_for_test`; `relaunch` opens a new `AppCore` on the same data directory (`commands.md` §5).
+Order within one expectation: wait for `afterStep` (§7.1); then `advanceTimer`; then check `state`, `stuckReason`, `notices`, `notification`, `toolInFlight`, `backgroundAgents`, `sessionEndReason`, `resumable` and `restartable` within `withinMs`; then perform `appAction`. `restart` calls `session_start` on an ended or failed card; `crash` calls `AppCore::crash_for_test`; `relaunch` opens a new `AppCore` on the same data directory (`commands.md` §5).
 
 Step semantics:
 
@@ -152,6 +153,7 @@ The `readme-*` scenarios (issue #13) script the README screenshots, not state-ma
 | `permission-deny` | PermissionRequest, wait Esc, transcript denial pair (`toolDenialBeforeRun: true`), status line 160 ms later, no hook | T36, T47 |
 | `permission-next-events` | One file per variant: after PermissionRequest comes PreToolUse / Stop / a second PermissionRequest / PermissionDenied (with `tool_use_id`) / UserPromptSubmit / StopFailure / a `Notification` `permission_prompt`; plus a variant where PermissionRequest arrives while waiting for me | T38, T39, T40, T41, T42, T43, T44, T46 |
 | `interrupt-tool` | Approved tool, spinner, Esc, transcript interrupt pair with `interruptedMessageId`, silence | T21, T11 |
+| `background-agents` | Issue #25. The main agent launches background subagents (Agent `run_in_background`), then Stop with two `subagent` entries and one `shell` entry in `background_tasks` (stays running, `backgroundAgents: 2`, no notification); `agent_id` hooks; a main UserPromptSubmit (an agent reporting back); Stop with one left (running, 1); UserPromptSubmit; Stop with none (waitingForMe, notified) | T10, T17, T17b, T23 |
 | `subagent-noise` | While running: a main PreToolUse, then hooks with `agent_id` (PreToolUse, PostToolUse) and an `otherHook`, then the main PostToolUse; Stop; then more `agent_id` hooks and an `otherHook` | T23, T23b, T47 |
 | `repeated-failures` | One PostToolUseFailure with `is_interrupt: true` (not counted), then four ordinary ones, then a fifth (default threshold 5), then a sixth PreToolUse, then PostToolUse success | T13b, T13, T13c, T49, T49b |
 | `rejected-calls` | One PostToolUseFailure, then a PostToolBatch holding that call plus four `<tool_use_error>` calls without PreToolUse (1 + 4 = 5) | T13, T14c |
@@ -183,7 +185,7 @@ The `readme-*` scenarios (issue #13) script the README screenshots, not state-ma
 | `generic-shell` | Generic adapter: output bursts and pauses, exit 3 | T01b, T07, T30, T31, T28c |
 | `generic-relaunch` | Generic: exit 0, then `session_start` again (`restart`) | T01b, T52b |
 
-**Unit-test only** (no reliable end-to-end trigger, or a timing race): T04b, T06b, T28d, T29b, T32b, T33b, T35b (the 50 ms guard cannot be hit reliably through real processes), T44b, T44c, T47b, T48c, T49 with `toolBatchFinished`, T51e, T53, T54 (stale generation), T55.
+**Unit-test only** (no reliable end-to-end trigger, or a timing race): T04b, T06b, T28d, T29b, T32b, T33b, T35b (the 50 ms guard cannot be hit reliably through real processes), T39b, T39c, T44b, T44c, T47b, T47c, T48c, T49 with `toolBatchFinished`, T51e, T51f (T39b, T39c, T47c and T51f: a `Stop` with background agents in needs permission, waiting for me or stuck, which needs a CLI race), T53, T54 (stale generation), T55.
 
 ## 6. Recording and isolation rules
 

@@ -383,6 +383,7 @@ scenario_test!(
 );
 scenario_test!(interrupt_tool, "interrupt-tool", Kind::Fresh);
 scenario_test!(subagent_noise, "subagent-noise", Kind::Fresh);
+scenario_test!(background_agents, "background-agents", Kind::Fresh);
 scenario_test!(repeated_failures, "repeated-failures", Kind::Fresh);
 scenario_test!(rejected_calls, "rejected-calls", Kind::Fresh);
 scenario_test!(silence, "silence", Kind::Fresh);
@@ -555,7 +556,7 @@ fn row_ids(text: &str) -> BTreeSet<String> {
     ids
 }
 
-/// state-machine.md section 5 rows (79 at revision 2).
+/// state-machine.md section 5 rows (83 since issue #25).
 fn contract_rows() -> BTreeSet<String> {
     contract("state-machine.md")
         .lines()
@@ -593,8 +594,8 @@ fn contract_table() -> BTreeMap<String, BTreeSet<String>> {
 /// end-to-end trigger, or a timing race; T35b because the 50 ms guard cannot be hit reliably
 /// through real processes, T54 because it needs a stale timer generation).
 const UNIT_TEST_ONLY: &[&str] = &[
-    "T04b", "T06b", "T28d", "T29b", "T32b", "T33b", "T35b", "T44b", "T44c", "T47b", "T48c", "T51e",
-    "T53", "T54", "T55",
+    "T04b", "T06b", "T28d", "T29b", "T32b", "T33b", "T35b", "T39b", "T39c", "T44b", "T44c", "T47b",
+    "T47c", "T48c", "T51e", "T51f", "T53", "T54", "T55",
 ];
 
 /// T49 is covered by `repeated-failures` for `toolStarted` and `toolFailed`; the contract's

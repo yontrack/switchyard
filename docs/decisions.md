@@ -463,3 +463,20 @@ The owner settled the design in a grilling session (issue #11). Contract revisio
 ## 2026-12-05: `fable` in the model suggestions
 
 `fable` joins the suggestions for a card's model, now ordered `haiku`, `sonnet`, `opus`, `fable` (the owner's choice), so it shows in the new card dialog, the card panel and the Settings default. `claude --help` on CLI 2.1.326 names `fable` as an alias for `--model`. It stays a suggestion: the field is still free text, and no model ID is hard-coded.
+
+## 2026-12-05: background agents keep a card Running (issue #25)
+
+The main agent's `Stop` fires as soon as it hands work to background agents (`Agent` with `run_in_background`), so T17 moved the card to Waiting for me, with a notification, while two agents were still working.
+
+- **`background_tasks` on `Stop`, not `SubagentStart` and `SubagentStop`.** The issue first proposed registering the two subagent hooks and tracking agent IDs. The hooks docs show that `Stop` already carries `background_tasks`, the in-flight tasks, "to distinguish 'session is done' from 'session is paused waiting for background work to wake it back up'", and that a background subagent reporting back fires `UserPromptSubmit`. That needs no new hook registration, no relay spawn per subagent, and no per-agent bookkeeping that a lost `SubagentStop` could leave stuck. Every `Stop` recounts, so the state corrects itself. Chosen with the owner's agreement.
+- **Only `subagent` and `workflow` entries count.** Background shells and monitors are left out: a dev server or a `tail -f` can run for the whole session, and a card waiting for the user must not look Running because of it. Teammates, cloud sessions and MCP tasks are left out too, for lack of evidence that the main agent waits on them.
+- **Finished statuses are excluded by a list** (`completed`, `failed`, `killed`, `stopped`, `cancelled`, `canceled`), because the docs do not list the status values; an unknown status counts as in flight. Only `type` and `status` of each entry are parsed; `description` and `command` are never read.
+- **Silence still runs while the card waits on background agents.** Each hook of a background agent restarts it, so the card turns Stuck only after 5 minutes (default) without any hook from any agent, and a later hook brings it back (T48b). A background agent sitting in one long tool for longer than that will show Stuck; accepted over a card that could stay Running forever.
+- **The count resets on a main `UserPromptSubmit`** (T10, T45): the turn of an agent reporting back recounts at its own `Stop`. Meanwhile the badge reads plain Running.
+- **`SessionStatus.backgroundAgents` is 0 outside Running**, so a permission dialog raised by a background agent shows plain Needs permission, and the count reappears when the card returns to Running.
+- **The event log allows the key `backgroundAgents`.** The end-to-end scenario found that the store refused such a `turnStopped`, so the event was missing from the replay log.
+- **A dialog raised by a background agent survives the main `Stop`** (T39c, found in review): the card stays Needs permission and keeps the count, which shows again when the agent's next tool event returns it to Running.
+- **T39b, T39c, T47c and T51f are unit-test only**: a `Stop` with background agents while a dialog is up, while already waiting, or while stuck needs a CLI race to reproduce end to end.
+- **No screenshot is retaken**: none of the README images shows a card waiting on background agents.
+- **Local UI tests need Node 22.22+ or 24.15+** since the jsdom 31 bump; this machine has Node 23.7, so they were run with `npx -p node@24` and `LC_ALL=en_US.UTF-8` (two tests format numbers with the system locale). CI uses Node 24.
+

@@ -20,7 +20,8 @@
         "mode": "hooks",
         "lastSignalAt": null,
         "stopRequestedBy": null,
-        "exit": null
+        "exit": null,
+        "backgroundAgents": 0
       },
       "notices": [],
       "sessionStartedAt": null,
@@ -68,7 +69,8 @@
         "mode": "hooks",
         "lastSignalAt": 1764374401500,
         "stopRequestedBy": null,
-        "exit": null
+        "exit": null,
+        "backgroundAgents": 0
       },
       "notices": [
         {
@@ -137,7 +139,8 @@
           "sessionEndReason": "prompt_input_exit",
           "reachedSessionStart": true,
           "at": 1764374401500
-        }
+        },
+        "backgroundAgents": 0
       },
       "notices": [],
       "sessionStartedAt": 1764374400000,
@@ -189,7 +192,8 @@
           "sessionEndReason": null,
           "reachedSessionStart": true,
           "at": 1764374401500
-        }
+        },
+        "backgroundAgents": 0
       },
       "notices": [],
       "sessionStartedAt": 1764374400000,

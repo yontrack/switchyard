@@ -27,7 +27,8 @@ fn count(obs: &Obs<'_>, pred: impl Fn(&E) -> bool) -> usize {
 
 /// True on the second `turnStopped` of a scenario that has two turns.
 fn second_stop(obs: &Obs<'_>) -> bool {
-    matches!(obs.event, E::TurnStopped) && count(obs, |e| matches!(e, E::TurnStopped)) == 2
+    matches!(obs.event, E::TurnStopped { .. })
+        && count(obs, |e| matches!(e, E::TurnStopped { .. })) == 2
 }
 
 fn print_rows(name: &str, log: &rig::RunLog) {
@@ -102,7 +103,7 @@ fn permission_approve_needs_permission_then_running_then_waiting() {
     ));
     let done = rig.run(run, |obs| match obs.event {
         E::PermissionRequested { .. } => vec![APPROVE],
-        E::TurnStopped => vec![EXIT],
+        E::TurnStopped { .. } => vec![EXIT],
         _ => vec![],
     });
     print_rows("permission-approve", &done.log);
@@ -183,7 +184,7 @@ fn resume_chains_after_happy_path_with_the_argv_the_contract_gives() {
     let second_token = second.token.clone().unwrap();
     assert_ne!(first_token, second_token, "a new token per launch");
     let second = rig.run(second, |obs| match obs.event {
-        E::TurnStopped => vec![EXIT],
+        E::TurnStopped { .. } => vec![EXIT],
         _ => vec![],
     });
     print_rows("resume", &second.log);

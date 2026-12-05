@@ -18,6 +18,20 @@ describe('StateBadge', () => {
     expect(container.querySelector('.badge__icon')).toHaveAttribute('aria-hidden', 'true');
   });
 
+  it('issue #25: a running card names its background agents', () => {
+    const { rerender } = render(<StateBadge state="running" backgroundAgents={2} />);
+    expect(screen.getByText('Running · 2 background agents')).toBeInTheDocument();
+    rerender(<StateBadge state="running" backgroundAgents={1} />);
+    expect(screen.getByText('Running · 1 background agent')).toBeInTheDocument();
+    rerender(<StateBadge state="running" backgroundAgents={0} />);
+    expect(screen.getByText('Running')).toBeInTheDocument();
+  });
+
+  it('issue #25: background agents show only while running', () => {
+    render(<StateBadge state="waitingForMe" backgroundAgents={2} />);
+    expect(screen.getByText('Waiting for me')).toBeInTheDocument();
+  });
+
   it('has the eight labels of the requirements table', () => {
     expect(ALL_STATES.map((s) => STATE_LABEL[s])).toEqual([
       'Draft',
@@ -70,6 +84,17 @@ describe('CardFace', () => {
     expect(screen.getByText('Claude Code · Opus · 14 min')).toBeInTheDocument();
     expect(screen.getByText('backend')).toBeInTheDocument();
     expect(screen.getByText('bug')).toBeInTheDocument();
+  });
+
+  it('issue #25: the badge of a card waiting on background agents counts them', () => {
+    render(
+      <CardFace
+        card={makeCard({ status: makeStatus('running', { backgroundAgents: 2 }) })}
+        tags={[]}
+        now={0}
+      />,
+    );
+    expect(screen.getByText('Running · 2 background agents')).toBeInTheDocument();
   });
 
   it('shows the agent for generic cards and "silent for" on a stuck card', () => {

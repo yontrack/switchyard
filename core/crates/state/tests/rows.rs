@@ -31,6 +31,7 @@ enum Chk {
     Signal(Option<i64>),
     Since(i64),
     State(SessionState),
+    BackgroundAgents(u32),
 }
 
 struct Case {
@@ -181,6 +182,15 @@ fn check(chk: &Chk, st: &SessionStatus, notices: &[CardNotice]) -> Result<(), St
             }
             true
         }
+        Chk::BackgroundAgents(n) => {
+            if st.background_agents != *n {
+                return Err(format!(
+                    "backgroundAgents {}, expected {n}",
+                    st.background_agents
+                ));
+            }
+            true
+        }
     };
     debug_assert!(ok);
     Ok(())
@@ -313,6 +323,7 @@ fn rs(
         last_signal_at: last_signal,
         stop_requested_by: stop,
         exit: None,
+        background_agents: 0,
     }
 }
 
@@ -2112,6 +2123,31 @@ fn cases() -> Vec<Case> {
         .n(NK::WaitingForMe)
         .chk(Chk::Notices(vec![pd("Bash", None, 200)])),
     );
+    // T17b (issue #25)
+    v.push(
+        c(
+            "T17b/background-agents-keep-running",
+            running_tool(),
+            ev(400, turn_stopped_with(2)),
+            S::Running,
+            Some("T17b"),
+        )
+        .fx(vec![Fx::Start(SL, 300_000), Fx::Cancel(TT)])
+        .chk(Chk::Tool(None))
+        .chk(Chk::BackgroundAgents(2))
+        .chk(Chk::Since(100)),
+    );
+    v.push(
+        c(
+            "T17b/main-prompt-recounts",
+            concat(&[running(), vec![ev(400, turn_stopped_with(2))]]),
+            ev(500, prompt()),
+            S::Running,
+            Some("T10"),
+        )
+        .pre(Chk::BackgroundAgents(2))
+        .chk(Chk::BackgroundAgents(0)),
+    );
     v.push(
         c(
             "T18/rate-limit",
@@ -2767,6 +2803,30 @@ fn cases() -> Vec<Case> {
         .n(NK::WaitingForMe),
     );
 
+    v.push(
+        c(
+            "T39b/turn-stopped-with-background-agents",
+            needs_permission(),
+            ev(400, turn_stopped_with(1)),
+            S::Running,
+            Some("T17b"),
+        )
+        .via("T39b")
+        .chk(Chk::BackgroundAgents(1)),
+    );
+    v.push(
+        c(
+            "T39c/background-agent-dialog-stays",
+            needs_permission_sub(),
+            ev(400, turn_stopped_with(2)),
+            S::NeedsPermission,
+            Some("T39c"),
+        )
+        .fx(vec![])
+        .chk(Chk::BackgroundAgents(0))
+        .chk(Chk::Since(300)),
+    );
+
     // T40
     v.push(
         c(
@@ -3034,7 +3094,32 @@ fn cases() -> Vec<Case> {
         .fx(vec![]),
     );
 
+    v.push(
+        c(
+            "T47c/turn-stopped-with-background-agents",
+            waiting(),
+            ev(500, turn_stopped_with(2)),
+            S::Running,
+            Some("T17b"),
+        )
+        .via("T47c")
+        .chk(Chk::BackgroundAgents(2))
+        .chk(Chk::Since(500)),
+    );
+
     // ===== 5.3.7 stuck ===================================================================
+    v.push(
+        c(
+            "T51f/turn-stopped-with-background-agents",
+            stuck_silence(),
+            ev(400_000, turn_stopped_with(3)),
+            S::Running,
+            Some("T17b"),
+        )
+        .via("T51f")
+        .chk(Chk::Stuck(None))
+        .chk(Chk::BackgroundAgents(3)),
+    );
     for (name, setup, e) in [
         ("silence-turnStopped", stuck_silence(), turn_stopped()),
         ("rateLimit-idlePrompt", stuck_rate_limit(), idle()),

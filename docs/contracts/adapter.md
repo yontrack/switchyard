@@ -293,7 +293,7 @@ Input: the JSON body. Unknown fields are ignored; missing optional fields are to
 | `Notification` | `notification_type == "idle_prompt"` | `idlePrompt` | O |
 | `Notification` | `== "quota_auto_resume_fired"` | `quotaAutoResumed` | D |
 | `Notification` | other | `otherHook{name: "Notification:<type>", subagent}` | O (`permission_prompt`) |
-| `Stop` | | `turnStopped` | O |
+| `Stop` | | `turnStopped{backgroundAgents}`: the number of `background_tasks[]` entries whose `type` is `subagent` or `workflow` and whose `status` is not `completed`, `failed`, `killed`, `stopped`, `cancelled` or `canceled` (any other status, or none, counts). Only `type` and `status` are read, never `description` or `command`. A missing, empty or malformed array, or a malformed entry, counts 0. Background shells, monitors and the other types never count: a dev server or a log tail may run for the whole session (issue #25) | O event (`2.1.326/hooks/main/07-Stop.json`, `background_tasks: []`). Non-empty array: D (hooks docs: `background_tasks` on `Stop` and `SubagentStop`, entries `id`, `type`, `status`, `description`, …; the status values are not listed) |
 | `StopFailure` | | `turnFailed{error}` | D (field `error`; values `rate_limit`, `server_error`, `unknown`, …) |
 | `SessionEnd` | | `sessionEnded{reason}` | O |
 | anything else | | `otherHook{name, subagent}` | |

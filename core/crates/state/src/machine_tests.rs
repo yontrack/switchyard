@@ -76,6 +76,10 @@ fn denied(tool: &str, id: Option<&str>, subagent: bool) -> E {
         subagent,
     }
 }
+/// `turnStopped` with this many background agents still in flight.
+fn stop(background_agents: u32) -> E {
+    E::TurnStopped { background_agents }
+}
 fn turn_failed(error: &str) -> E {
     E::TurnFailed {
         error: error.into(),
@@ -133,7 +137,7 @@ fn running() -> SessionMachine {
 }
 fn waiting() -> SessionMachine {
     let mut m = running();
-    step(&mut m, 20, E::TurnStopped);
+    step(&mut m, 20, stop(0));
     assert_eq!(m.status().state, S::WaitingForMe);
     m
 }
@@ -214,6 +218,7 @@ fn live_status(state: S, mode: SignalMode) -> SessionStatus {
         last_signal_at: Some(8),
         stop_requested_by: None,
         exit: None,
+        background_agents: 0,
     }
 }
 
@@ -492,7 +497,7 @@ fn t33_late_session_start_in_degraded_mode_returns_to_hooks() {
 #[test]
 fn t33_late_hook_rescans_the_state_tables_and_notifies() {
     let mut m = degraded_running();
-    let o = step(&mut m, 70_000, E::TurnStopped);
+    let o = step(&mut m, 70_000, stop(0));
     expect_row(&o, S::WaitingForMe, "T17", Some("T33"));
     assert_eq!(o.status.mode, SignalMode::Hooks);
     assert_eq!(notified(&o), vec![N::WaitingForMe]);
@@ -556,7 +561,7 @@ fn t33b_hooks_are_ignored_when_none_were_expected() {
     assert_eq!(o.disposition, Disposition::Ignored);
     assert_eq!(o.status.mode, SignalMode::Activity);
     let mut m = act_running();
-    let o = step(&mut m, 30, E::TurnStopped);
+    let o = step(&mut m, 30, stop(0));
     expect_row(&o, S::Running, "T33b", None);
 }
 
@@ -673,7 +678,7 @@ fn t04_a_main_hook_in_starting_runs_the_running_row() {
         ]
     );
     let mut m = starting(true);
-    let o = step(&mut m, 5, E::TurnStopped);
+    let o = step(&mut m, 5, stop(0));
     expect_row(&o, S::WaitingForMe, "T17", Some("T04"));
     assert_eq!(notified(&o), vec![N::WaitingForMe]);
     let mut m = starting(true);
@@ -900,13 +905,63 @@ fn t16_denied_call_is_removed_and_noticed() {
 fn t17_stop_waits_for_me_and_notifies() {
     let mut m = running();
     step(&mut m, 20, tool_started("a", "Bash", false));
-    let o = step(&mut m, 30, E::TurnStopped);
+    let o = step(&mut m, 30, stop(0));
     expect_row(&o, S::WaitingForMe, "T17", None);
     assert!(m.in_flight.is_empty());
     assert_eq!(
         o.effects,
         vec![cancel_t(K::ToolTimeout, 2), notify(N::WaitingForMe)]
     );
+}
+
+#[test]
+fn t17b_stop_with_background_agents_keeps_running_without_notifying() {
+    let mut m = running();
+    step(&mut m, 20, tool_started("a", "Agent", false));
+    let o = step(&mut m, 30, stop(2));
+    expect_row(&o, S::Running, "T17b", None);
+    assert!(m.in_flight.is_empty());
+    assert_eq!(o.status.background_agents, 2);
+    assert!(notified(&o).is_empty());
+    // The tool timer gives way to Silence, which the background agents' hooks keep restarting.
+    assert_eq!(
+        o.effects,
+        vec![start_t(K::Silence, 3, 300_000), cancel_t(K::ToolTimeout, 2)]
+    );
+}
+
+#[test]
+fn t17b_background_agents_reporting_back_end_with_waiting_for_me() {
+    let mut m = running();
+    step(&mut m, 30, stop(2));
+    // A background agent's own hooks change nothing.
+    let o = step(&mut m, 40, tool_started("s", "Bash", true));
+    expect_row(&o, S::Running, "T23", None);
+    assert_eq!(o.status.background_agents, 2);
+    // An agent reporting back starts a main turn; the count is re-read at its Stop.
+    let o = step(&mut m, 50, prompt(false));
+    expect_row(&o, S::Running, "T10", None);
+    assert_eq!(o.status.background_agents, 0);
+    let o = step(&mut m, 60, stop(1));
+    expect_row(&o, S::Running, "T17b", None);
+    assert_eq!(o.status.background_agents, 1);
+    step(&mut m, 70, prompt(false));
+    let o = step(&mut m, 80, stop(0));
+    expect_row(&o, S::WaitingForMe, "T17", None);
+    assert_eq!(o.status.background_agents, 0);
+    assert_eq!(notified(&o), vec![N::WaitingForMe]);
+}
+
+#[test]
+fn t17b_background_agents_show_only_while_running() {
+    let mut m = running();
+    step(&mut m, 30, stop(2));
+    let o = step(&mut m, 40, perm("Bash", true));
+    expect_row(&o, S::NeedsPermission, "T15", None);
+    assert_eq!(o.status.background_agents, 0);
+    let o = step(&mut m, 200, E::StatusLine);
+    expect_row(&o, S::Running, "T35", None);
+    assert_eq!(o.status.background_agents, 2);
 }
 
 #[test]
@@ -1153,9 +1208,32 @@ fn t38_the_next_tool_start_ends_needs_permission() {
 #[test]
 fn t39_stop_while_asking_waits() {
     let mut m = needs_perm();
-    let o = step(&mut m, 300, E::TurnStopped);
+    let o = step(&mut m, 300, stop(0));
     expect_row(&o, S::WaitingForMe, "T39", None);
     assert_eq!(notified(&o), vec![N::WaitingForMe]);
+}
+
+#[test]
+fn t39b_stop_with_background_agents_while_asking_keeps_running() {
+    let mut m = needs_perm();
+    let o = step(&mut m, 300, stop(1));
+    expect_row(&o, S::Running, "T17b", Some("T39b"));
+    assert_eq!(o.status.background_agents, 1);
+    assert!(notified(&o).is_empty());
+}
+
+#[test]
+fn t39c_a_background_agent_dialog_survives_the_main_stop() {
+    let mut m = running();
+    step(&mut m, 30, perm("Bash", true));
+    let o = step(&mut m, 40, stop(2));
+    expect_row(&o, S::NeedsPermission, "T39c", None);
+    assert!(notified(&o).is_empty());
+    assert_eq!(o.status.background_agents, 0);
+    // Answering it: the agent's next tool event returns to Running, counting the agents.
+    let o = step(&mut m, 300, tool_ok("x", true));
+    expect_row(&o, S::Running, "T23", Some("T37"));
+    assert_eq!(o.status.background_agents, 2);
 }
 
 #[test]
@@ -1253,7 +1331,7 @@ fn t46_a_permission_request_while_waiting_needs_permission() {
 #[test]
 fn t47_late_hooks_do_not_leave_waiting_for_me() {
     for e in [
-        E::TurnStopped,
+        stop(0),
         E::IdlePrompt,
         E::StatusLine,
         tool_started("a", "Bash", false),
@@ -1277,6 +1355,15 @@ fn t47_late_hooks_do_not_leave_waiting_for_me() {
 }
 
 #[test]
+fn t47c_stop_with_background_agents_while_waiting_runs_again() {
+    let mut m = waiting();
+    let o = step(&mut m, 50, stop(2));
+    expect_row(&o, S::Running, "T17b", Some("T47c"));
+    assert_eq!(o.status.background_agents, 2);
+    assert!(notified(&o).is_empty());
+}
+
+#[test]
 fn t47b_a_subagent_prompt_does_not_start_a_turn() {
     let mut m = waiting();
     let o = step(&mut m, 50, prompt(true));
@@ -1296,13 +1383,23 @@ fn t31_activity_busy_edge_after_waiting_runs_again() {
 
 #[test]
 fn t51_stop_or_idle_leaves_stuck_for_waiting() {
-    for e in [E::TurnStopped, E::IdlePrompt] {
+    for e in [stop(0), E::IdlePrompt] {
         let mut m = stuck_silence();
         let o = step(&mut m, 400_000, e);
         expect_row(&o, S::WaitingForMe, "T51", None);
         assert_eq!(notified(&o), vec![N::WaitingForMe]);
         assert!(o.status.stuck_reason.is_none());
     }
+}
+
+#[test]
+fn t51f_stop_with_background_agents_leaves_stuck_for_running() {
+    let mut m = stuck_silence();
+    let o = step(&mut m, 400_000, stop(3));
+    expect_row(&o, S::Running, "T17b", Some("T51f"));
+    assert!(o.status.stuck_reason.is_none());
+    assert_eq!(o.status.background_agents, 3);
+    assert!(notified(&o).is_empty());
 }
 
 #[test]
@@ -1519,6 +1616,14 @@ fn restore_of_a_live_status_waits_for_process_lost() {
 }
 
 #[test]
+fn restore_keeps_the_background_agents_of_a_running_status() {
+    let mut status = live_status(S::Running, SignalMode::Hooks);
+    status.background_agents = 2;
+    let m = SessionMachine::restore(&status, cfg());
+    assert_eq!(m.status(), status);
+}
+
+#[test]
 fn set_config_applies_to_timers_started_afterwards() {
     let mut m = running();
     m.set_config(MachineConfig {
@@ -1547,7 +1652,7 @@ fn representative_events() -> Vec<E> {
         session_started("startup"),
         session_started("clear"),
         session_started("compact"),
-        E::TurnStopped,
+        stop(0),
         turn_failed("rate_limit"),
         turn_failed("server_error"),
         E::IdlePrompt,
@@ -1715,7 +1820,7 @@ fn a_restored_and_a_replayed_machine_agree_on_status_after_the_same_tail() {
         (30, perm("Bash", false)),
         (400, E::StatusLine),
         (500, tool_ok("a", false)),
-        (600, E::TurnStopped),
+        (600, stop(0)),
     ];
     let mut a = SessionMachine::new_draft(0, cfg());
     let mut b = SessionMachine::new_draft(0, cfg());
@@ -1745,7 +1850,7 @@ fn contract_row_ids() -> Vec<String> {
 #[test]
 fn every_contract_row_is_implemented_and_tested() {
     let ids = contract_row_ids();
-    assert_eq!(ids.len(), 79, "the contract defines 79 rows: {ids:?}");
+    assert_eq!(ids.len(), 84, "the contract defines 84 rows: {ids:?}");
     let implemented = implemented_row_ids();
     let source = include_str!("machine_tests.rs");
     let mut problems = Vec::new();

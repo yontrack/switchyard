@@ -981,6 +981,7 @@ export class MockCore implements CoreApi {
       lastSignalAt: null,
       stopRequestedBy: null,
       exit: null,
+      backgroundAgents: 0,
     };
   }
 

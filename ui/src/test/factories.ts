@@ -10,6 +10,7 @@ export function makeStatus(state: SessionState, extra: Partial<SessionStatus> = 
     lastSignalAt: null,
     stopRequestedBy: null,
     exit: null,
+    backgroundAgents: 0,
     ...extra,
   };
 }

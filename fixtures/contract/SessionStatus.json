@@ -9,7 +9,8 @@
       "mode": "hooks",
       "lastSignalAt": null,
       "stopRequestedBy": null,
-      "exit": null
+      "exit": null,
+      "backgroundAgents": 0
     }
   },
   {
@@ -22,7 +23,8 @@
       "mode": "hooks",
       "lastSignalAt": null,
       "stopRequestedBy": null,
-      "exit": null
+      "exit": null,
+      "backgroundAgents": 0
     }
   },
   {
@@ -35,7 +37,8 @@
       "mode": "hooks",
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
-      "exit": null
+      "exit": null,
+      "backgroundAgents": 0
     }
   },
   {
@@ -51,7 +54,8 @@
       "mode": "hooks",
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
-      "exit": null
+      "exit": null,
+      "backgroundAgents": 0
     }
   },
   {
@@ -67,7 +71,8 @@
       "mode": "hooks",
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
-      "exit": null
+      "exit": null,
+      "backgroundAgents": 0
     }
   },
   {
@@ -80,7 +85,8 @@
       "mode": "activity",
       "lastSignalAt": null,
       "stopRequestedBy": null,
-      "exit": null
+      "exit": null,
+      "backgroundAgents": 0
     }
   },
   {
@@ -96,7 +102,8 @@
       "mode": "hooks",
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
-      "exit": null
+      "exit": null,
+      "backgroundAgents": 0
     }
   },
   {
@@ -109,7 +116,8 @@
       "mode": "hooks",
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
-      "exit": null
+      "exit": null,
+      "backgroundAgents": 0
     }
   },
   {
@@ -125,7 +133,8 @@
       "mode": "hooks",
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
-      "exit": null
+      "exit": null,
+      "backgroundAgents": 0
     }
   },
   {
@@ -141,7 +150,8 @@
       "mode": "hooks",
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
-      "exit": null
+      "exit": null,
+      "backgroundAgents": 0
     }
   },
   {
@@ -161,7 +171,8 @@
       "mode": "hooks",
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
-      "exit": null
+      "exit": null,
+      "backgroundAgents": 0
     }
   },
   {
@@ -177,7 +188,8 @@
       "mode": "hooks",
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
-      "exit": null
+      "exit": null,
+      "backgroundAgents": 0
     }
   },
   {
@@ -192,7 +204,8 @@
       "mode": "hooks",
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
-      "exit": null
+      "exit": null,
+      "backgroundAgents": 0
     }
   },
   {
@@ -212,7 +225,8 @@
         "sessionEndReason": null,
         "reachedSessionStart": false,
         "at": 1764374401500
-      }
+      },
+      "backgroundAgents": 0
     }
   },
   {
@@ -232,7 +246,8 @@
         "sessionEndReason": null,
         "reachedSessionStart": true,
         "at": 1764374401500
-      }
+      },
+      "backgroundAgents": 0
     }
   },
   {
@@ -252,7 +267,8 @@
         "sessionEndReason": "prompt_input_exit",
         "reachedSessionStart": true,
         "at": 1764374401500
-      }
+      },
+      "backgroundAgents": 0
     }
   },
   {
@@ -272,7 +288,8 @@
         "sessionEndReason": "appExited",
         "reachedSessionStart": true,
         "at": 1764374401500
-      }
+      },
+      "backgroundAgents": 0
     }
   },
   {
@@ -285,7 +302,22 @@
       "mode": "hooks",
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": "user",
-      "exit": null
+      "exit": null,
+      "backgroundAgents": 0
+    }
+  },
+  {
+    "name": "running, waiting on background agents (issue #25)",
+    "value": {
+      "state": "running",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": null,
+      "mode": "hooks",
+      "lastSignalAt": 1764374460000,
+      "stopRequestedBy": null,
+      "exit": null,
+      "backgroundAgents": 2
     }
   }
 ]

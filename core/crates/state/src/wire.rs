@@ -145,6 +145,10 @@ pub struct SessionStatus {
     pub last_signal_at: Option<EpochMs>,
     pub stop_requested_by: Option<StopRequester>,
     pub exit: Option<ExitSummary>,
+    /// Background agents still working after the main agent stopped; 0 outside `running`.
+    /// Statuses persisted before this field existed read as 0.
+    #[serde(default)]
+    pub background_agents: u32,
 }
 
 /// Card IDs are plain strings here: `switchyard-state` cannot depend on `switchyard-model`.
@@ -230,7 +234,12 @@ pub enum MachineEvent {
         reason: Option<String>,
         subagent: bool,
     },
-    TurnStopped,
+    /// `backgroundAgents`: background subagents and workflows still in flight when the main
+    /// agent stopped (`Stop` payload `background_tasks`). Absent on the wire when 0.
+    TurnStopped {
+        #[serde(default, skip_serializing_if = "is_zero")]
+        background_agents: u32,
+    },
     TurnFailed {
         error: String,
     },
@@ -268,6 +277,10 @@ pub enum MachineEvent {
         generation: u64,
     },
     TranscriptActivity,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Free text from the CLI (a denial reason, an error, a session end reason) shown as its length.
@@ -358,7 +371,10 @@ impl std::fmt::Debug for MachineEvent {
                 .field("reason", &reason.as_ref().map(|r| Len(r.len())))
                 .field("subagent", subagent)
                 .finish(),
-            E::TurnStopped => f.write_str("TurnStopped"),
+            E::TurnStopped { background_agents } => f
+                .debug_struct("TurnStopped")
+                .field("background_agents", background_agents)
+                .finish(),
             E::TurnFailed { error } => f
                 .debug_struct("TurnFailed")
                 .field("error", &Len(error.len()))
@@ -492,6 +508,7 @@ mod tests {
             last_signal_at: None,
             stop_requested_by: None,
             exit: None,
+            background_agents: 0,
         };
         let v = serde_json::to_value(&s).unwrap();
         assert_eq!(v["state"], "needsPermission");
