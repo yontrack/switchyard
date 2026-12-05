@@ -240,7 +240,7 @@ async fn quit_with_live_sessions_asks_first_then_stops_them() {
         assert_eq!(rig.events.exits(&card.id), 0);
     }
 
-    // Confirmed: every session is stopped by the quit, and ends as resumable.
+    // Confirmed: every session is stopped by the quit, and ends as stopped (T28e) and resumable.
     rig.core()
         .app_quit(AppQuitRequest { confirmed: true })
         .await
@@ -248,7 +248,7 @@ async fn quit_with_live_sessions_asks_first_then_stops_them() {
     for card in &cards {
         rig.wait_exits(&card.id, 1).await;
         let done = rig.card(&card.id).await;
-        assert_eq!(state_of(&done), "ended");
+        assert_eq!(state_of(&done), "stopped");
         assert!(done.resumable && !done.restartable);
         assert_eq!(
             done.status.exit.as_ref().unwrap().stop_requested_by,
@@ -280,12 +280,12 @@ async fn relaunch_offers_resume_by_id() {
         .cli_session_id
         .expect("a Claude session has a CLI session ID");
 
-    // The app dies with the session live; the next run restores the card as ended.
+    // The app dies with the session live; the next run restores the card as stopped (T29).
     let core = rig.core.take().expect("running");
     core.crash_for_test().await;
     rig.open_core().await;
     let restored = rig.card(&card.id).await;
-    assert_eq!(state_of(&restored), "ended");
+    assert_eq!(state_of(&restored), "stopped");
     assert!(restored.resumable, "a card with a session is resumable");
 
     let resumed = rig

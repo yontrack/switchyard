@@ -417,10 +417,10 @@ fn the_quit_flow_through_ipc() {
     assert!(h.ok("app_quit", json!({ "confirmed": true })).is_null());
     assert_eq!(h.wait_exit(), 0);
     for card in [&first, &second] {
-        h.wait_state(card, "ended");
+        h.wait_state(card, "stopped");
         wait_exited(&mut h, card, 1);
         let detail = h.ok("card_get", json!({ "cardId": card }));
-        assert_eq!(detail["status"]["state"], "ended");
+        assert_eq!(detail["status"]["state"], "stopped");
         assert_eq!(detail["resumable"], true);
     }
     h.drain();

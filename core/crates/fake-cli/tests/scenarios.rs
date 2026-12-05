@@ -556,7 +556,7 @@ fn row_ids(text: &str) -> BTreeSet<String> {
     ids
 }
 
-/// state-machine.md section 5 rows (83 since issue #25).
+/// state-machine.md section 5 rows (84 since issue #26).
 fn contract_rows() -> BTreeSet<String> {
     contract("state-machine.md")
         .lines()
