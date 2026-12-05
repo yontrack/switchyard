@@ -40,7 +40,17 @@ vi.mock('@xterm/addon-fit', () => ({
 }));
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}));
 
-afterEach(cleanup);
+const JSDOM_WIDTH = window.innerWidth;
+function setWindowWidth(width: number): void {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+  window.dispatchEvent(new Event('resize'));
+}
+
+afterEach(() => {
+  cleanup();
+  setWindowWidth(JSDOM_WIDTH);
+  window.localStorage.removeItem('switchyard.drawerWidth');
+});
 
 async function renderDemo() {
   const core = new MockCore({ seed: seedDemo, stepMs: 500 });
@@ -209,6 +219,7 @@ describe('card drawer', () => {
   });
 
   it('resizes by keyboard and expands to the full window', async () => {
+    setWindowWidth(1600);
     await renderDemo();
     const drawer = await openCardByTitle('Fix flaky checkout test');
     const handle = within(drawer).getByRole('separator', { name: 'Resize drawer' });
@@ -219,6 +230,26 @@ describe('card drawer', () => {
     expect(drawer).toHaveClass('drawer--expanded');
     fireEvent.click(within(drawer).getByRole('button', { name: 'Restore' }));
     expect(drawer).not.toHaveClass('drawer--expanded');
+  });
+
+  it('keeps the single column strip 300 px wide: a saved wide card panel is shown narrower', async () => {
+    // The screenshot seeder saves 920 px; at 1280 px with the expanded panel, 692 px is the most.
+    window.localStorage.setItem('switchyard.drawerWidth', '920');
+    setWindowWidth(1280);
+    const core = await renderDemo();
+    const drawer = await openCardByTitle('Fix flaky checkout test');
+    const handle = within(drawer).getByRole('separator', { name: 'Resize drawer' });
+    expect(handle).toHaveAttribute('aria-valuenow', '692');
+    expect(handle).toHaveAttribute('aria-valuemax', '692');
+    expect(drawer.style.width).toBe('692px');
+    // Wider is refused by the keyboard too.
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+    expect(handle).toHaveAttribute('aria-valuenow', '692');
+    // With the rail, the panel may grow; a narrower window shrinks it.
+    await act(async () => core.settingsUpdate({ patch: { panelCollapsed: true } }));
+    await waitFor(() => expect(handle).toHaveAttribute('aria-valuemax', '884'));
+    act(() => setWindowWidth(1000));
+    expect(handle).toHaveAttribute('aria-valuenow', '604');
   });
 
   it('closing the drawer detaches the terminal and never stops the session', async () => {

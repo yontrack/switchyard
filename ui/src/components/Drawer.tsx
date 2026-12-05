@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { makeError, toCoreError } from '../core/api';
 import { userMessage } from '../domain/errors';
+import { clampDrawerWidth, drawerMaxWidth, DRAWER_MIN_WIDTH } from '../domain/layout';
 import { cardProfileLabel } from '../domain/profiles';
 import type {
   CardDetail,
@@ -55,8 +56,6 @@ import { estimateTerminalSize, FALLBACK_SIZE, type TerminalSize } from '../termi
 
 /** The tooltip of a button disabled while another action of the drawer runs. */
 const BUSY_REASON = 'Wait for the current action to finish';
-const MIN_WIDTH = 380;
-const maxWidth = () => Math.max(MIN_WIDTH, window.innerWidth - 320);
 
 /**
  * Closing the drawer unmounts the control that had focus. Focus goes to the card that was open
@@ -75,9 +74,21 @@ function restoreFocus(cardId: string | null): void {
 const DEFAULT_WIDTH = 560;
 const STORAGE_KEY = 'switchyard.drawerWidth';
 
+/** The saved width, as the user left it; what is shown is clamped to the window (`useWindowWidth`). */
 function loadWidth(): number {
   const raw = Number(window.localStorage.getItem(STORAGE_KEY));
-  return Number.isFinite(raw) && raw >= MIN_WIDTH ? raw : DEFAULT_WIDTH;
+  return Number.isFinite(raw) && raw >= DRAWER_MIN_WIDTH ? raw : DEFAULT_WIDTH;
+}
+
+/** The window's inner width, kept current on resize. */
+function useWindowWidth(): number {
+  const [width, setWidth] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const onResize = () => setWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  return width;
 }
 
 /** The detail of the open card: refetched when the card, its state or any data changes. */
@@ -333,7 +344,13 @@ export function Drawer() {
   const now = useNow();
   const summary = selectOpenCard(state);
   const { detail, reload } = useCardDetail(summary);
-  const [width, setWidth] = useState(loadWidth);
+  const [savedWidth, setWidth] = useState(loadWidth);
+  // The card panel never takes the room the single column strip needs (issue #26): a saved width
+  // too wide for this window, or for the expanded left panel, is shown narrower, not rewritten.
+  const windowWidth = useWindowWidth();
+  const panelCollapsed = state.settings?.panelCollapsed ?? false;
+  const width = clampDrawerWidth(savedWidth, windowWidth, panelCollapsed);
+  const maxWidth = drawerMaxWidth(windowWidth, panelCollapsed);
   const [expanded, setExpanded] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [branchPrompt, setBranchPrompt] = useState<CardDirectory | null>(null);
@@ -396,8 +413,13 @@ export function Drawer() {
   function onPointerMove(event: PointerEvent<HTMLDivElement>) {
     const drag = dragRef.current;
     if (!drag) return;
-    const max = maxWidth();
-    setWidth(Math.min(max, Math.max(MIN_WIDTH, drag.startWidth + (drag.startX - event.clientX))));
+    setWidth(
+      clampDrawerWidth(
+        drag.startWidth + (drag.startX - event.clientX),
+        windowWidth,
+        panelCollapsed,
+      ),
+    );
   }
   function onPointerUp() {
     dragRef.current = null;
@@ -408,7 +430,7 @@ export function Drawer() {
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault();
       const delta = event.key === 'ArrowLeft' ? step : -step;
-      const next = Math.min(maxWidth(), Math.max(MIN_WIDTH, width + delta));
+      const next = clampDrawerWidth(width + delta, windowWidth, panelCollapsed);
       setWidth(next);
       window.localStorage.setItem(STORAGE_KEY, String(next));
     }
@@ -563,8 +585,8 @@ export function Drawer() {
           aria-orientation="vertical"
           aria-label="Resize drawer"
           aria-valuenow={width}
-          aria-valuemin={MIN_WIDTH}
-          aria-valuemax={maxWidth()}
+          aria-valuemin={DRAWER_MIN_WIDTH}
+          aria-valuemax={maxWidth}
           aria-valuetext={`${width} pixels wide`}
           tabIndex={0}
           onPointerDown={onPointerDown}

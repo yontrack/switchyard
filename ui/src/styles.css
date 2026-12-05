@@ -163,10 +163,12 @@ textarea {
 /* ---------- board ---------- */
 .board {
   flex: 1;
-  min-width: 0;
+  /* The single column strip keeps 300 px beside the card panel (domain/layout.ts). */
+  min-width: 340px;
   display: flex;
   flex-direction: column;
   padding: 18px 20px 0;
+  container: board / inline-size;
 }
 .board--empty {
   place-items: center;
@@ -204,18 +206,24 @@ textarea {
 .cost-total {
   font-weight: 600;
 }
+/* Five equal columns that shrink with the window: they fit at 1280 px beside the expanded panel,
+   and scroll sideways only below 176 px each. */
 .columns {
   flex: 1;
-  display: flex;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(176px, 1fr));
+  grid-template-rows: minmax(0, 1fr);
   gap: 14px;
-  align-items: flex-start;
+  align-items: start;
   overflow-x: auto;
   overflow-y: hidden;
   padding-bottom: 16px;
 }
 .column {
-  flex: 0 0 280px;
+  min-width: 0;
   max-height: 100%;
+  container: column / inline-size;
   display: flex;
   flex-direction: column;
   padding: 10px;
@@ -236,6 +244,11 @@ textarea {
 }
 .column__count {
   color: var(--text-dim);
+}
+/* The Ended column's menu button does not make its header taller than the others. */
+.column__header .menu > .btn {
+  margin-block: -4px;
+  padding: 2px 8px;
 }
 .column__cards {
   flex: 1;
@@ -535,12 +548,12 @@ textarea {
 /* ---------- drawer ---------- */
 .drawer {
   position: relative;
-  flex: 0 0 auto;
+  /* Its width is set and clamped by the Drawer (domain/layout.ts); it gives way before the strip. */
+  flex: 0 1 auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-  max-width: calc(100vw - 320px);
   padding: 18px 18px 14px;
   background: var(--bg-drawer);
   border-left: 1px solid var(--line);
@@ -2005,9 +2018,8 @@ div.toast__main {
   margin-left: 2px;
   font-variant-numeric: tabular-nums;
 }
-.columns--single .column {
-  flex: 1 1 auto;
-  max-width: 560px;
+.columns--single {
+  grid-template-columns: minmax(0, 560px);
 }
 .segmented {
   display: inline-flex;
@@ -2026,4 +2038,91 @@ div.toast__main {
   background: #1f2437;
   color: var(--text);
   font-weight: 600;
+}
+
+/* ---------- narrow columns and a narrow strip (issue #26) ---------- */
+/* A card stays readable in a column of 176 px: long words wrap, chips and tags are cut. */
+.badge {
+  max-width: 100%;
+}
+.badge__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tag {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+@container column (max-width: 200px) {
+  .card {
+    padding: 10px;
+  }
+  .card--reduced {
+    padding: 8px 10px;
+  }
+}
+/* The space beside an open card: a one-line title, filters that wrap, and a column switch that
+   shows the arrows and the current column; the arrows and Option+Cmd+Left/Right reach the others. */
+@container board (max-width: 640px) {
+  .board__top {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  /* First line: the title, the space menu and New card; the rest follows, wrapping. */
+  .board__row {
+    gap: 6px;
+  }
+  .board__title {
+    order: 0;
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    margin-right: 0;
+    font-size: 20px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .board__row:not(.board__row--filters) > .menu {
+    order: 1;
+  }
+  .board__row:not(.board__row--filters) > .btn--primary {
+    order: 2;
+  }
+  .board__row:not(.board__row--filters) > :not(.board__title, .menu, .btn--primary) {
+    order: 3;
+  }
+  .board__row:not(.board__row--filters) > .board__tags {
+    flex-basis: 100%;
+  }
+  .board__spacer {
+    display: none;
+  }
+  .board__top .btn {
+    padding: 5px 9px;
+  }
+  .board__top .segmented__item {
+    padding: 5px 9px;
+  }
+  .board__row--filters .input--search {
+    flex: 1 1 100%;
+    width: auto;
+    min-width: 0;
+  }
+  .column-switch {
+    flex-wrap: nowrap;
+  }
+  .column-switch__item:not(.column-switch__item--current) {
+    display: none;
+  }
+  .column-switch__item--current {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }

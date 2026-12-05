@@ -237,7 +237,9 @@ export function BoardView() {
     <main className="board" aria-label={`Space ${board.name}`} tabIndex={-1}>
       <header className="board__top">
         <div className="board__row">
-          <h1 className="board__title">{board.name}</h1>
+          <h1 className="board__title" title={board.name}>
+            {board.name}
+          </h1>
           {profileChip !== null && (
             <span
               className="chip chip--profile"
