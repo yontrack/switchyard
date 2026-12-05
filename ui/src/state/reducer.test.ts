@@ -246,6 +246,30 @@ describe('ordering rules for live status (events.md section 2)', () => {
     expect(s.cards['a']?.notices).toEqual([{ kind: 'degradedMode' }]);
   });
 
+  it('applies a Remote Control event by the notices seq rule and keeps it against an older read', () => {
+    let s = withBoard();
+    const on = { requested: true, active: true, pending: null } as const;
+    s = run(s, {
+      type: 'cardRemoteControl',
+      event: { seq: 9, cardId: 'a', remoteControl: on, at: 0 },
+    });
+    s = run(s, {
+      type: 'cardRemoteControl',
+      event: {
+        seq: 8,
+        cardId: 'a',
+        remoteControl: { requested: false, active: false, pending: null },
+        at: 0,
+      },
+    });
+    expect(s.cards['a']?.remoteControl).toEqual(on);
+    expect(s.cards['a']?.liveSeq).toBe(9);
+    const older = makeCard({ id: 'a', title: 'Renamed', liveSeq: 4 });
+    const merged = mergeCardRead(s.cards['a'], older, 9);
+    expect(merged.title).toBe('Renamed');
+    expect(merged.remoteControl).toEqual(on);
+  });
+
   it('takes a read DTO status only when its liveSeq is >= the one we have', () => {
     const existing = makeCard({ id: 'a', status: makeStatus('needsPermission'), liveSeq: 30 });
     const older = makeCard({

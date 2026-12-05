@@ -9,6 +9,8 @@ import type {
   CardId,
   CardNotice,
   CardNoticesEvent,
+  CardRemoteControlEvent,
+  RemoteControlStatus,
   CardStatusEvent,
   StartupDialog,
   CardSummary,
@@ -45,6 +47,7 @@ export interface Toast {
 export interface UnseenLive {
   status?: { value: SessionStatus; seq: number };
   notices?: { value: CardNotice[]; seq: number };
+  remoteControl?: { value: RemoteControlStatus; seq: number };
   exited?: { resumable: boolean; restartable: boolean; seq: number };
 }
 
@@ -128,6 +131,7 @@ export type Action =
   | { type: 'moveLocal'; cardId: CardId; toColumnId: ColumnId; toIndex: number }
   | { type: 'cardStatus'; event: CardStatusEvent }
   | { type: 'cardNotices'; event: CardNoticesEvent }
+  | { type: 'cardRemoteControl'; event: CardRemoteControlEvent }
   | { type: 'sessionMetadata'; event: SessionMetadataEvent }
   | { type: 'sessionExited'; event: SessionExitedEvent }
   | { type: 'notification'; event: NotificationEvent }
@@ -154,6 +158,7 @@ export function mergeCardRead(
     ...incoming,
     status: existing.status,
     notices: existing.notices,
+    remoteControl: existing.remoteControl,
     liveSeq: existing.liveSeq,
     resumable: existing.resumable,
     restartable: existing.restartable,
@@ -177,6 +182,10 @@ function withCard(state: AppState, card: CardSummary): AppState {
       if (pending.notices && pending.notices.seq > card.liveSeq) {
         merged = { ...merged, notices: pending.notices.value };
         seq = Math.max(seq, pending.notices.seq);
+      }
+      if (pending.remoteControl && pending.remoteControl.seq > card.liveSeq) {
+        merged = { ...merged, remoteControl: pending.remoteControl.value };
+        seq = Math.max(seq, pending.remoteControl.seq);
       }
       if (pending.exited && pending.exited.seq > card.liveSeq) {
         merged = {
@@ -341,6 +350,26 @@ function reduceMain(state: AppState, action: Action): AppState {
       return {
         ...state,
         cards: { ...state.cards, [e.cardId]: { ...card, notices: e.notices, liveSeq: e.seq } },
+        cardSeq: { ...state.cardSeq, [e.cardId]: e.seq },
+      };
+    }
+    case 'cardRemoteControl': {
+      const e = action.event;
+      if (e.seq <= state.seqFloor) return state;
+      const card = state.cards[e.cardId];
+      if (!card) {
+        const known = state.unseen[e.cardId]?.remoteControl?.seq ?? 0;
+        return e.seq > known
+          ? remember(state, e.cardId, { remoteControl: { value: e.remoteControl, seq: e.seq } })
+          : state;
+      }
+      if (e.seq <= (state.cardSeq[e.cardId] ?? 0)) return state;
+      return {
+        ...state,
+        cards: {
+          ...state.cards,
+          [e.cardId]: { ...card, remoteControl: e.remoteControl, liveSeq: e.seq },
+        },
         cardSeq: { ...state.cardSeq, [e.cardId]: e.seq },
       };
     }

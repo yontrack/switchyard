@@ -80,6 +80,7 @@ export interface SettingsForm {
   /** '' is Terminal. */
   terminalApp: string;
   keepAwake: boolean;
+  defaultRemoteControl: boolean;
   instructions: InstructionsForm;
 }
 
@@ -100,6 +101,7 @@ export function formFromSettings(s: Settings): SettingsForm {
     defaultClaudeProfileId: s.defaultClaudeProfileId,
     terminalApp: s.terminalApp ?? '',
     keepAwake: s.keepAwake,
+    defaultRemoteControl: s.defaultRemoteControl,
     instructions: formFromInstructions(s.instructions),
   };
 }
@@ -161,6 +163,9 @@ export function buildPatch(initial: Settings, form: SettingsForm): SettingsPatch
   const terminal = form.terminalApp.trim() === '' ? null : form.terminalApp.trim();
   if (terminal !== initial.terminalApp) patch.terminalApp = terminal;
   if (form.keepAwake !== initial.keepAwake) patch.keepAwake = form.keepAwake;
+  if (form.defaultRemoteControl !== initial.defaultRemoteControl) {
+    patch.defaultRemoteControl = form.defaultRemoteControl;
+  }
   const instructions = instructionsFromForm(form.instructions);
   if (!sameInstructions(instructions, initial.instructions)) patch.instructions = instructions;
   return patch;

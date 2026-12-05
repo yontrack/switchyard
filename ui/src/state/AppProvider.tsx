@@ -285,6 +285,9 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
         core.on('sy:card-notices', (event) =>
           deliver(event, (e) => dispatch({ type: 'cardNotices', event: e })),
         ),
+        core.on('sy:card-remote-control', (event) =>
+          deliver(event, (e) => dispatch({ type: 'cardRemoteControl', event: e })),
+        ),
         core.on('sy:session-metadata', (event) =>
           deliver(event, (e) => {
             dispatch({ type: 'sessionMetadata', event: e });

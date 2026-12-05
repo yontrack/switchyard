@@ -14,6 +14,7 @@ import {
   type LevelParts,
 } from './instructions';
 import type {
+  RemoteControlStatus,
   ErrorDetails,
   AttachmentKind,
   AttachmentPreview,
@@ -349,6 +350,7 @@ const MOCK_AGENTS: AgentInfo[] = [
       cost: true,
       transcript: true,
       attachments: true,
+      remoteControl: true,
     },
   },
   {
@@ -369,6 +371,7 @@ const MOCK_AGENTS: AgentInfo[] = [
       cost: false,
       transcript: false,
       attachments: false,
+      remoteControl: false,
     },
   },
 ];
@@ -399,6 +402,7 @@ const DEFAULT_SETTINGS: Settings = {
   terminalApp: null,
   keepAwake: false,
   instructions: emptyInstructions(),
+  defaultRemoteControl: false,
 };
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -823,6 +827,8 @@ export class MockCore implements CoreApi {
     repositoryIds?: RepositoryId[];
     live?: boolean;
     notices?: CardNotice[];
+    /** The card's Remote Control switch; with `active`, a connected live card (issue #12). */
+    remoteControl?: { requested: boolean; active?: boolean };
     worktreeDirty?: number;
     /** An ended or failed session with no evidence of a CLI session: restartable, not resumable. */
     noEvidence?: boolean;
@@ -920,6 +926,13 @@ export class MockCore implements CoreApi {
       }
     }
     if (init.notices) card.notices = init.notices;
+    if (init.remoteControl) {
+      card.remoteControl = {
+        requested: init.remoteControl.requested,
+        active: (init.remoteControl.active ?? false) && this.runs.has(card.id),
+        pending: null,
+      };
+    }
     this.cards.set(card.id, card);
     this.refreshFlags(card);
     const dir = card.directories.find(
@@ -1005,6 +1018,7 @@ export class MockCore implements CoreApi {
       branchName: card.branchName,
       issue: card.issue ? { ...card.issue } : null,
       attachmentCount: card.attachments.length,
+      remoteControl: { ...card.remoteControl },
       repositoryPaths: [...card.repositoryPaths],
       costUsd: card.costUsd,
       hasSession: card.hasSession,
@@ -1060,6 +1074,7 @@ export class MockCore implements CoreApi {
     usesBoardRepositories: boolean;
     position: number;
     agent?: CardDetail['agent'];
+    remoteControl?: boolean;
     genericCommand?: string[] | null;
     color?: string | null;
     issue?: CardIssue | null;
@@ -1083,6 +1098,7 @@ export class MockCore implements CoreApi {
       branchName: null,
       issue: init.issue ?? null,
       attachmentCount: 0,
+      remoteControl: { requested: init.remoteControl ?? false, active: false, pending: null },
       repositoryPaths: [],
       costUsd: null,
       hasSession: false,
@@ -1375,6 +1391,59 @@ export class MockCore implements CoreApi {
     card.liveSeq = seq;
   }
 
+  private agentSupportsRemote(agent: CardDetail['agent']): boolean {
+    return MOCK_AGENTS.find((a) => a.kind === agent)?.capabilities.remoteControl ?? false;
+  }
+
+  /** Replace the card's Remote Control status and emit sy:card-remote-control when it changed. */
+  private setRemoteControl(card: CardDetail, change: Partial<RemoteControlStatus>): void {
+    const next = { ...card.remoteControl, ...change };
+    if (JSON.stringify(next) === JSON.stringify(card.remoteControl)) return;
+    card.remoteControl = next;
+    const seq = this.emit('sy:card-remote-control', {
+      cardId: card.id,
+      remoteControl: { ...next },
+      at: this.now(),
+    });
+    card.liveSeq = seq;
+  }
+
+  /** The core types the pending command only while the card waits for the user (4.7). */
+  private typePendingRemoteControl(card: CardDetail): void {
+    const pending = card.remoteControl.pending;
+    if (pending === null || card.status.state !== 'waitingForMe') return;
+    // The mock assumes the CLI connects at once; an opened panel leaves `active` to the user.
+    this.setRemoteControl(
+      card,
+      pending === 'connect' ? { pending: null, active: true } : { pending: null },
+    );
+    if (pending === 'connect') {
+      this.setNotices(
+        card,
+        card.notices.filter((n) => n.kind !== 'remoteControlInactive'),
+      );
+    }
+  }
+
+  /**
+   * Test and scene hook: the CLI reports Remote Control connected or not, as a hook or status line
+   * would. `inactiveNotice` raises the "requested but not active" notice.
+   */
+  simulateRemoteControl(cardId: CardId, active: boolean, inactiveNotice = false): void {
+    const card = this.requireCard(cardId);
+    if (!this.runs.has(cardId)) return;
+    const pending = card.remoteControl.pending;
+    const satisfied = (active && pending === 'connect') || (!active && pending === 'openPanel');
+    this.setRemoteControl(card, { active, pending: satisfied ? null : pending });
+    const others = card.notices.filter((n) => n.kind !== 'remoteControlInactive');
+    this.setNotices(
+      card,
+      inactiveNotice && card.remoteControl.requested && !active
+        ? [...others, { kind: 'remoteControlInactive' }]
+        : others,
+    );
+  }
+
   private notify(card: CardDetail, kind: NotificationKind, body?: string): void {
     if (!this.settings.notifications[kind]) return;
     this.emit('sy:notification', {
@@ -1482,6 +1551,7 @@ export class MockCore implements CoreApi {
         break;
       case 'turnStopped':
         this.setStatus(card, { state: 'waitingForMe', toolInFlight: null }, 'turnStopped', 'hook');
+        this.typePendingRemoteControl(card);
         this.output(run, SCRIPT_TEXT.stopped());
         this.bumpMetadata(card, run, 0.05);
         this.notify(card, 'waitingForMe');
@@ -1556,6 +1626,11 @@ export class MockCore implements CoreApi {
     if (run.timer !== null) clearTimeout(run.timer);
     run.timer = null;
     this.runs.delete(card.id);
+    this.setRemoteControl(card, { active: false, pending: null });
+    this.setNotices(
+      card,
+      card.notices.filter((n) => n.kind !== 'remoteControlInactive'),
+    );
     const outcome = exit.code !== null && exit.code !== 0 ? 'failed' : 'ended';
     const record = this.sessions.get(card.id)?.[0];
     const launch = record?.launches.at(-1);
@@ -2148,6 +2223,11 @@ export class MockCore implements CoreApi {
     for (const id of repositoryIds) {
       if (!boardRepos.some((r) => r.id === id)) fail('notFound', 'Repository not on the board');
     }
+    if (req.remoteControl === true && !this.agentSupportsRemote(agent)) {
+      invalid('remoteControl', 'notSupported');
+    }
+    const remoteControl =
+      this.agentSupportsRemote(agent) && (req.remoteControl ?? this.settings.defaultRemoteControl);
     const directories = req.directories ?? [];
     this.validateDirectories(directories);
     const tagIds = req.tagIds ?? [];
@@ -2170,6 +2250,7 @@ export class MockCore implements CoreApi {
       usesBoardRepositories: req.directories === undefined,
       position: index,
       agent,
+      remoteControl,
       genericCommand: agent === 'generic' ? (req.genericCommand ?? null) : null,
       color: req.color ?? null,
     });
@@ -2204,6 +2285,9 @@ export class MockCore implements CoreApi {
     if (agent === 'generic' && (command === null || command.length === 0)) {
       invalid('genericCommand', 'required');
     }
+    if (patch.remoteControl === true && !this.agentSupportsRemote(agent)) {
+      invalid('remoteControl', 'notSupported');
+    }
     if (patch.title !== undefined) card.title = patch.title.trim();
     if (patch.draftPrompt !== undefined) card.draftPrompt = patch.draftPrompt;
     if (patch.agent !== undefined) card.agent = patch.agent;
@@ -2211,6 +2295,20 @@ export class MockCore implements CoreApi {
     if (patch.model !== undefined) card.model = patch.model;
     if (patch.permissionMode !== undefined) card.permissionMode = patch.permissionMode;
     if (card.agent !== 'generic') card.genericCommand = null;
+    if (!this.agentSupportsRemote(card.agent) && card.remoteControl.requested) {
+      this.setRemoteControl(card, { requested: false, pending: null });
+    }
+    if (patch.remoteControl !== undefined && patch.remoteControl !== card.remoteControl.requested) {
+      const rc = card.remoteControl;
+      const on = patch.remoteControl;
+      let pending: RemoteControlStatus['pending'] = null;
+      if (live && this.runs.has(card.id)) {
+        if (on && !rc.active) pending = 'connect';
+        else if (!on && rc.active) pending = 'openPanel';
+      }
+      this.setRemoteControl(card, { requested: on, pending });
+      this.typePendingRemoteControl(card);
+    }
     this.touch(card);
     this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
     return this.detail(card);
@@ -2618,6 +2716,8 @@ export class MockCore implements CoreApi {
       stopRequestedBy: null,
     };
     this.setStatus(card, exitCleared, 'launched', 'app');
+    // The mock's CLI connects Remote Control at once when it was requested at launch.
+    this.setRemoteControl(card, { active: card.remoteControl.requested, pending: null });
     if (run.holdForTrust) {
       this.setNotices(card, [...card.notices, { kind: 'answerPromptInTerminal' }]);
       this.notify(card, 'answerPrompt');
@@ -3190,6 +3290,7 @@ export class MockCore implements CoreApi {
       next.terminalApp = p.terminalApp;
     }
     if (p.keepAwake !== undefined) next.keepAwake = p.keepAwake;
+    if (p.defaultRemoteControl !== undefined) next.defaultRemoteControl = p.defaultRemoteControl;
     if (p.instructions !== undefined) next.instructions = this.checkInstructions(p.instructions);
     this.settings = next;
     this.changed([{ entity: 'settings', ids: ['settings'], op: 'upsert' }]);

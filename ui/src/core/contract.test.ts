@@ -204,6 +204,11 @@ const sessionState = enumOf<T.SessionState>({
   ended: true,
 });
 const agentKind = enumOf<T.AgentKind>({ claudeCode: true, generic: true });
+const remoteControlStatus = obj<T.RemoteControlStatus>({
+  requested: bool,
+  active: bool,
+  pending: nullable(enumOf<'connect' | 'openPanel'>({ connect: true, openPanel: true })),
+});
 const permissionMode = enumOf<T.PermissionMode>({
   default: true,
   acceptEdits: true,
@@ -418,6 +423,9 @@ const cardNotice = union<T.CardNotice>({
     fetchedAt: nullable(int),
     error: str,
   }),
+  remoteControlInactive: obj<Variant<T.CardNotice, 'remoteControlInactive'>>({
+    kind: lit('remoteControlInactive'),
+  }),
 });
 const worktreeRemovalItem = obj<T.WorktreeRemovalItem>({
   worktreeId: id,
@@ -595,6 +603,7 @@ const cardSummaryShape = {
   branchName: nullable(str),
   issue: nullable(cardIssue),
   attachmentCount: uint,
+  remoteControl: remoteControlStatus,
   repositoryPaths: arr(str),
   costUsd: nullable(num),
   hasSession: bool,
@@ -761,6 +770,7 @@ const adapterCapabilities = obj<T.AdapterCapabilities>({
   cost: bool,
   transcript: bool,
   attachments: bool,
+  remoteControl: bool,
 });
 const agentInfo = obj<T.AgentInfo>({
   kind: agentKind,
@@ -809,6 +819,7 @@ const settings = obj<T.Settings>({
   terminalApp: nullable(str),
   keepAwake: bool,
   instructions,
+  defaultRemoteControl: bool,
 });
 const costTotal = obj<T.CostTotal>({
   usd: num,
@@ -831,6 +842,7 @@ const settingsPatch = obj<T.SettingsPatch>({
   terminalApp: opt(nullable(str)),
   keepAwake: opt(bool),
   instructions: opt(instructions),
+  defaultRemoteControl: opt(bool),
 });
 const cardPatch = obj<T.CardPatch>({
   title: opt(str),
@@ -839,6 +851,7 @@ const cardPatch = obj<T.CardPatch>({
   genericCommand: opt(nullable(arr(str))),
   model: opt(nullable(str)),
   permissionMode: opt(nullable(permissionMode)),
+  remoteControl: opt(bool),
 });
 const boardRepositoryInput = obj<T.BoardRepositoryInput>({
   path: str,
@@ -910,6 +923,12 @@ const cardNoticesEvent = obj<T.CardNoticesEvent>({
   seq: int,
   cardId: id,
   notices: arr(cardNotice),
+  at: int,
+});
+const cardRemoteControlEvent = obj<T.CardRemoteControlEvent>({
+  seq: int,
+  cardId: id,
+  remoteControl: remoteControlStatus,
   at: int,
 });
 const sessionMetadataEvent = obj<T.SessionMetadataEvent>({ seq: int, metadata: sessionMetadata });
@@ -1044,6 +1063,7 @@ const requests = {
     tagIds: opt(arr(id)),
     repositoryIds: opt(arr(id)),
     directories: opt(arr(cardDirectoryInput)),
+    remoteControl: opt(bool),
   }),
   CardUpdateRequest: obj<T.CardUpdateRequest>({ cardId: id, patch: cardPatch }),
   CardSetRepositoriesRequest: obj<T.CardSetRepositoriesRequest>({
@@ -1283,6 +1303,8 @@ const structSchemas: Record<string, Checker> = {
   StatusCause: statusCause,
   CardStatusEvent: cardStatusEvent,
   CardNoticesEvent: cardNoticesEvent,
+  CardRemoteControlEvent: cardRemoteControlEvent,
+  RemoteControlStatus: remoteControlStatus,
   SessionMetadataEvent: sessionMetadataEvent,
   SessionExitedEvent: sessionExitedEvent,
   NotificationEvent: notificationEvent,
