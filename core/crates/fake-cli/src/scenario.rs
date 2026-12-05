@@ -32,6 +32,7 @@ pub const NOTICE_KINDS: &[&str] = &[
     "permissionDenied",
     "turnError",
     "sharedWorkingDirectory",
+    "remoteControlInactive",
     "cliVersionUntested",
     "transcriptUnavailable",
 ];
@@ -50,6 +51,8 @@ pub const APP_ACTIONS: &[&str] = &[
     "typeAnswer",
     "crash",
     "relaunch",
+    "remoteControlOn",
+    "remoteControlOff",
 ];
 pub const TIMERS: &[&str] = &["startupNotice", "degraded", "silence", "toolTimeout"];
 
@@ -99,6 +102,28 @@ pub struct Expectation {
     pub session_end_reason: Option<String>,
     pub within_ms: Option<u64>,
     pub advance_timer: Option<String>,
+    /// `CardSummary.remoteControl`, only the fields given (read by the e2e harness).
+    pub remote_control: Option<RemoteControlExpect>,
+    pub advance_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteControlExpect {
+    pub requested: Option<bool>,
+    pub active: Option<bool>,
+    /// Absent: no assertion. JSON `null`: assert no pending command.
+    #[serde(default, deserialize_with = "double_option")]
+    pub pending: Option<Option<String>>,
+}
+
+/// Whether a scenario's Remote Control connects when the CLI is launched with the flag.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RemoteControlMode {
+    #[default]
+    Connect,
+    Unavailable,
 }
 
 fn double_option<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
@@ -120,6 +145,8 @@ pub struct Scenario {
     pub permission_mode: Option<String>,
     pub resume: Option<String>,
     pub signals: Option<Signals>,
+    #[serde(default)]
+    pub remote_control: RemoteControlMode,
     pub steps: Vec<Step>,
     pub expect: Vec<Expectation>,
 }
@@ -189,6 +216,9 @@ pub enum Action {
         signal: KillSignal,
     },
     Hang,
+    RemoteControl {
+        connected: bool,
+    },
 }
 
 /// Which launch's token a `hook` step presents (fake-cli.md section 3).
@@ -238,6 +268,7 @@ fn allowed_keys(action: &str) -> Option<&'static [&'static str]> {
         "costState" | "hang" => &[],
         "exit" => &["code"],
         "killSelf" => &["signal"],
+        "remoteControl" => &["connected"],
         _ => return None,
     })
 }
@@ -392,6 +423,15 @@ impl Scenario {
             );
             if let Some(Some(n)) = &e.notification {
                 check_enum(&at, "notification", Some(n), NOTIFICATION_KINDS, &mut p);
+            }
+            if let Some(Some(k)) = e.remote_control.as_ref().and_then(|r| r.pending.as_ref()) {
+                check_enum(
+                    &at,
+                    "remoteControl.pending",
+                    Some(k),
+                    &["connect", "openPanel"],
+                    &mut p,
+                );
             }
             for n in e.notices.iter().flatten() {
                 check_enum(&at, "notices", Some(n), NOTICE_KINDS, &mut p);

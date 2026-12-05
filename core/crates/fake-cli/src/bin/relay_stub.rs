@@ -32,7 +32,8 @@ fn main() {
             .unwrap_or(0);
         let mut line = serde_json::to_vec(&serde_json::json!({
             "kind": kind, "atMs": at_ms, "url": flag("--url"),
-            "chainFile": flag("--chain-file"), "body": body
+            "chainFile": flag("--chain-file"), "body": body,
+            "bridgeSessionId": std::env::var("CLAUDE_CODE_BRIDGE_SESSION_ID").ok()
         }))
         .unwrap_or_default();
         line.push(b'\n');

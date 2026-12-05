@@ -9,7 +9,7 @@
 use crate::args::{self, Launch};
 use crate::b64;
 use crate::scenario::{
-    Action, KillSignal, LoadError, OnTimeout, Scenario, Step, TokenKind, Tokens,
+    Action, KillSignal, LoadError, OnTimeout, RemoteControlMode, Scenario, Step, TokenKind, Tokens,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -450,12 +450,30 @@ struct Runner {
     /// Tokens of every launch of this CLI session, oldest first; the last is this launch's.
     tokens: Vec<String>,
     interruptible: bool,
+    /// Remote Control is connected: hook and status line commands see the bridge variable.
+    rc_connected: bool,
     input: Receiver<Vec<u8>>,
     inbuf: Vec<u8>,
     stdin_closed: bool,
 }
 
 impl Runner {
+    /// The value of `CLAUDE_CODE_BRIDGE_SESSION_ID` while Remote Control is connected.
+    fn bridge_session_id(&self) -> Option<String> {
+        self.rc_connected
+            .then(|| format!("fake-bridge-{}", self.session_id))
+    }
+
+    /// Set the bridge variable on a hook or status line command while connected, and strip
+    /// it otherwise, so it never leaks in from the fake's own environment.
+    fn apply_bridge_env(&self, cmd: &mut Command) {
+        const VAR: &str = "CLAUDE_CODE_BRIDGE_SESSION_ID";
+        match self.bridge_session_id() {
+            Some(v) => cmd.env(VAR, v),
+            None => cmd.env_remove(VAR),
+        };
+    }
+
     fn transcript_path(&self) -> PathBuf {
         work_dir().join(format!("{}.jsonl", self.session_id))
     }
@@ -600,6 +618,7 @@ impl Runner {
                 None => shell_command(&c.command),
             };
             cmd.env("SWITCHYARD_FAKE_HOOK", event);
+            self.apply_bridge_env(&mut cmd);
             run_child(cmd, bytes.clone(), c.timeout, false);
         }
         Ok(())
@@ -684,13 +703,15 @@ impl Runner {
             }
         }
         let bytes = serde_json::to_vec(&Value::Object(m)).unwrap_or_default();
-        if let Some(cmd) = self.settings.status_line.clone()
-            && let Some(stdout) = run_child(shell_command(&cmd), bytes, STATUS_LINE_TIMEOUT, true)
-        {
-            let text = String::from_utf8_lossy(&stdout);
-            let text = text.trim_end_matches(['\r', '\n']);
-            if !text.is_empty() {
-                self.out(format!("{text}\r\n").as_bytes());
+        if let Some(cmd) = self.settings.status_line.clone() {
+            let mut command = shell_command(&cmd);
+            self.apply_bridge_env(&mut command);
+            if let Some(stdout) = run_child(command, bytes, STATUS_LINE_TIMEOUT, true) {
+                let text = String::from_utf8_lossy(&stdout);
+                let text = text.trim_end_matches(['\r', '\n']);
+                if !text.is_empty() {
+                    self.out(format!("{text}\r\n").as_bytes());
+                }
             }
         }
         Ok(())
@@ -940,6 +961,10 @@ impl Runner {
             Action::KillSelf { signal } => {
                 let _ = std::io::stdout().flush();
                 kill_self(*signal)
+            }
+            Action::RemoteControl { connected } => {
+                self.rc_connected = *connected;
+                Ok(())
             }
             Action::Hang => loop {
                 self.sleep_ms(50)?;
@@ -1194,6 +1219,8 @@ pub fn run(argv: Vec<String>) -> i32 {
         .clone()
         .or_else(|| scenario.permission_mode.clone())
         .unwrap_or_else(|| "auto".into());
+    let rc_connected =
+        launch.remote_control.is_some() && scenario.remote_control == RemoteControlMode::Connect;
     let mut runner = Runner {
         cfg,
         cwd: std::env::current_dir()
@@ -1212,6 +1239,7 @@ pub fn run(argv: Vec<String>) -> i32 {
         session_started: false,
         tokens,
         interruptible: true,
+        rc_connected,
         input: rx,
         inbuf: Vec::new(),
         stdin_closed: false,
