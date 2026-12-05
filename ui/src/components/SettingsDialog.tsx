@@ -1,3 +1,4 @@
+import { REMOTE_CONTROL_HELP } from '../domain/remoteControl';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { toCoreError } from '../core/api';
 import type { AgentInfo, AgentKind, NotificationKind, PermissionMode } from '../core/types';
@@ -397,6 +398,22 @@ export function SettingsDialog({
               {label}
             </label>
           ))}
+        </fieldset>
+
+        <fieldset className="fieldset">
+          <legend className="archived__heading">Remote Control</legend>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={form.defaultRemoteControl}
+              onChange={(e) => set({ defaultRemoteControl: e.target.checked })}
+            />
+            Turn on Remote Control for new cards
+          </label>
+          <p className="muted setting__hint">
+            {REMOTE_CONTROL_HELP} Needs a claude.ai subscription login. It only sets the default of
+            the switch on a new card.
+          </p>
         </fieldset>
 
         <fieldset className="fieldset">

@@ -10,6 +10,7 @@ import {
 import type { CardNotice, CardSummary, Tag } from '../core/types';
 import { Icon } from './icons';
 import { IssueChip } from './IssueChip';
+import { RemoteBadge } from './RemoteBadge';
 import { StateBadge } from './StateBadge';
 
 export function TagChip({ tag }: { tag: Tag }) {
@@ -79,6 +80,7 @@ export function CardFace({
       <h3 className="card__title">{card.title}</h3>
       <div className="card__status">
         <StateBadge state={card.status.state} backgroundTasks={card.status.backgroundTasks} />
+        {card.remoteControl.active && <RemoteBadge />}
       </div>
       {card.branchName !== null && (
         <p className="card__branch" title={`Branch ${card.branchName}`}>

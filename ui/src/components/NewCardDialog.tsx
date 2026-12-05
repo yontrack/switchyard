@@ -9,6 +9,7 @@ import type {
   RepositoryId,
 } from '../core/types';
 import { AGENT_LABEL } from '../domain/format';
+import { REMOTE_CONTROL_HELP, agentOffersRemoteControl } from '../domain/remoteControl';
 import { useApp, useCore } from '../state/AppProvider';
 import { BoardSettingsDialog } from './BoardRepositories';
 import { RepositoryChecklist } from './CardRepositories';
@@ -47,6 +48,7 @@ export function NewCardDialog({ boardId, columns, initialColumnId, onClose }: Pr
   const [permission, setPermission] = useState<PermissionMode | ''>(
     settings?.defaultPermissionMode ?? '',
   );
+  const [remote, setRemote] = useState(settings?.defaultRemoteControl ?? false);
   const [command, setCommand] = useState('');
   const [prompt, setPrompt] = useState('');
   const repositories = state.boards.find((b) => b.id === boardId)?.repositories ?? [];
@@ -66,7 +68,10 @@ export function NewCardDialog({ boardId, columns, initialColumnId, onClose }: Pr
     cmd: useId(),
     prompt: useId(),
     models: useId(),
+    remote: useId(),
+    remoteHelp: useId(),
   };
+  const offersRemote = agentOffersRemoteControl(state.agents, agent);
 
   const commandArgv = command.trim().split(/\s+/).filter(Boolean);
   const valid = title.trim() !== '' && (agent !== 'generic' || commandArgv.length > 0);
@@ -83,6 +88,7 @@ export function NewCardDialog({ boardId, columns, initialColumnId, onClose }: Pr
         model: model.trim() === '' ? null : model.trim(),
         permissionMode: permission === '' ? null : permission,
         agent,
+        ...(offersRemote ? { remoteControl: remote } : {}),
         repositoryIds: repositories.filter((r) => checked.has(r.id)).map((r) => r.id),
         ...(agent === 'generic' ? { genericCommand: commandArgv } : {}),
         ...(prompt !== '' ? { draftPrompt: prompt } : {}),
@@ -188,6 +194,24 @@ export function NewCardDialog({ boardId, columns, initialColumnId, onClose }: Pr
                 ))}
               </select>
             </>
+          )}
+          {offersRemote && (
+            <div className="field__check">
+              <label className="check" htmlFor={ids.remote}>
+                <input
+                  id={ids.remote}
+                  type="checkbox"
+                  role="switch"
+                  checked={remote}
+                  aria-describedby={ids.remoteHelp}
+                  onChange={(e) => setRemote(e.target.checked)}
+                />
+                Remote Control
+              </label>
+              <p id={ids.remoteHelp} className="muted setting__hint">
+                {REMOTE_CONTROL_HELP}
+              </p>
+            </div>
           )}
           <RepositoryChecklist
             repositories={repositories}

@@ -47,6 +47,8 @@ export function noticeText(notice: CardNotice, now: number = Date.now()): string
       }
       return `${what} from ${notice.url} were skipped: ${notice.error}.`;
     }
+    case 'remoteControlInactive':
+      return "Remote Control requested but not active. See the CLI's message in the terminal.";
   }
 }
 

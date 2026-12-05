@@ -48,6 +48,11 @@ import {
   SetupSection,
 } from './DrawerSections';
 import { StateBadge } from './StateBadge';
+import {
+  REMOTE_CONTROL_HELP,
+  agentOffersRemoteControl,
+  remoteControlHint,
+} from '../domain/remoteControl';
 import { TerminalView } from './TerminalView';
 import { estimateTerminalSize, FALLBACK_SIZE, type TerminalSize } from '../terminal/size';
 
@@ -407,11 +412,13 @@ export function Drawer() {
   const [detailsOverride, setDetailsOverride] = useState({ key: '', shown: false });
   const detailsShown = detailsOverride.key === detailsKey ? detailsOverride.shown : !showTerminal;
   const detailsId = useId();
+  const remoteId = useId();
 
   if (!summary || !card) return null;
 
   // Exited before the CLI started: say why, in words (from the core's exit summary).
   const notStarted = failedBeforeStart(card);
+  const offersRemote = agentOffersRemoteControl(state.agents, card.agent);
 
   function goToTerminal() {
     const host = drawerRef.current?.querySelector<HTMLElement>('.terminal');
@@ -766,6 +773,29 @@ export function Drawer() {
           />
         )}
 
+        {offersRemote && (
+          <div className="field__check">
+            <label className="check" htmlFor={remoteId}>
+              <input
+                id={remoteId}
+                type="checkbox"
+                role="switch"
+                checked={card.remoteControl.requested}
+                disabled={busy}
+                aria-describedby={`${remoteId}-help`}
+                onChange={(e) => {
+                  const remoteControl = e.target.checked;
+                  void run(() => core.cardUpdate({ cardId: id, patch: { remoteControl } }));
+                }}
+              />
+              Remote Control
+            </label>
+            <p id={`${remoteId}-help`} className="muted setting__hint">
+              {REMOTE_CONTROL_HELP} {remoteControlHint(card.remoteControl, live)}
+            </p>
+          </div>
+        )}
+
         <div className="session-actions">
           <button
             type="button"
@@ -828,6 +858,7 @@ export function Drawer() {
           cardId={id}
           label={title}
           branch={card.branchName}
+          remoteActive={card.remoteControl.active}
           onSize={onTermSize}
         />
       ) : (
