@@ -30,6 +30,7 @@ const STATE_VARS = {
   stuck: '--st-stuck',
   failed: '--st-failed',
   ended: '--st-ended',
+  stopped: '--st-stopped',
 } as const;
 
 const SURFACES = {

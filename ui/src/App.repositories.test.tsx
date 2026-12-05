@@ -51,7 +51,6 @@ function first<T>(list: readonly T[]): T {
 
 interface Seeded {
   boardId: string;
-  columnId: string;
   /** The ids of the repositories, in board order. */
   repoIds: string[];
 }
@@ -61,16 +60,16 @@ async function renderBoard(repos: string[], seed?: (core: MockCore, seeded: Seed
   const core = new MockCore({
     stepMs: 1_000_000,
     seed: (c) => {
-      const { board, columns } = c.seedBoard('Work', ['Todo']);
+      const { board } = c.seedBoard('Work');
       const repoIds = repos.map(
         (path, i) => c.seedRepository(board.id, { path, primary: i === 0 }).id,
       );
-      seed?.(c, { boardId: board.id, columnId: first(columns).id, repoIds });
+      seed?.(c, { boardId: board.id, repoIds });
     },
   });
   render(<App core={core} />);
-  await screen.findByRole('main', { name: 'Board Work' });
-  await screen.findByRole('region', { name: 'Column Todo' });
+  await screen.findByRole('main', { name: 'Space Work' });
+  await screen.findByRole('region', { name: 'Column Draft' });
   return core;
 }
 
@@ -79,8 +78,8 @@ async function workBoard(core: MockCore): Promise<Board> {
 }
 
 async function openBoardSettings(): Promise<HTMLElement> {
-  fireEvent.click(screen.getByRole('button', { name: 'Board settings' }));
-  return screen.findByRole('dialog', { name: /Board settings/ });
+  fireEvent.click(screen.getByRole('button', { name: 'Space settings' }));
+  return screen.findByRole('dialog', { name: /Space settings/ });
 }
 
 /** Opens a repository row's menu and picks an action. */
@@ -94,11 +93,11 @@ async function newCardDialog(): Promise<HTMLElement> {
   return screen.findByRole('dialog', { name: 'New card' });
 }
 
-describe('Board settings', () => {
+describe('Space settings', () => {
   it('adds a repository with the folder picker and shows the folder name', async () => {
     const core = await renderBoard([]);
     const dialog = await openBoardSettings();
-    expect(within(dialog).getByText('This board has no repositories.')).toBeInTheDocument();
+    expect(within(dialog).getByText('This space has no repositories.')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add repository' }));
     const item = await within(dialog).findByRole('listitem', { name: 'Repository shop-web' });
     expect(within(item).getByText(WEB)).toBeInTheDocument();
@@ -213,9 +212,9 @@ describe('Board settings', () => {
 describe('board creation dialog', () => {
   it('creates a board with repositories, a primary and settings', async () => {
     const core = await renderBoard([]);
-    fireEvent.click(screen.getByRole('button', { name: 'New board' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New board' });
-    fireEvent.change(within(dialog).getByLabelText('Board name'), { target: { value: 'Shop' } });
+    fireEvent.click(screen.getByRole('button', { name: 'New space' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New space' });
+    fireEvent.change(within(dialog).getByLabelText('Space name'), { target: { value: 'Shop' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add repository' }));
     await within(dialog).findByRole('listitem', { name: 'Repository shop-web' });
     await pick(dialog, 'shop-web', 'Edit…');
@@ -226,8 +225,8 @@ describe('board creation dialog', () => {
     await pick(dialog, 'shop-web', 'Make default');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add repository' }));
     await within(dialog).findByRole('listitem', { name: 'Repository shop-api' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create board' }));
-    await screen.findByRole('main', { name: 'Board Shop' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create space' }));
+    await screen.findByRole('main', { name: 'Space Shop' });
     const shop = (await core.boardsList({})).find((b) => b.name === 'Shop');
     expect(shop?.repositories.map((r) => [r.path, r.primary, r.branchPrefix])).toEqual([
       [WEB, true, 'feat/'],
@@ -238,12 +237,12 @@ describe('board creation dialog', () => {
   it('shows a refused repository as a readable error and keeps the dialog', async () => {
     const core = await renderBoard([]);
     core.dialogPickDirectory = () => Promise.resolve('/Users/demo/plain/notes');
-    fireEvent.click(screen.getByRole('button', { name: 'New board' }));
-    const dialog = await screen.findByRole('dialog', { name: 'New board' });
-    fireEvent.change(within(dialog).getByLabelText('Board name'), { target: { value: 'Notes' } });
+    fireEvent.click(screen.getByRole('button', { name: 'New space' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New space' });
+    fireEvent.change(within(dialog).getByLabelText('Space name'), { target: { value: 'Notes' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Add repository' }));
     await within(dialog).findByRole('listitem', { name: 'Repository notes' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create board' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create space' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'not inside a git repository',
     );
@@ -281,11 +280,10 @@ describe('card repository selection', () => {
   });
 
   it('checks and unchecks repositories in the drawer, showing the session directory and the branch', async () => {
-    const core = await renderBoard([WEB, API], (c, { boardId, columnId, repoIds }) => {
+    const core = await renderBoard([WEB, API], (c, { boardId, repoIds }) => {
       const web = repoIds[0];
       c.seedCard({
         boardId,
-        columnId,
         title: 'Add search',
         repositoryIds: web ? [web] : [],
       });
@@ -309,16 +307,16 @@ describe('card repository selection', () => {
     expect(within(drawer).getByText('Select a repository to start.')).toBeInTheDocument();
   });
 
-  it('says the board has no repositories, disables Start and opens Board settings', async () => {
-    await renderBoard([], (c, { boardId, columnId }) => {
-      c.seedCard({ boardId, columnId, title: 'Orphan' });
+  it('says the board has no repositories, disables Start and opens Space settings', async () => {
+    await renderBoard([], (c, { boardId }) => {
+      c.seedCard({ boardId, title: 'Orphan' });
     });
     fireEvent.click(await screen.findByRole('button', { name: /^Orphan,/ }));
     const drawer = await screen.findByRole('complementary', { name: 'Card Orphan' });
-    expect(await within(drawer).findAllByText(/This board has no repositories\./)).toHaveLength(2); // the section and the Start reason
+    expect(await within(drawer).findAllByText(/This space has no repositories\./)).toHaveLength(2); // the section and the Start reason
     expect(within(drawer).getByRole('button', { name: 'Start' })).toBeDisabled();
-    fireEvent.click(within(drawer).getByRole('button', { name: 'Open board settings' }));
-    const settings = await screen.findByRole('dialog', { name: /Board settings/ });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Open space settings' }));
+    const settings = await screen.findByRole('dialog', { name: /Space settings/ });
     fireEvent.click(within(settings).getByRole('button', { name: 'Add repository' }));
     await within(settings).findByRole('listitem', { name: 'Repository shop-web' });
     fireEvent.click(within(settings).getByRole('button', { name: 'Done' }));
@@ -330,17 +328,16 @@ describe('card repository selection', () => {
   it('shows the same empty state in the new card dialog', async () => {
     await renderBoard([]);
     const dialog = await newCardDialog();
-    expect(within(dialog).getByText(/This board has no repositories\./)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Open board settings' }));
-    expect(await screen.findByRole('dialog', { name: /Board settings/ })).toBeInTheDocument();
+    expect(within(dialog).getByText(/This space has no repositories\./)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open space settings' }));
+    expect(await screen.findByRole('dialog', { name: /Space settings/ })).toBeInTheDocument();
   });
 
   it('locks the directories once the card has a session', async () => {
-    const core = await renderBoard([WEB], (c, { boardId, columnId, repoIds }) => {
+    const core = await renderBoard([WEB], (c, { boardId, repoIds }) => {
       const web = repoIds[0];
       c.seedCard({
         boardId,
-        columnId,
         title: 'Ready',
         repositoryIds: web ? [web] : [],
       });
@@ -368,46 +365,45 @@ describe('cards created before board repositories', () => {
     { role: 'primary' as const, path: '/Users/demo/projects/old', mode: 'inPlace' as const },
   ];
 
-  it('shows the stored directories read-only and offers Use board repositories, after a confirmation', async () => {
-    const core = await renderBoard([WEB, API], (c, { boardId, columnId }) => {
-      c.seedCard({ boardId, columnId, title: 'Old card', directories: inPlace });
+  it('shows the stored directories read-only and offers Use space repositories, after a confirmation', async () => {
+    const core = await renderBoard([WEB, API], (c, { boardId }) => {
+      c.seedCard({ boardId, title: 'Old card', directories: inPlace });
     });
     fireEvent.click(await screen.findByRole('button', { name: /^Old card,/ }));
     const drawer = await screen.findByRole('complementary', { name: 'Card Old card' });
     expect(await within(drawer).findAllByText('/Users/demo/projects/old')).toHaveLength(2); // header and list
     expect(within(drawer).queryByRole('checkbox')).toBeNull();
-    fireEvent.click(within(drawer).getByRole('button', { name: 'Use board repositories' }));
-    const confirm = await screen.findByRole('dialog', { name: 'Use board repositories' });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Use space repositories' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Use space repositories' });
     expect(confirm).toHaveTextContent('discarded');
     // Cancel keeps the card as it was.
     fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
     const card = first(await core.cardsSearch({ filter: {} }));
     expect((await core.cardGet({ cardId: card.id })).usesBoardRepositories).toBe(false);
 
-    fireEvent.click(within(drawer).getByRole('button', { name: 'Use board repositories' }));
-    const again = await screen.findByRole('dialog', { name: 'Use board repositories' });
-    fireEvent.click(within(again).getByRole('button', { name: 'Use board repositories' }));
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Use space repositories' }));
+    const again = await screen.findByRole('dialog', { name: 'Use space repositories' });
+    fireEvent.click(within(again).getByRole('button', { name: 'Use space repositories' }));
     const web = await within(drawer).findByRole('checkbox', { name: /shop-web/ });
     expect(web).toBeChecked();
     expect(within(drawer).getByRole('checkbox', { name: /shop-api/ })).not.toBeChecked();
     const detail = await core.cardGet({ cardId: card.id });
     expect(detail.usesBoardRepositories).toBe(true);
     expect(detail.directories.map((d) => d.path)).toEqual([WEB]);
-    expect(within(drawer).queryByRole('button', { name: 'Use board repositories' })).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: 'Use space repositories' })).toBeNull();
   });
 });
 
 describe('where the branch is visible', () => {
   it('shows a branch chip on the card face', async () => {
-    await renderBoard([WEB], (c, { boardId, columnId, repoIds }) => {
+    await renderBoard([WEB], (c, { boardId, repoIds }) => {
       const web = repoIds[0];
       c.seedCard({
         boardId,
-        columnId,
         title: 'Fix the login bug',
         repositoryIds: web ? [web] : [],
       });
-      c.seedCard({ boardId, columnId, title: 'No repository' });
+      c.seedCard({ boardId, title: 'No repository' });
     });
     const withBranch = await screen.findByRole('button', { name: /^Fix the login bug,/ });
     expect(withBranch).toHaveTextContent('sy/fix-the-login-bug');
@@ -417,11 +413,10 @@ describe('where the branch is visible', () => {
   it('shows the branch and the worktree path at the top of the drawer, with a copy button', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-    await renderBoard([WEB], (c, { boardId, columnId, repoIds }) => {
+    await renderBoard([WEB], (c, { boardId, repoIds }) => {
       const web = repoIds[0];
       c.seedCard({
         boardId,
-        columnId,
         title: 'Ship it',
         repositoryIds: web ? [web] : [],
       });
@@ -441,11 +436,10 @@ describe('where the branch is visible', () => {
 
   it('says so when the path cannot be copied', async () => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
-    await renderBoard([WEB], (c, { boardId, columnId, repoIds }) => {
+    await renderBoard([WEB], (c, { boardId, repoIds }) => {
       const web = repoIds[0];
       c.seedCard({
         boardId,
-        columnId,
         title: 'No clip',
         repositoryIds: web ? [web] : [],
       });
@@ -457,11 +451,10 @@ describe('where the branch is visible', () => {
   });
 
   it('shows the worktree path and the branch in the terminal header once started', async () => {
-    await renderBoard([WEB], (c, { boardId, columnId, repoIds }) => {
+    await renderBoard([WEB], (c, { boardId, repoIds }) => {
       const web = repoIds[0];
       c.seedCard({
         boardId,
-        columnId,
         title: 'Run me',
         repositoryIds: web ? [web] : [],
       });

@@ -46,26 +46,22 @@ const inPlace = [{ role: 'primary' as const, path: '/Users/demo/shop', mode: 'in
 async function seeded(keepAwake: boolean) {
   const core = new MockCore({ stepMs: 1_000_000 });
   if (keepAwake) await core.settingsUpdate({ patch: { keepAwake: true } });
-  const one = core.seedBoard('One', ['Todo']);
-  const two = core.seedBoard('Two', ['Doing']);
-  const col = (b: typeof one) => b.columns[0]?.id ?? '';
+  const one = core.seedBoard('One');
+  const two = core.seedBoard('Two');
   core.seedCard({
     boardId: one.board.id,
-    columnId: col(one),
     title: 'Alpha',
     state: 'running',
     directories: inPlace,
   });
   core.seedCard({
     boardId: two.board.id,
-    columnId: col(two),
     title: 'Beta',
     state: 'running',
     directories: inPlace,
   });
   core.seedCard({
     boardId: two.board.id,
-    columnId: col(two),
     title: 'Gamma',
     state: 'waitingForMe',
     directories: inPlace,
@@ -87,7 +83,7 @@ describe('keep the computer awake', () => {
     const core = await seeded(false);
     const update = vi.spyOn(core, 'settingsUpdate');
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     const dialog = await openSettings();
     const box = within(dialog).getByRole('checkbox', { name: LABEL });
     expect(box).not.toBeChecked();
@@ -101,7 +97,7 @@ describe('keep the computer awake', () => {
   it('shows the indicator, counting working sessions on every board, only while it is on', async () => {
     const core = await seeded(true);
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     // Two running cards across two boards; the one waiting for me does not count.
     const indicator = await sidebar().findByRole('status', { name: /awake/ });
     expect(indicator).toHaveAccessibleName('Keeping the computer awake: 2 sessions working');
@@ -115,7 +111,7 @@ describe('keep the computer awake', () => {
   it('shows no indicator while the setting is off', async () => {
     const core = await seeded(false);
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     expect(sidebar().queryByRole('status', { name: /awake/ })).toBeNull();
   });
 });

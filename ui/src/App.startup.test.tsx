@@ -48,10 +48,9 @@ function seeded(startup: boolean) {
   const core = new MockCore({
     stepMs: 1_000_000,
     seed: (c) => {
-      const { board, columns } = c.seedBoard('Work', ['Todo']);
+      const { board } = c.seedBoard('Work');
       const card = c.seedCard({
         boardId: board.id,
-        columnId: columns[0]?.id ?? '',
         title: 'Screenshot card',
       });
       cardId = card.id;
@@ -70,7 +69,7 @@ describe('start-up card', () => {
     const { core, cardId } = seeded(true);
     expect((await core.appSnapshot()).startupCard).toBe(cardId());
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board Work' });
+    await screen.findByRole('main', { name: 'Space Work' });
     expect(
       await screen.findByRole('complementary', { name: 'Card Screenshot card' }),
     ).toBeVisible();
@@ -89,8 +88,8 @@ function withDialog(dialog: (boardId: string) => StartupDialog | null) {
   return new MockCore({
     stepMs: 1_000_000,
     seed: (c) => {
-      c.seedBoard('Work', ['Todo']);
-      const { board } = c.seedBoard('Docs', ['Todo']);
+      c.seedBoard('Work');
+      const { board } = c.seedBoard('Docs');
       c.startupDialog = dialog(board.id);
     },
   });
@@ -111,35 +110,35 @@ describe('start-up dialog', () => {
     );
   });
 
-  it('opens Board settings of the named board, and selects that board', async () => {
+  it('opens Space settings of the named board, and selects that board', async () => {
     render(<App core={withDialog((id) => ({ kind: 'boardSettings', boardId: id }))} />);
-    await screen.findByRole('dialog', { name: 'Board settings: Docs' });
-    expect(screen.getByRole('main', { name: 'Board Docs' })).toBeVisible();
+    await screen.findByRole('dialog', { name: 'Space settings: Docs' });
+    expect(screen.getByRole('main', { name: 'Space Docs' })).toBeVisible();
     expect(screen.queryByRole('dialog', { name: /^Effective instructions/ })).toBeNull();
   });
 
-  it('opens the effective instructions preview over Board settings', async () => {
+  it('opens the effective instructions preview over Space settings', async () => {
     render(<App core={withDialog((id) => ({ kind: 'instructionsPreview', boardId: id }))} />);
     await screen.findByRole('dialog', { name: 'Effective instructions: Docs' });
-    expect(screen.getByRole('dialog', { name: 'Board settings: Docs' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Space settings: Docs' })).toBeInTheDocument();
   });
 
   it('opens it once: closing it does not bring it back', async () => {
     render(<App core={withDialog((id) => ({ kind: 'boardSettings', boardId: id }))} />);
-    const dialog = await screen.findByRole('dialog', { name: 'Board settings: Docs' });
+    const dialog = await screen.findByRole('dialog', { name: 'Space settings: Docs' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
     await waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Board settings: Docs' })).toBeNull(),
+      expect(screen.queryByRole('dialog', { name: 'Space settings: Docs' })).toBeNull(),
     );
-    fireEvent.click(screen.getByRole('button', { name: /^Work/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Work\b/ }));
     fireEvent.click(screen.getByRole('button', { name: /^Docs/ }));
-    await screen.findByRole('main', { name: 'Board Docs' });
-    expect(screen.queryByRole('dialog', { name: 'Board settings: Docs' })).toBeNull();
+    await screen.findByRole('main', { name: 'Space Docs' });
+    expect(screen.queryByRole('dialog', { name: 'Space settings: Docs' })).toBeNull();
   });
 
   it('opens nothing when startupDialog is null', async () => {
     render(<App core={withDialog(() => null)} />);
-    await screen.findByRole('main', { name: 'Board Work' });
+    await screen.findByRole('main', { name: 'Space Work' });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });

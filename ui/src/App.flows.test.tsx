@@ -4,6 +4,7 @@ import App from './App';
 import { makeError } from './core/api';
 import { MockCore } from './core/mock';
 import { ERROR_TEXT } from './domain/errors';
+import { openCardByTitle } from './test/helpers';
 
 // xterm.js needs a real DOM and canvas; the protocol client is tested separately.
 vi.mock('@xterm/xterm', () => {
@@ -44,27 +45,19 @@ afterEach(cleanup);
 const REPO = '/Users/demo/projects/shop-web';
 const inPlace = [{ role: 'primary' as const, path: REPO, mode: 'inPlace' as const }];
 
-function first<T>(list: readonly T[]): T {
-  const item = list[0];
-  if (item === undefined) throw new Error('empty list');
-  return item;
-}
-
 /** Two boards; a live card (a scripted session that only moves when the test says so) on each. */
 function twoBoards() {
   const core = new MockCore({ stepMs: 1_000_000 });
-  const one = core.seedBoard('One', ['Todo']);
-  const two = core.seedBoard('Two', ['Doing']);
+  const one = core.seedBoard('One');
+  const two = core.seedBoard('Two');
   const alpha = core.seedCard({
     boardId: one.board.id,
-    columnId: first(one.columns).id,
     title: 'Alpha',
     state: 'running',
     directories: inPlace,
   });
   const beta = core.seedCard({
     boardId: two.board.id,
-    columnId: first(two.columns).id,
     title: 'Beta',
     state: 'running',
     directories: inPlace,
@@ -74,10 +67,9 @@ function twoBoards() {
 
 async function draftScene(draftPrompt = 'old prompt') {
   const core = new MockCore({ stepMs: 1_000_000 });
-  const board = core.seedBoard('Work', ['Todo']);
+  const board = core.seedBoard('Work');
   const card = core.seedCard({
     boardId: board.board.id,
-    columnId: first(board.columns).id,
     title: 'Walk',
     draftPrompt,
     directories: inPlace,
@@ -85,16 +77,11 @@ async function draftScene(draftPrompt = 'old prompt') {
   return { core, card };
 }
 
-async function openCardByTitle(title: string) {
-  fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${title},`) }));
-  return screen.findByRole('complementary', { name: `Card ${title}` });
-}
-
 describe('S2: an open view follows card state changes', () => {
   it('shows a card that enters Needs permission and drops it when it leaves', async () => {
     const { core, alpha } = twoBoards();
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     fireEvent.click(
       within(screen.getByRole('navigation')).getByRole('button', { name: /Needs me/ }),
     );
@@ -113,35 +100,35 @@ describe('S3: opening a card on a board that is not loaded', () => {
   it('a clicked in-app notification selects the card board and opens its drawer', async () => {
     const { core, beta } = twoBoards();
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     await act(async () => core.playNextStep(beta.id));
     fireEvent.click(await screen.findByRole('button', { name: /Beta.*Needs permission/ }));
     expect(await screen.findByRole('complementary', { name: 'Card Beta' })).toBeInTheDocument();
-    expect(await screen.findByRole('main', { name: 'Board Two' })).toBeInTheDocument();
+    expect(await screen.findByRole('main', { name: 'Space Two' })).toBeInTheDocument();
   });
 
   it('sy:focus-card does the same', async () => {
     const { core, beta } = twoBoards();
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     await act(async () => core.focusCard(beta.id));
     expect(await screen.findByRole('complementary', { name: 'Card Beta' })).toBeInTheDocument();
-    expect(await screen.findByRole('main', { name: 'Board Two' })).toBeInTheDocument();
+    expect(await screen.findByRole('main', { name: 'Space Two' })).toBeInTheDocument();
   });
 
   it('sy:focus-card for a card on the board on screen just opens it', async () => {
     const { core, alpha } = twoBoards();
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     await act(async () => core.focusCard(alpha.id));
     expect(await screen.findByRole('complementary', { name: 'Card Alpha' })).toBeInTheDocument();
-    expect(screen.getByRole('main', { name: 'Board One' })).toBeInTheDocument();
+    expect(screen.getByRole('main', { name: 'Space One' })).toBeInTheDocument();
   });
 
   it('a card that does not exist shows an error and opens nothing', async () => {
     const { core } = twoBoards();
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     await act(async () => core.focusCard('00000000-0000-7000-8000-00000000dead'));
     expect(await screen.findByRole('alert')).toHaveTextContent(ERROR_TEXT.notFound);
     expect(screen.queryByRole('complementary')).toBeNull();
@@ -180,10 +167,9 @@ describe('S5: Start, Resume and Restart wait for the pending prompt save', () =>
 
   it('Restart uses the edited prompt as well', async () => {
     const core = new MockCore({ stepMs: 1_000_000 });
-    const board = core.seedBoard('Work', ['Todo']);
+    const board = core.seedBoard('Work');
     const card = core.seedCard({
       boardId: board.board.id,
-      columnId: first(board.columns).id,
       title: 'Again',
       state: 'failed',
       noEvidence: true,
@@ -208,10 +194,9 @@ describe('S5: Start, Resume and Restart wait for the pending prompt save', () =>
 describe('S7: card cost across sessions', () => {
   it('keeps the earlier sessions in the cost after a restart', async () => {
     const core = new MockCore({ stepMs: 100 });
-    const board = core.seedBoard('Work', ['Todo']);
+    const board = core.seedBoard('Work');
     core.seedCard({
       boardId: board.board.id,
-      columnId: first(board.columns).id,
       title: 'Costly',
       state: 'failed',
       noEvidence: true,
@@ -283,7 +268,7 @@ describe('N8: errors', () => {
   it('a failed card_get during a refresh closes the drawer only when the card is gone', async () => {
     const { core } = twoBoards();
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     const drawer = await openCardByTitle('Alpha');
     const get = vi.spyOn(core, 'cardGet').mockRejectedValue(makeError('storage', 'disk is full'));
     await act(async () => {
@@ -313,7 +298,7 @@ describe('N11: events that arrive before the snapshot', () => {
       await new Promise((r) => setTimeout(r, 20)); // delivered while the snapshot is pending
     });
     release();
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     // The snapshot was taken after that event: its notification must not show up.
     const toasts = () => screen.getByRole('list', { name: 'Notifications' });
     expect(within(toasts()).queryAllByRole('status')).toHaveLength(0);
@@ -332,7 +317,7 @@ describe('N11: events that arrive before the snapshot', () => {
       return snapshot;
     });
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     const toasts = screen.getByRole('list', { name: 'Notifications' });
     expect(await within(toasts).findByRole('status')).toHaveTextContent('Needs permission');
     expect(
@@ -345,7 +330,7 @@ describe('quit', () => {
   it('cancelling the quit dialog keeps the app and the sessions running', async () => {
     const { core } = twoBoards();
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     const quit = vi.spyOn(core, 'appQuit');
     await act(async () => {
       core.requestQuit();
@@ -362,17 +347,15 @@ describe('quit', () => {
 describe('S8: the way back from Archive', () => {
   async function archivedScene() {
     const core = new MockCore({ stepMs: 1_000_000 });
-    const one = core.seedBoard('One', ['Todo']);
-    const two = core.seedBoard('Two', ['Doing']);
+    const one = core.seedBoard('One');
+    const two = core.seedBoard('Two');
     const idea = core.seedCard({
       boardId: one.board.id,
-      columnId: first(one.columns).id,
       title: 'Old idea',
       directories: inPlace,
     });
     const other = core.seedCard({
       boardId: two.board.id,
-      columnId: first(two.columns).id,
       title: 'Other idea',
     });
     await core.cardArchive({ cardId: idea.id });
@@ -382,7 +365,7 @@ describe('S8: the way back from Archive', () => {
   }
 
   async function openArchived() {
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     fireEvent.click(
       within(screen.getByRole('navigation')).getByRole('button', { name: 'Archived' }),
     );
@@ -393,7 +376,7 @@ describe('S8: the way back from Archive', () => {
     const { core, idea } = await archivedScene();
     render(<App core={core} />);
     const dialog = await openArchived();
-    const boards = await within(dialog).findByRole('list', { name: 'Archived boards' });
+    const boards = await within(dialog).findByRole('list', { name: 'Archived spaces' });
     expect(within(boards).getByText('Two')).toBeInTheDocument();
     const cards = within(dialog).getByRole('list', { name: 'Archived cards' });
     expect(within(cards).getByText('Old idea')).toBeInTheDocument();
@@ -416,58 +399,32 @@ describe('S8: the way back from Archive', () => {
     const nav = screen.getByRole('navigation');
     expect(within(nav).queryByRole('button', { name: /^Two/ })).toBeNull();
     const restore = vi.spyOn(core, 'boardUnarchive');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore board Two' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore space Two' }));
     await waitFor(() => expect(restore).toHaveBeenCalledWith({ boardId: two.board.id }));
     expect(await within(nav).findByRole('button', { name: /^Two/ })).toBeInTheDocument();
     await waitFor(() =>
       expect(within(dialog).getByRole('button', { name: 'Restore card Other idea' })).toBeEnabled(),
     );
-    expect(within(dialog).getByText('No archived boards.')).toBeInTheDocument();
+    expect(within(dialog).getByText('No archived spaces.')).toBeInTheDocument();
   });
 
   it('says so when nothing is archived, and closes with Escape', async () => {
     const { core } = twoBoards();
     render(<App core={core} />);
     const dialog = await openArchived();
-    expect(await within(dialog).findByText('No archived boards.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('No archived spaces.')).toBeInTheDocument();
     expect(within(dialog).getByText('No archived cards.')).toBeInTheDocument();
     fireEvent.keyDown(dialog, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });
 
-describe('S8: archived columns', () => {
-  it('lists an archived column and restores it last among the active ones', async () => {
-    const core = new MockCore({ stepMs: 1_000_000 });
-    const { board, columns } = core.seedBoard('Work', ['Todo', 'Doing', 'Done']);
-    const doing = columns[1];
-    if (!doing) throw new Error('no column');
-    await core.columnArchive({ columnId: doing.id });
-    render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board Work' });
-    expect(screen.queryByText('Doing')).toBeNull(); // never on the board while archived
-    fireEvent.click(
-      within(screen.getByRole('navigation')).getByRole('button', { name: 'Archived' }),
-    );
-    const dialog = await screen.findByRole('dialog', { name: 'Archived' });
-    const list = await within(dialog).findByRole('list', { name: 'Archived columns' });
-    expect(within(list).getByText('Doing')).toBeInTheDocument();
-    const restore = vi.spyOn(core, 'columnUnarchive');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore column Doing' }));
-    await waitFor(() => expect(restore).toHaveBeenCalledWith({ columnId: doing.id }));
-    await waitFor(() => expect(within(dialog).getByText('No archived columns.')).toBeVisible());
-    const view = await core.boardGet({ boardId: board.id });
-    expect(view.columns.map((c) => c.name)).toEqual(['Todo', 'Done', 'Doing']);
-  });
-});
-
 describe('failed before it started', () => {
   async function scene(beforeStart: boolean) {
     const core = new MockCore({ stepMs: 1_000_000 });
-    const board = core.seedBoard('Work', ['Todo']);
+    const board = core.seedBoard('Work');
     core.seedCard({
       boardId: board.board.id,
-      columnId: first(board.columns).id,
       title: 'Trust me',
       state: 'failed',
       noEvidence: true,
@@ -502,7 +459,7 @@ describe('N10 and N7 in the drawer', () => {
   it('the resize separator carries its value, minimum and maximum', async () => {
     const { core } = twoBoards();
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     const drawer = await openCardByTitle('Alpha');
     const handle = within(drawer).getByRole('separator', { name: 'Resize drawer' });
     expect(handle).toHaveAttribute('aria-valuemin', '380');
@@ -520,7 +477,7 @@ describe('N10 and N7 in the drawer', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: 'Delete' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete card' }));
     await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
-    await waitFor(() => expect(screen.getByRole('main', { name: 'Board Work' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('main', { name: 'Space Work' })).toHaveFocus());
   });
 
   it('closing the drawer returns focus to the card that was open', async () => {

@@ -5,6 +5,7 @@ import '@xterm/xterm/css/xterm.css';
 import { userMessage } from '../domain/errors';
 import { binaryStringToBase64, textToBase64 } from '../core/base64';
 import type { CardId, ExitSummary } from '../core/types';
+import { isAppShortcut } from '../domain/shortcuts';
 import { NEWLINE_SEQUENCE, shiftEnterAction } from '../terminal/keys';
 import { terminalLinks } from '../terminal/links';
 import { TerminalProtocolClient, type TerminalClientState } from '../terminal/protocolClient';
@@ -85,6 +86,9 @@ export function TerminalView({
     // Copy and paste: xterm copies the selection on Cmd/Ctrl+C natively; add the terminal
     // convention Ctrl+Shift+C / Ctrl+Shift+V for platforms where Ctrl+C must reach the CLI.
     term.attachCustomKeyEventHandler((event) => {
+      // Cmd+Backslash and Option+Cmd+Left/Right belong to the app (the panel, the column
+      // switch): the terminal ignores them, so they work with the focus in it (issue #26).
+      if (isAppShortcut(event)) return false;
       // Shift+Enter inserts a newline in the prompt instead of submitting (issue #7).
       // Keypress and keyup of the same key are swallowed too, so xterm never sends a CR.
       const shiftEnter = shiftEnterAction(event);

@@ -42,17 +42,17 @@ async function renderApp(seed?: (core: MockCore, boardId: string) => void) {
   const core = new MockCore({
     stepMs: 1_000_000,
     seed: (c) => {
-      const { board } = c.seedBoard('Work', ['Todo']);
+      const { board } = c.seedBoard('Work');
       seed?.(c, board.id);
     },
   });
   render(<App core={core} />);
-  await screen.findByRole('main', { name: 'Board Work' });
+  await screen.findByRole('main', { name: 'Space Work' });
   return core;
 }
 
 async function openSettings(): Promise<HTMLElement> {
-  const sidebar = within(screen.getByRole('navigation', { name: 'Boards and views' }));
+  const sidebar = within(screen.getByRole('navigation', { name: 'Spaces and views' }));
   fireEvent.click(sidebar.getByRole('button', { name: 'Settings' }));
   const dialog = await screen.findByRole('dialog', { name: 'Settings' });
   // The dialog is in tabs; the profiles have their own.
@@ -157,7 +157,7 @@ describe('Claude profiles in Settings', () => {
     let profileId = '';
     const core = await renderApp((c, boardId) => {
       profileId = c.seedProfile('Work', '/Users/demo/w').id;
-      c.seedBoard('Docs', ['Todo']);
+      c.seedBoard('Docs');
       void boardId;
     });
     const boards = await core.boardsList({});
@@ -169,7 +169,7 @@ describe('Claude profiles in Settings', () => {
     fireEvent.click(within(row).getByRole('button', { name: 'Delete Work' }));
     const alert = await within(row).findByRole('alert');
     expect(alert.textContent).toContain('Work cannot be deleted');
-    expect(alert.textContent).toContain('board Work');
+    expect(alert.textContent).toContain('space Work');
     expect(await core.claudeProfilesList()).toHaveLength(1);
   });
 
@@ -191,14 +191,14 @@ describe('Claude profiles in Settings', () => {
 });
 
 describe('Claude profile of a board', () => {
-  it('picks the profile in Board settings, and the header chip follows', async () => {
+  it('picks the profile in Space settings, and the header chip follows', async () => {
     const core = await renderApp((c) => {
       c.seedProfile('Work', '/Users/demo/w');
     });
-    const main = screen.getByRole('main', { name: 'Board Work' });
+    const main = screen.getByRole('main', { name: 'Space Work' });
     expect(within(main).queryByLabelText(/^Claude profile /)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Board settings' }));
-    const dialog = await screen.findByRole('dialog', { name: /Board settings/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Space settings' }));
+    const dialog = await screen.findByRole('dialog', { name: /Space settings/ });
     const select = within(dialog).getByLabelText('Claude profile') as HTMLSelectElement;
     expect([...select.options].map((o) => o.text)).toEqual([
       'App default (Default)',
@@ -222,7 +222,7 @@ describe('Claude profile of a board', () => {
     });
     const lab = (await core.claudeProfilesList())[0];
     await core.settingsUpdate({ patch: { defaultClaudeProfileId: lab?.id ?? '' } });
-    const main = screen.getByRole('main', { name: 'Board Work' });
+    const main = screen.getByRole('main', { name: 'Space Work' });
     expect(await within(main).findByLabelText('Claude profile Lab')).toBeTruthy();
   });
 });

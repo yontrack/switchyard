@@ -1,65 +1,160 @@
 import { useState } from 'react';
-import type { View } from '../core/types';
-import { customViews } from '../domain/views';
+import type { Board, View } from '../core/types';
+import { monogram, spaceColor } from '../domain/spaces';
 import type { SettingsTabId } from '../domain/settingsTabs';
-import type { Selection } from '../state/reducer';
 import { useApp } from '../state/AppProvider';
 import { ArchivedDialog } from './ArchivedDialog';
 import { NewBoardDialog } from './BoardRepositories';
-import { Icon } from './icons';
+import { Icon, type IconName } from './icons';
 import { SettingsDialog } from './SettingsDialog';
 
-function ViewList({
-  views,
-  selection,
-  onSelect,
-}: {
-  views: View[];
-  selection: Selection;
-  onSelect: (viewId: string) => void;
-}) {
+/** The icon of each built-in view. */
+const VIEW_ICON: Record<string, IconName> = {
+  'builtin:needsMe': 'bell',
+  'builtin:working': 'play',
+  'builtin:stopped': 'pauseCircle',
+  'builtin:recentlyEnded': 'checkCircle',
+  'builtin:drafts': 'pencil',
+  'builtin:flagged': 'flag',
+};
+
+const cardsText = (n: number) => `${n} ${n === 1 ? 'card' : 'cards'}`;
+
+function Monogram({ board }: { board: Board }) {
   return (
-    <ul className="sidebar__list">
-      {views.map((view) => {
-        const selected = selection?.kind === 'view' && selection.viewId === view.id;
-        return (
-          <li key={view.id}>
-            <button
-              type="button"
-              className={selected ? 'nav-item nav-item--selected' : 'nav-item'}
-              aria-current={selected ? 'page' : undefined}
-              onClick={() => onSelect(view.id)}
-            >
-              <span className="nav-item__name">{view.name}</span>
-              <span
-                className={
-                  view.highlight ? 'nav-item__count nav-item__count--hot' : 'nav-item__count'
-                }
-                aria-label={`${view.count} cards${view.highlight ? ', needs attention' : ''}`}
-              >
-                {view.count}
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <span className="monogram" style={{ background: spaceColor(board.id) }} aria-hidden="true">
+      {monogram(board.name)}
+    </span>
   );
 }
 
 /** Shown while the core keeps the computer awake (Settings.keepAwake). */
-function KeepAwakeIndicator({ sessions }: { sessions: number }) {
+function KeepAwakeIndicator({ sessions, collapsed }: { sessions: number; collapsed: boolean }) {
   if (sessions === 0) return null;
   const label = `Keeping the computer awake: ${sessions} ${sessions === 1 ? 'session' : 'sessions'} working`;
   return (
     <div className="keep-awake" role="status" aria-label={label} title={label}>
       <Icon name="coffee" />
-      <span className="keep-awake__text">Awake</span>
+      {!collapsed && <span className="keep-awake__text">Awake</span>}
     </div>
   );
 }
 
-/** Boards with counts, then the cross-board views (Needs me highlighted), then New board. */
+function ViewItem({
+  view,
+  selected,
+  collapsed,
+  onSelect,
+}: {
+  view: View;
+  selected: boolean;
+  collapsed: boolean;
+  onSelect: () => void;
+}) {
+  const icon = VIEW_ICON[view.id] ?? 'info';
+  const label = `${view.name}, ${cardsText(view.count)}${view.highlight ? ', needs attention' : ''}`;
+  const classes = ['nav-item'];
+  if (selected) classes.push('nav-item--selected');
+  if (collapsed) classes.push('nav-item--rail');
+  const count = (
+    <span
+      className={view.highlight ? 'nav-item__count nav-item__count--hot' : 'nav-item__count'}
+      {...(collapsed ? { 'aria-hidden': true } : { 'aria-label': cardsText(view.count) })}
+    >
+      {view.count}
+    </span>
+  );
+  return (
+    <li>
+      <button
+        type="button"
+        className={classes.join(' ')}
+        aria-current={selected ? 'page' : undefined}
+        {...(collapsed ? { 'aria-label': label, title: label } : {})}
+        onClick={onSelect}
+      >
+        <span className="nav-item__icon">
+          <Icon name={icon} />
+        </span>
+        {!collapsed && <span className="nav-item__name">{view.name}</span>}
+        {count}
+      </button>
+    </li>
+  );
+}
+
+function SpaceItem({
+  board,
+  selected,
+  collapsed,
+  onSelect,
+}: {
+  board: Board;
+  selected: boolean;
+  collapsed: boolean;
+  onSelect: () => void;
+}) {
+  const label = `${board.name}, ${cardsText(board.cardCount)}`;
+  const classes = ['nav-item'];
+  if (selected) classes.push('nav-item--selected');
+  if (collapsed) classes.push('nav-item--rail');
+  return (
+    <li>
+      <button
+        type="button"
+        className={classes.join(' ')}
+        aria-current={selected ? 'page' : undefined}
+        {...(collapsed ? { 'aria-label': label, title: label } : {})}
+        onClick={onSelect}
+      >
+        <Monogram board={board} />
+        {!collapsed && (
+          <>
+            <span className="nav-item__name">{board.name}</span>
+            <span className="nav-item__count" aria-label={cardsText(board.cardCount)}>
+              {board.cardCount}
+            </span>
+          </>
+        )}
+      </button>
+    </li>
+  );
+}
+
+function BottomRow({
+  icon,
+  label,
+  collapsed,
+  onClick,
+}: {
+  icon: IconName;
+  label: string;
+  collapsed: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={
+        collapsed ? 'nav-item nav-item--rail nav-item--bottom' : 'nav-item nav-item--bottom'
+      }
+      {...(collapsed ? { 'aria-label': label, title: label } : {})}
+      onClick={onClick}
+    >
+      <span className="nav-item__icon">
+        <Icon name={icon} />
+      </span>
+      {!collapsed && <span className="nav-item__name">{label}</span>}
+    </button>
+  );
+}
+
+/**
+ * The left panel: spaces with colour monograms and counts, the six built-in views with icons and
+ * counts (Needs me as an amber badge), then New space, Archived and Settings. It collapses to a
+ * 56 px rail of icons (⌘\, the collapse button or the logo), and `Settings.panelCollapsed`
+ * remembers the choice.
+ */
 export function Sidebar() {
   const { state, dispatch, actions } = useApp();
   const [creating, setCreating] = useState(false);
@@ -69,61 +164,91 @@ export function Sidebar() {
   const startup = state.startupDialog?.kind === 'settings' ? state.startupDialog : null;
   const startupTab: SettingsTabId | undefined = startup?.tab;
   const selection = state.selection;
-  const custom = customViews(state.views);
+  const collapsed = state.settings?.panelCollapsed ?? false;
+  const toggle = () => void actions.updateSettings({ panelCollapsed: !collapsed });
 
   return (
-    <nav className="sidebar" aria-label="Boards and views">
+    <nav
+      className={collapsed ? 'sidebar sidebar--collapsed' : 'sidebar'}
+      aria-label="Spaces and views"
+    >
       <div className="sidebar__brand">
-        <span className="sidebar__logo" aria-hidden="true" />
-        <span className="sidebar__name">Switchyard</span>
+        {collapsed ? (
+          <button
+            type="button"
+            className="sidebar__logo-button"
+            aria-label="Expand the panel"
+            aria-keyshortcuts={'Meta+\\'}
+            title="Expand the panel (⌘\)"
+            onClick={toggle}
+          >
+            <span className="sidebar__logo" aria-hidden="true" />
+          </button>
+        ) : (
+          <>
+            <span className="sidebar__logo" aria-hidden="true" />
+            <span className="sidebar__name">Switchyard</span>
+            <button
+              type="button"
+              className="btn btn--icon sidebar__collapse"
+              aria-label="Collapse the panel"
+              aria-keyshortcuts={'Meta+\\'}
+              title="Collapse the panel (⌘\)"
+              onClick={toggle}
+            >
+              <Icon name="panelCollapse" />
+            </button>
+          </>
+        )}
       </div>
 
-      <h2 className="sidebar__heading">Boards</h2>
-      <ul className="sidebar__list">
-        {state.boards.map((board) => {
-          const selected = selection?.kind === 'board' && selection.boardId === board.id;
-          return (
-            <li key={board.id}>
-              <button
-                type="button"
-                className={selected ? 'nav-item nav-item--selected' : 'nav-item'}
-                aria-current={selected ? 'page' : undefined}
-                onClick={() => actions.selectBoard(board.id)}
-              >
-                <span className="nav-item__name">{board.name}</span>
-                <span className="nav-item__count" aria-label={`${board.cardCount} cards`}>
-                  {board.cardCount}
-                </span>
-              </button>
-            </li>
-          );
-        })}
+      {!collapsed && <h2 className="sidebar__heading">Spaces</h2>}
+      <ul className="sidebar__list" aria-label="Spaces">
+        {state.boards.map((board) => (
+          <SpaceItem
+            key={board.id}
+            board={board}
+            collapsed={collapsed}
+            selected={selection?.kind === 'board' && selection.boardId === board.id}
+            onSelect={() => actions.selectBoard(board.id)}
+          />
+        ))}
       </ul>
 
-      <h2 className="sidebar__heading">Views across boards</h2>
-      <ViewList
-        views={state.views.filter((v) => v.builtIn)}
-        selection={selection}
-        onSelect={actions.selectView}
-      />
-      {custom.length > 0 && (
-        <>
-          <h2 className="sidebar__heading">Saved views</h2>
-          <ViewList views={custom} selection={selection} onSelect={actions.selectView} />
-        </>
-      )}
+      {!collapsed && <h2 className="sidebar__heading">Views</h2>}
+      {collapsed && <hr className="sidebar__rule" />}
+      <ul className="sidebar__list" aria-label="Views">
+        {state.views.map((view) => (
+          <ViewItem
+            key={view.id}
+            view={view}
+            collapsed={collapsed}
+            selected={selection?.kind === 'view' && selection.viewId === view.id}
+            onSelect={() => actions.selectView(view.id)}
+          />
+        ))}
+      </ul>
 
       <div className="sidebar__spacer" />
-      <KeepAwakeIndicator sessions={state.keepAwakeSessions} />
-      <button type="button" className="new-board" onClick={() => setCreating(true)}>
-        New board
-      </button>
-      <button type="button" className="new-board" onClick={() => setArchivedOpen(true)}>
-        Archived
-      </button>
-      <button type="button" className="new-board" onClick={() => setSettingsOpen(true)}>
-        Settings
-      </button>
+      <KeepAwakeIndicator sessions={state.keepAwakeSessions} collapsed={collapsed} />
+      <BottomRow
+        icon="plus"
+        label="New space"
+        collapsed={collapsed}
+        onClick={() => setCreating(true)}
+      />
+      <BottomRow
+        icon="archive"
+        label="Archived"
+        collapsed={collapsed}
+        onClick={() => setArchivedOpen(true)}
+      />
+      <BottomRow
+        icon="sliders"
+        label="Settings"
+        collapsed={collapsed}
+        onClick={() => setSettingsOpen(true)}
+      />
       {(settingsOpen || startup) && (
         <SettingsDialog
           initialTab={startupTab}
