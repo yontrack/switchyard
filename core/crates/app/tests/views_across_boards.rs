@@ -1,7 +1,8 @@
-//! The built-in and custom views over live cards from two boards (`commands.md` section 3):
-//! Needs me, All running and Recently ended, their counts and highlight, the contract's card
-//! order, the `endedWithinMs` window edge on the test clock, a custom view saved from a filter
-//! and `costs_totals` per view. A real `AppCore` with the scripted adapter, no sleeps.
+//! The six built-in views over live cards from two boards (`commands.md` section 3, issue
+//! #26): Needs me, Working, Stopped, Recently ended, Drafts and Flagged, their counts and
+//! highlight over every board, card order by creation, the space filter of `view_cards` and
+//! `costs_totals`, and the `endedWithinMs` window edge on the test clock. A real `AppCore`
+//! with the scripted adapter, no sleeps.
 
 mod common;
 
@@ -24,10 +25,11 @@ fn permission() -> serde_json::Value {
     json!({"type":"permissionRequested","toolName":"Bash","subagent":false})
 }
 
-async fn names(h: &Harness, view_id: &str) -> Vec<String> {
+async fn names_in(h: &Harness, view_id: &str, board_ids: Option<Vec<String>>) -> Vec<String> {
     h.core()
         .view_cards(ViewCardsRequest {
             view_id: view_id.into(),
+            board_ids,
         })
         .await
         .unwrap()
@@ -36,32 +38,26 @@ async fn names(h: &Harness, view_id: &str) -> Vec<String> {
         .collect()
 }
 
+async fn names(h: &Harness, view_id: &str) -> Vec<String> {
+    names_in(h, view_id, None).await
+}
+
 async fn count_and_highlight(h: &Harness, view_id: &str) -> (u32, bool) {
     let views = h.core().views_list().await.unwrap();
     let v = views.iter().find(|v| v.id == view_id).unwrap();
     (v.count, v.highlight)
 }
 
-async fn board_named(h: &Harness, name: &str) -> (Board, Column) {
-    let board = h
-        .core()
+async fn board_named(h: &Harness, name: &str) -> Board {
+    h.core()
         .board_create(BoardCreateRequest {
             name: name.into(),
             repositories: None,
         })
         .await
-        .unwrap();
-    let column = h
-        .core()
-        .column_create(ColumnCreateRequest {
-            board_id: board.id.clone(),
-            name: "Todo".into(),
-            to_index: None,
-        })
-        .await
-        .unwrap();
-    (board, column)
+        .unwrap()
 }
+
 
 async fn to_running(h: &Harness, id: &str) {
     assert_eq!(h.machine(id, started()), 204);
@@ -110,6 +106,7 @@ async fn totals(h: &Harness, view_id: &str) -> CostTotal {
         .costs_totals(CostsTotalsRequest {
             scope: CostScope::View {
                 view_id: view_id.into(),
+                board_ids: None,
             },
         })
         .await
@@ -124,22 +121,98 @@ async fn stop_and_wait_ended(h: &Harness, id: &str) {
     h.events.wait_state(id, SessionState::Ended).await;
 }
 
+
+async fn totals_in(h: &Harness, view_id: &str, board_ids: Vec<String>) -> CostTotal {
+    h.core()
+        .costs_totals(CostsTotalsRequest {
+            scope: CostScope::View {
+                view_id: view_id.into(),
+                board_ids: Some(board_ids),
+            },
+        })
+        .await
+        .unwrap()
+}
+
+async fn flag(h: &Harness, id: &str) {
+    h.core()
+        .card_set_flag(CardSetFlagRequest {
+            card_id: id.into(),
+            flagged: true,
+            message: None,
+        })
+        .await
+        .unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn built_in_views_find_live_cards_from_both_boards() {
+async fn the_six_views_are_listed_in_order_and_unknown_ids_are_not_found() {
+    let h = Harness::new().await;
+    let views = h.core().views_list().await.unwrap();
+    assert_eq!(
+        views
+            .iter()
+            .map(|v| (v.id.as_str(), v.name.as_str(), v.position))
+            .collect::<Vec<_>>(),
+        [
+            ("builtin:needsMe", "Needs me", 0),
+            ("builtin:working", "Working", 1),
+            ("builtin:stopped", "Stopped", 2),
+            ("builtin:recentlyEnded", "Recently ended", 3),
+            ("builtin:drafts", "Drafts", 4),
+            ("builtin:flagged", "Flagged", 5),
+        ]
+    );
+    assert_eq!(
+        views[2].filter.states.as_deref(),
+        Some(&[SessionState::Stopped][..])
+    );
+    assert_eq!(
+        views[3].filter.states.as_deref(),
+        Some(&[SessionState::Ended][..])
+    );
+    assert_eq!(views[5].filter.flagged, Some(true));
+    let snapshot = h.core().app_snapshot().await.unwrap();
+    assert_eq!(snapshot.views, views);
+    for id in ["builtin:allRunning", "v1", ""] {
+        let e = h
+            .core()
+            .view_cards(ViewCardsRequest {
+                view_id: id.into(),
+                board_ids: None,
+            })
+            .await
+            .unwrap_err();
+        assert_eq!(e.code, ErrorCode::NotFound, "{id}");
+    }
+    let e = h
+        .core()
+        .view_cards(ViewCardsRequest {
+            view_id: "builtin:drafts".into(),
+            board_ids: Some((0..1001).map(|i| i.to_string()).collect()),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidArgument);
+    h.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn built_in_views_find_live_cards_from_both_boards_in_creation_order() {
     let h = Harness::new().await;
     let core = h.core();
     let dir_b = h.tmp.path().join("work-b");
     std::fs::create_dir_all(&dir_b).unwrap();
-    let (a, col_a) = board_named(&h, "A").await;
-    let (b, col_b) = board_named(&h, "B").await;
+    let a = board_named(&h, "A").await;
+    let b = board_named(&h, "B").await;
 
-    let perm = h.card(&a, &col_a, "perm").await;
-    let stuck = h.card_in(&b, &col_b, "stuck", &dir_b).await;
-    let failed = h.card(&a, &col_a, "failed").await;
-    let waiting = h.card_in(&b, &col_b, "waiting", &dir_b).await;
-    let running = h.card(&a, &col_a, "running").await;
-    let _draft = h.card_in(&b, &col_b, "draft", &dir_b).await;
-    let ended = h.card_in(&b, &col_b, "ended", &dir_b).await;
+    let perm = h.card(&a, "perm").await;
+    let stuck = h.card_in(&b, "stuck", &dir_b).await;
+    let failed = h.card(&a, "failed").await;
+    let waiting = h.card_in(&b, "waiting", &dir_b).await;
+    let running = h.card(&a, "running").await;
+    let draft = h.card_in(&b, "draft", &dir_b).await;
+    let ended = h.card_in(&b, "ended", &dir_b).await;
 
     // A session whose process exits with an error fails its card.
     h.adapter.set_script("exit 3");
@@ -157,11 +230,11 @@ async fn built_in_views_find_live_cards_from_both_boards() {
     to_waiting(&h, &ended.id).await;
     stop_and_wait_ended(&h, &ended.id).await;
 
-    // Needs me: exactly the four attention cards, from both boards, in the contract's order
-    // (needsPermission, stuck, failed, waitingForMe).
+    // Needs me: exactly the four attention cards, from both boards, in creation order.
     let needs = core
         .view_cards(ViewCardsRequest {
             view_id: "builtin:needsMe".into(),
+            board_ids: None,
         })
         .await
         .unwrap();
@@ -173,29 +246,60 @@ async fn built_in_views_find_live_cards_from_both_boards() {
         needs.iter().map(|c| c.board_id.clone()).collect::<Vec<_>>(),
         vec![a.id.clone(), b.id.clone(), a.id.clone(), b.id.clone()]
     );
+    assert!(
+        needs
+            .windows(2)
+            .all(|w| (w[0].created_at, &w[0].id) < (w[1].created_at, &w[1].id))
+    );
     assert_eq!(count_and_highlight(&h, "builtin:needsMe").await, (4, true));
 
-    // All running: every live card; not the failed, ended or draft ones.
-    assert_eq!(
-        names(&h, "builtin:allRunning").await,
-        ["perm", "stuck", "waiting", "running"]
-    );
-    assert_eq!(
-        count_and_highlight(&h, "builtin:allRunning").await,
-        (4, false)
-    );
-
-    // Recently ended: the failed and the ended card, failed first (view order).
-    assert_eq!(
-        names(&h, "builtin:recentlyEnded").await,
-        ["failed", "ended"]
-    );
+    // Working: starting and running only.
+    assert_eq!(names(&h, "builtin:working").await, ["running"]);
+    assert_eq!(count_and_highlight(&h, "builtin:working").await, (1, false));
+    // Recently ended: the ended card only (the failed one is in Needs me).
+    assert_eq!(names(&h, "builtin:recentlyEnded").await, ["ended"]);
     assert_eq!(
         count_and_highlight(&h, "builtin:recentlyEnded").await,
-        (2, false)
+        (1, false)
     );
+    assert_eq!(names(&h, "builtin:drafts").await, ["draft"]);
+    assert!(names(&h, "builtin:stopped").await.is_empty());
+    assert!(names(&h, "builtin:flagged").await.is_empty());
 
-    // A card leaves a state: the stuck card gets going again.
+    // The space filter narrows the list; the counts stay global.
+    assert_eq!(
+        names_in(&h, "builtin:needsMe", Some(vec![a.id.clone()])).await,
+        ["perm", "failed"]
+    );
+    assert_eq!(
+        names_in(&h, "builtin:needsMe", Some(vec![b.id.clone(), a.id.clone()])).await,
+        ["perm", "stuck", "failed", "waiting"]
+    );
+    assert_eq!(
+        names_in(&h, "builtin:needsMe", Some(vec![])).await,
+        ["perm", "stuck", "failed", "waiting"],
+        "empty is every board"
+    );
+    assert!(
+        names_in(&h, "builtin:needsMe", Some(vec!["nope".into()]))
+            .await
+            .is_empty(),
+        "an unknown board matches nothing"
+    );
+    assert_eq!(count_and_highlight(&h, "builtin:needsMe").await, (4, true));
+
+    // A flag moves nothing: the card stays in its views, at its place, and joins Flagged.
+    flag(&h, &waiting.id).await;
+    flag(&h, &perm.id).await;
+    assert_eq!(names(&h, "builtin:flagged").await, ["perm", "waiting"]);
+    assert_eq!(
+        names(&h, "builtin:needsMe").await,
+        ["perm", "stuck", "failed", "waiting"]
+    );
+    assert_eq!(count_and_highlight(&h, "builtin:flagged").await, (2, false));
+
+    // A card leaves a state: the stuck card gets going again. Its place in Working is its
+    // creation-time place, before the running card.
     assert_eq!(h.machine(&stuck.id, prompt()), 204);
     h.events
         .wait_for(|e| {
@@ -207,28 +311,24 @@ async fn built_in_views_find_live_cards_from_both_boards() {
         names(&h, "builtin:needsMe").await,
         ["perm", "failed", "waiting"]
     );
+    assert_eq!(names(&h, "builtin:working").await, ["stuck", "running"]);
     assert_eq!(count_and_highlight(&h, "builtin:needsMe").await, (3, true));
-    assert_eq!(
-        count_and_highlight(&h, "builtin:allRunning").await,
-        (4, false)
-    );
 
-    // A waiting card is stopped: it leaves Needs me and All running and joins Recently ended.
+    // A waiting card is stopped: it leaves Needs me and joins Recently ended, in creation
+    // order (it is older than the card that ended first).
     stop_and_wait_ended(&h, &waiting.id).await;
     assert_eq!(names(&h, "builtin:needsMe").await, ["perm", "failed"]);
     assert_eq!(
-        count_and_highlight(&h, "builtin:allRunning").await,
-        (3, false)
+        names(&h, "builtin:recentlyEnded").await,
+        ["waiting", "ended"]
     );
-    assert_eq!(
-        count_and_highlight(&h, "builtin:recentlyEnded").await,
-        (3, false)
-    );
+    assert_eq!(names(&h, "builtin:flagged").await, ["perm", "waiting"]);
 
     // Another goes: one attention card is left, and the highlight stays while it is.
     stop_and_wait_ended(&h, &perm.id).await;
     assert_eq!(names(&h, "builtin:needsMe").await, ["failed"]);
     assert_eq!(count_and_highlight(&h, "builtin:needsMe").await, (1, true));
+    let _ = draft;
     h.finish().await;
 }
 
@@ -238,10 +338,10 @@ async fn recently_ended_follows_the_window_edge_on_the_test_clock() {
     let h = Harness::new().await;
     let dir_b = h.tmp.path().join("work-b");
     std::fs::create_dir_all(&dir_b).unwrap();
-    let (a, col_a) = board_named(&h, "A").await;
-    let (b, col_b) = board_named(&h, "B").await;
-    let first = h.card(&a, &col_a, "first").await;
-    let second = h.card_in(&b, &col_b, "second", &dir_b).await;
+    let a = board_named(&h, "A").await;
+    let b = board_named(&h, "B").await;
+    let first = h.card(&a, "first").await;
+    let second = h.card_in(&b, "second", &dir_b).await;
 
     h.start(&first.id).await;
     to_waiting(&h, &first.id).await;
@@ -251,10 +351,10 @@ async fn recently_ended_follows_the_window_edge_on_the_test_clock() {
     to_waiting(&h, &second.id).await;
     stop_and_wait_ended(&h, &second.id).await;
 
-    // The newer one is first in view order (`status.since` descending).
+    // Card order: creation, oldest first, whatever ended first.
     assert_eq!(
         names(&h, "builtin:recentlyEnded").await,
-        ["second", "first"]
+        ["first", "second"]
     );
     // The test clock keeps flowing, so the edge is tested with a margin of five seconds on
     // each side, from the `since` each card really got.
@@ -279,7 +379,7 @@ async fn recently_ended_follows_the_window_edge_on_the_test_clock() {
     h.clock.advance(to(&h, s1 + DAY - 5_000) as u64).await;
     assert_eq!(
         names(&h, "builtin:recentlyEnded").await,
-        ["second", "first"]
+        ["first", "second"]
     );
     // Five seconds outside: the older card is out, the newer one is still in.
     h.clock.advance(10_000).await;
@@ -299,34 +399,17 @@ async fn recently_ended_follows_the_window_edge_on_the_test_clock() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_custom_view_saved_from_a_filter_spans_boards_and_totals_its_cost() {
+async fn view_totals_span_boards_and_follow_the_space_filter() {
     let h = Harness::new().await;
-    let core = h.core();
     let dir_b = h.tmp.path().join("work-b");
     std::fs::create_dir_all(&dir_b).unwrap();
-    let (a, col_a) = board_named(&h, "A").await;
-    let (b, col_b) = board_named(&h, "B").await;
-    let perm = h.card(&a, &col_a, "perm").await;
-    let stuck = h.card_in(&b, &col_b, "stuck", &dir_b).await;
-    let waiting = h.card_in(&b, &col_b, "waiting", &dir_b).await;
-    let running = h.card(&a, &col_a, "running").await;
-    let draft = h.card_in(&b, &col_b, "draft", &dir_b).await;
-
-    let urgent = core
-        .tag_create(TagCreateRequest {
-            name: "urgent".into(),
-            color: "#ff0000".into(),
-        })
-        .await
-        .unwrap();
-    for id in [&perm.id, &stuck.id, &waiting.id, &draft.id] {
-        core.card_set_tags(CardSetTagsRequest {
-            card_id: id.clone(),
-            tag_ids: vec![urgent.id.clone()],
-        })
-        .await
-        .unwrap();
-    }
+    let a = board_named(&h, "A").await;
+    let b = board_named(&h, "B").await;
+    let perm = h.card(&a, "perm").await;
+    let stuck = h.card_in(&b, "stuck", &dir_b).await;
+    let waiting = h.card_in(&b, "waiting", &dir_b).await;
+    let running = h.card(&a, "running").await;
+    let draft = h.card_in(&b, "draft", &dir_b).await;
 
     for id in [&perm.id, &stuck.id, &waiting.id, &running.id] {
         h.start(id).await;
@@ -338,60 +421,32 @@ async fn a_custom_view_saved_from_a_filter_spans_boards_and_totals_its_cost() {
     cost(&h, &perm.id, 1.25).await;
     cost(&h, &stuck.id, 2.5).await;
     cost(&h, &running.id, 4.0).await;
+    flag(&h, &perm.id).await;
+    flag(&h, &draft.id).await;
 
-    // Tagged "urgent", in board B's repository, in one of three states: stuck and waiting only
-    // (`perm` is in board A's directory; `draft` is in no listed state).
-    let repository = stuck.repository_paths.first().cloned().expect("a path");
-    let view = core
-        .view_create(ViewCreateRequest {
-            name: "Urgent on B".into(),
-            filter: CardFilter {
-                tag_ids: Some(vec![urgent.id.clone()]),
-                states: Some(vec![
-                    SessionState::Stuck,
-                    SessionState::WaitingForMe,
-                    SessionState::NeedsPermission,
-                ]),
-                repositories: Some(vec![repository]),
-                ..Default::default()
-            },
-            display: ViewDisplay::List,
-        })
-        .await
-        .unwrap();
-    assert_eq!(view.count, 2);
-    assert!(!view.highlight);
-    assert_eq!(names(&h, &view.id).await, ["stuck", "waiting"]);
-    let t = totals(&h, &view.id).await;
-    assert_eq!((t.card_count, t.cards_with_cost, t.usd), (2, 1, 2.5));
-
-    // The same tag alone: every tagged card across both boards, in view order
-    // (needsPermission, stuck, waitingForMe, draft).
-    let tagged = core
-        .view_create(ViewCreateRequest {
-            name: "Tagged".into(),
-            filter: CardFilter {
-                tag_ids: Some(vec![urgent.id.clone()]),
-                tag_mode: Some(TagMode::All),
-                ..Default::default()
-            },
-            display: ViewDisplay::BoardByState,
-        })
-        .await
-        .unwrap();
-    assert_eq!(
-        names(&h, &tagged.id).await,
-        ["perm", "stuck", "waiting", "draft"]
-    );
-    let t = totals(&h, &tagged.id).await;
-    assert_eq!((t.card_count, t.cards_with_cost, t.usd), (4, 2, 3.75));
-
-    // The built-in views total the same way.
     let t = totals(&h, "builtin:needsMe").await;
     assert_eq!((t.card_count, t.cards_with_cost, t.usd), (3, 2, 3.75));
-    let t = totals(&h, "builtin:allRunning").await;
-    assert_eq!((t.card_count, t.cards_with_cost, t.usd), (4, 3, 7.75));
+    let t = totals(&h, "builtin:working").await;
+    assert_eq!((t.card_count, t.cards_with_cost, t.usd), (1, 1, 4.0));
     let t = totals(&h, "builtin:recentlyEnded").await;
     assert_eq!((t.card_count, t.cards_with_cost, t.usd), (0, 0, 0.0));
+    let t = totals(&h, "builtin:flagged").await;
+    assert_eq!((t.card_count, t.cards_with_cost, t.usd), (2, 1, 1.25));
+    // Narrowed to board B, as the list shown with the same filter.
+    let t = totals_in(&h, "builtin:needsMe", vec![b.id.clone()]).await;
+    assert_eq!((t.card_count, t.cards_with_cost, t.usd), (2, 1, 2.5));
+    let t = totals_in(&h, "builtin:needsMe", vec![]).await;
+    assert_eq!(t.card_count, 3, "empty is every board");
+    let e = h
+        .core()
+        .costs_totals(CostsTotalsRequest {
+            scope: CostScope::View {
+                view_id: "builtin:gone".into(),
+                board_ids: None,
+            },
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotFound);
     h.finish().await;
 }

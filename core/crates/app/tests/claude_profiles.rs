@@ -325,7 +325,7 @@ async fn a_profile_in_use_cannot_be_deleted() {
     let h = Harness::new().await;
     let core = h.core();
     let profile = create(&h, "Work", &dir(&h, "w")).await;
-    let (board, _) = h.board().await;
+    let board = h.board().await;
     let delete = || {
         core.claude_profile_delete(ClaudeProfileDeleteRequest {
             profile_id: profile.id.clone(),
@@ -364,7 +364,7 @@ async fn a_profile_in_use_cannot_be_deleted() {
 async fn board_and_default_ids_are_validated_and_emit_events() {
     let h = Harness::new().await;
     let core = h.core();
-    let (board, _) = h.board().await;
+    let board = h.board().await;
     let profile = create(&h, "Work", &dir(&h, "w")).await;
     h.events.clear();
 
@@ -453,13 +453,13 @@ async fn board_and_default_ids_are_validated_and_emit_events() {
 async fn a_session_records_the_resolved_profile_directory() {
     let h = Harness::new().await;
     let core = h.core();
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     let (dir_a, dir_b) = (dir(&h, "a"), dir(&h, "b"));
     let a = create(&h, "A", &dir_a).await;
     let b = create(&h, "B", &dir_b).await;
 
     // No profile anywhere: Default, no directory.
-    let card = h.card(&board, &column, "one").await;
+    let card = h.card(&board, "one").await;
     assert_eq!(detail(&h, &card.id).await.claude_config_dir, None);
     let first = h.start(&card.id).await;
     assert_eq!(config_of_last_launch(&h), "None");
@@ -468,7 +468,7 @@ async fn a_session_records_the_resolved_profile_directory() {
 
     // The app default applies to a board that picks none.
     set_default(&h, &a.id).await;
-    let two = h.card(&board, &column, "two").await;
+    let two = h.card(&board, "two").await;
     let started = h.start(&two.id).await;
     assert_eq!(config_of_last_launch(&h), format!("Some({:?})", dir_a));
     assert_eq!(
@@ -479,12 +479,12 @@ async fn a_session_records_the_resolved_profile_directory() {
 
     // The board's own profile wins over the default; `builtin:default` is explicit Default.
     set_board(&h, &board, Some(&b.id)).await;
-    let three = h.card(&board, &column, "three").await;
+    let three = h.card(&board, "three").await;
     let started = h.start(&three.id).await;
     assert_eq!(config_of_last_launch(&h), format!("Some({:?})", dir_b));
     stop_and_wait(&h, &three.id, &started.launch_id).await;
     set_board(&h, &board, Some("builtin:default")).await;
-    let four = h.card(&board, &column, "four").await;
+    let four = h.card(&board, "four").await;
     let started = h.start(&four.id).await;
     assert_eq!(config_of_last_launch(&h), "None");
     stop_and_wait(&h, &four.id, &started.launch_id).await;
@@ -519,18 +519,16 @@ async fn a_session_records_the_resolved_profile_directory() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_generic_session_records_no_directory() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     let a = create(&h, "A", &dir(&h, "a")).await;
     set_board(&h, &board, Some(&a.id)).await;
     let card = h
         .core()
         .card_create(CardCreateRequest {
             board_id: board.id.clone(),
-            column_id: column.id.clone(),
             title: "generic".into(),
             model: None,
             permission_mode: None,
-            to_index: None,
             draft_prompt: None,
             agent: Some(AgentKind::Generic),
             generic_command: Some(vec!["/bin/sh".into(), "-c".into(), "sleep 60".into()]),
@@ -559,13 +557,13 @@ async fn a_generic_session_records_no_directory() {
 async fn a_resume_keeps_the_recorded_directory_and_a_restart_takes_the_new_profile() {
     let h = Harness::new().await;
     let core = h.core();
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     let (dir_a, dir_b) = (dir(&h, "a"), dir(&h, "b"));
     let a = create(&h, "A", &dir_a).await;
     let b = create(&h, "B", &dir_b).await;
     set_board(&h, &board, Some(&a.id)).await;
 
-    let card = h.card(&board, &column, "pinned").await;
+    let card = h.card(&board, "pinned").await;
     let first = start_with_evidence_and_stop(&h, &card.id).await;
     assert_eq!(config_of_last_launch(&h), format!("Some({:?})", dir_a));
     assert!(detail(&h, &card.id).await.resumable);
@@ -611,7 +609,7 @@ async fn a_resume_keeps_the_recorded_directory_and_a_restart_takes_the_new_profi
     // A restart is a new session: it takes the board's current profile. Make the card
     // restartable the supported way: a new session whose resume ended without evidence is
     // not available with the scripted adapter, so use a card with no evidence.
-    let plain = h.card(&board, &column, "restarted").await;
+    let plain = h.card(&board, "restarted").await;
     let started = h.start(&plain.id).await;
     assert_eq!(config_of_last_launch(&h), format!("Some({:?})", dir_b));
     stop_and_wait(&h, &plain.id, &started.launch_id).await;
@@ -637,13 +635,13 @@ async fn a_resume_keeps_the_recorded_directory_and_a_restart_takes_the_new_profi
 async fn a_missing_directory_is_directory_not_found_and_leaves_the_card_alone() {
     let h = Harness::new().await;
     let core = h.core();
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     let dir_a = dir(&h, "a");
     let a = create(&h, "Work", &dir_a).await;
     set_board(&h, &board, Some(&a.id)).await;
 
     // Resume: the recorded directory vanished.
-    let card = h.card(&board, &column, "resume").await;
+    let card = h.card(&board, "resume").await;
     start_with_evidence_and_stop(&h, &card.id).await;
     let before = detail(&h, &card.id).await;
     std::fs::remove_dir_all(&dir_a).unwrap();
@@ -663,7 +661,7 @@ async fn a_missing_directory_is_directory_not_found_and_leaves_the_card_alone() 
     assert!(after.resumable);
 
     // Start: the resolved directory vanished; the card stays a draft with no session.
-    let draft = h.card(&board, &column, "start").await;
+    let draft = h.card(&board, "start").await;
     let e = core
         .session_start(SessionStartRequest {
             card_id: draft.id.clone(),

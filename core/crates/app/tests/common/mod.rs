@@ -25,7 +25,7 @@ use switchyard_app::{
 };
 use switchyard_model::{
     AdapterCapabilities, AgentKind, Board, BoardCreateRequest, CardCreateRequest, CardDetail,
-    Column, ColumnCreateRequest, SessionStartRequest, TerminalFrame,
+    SessionStartRequest, TerminalFrame,
 };
 use switchyard_state::{EpochMs, MachineEvent, SessionState};
 use switchyard_worktree::GitWorktreeOps;
@@ -652,49 +652,30 @@ impl Harness {
         self.open().await;
     }
 
-    /// A board with one column.
-    pub async fn board(&self) -> (Board, Column) {
-        let board = self
-            .core()
+    /// A board (a space in the UI).
+    pub async fn board(&self) -> Board {
+        self.core()
             .board_create(BoardCreateRequest {
                 name: "Board".into(),
                 repositories: None,
             })
             .await
-            .unwrap();
-        let column = self
-            .core()
-            .column_create(ColumnCreateRequest {
-                board_id: board.id.clone(),
-                name: "Todo".into(),
-                to_index: None,
-            })
-            .await
-            .unwrap();
-        (board, column)
+            .unwrap()
     }
 
     /// A draft card with a primary in-place directory (the work directory).
-    pub async fn card(&self, board: &Board, column: &Column, title: &str) -> CardDetail {
-        self.card_in(board, column, title, &self.work).await
+    pub async fn card(&self, board: &Board, title: &str) -> CardDetail {
+        self.card_in(board, title, &self.work).await
     }
 
-    pub async fn card_in(
-        &self,
-        board: &Board,
-        column: &Column,
-        title: &str,
-        dir: &Path,
-    ) -> CardDetail {
+    pub async fn card_in(&self, board: &Board, title: &str, dir: &Path) -> CardDetail {
         use switchyard_model::{CardDirectoryInput, DirectoryMode, DirectoryRole};
         self.core()
             .card_create(CardCreateRequest {
                 board_id: board.id.clone(),
-                column_id: column.id.clone(),
                 title: title.into(),
                 model: None,
                 permission_mode: None,
-                to_index: None,
                 draft_prompt: None,
                 agent: None,
                 generic_command: None,

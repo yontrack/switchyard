@@ -49,12 +49,12 @@ async fn wait_processed(h: &Harness, card_id: &str, n: u64) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_crash_leaves_live_cards_ended_by_process_lost_on_the_next_open() {
     let mut h = Harness::new().await;
-    let (board, column) = h.board().await;
-    let live = h.card(&board, &column, "live").await;
+    let board = h.board().await;
+    let live = h.card(&board, "live").await;
     let other_dir = h.tmp.path().join("other");
     std::fs::create_dir_all(&other_dir).unwrap();
-    let evidence = h.card_in(&board, &column, "evidence", &other_dir).await;
-    let draft = h.card(&board, &column, "draft").await;
+    let evidence = h.card_in(&board, "evidence", &other_dir).await;
+    let draft = h.card(&board, "draft").await;
     let first = h.start(&live.id).await;
     h.machine(&live.id, started());
     h.machine(&live.id, prompt());
@@ -132,8 +132,8 @@ async fn a_crash_leaves_live_cards_ended_by_process_lost_on_the_next_open() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_clean_quit_then_relaunch_keeps_the_ended_status_and_the_settings() {
     let mut h = Harness::new().await;
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "quit").await;
+    let board = h.board().await;
+    let card = h.card(&board, "quit").await;
     h.start(&card.id).await;
     h.core()
         .app_quit(AppQuitRequest { confirmed: true })
@@ -198,8 +198,8 @@ fn without_signal(mut status: SessionStatus) -> SessionStatus {
 #[tokio::test(flavor = "multi_thread")]
 async fn replaying_the_event_log_reproduces_the_persisted_status() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "replay").await;
+    let board = h.board().await;
+    let card = h.card(&board, "replay").await;
     let created_at = card.created_at;
     let mut expected = Vec::new();
 
@@ -281,12 +281,12 @@ impl StateExt for SessionState {
 async fn seq_is_strictly_increasing_and_reads_are_never_older_than_applied_events() {
     let h = Harness::new().await;
     let core = h.core();
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     let mut ids = Vec::new();
     for n in 0..4 {
         let dir = h.tmp.path().join(format!("d{n}"));
         std::fs::create_dir_all(&dir).unwrap();
-        let card = h.card_in(&board, &column, &format!("c{n}"), &dir).await;
+        let card = h.card_in(&board, &format!("c{n}"), &dir).await;
         h.start(&card.id).await;
         h.machine(&card.id, started());
         ids.push(card.id.clone());
@@ -318,10 +318,7 @@ async fn seq_is_strictly_increasing_and_reads_are_never_older_than_applied_event
             }));
         }
         let view = core
-            .board_get(BoardGetRequest {
-                board_id: board.id.clone(),
-                include_archived: None,
-            })
+            .board_get(BoardGetRequest { board_id: board.id.clone() })
             .await
             .unwrap();
         reads.push((view.seq, view.cards));
@@ -332,10 +329,7 @@ async fn seq_is_strictly_increasing_and_reads_are_never_older_than_applied_event
     for id in &ids {
         wait_processed(&h, id, 61).await;
         let view = core
-            .board_get(BoardGetRequest {
-                board_id: board.id.clone(),
-                include_archived: None,
-            })
+            .board_get(BoardGetRequest { board_id: board.id.clone() })
             .await
             .unwrap();
         reads.push((view.seq, view.cards));

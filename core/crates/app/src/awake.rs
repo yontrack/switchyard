@@ -67,7 +67,7 @@ mod tests {
     use super::*;
     use SessionState::*;
 
-    const ALL: [SessionState; 8] = [
+    const ALL: [SessionState; 9] = [
         Draft,
         Starting,
         Running,
@@ -76,6 +76,7 @@ mod tests {
         Stuck,
         Failed,
         Ended,
+        Stopped,
     ];
 
     #[test]

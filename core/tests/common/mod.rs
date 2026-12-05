@@ -435,7 +435,7 @@ impl Harness {
         });
     }
 
-    /// A board, a column and a card with `draft` and an in-place primary directory, the fake
+    /// A board and a card with `draft` and an in-place primary directory, the fake
     /// as `claudePath`. Returns (card id, working directory).
     pub fn card_with_draft(&self, draft: &str) -> (String, PathBuf) {
         let fake = self.fake.to_string_lossy().into_owned();
@@ -444,17 +444,12 @@ impl Harness {
             json!({ "patch": { "claudePath": fake } }),
         );
         let board = self.ok("board_create", json!({ "name": "IPC" }));
-        let column = self.ok(
-            "column_create",
-            json!({ "boardId": board["id"], "name": "Work" }),
-        );
         let work = self.tmp.path().canonicalize().unwrap().join("work");
         std::fs::create_dir_all(&work).unwrap();
         let card = self.ok(
             "card_create",
             json!({
                 "boardId": board["id"],
-                "columnId": column["id"],
                 "title": "Happy",
                 "model": null,
                 "permissionMode": null,

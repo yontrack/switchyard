@@ -17,7 +17,7 @@ use switchyard_model::{
 };
 use switchyard_platform::paths::{DataDir, ensure_private_file};
 use switchyard_state::{
-    EpochMs, MachineEvent, MachineEventType, MachineInput, SessionMachine, SessionState,
+    EpochMs, MachineEvent, MachineEventType, MachineInput, SessionMachine,
 };
 use switchyard_store::{NewSessionEvent, Store};
 use switchyard_worktree::{GitWorktreeOps, WorktreeOps};
@@ -183,7 +183,17 @@ impl AppCore {
             .map_err(|_| err(ErrorCode::Storage, "the database file could not be created"))?;
         let store = {
             let path = db_file.clone();
-            tokio::task::spawn_blocking(move || Store::open(&path))
+            // A pending migration backs the database up first, made private through the
+            // platform module; a failed backup is `storage` with no migration run
+            // (`schema.md` section 1).
+            tokio::task::spawn_blocking(move || {
+                Store::open_with(&path, &|file| {
+                    ensure_private_file(file).map_err(|e| match e {
+                        switchyard_platform::PlatformError::Io(io) => io,
+                        other => std::io::Error::other(other.to_string()),
+                    })
+                })
+            })
                 .await
                 .map_err(|_| internal("opening the database failed"))??
         };
@@ -531,7 +541,7 @@ impl Inner {
                         row_id: out.row,
                     })?;
                     if let Some(exit) = &out.status.exit {
-                        s.launch_finish(launch_id, exit, ExitOutcome::Ended)?;
+                        s.launch_finish(launch_id, exit, ExitOutcome::of_state(out.status.state))?;
                     }
                     s.session_set_ended(session_id, at)?;
                 }
@@ -560,7 +570,7 @@ impl Inner {
             session_id.unwrap_or_default(),
             launch_id.unwrap_or_default(),
         );
-        let flags = self.flags_for(&card_id, SessionState::Ended);
+        let flags = self.flags_for(&card_id, out.status.state);
         self.hub.publish(|p| {
             if let Some(live) = p.live(&card_id) {
                 live.status = out.status.clone();
@@ -588,7 +598,7 @@ impl Inner {
                         card_id: card_id.clone(),
                         session_id: session_id.clone(),
                         launch_id: launch_id.clone(),
-                        outcome: ExitOutcome::Ended,
+                        outcome: ExitOutcome::of_state(out.status.state),
                         exit,
                         resumable: flags.0,
                         restartable: flags.1,

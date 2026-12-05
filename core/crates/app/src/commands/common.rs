@@ -4,9 +4,18 @@ use switchyard_model::{CardFilter, CardSummary, CoreError, TagMode};
 use switchyard_state::SessionState;
 use switchyard_store::CardQuery;
 
-use crate::assemble::{ReadCtx, sort_view_order};
+use crate::assemble::{ReadCtx, sort_card_order};
 use crate::error::invalid;
 use crate::inner::Inner;
+
+/// `ended`, `stopped` or `failed`: a card whose launch is over. `stopped` is treated exactly
+/// like `ended` by every rule that accepts an ended card (`commands.md` section 4.7).
+pub(crate) fn ended_like(state: SessionState) -> bool {
+    matches!(
+        state,
+        SessionState::Ended | SessionState::Stopped | SessionState::Failed
+    )
+}
 
 /// A name: trimmed with Rust's `trim`, 1 to `max` characters, any Unicode (`commands.md`
 /// section 4.2; the store never trims, errata 19).
@@ -94,7 +103,7 @@ fn non_empty<T>(list: &Option<Vec<T>>) -> Option<&Vec<T>> {
 }
 
 impl Inner {
-    /// The cards a filter selects, in view order (`commands.md` section 3). An empty list in
+    /// The cards a filter selects, in card order (`commands.md` section 3). An empty list in
     /// the filter means "no constraint". States and `endedWithinMs` use the live copy.
     pub(crate) fn cards_matching(
         &self,
@@ -155,8 +164,13 @@ impl Inner {
                 {
                     return false;
                 }
+                if let Some(flagged) = filter.flagged
+                    && row.flagged != flagged
+                {
+                    return false;
+                }
                 if let Some(window) = filter.ended_within_ms {
-                    let ended = matches!(state, SessionState::Ended | SessionState::Failed);
+                    let ended = ended_like(state);
                     let window = i64::try_from(window).unwrap_or(i64::MAX);
                     if !ended || now.saturating_sub(since) > window {
                         return false;
@@ -179,7 +193,7 @@ impl Inner {
         if let Some(repos) = non_empty(&filter.repositories) {
             cards.retain(|c| c.repository_paths.iter().any(|p| repos.contains(p)));
         }
-        sort_view_order(&mut cards);
+        sort_card_order(&mut cards);
         Ok(cards)
     }
 }

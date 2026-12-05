@@ -51,8 +51,8 @@ fn snapshot_text(frames: &[TerminalFrame]) -> String {
 }
 
 async fn live_card(h: &Harness, name: &str) -> CardDetail {
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, name).await;
+    let board = h.board().await;
+    let card = h.card(&board, name).await;
     h.start(&card.id).await;
     card
 }

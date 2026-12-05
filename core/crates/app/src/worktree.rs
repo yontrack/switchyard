@@ -541,7 +541,7 @@ impl Inner {
             .map_err(|_| crate::error::internal("worktree task failed"))?
     }
 
-    /// The cards in scope, in board order, and the scope's key for the tokens.
+    /// The cards in scope, in card order, and the scope's key for the tokens.
     fn cards_in_scope(
         &self,
         scope: &WorktreesScope,
@@ -553,23 +553,26 @@ impl Inner {
                     .ok_or_else(|| not_found("card"))?;
                 Ok((format!("card:{card_id}"), vec![card]))
             }
-            WorktreesScope::Column { column_id } => {
-                let column = self
-                    .db(|s| s.column_get(column_id))?
-                    .ok_or_else(|| not_found("column"))?;
-                let cards = self.db(|s| {
-                    s.cards_list(CardQuery {
-                        board_id: Some(&column.board_id),
-                        include_archived: true,
-                    })
-                })?;
-                Ok((
-                    format!("column:{column_id}"),
-                    cards
-                        .into_iter()
-                        .filter(|c| c.column_id == column.id && c.archived_at.is_none())
-                        .collect(),
-                ))
+            WorktreesScope::Cards { card_ids } => {
+                if card_ids.is_empty() || card_ids.len() > 1000 {
+                    return Err(crate::error::invalid(
+                        "cardIds",
+                        "between 1 and 1000 card IDs",
+                    ));
+                }
+                // Each card once; the token is bound to the set, in any order.
+                let mut ids: Vec<&str> = card_ids.iter().map(String::as_str).collect();
+                ids.sort_unstable();
+                ids.dedup();
+                let mut cards = Vec::with_capacity(ids.len());
+                for id in &ids {
+                    cards.push(
+                        self.db(|s| s.card_get(id))?
+                            .ok_or_else(|| not_found("card"))?,
+                    );
+                }
+                cards.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+                Ok((format!("cards:{}", ids.join(",")), cards))
             }
             WorktreesScope::Board { board_id } => {
                 self.db(|s| s.board_get(board_id))?

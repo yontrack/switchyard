@@ -274,7 +274,7 @@ impl AppCore {
         })
     }
 
-    /// `issues_import_options`: the template history (never empty) and the column to offer.
+    /// `issues_import_options`: the template history (never empty).
     pub async fn issues_import_options(
         &self,
         req: IssuesImportOptionsRequest,
@@ -283,40 +283,29 @@ impl AppCore {
         if inner.db(|s| s.board_get(&req.board_id))?.is_none() {
             return Err(not_found("board"));
         }
-        let (mut templates, column_id) =
-            inner.db(|s| Ok((s.issue_templates()?, s.import_column(&req.board_id)?)))?;
+        let mut templates = inner.db(|s| s.issue_templates())?;
         if templates.is_empty() {
             templates.push(DEFAULT_ISSUE_TEMPLATE.to_string());
         }
-        Ok(IssuesImportOptions {
-            templates,
-            column_id,
-        })
+        Ok(IssuesImportOptions { templates })
     }
 
-    /// `issues_import`: one draft card per issue not already on the board, in one transaction.
+    /// `issues_import`: one draft card per issue not already on the board, in one transaction,
+    /// in request order (so they follow each other in card order), in the Draft column.
     pub async fn issues_import(
         &self,
         req: IssuesImportRequest,
     ) -> Result<IssuesImportResult, CoreError> {
         let inner = &self.inner;
-        let (board, column, repository) = inner.db(|s| {
+        let (board, repository) = inner.db(|s| {
             Ok((
                 s.board_get(&req.board_id)?,
-                s.column_get(&req.column_id)?,
                 s.board_repository_get(&req.repository_id)?,
             ))
         })?;
         let board = board
             .filter(|b| b.archived_at.is_none())
             .ok_or_else(|| not_found("board"))?;
-        let column = column.ok_or_else(|| not_found("column"))?;
-        if column.board_id != board.id {
-            return Err(invalid("columnId", "the column is not on the board"));
-        }
-        if column.archived_at.is_some() {
-            return Err(invalid("columnId", "the column is archived"));
-        }
         if repository.is_none_or(|r| r.board_id != board.id) {
             return Err(not_found("repository"));
         }
@@ -354,8 +343,6 @@ impl AppCore {
                 let card = NewCard {
                     id: id.clone(),
                     board_id: board.id.clone(),
-                    column_id: column.id.clone(),
-                    to_index: None,
                     title: imported_title(issue.number, &issue.title),
                     draft_prompt: expand_template(
                         &req.template,
@@ -385,7 +372,6 @@ impl AppCore {
             .collect();
         let import = IssueImport {
             board_id: board.id.clone(),
-            column_id: column.id.clone(),
             repository_id: req.repository_id.clone(),
             cards,
             template: req.template.clone(),

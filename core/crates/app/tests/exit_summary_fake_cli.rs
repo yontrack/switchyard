@@ -148,23 +148,13 @@ async fn exit_summary_says_whether_the_launch_reached_its_session_start() {
         })
         .await
         .unwrap();
-    let column = core
-        .column_create(ColumnCreateRequest {
-            board_id: board.id.clone(),
-            name: "C".into(),
-            to_index: None,
-        })
-        .await
-        .unwrap();
 
     let new_card = |scenario: &'static str| {
         let req = CardCreateRequest {
             board_id: board.id.clone(),
-            column_id: column.id.clone(),
             title: scenario.into(),
             model: None,
             permission_mode: None,
-            to_index: None,
             draft_prompt: Some(format!("@scenario {scenario}")),
             agent: None,
             generic_command: None,

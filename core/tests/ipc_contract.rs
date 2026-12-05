@@ -27,13 +27,14 @@ fn command_of(request_type: &str) -> String {
     out
 }
 
-const NO_REQUEST: [&str; 6] = [
+const NO_REQUEST: [&str; 7] = [
     "app_snapshot",
     "tags_list",
     "views_list",
     "agents_list",
     "settings_get",
     "claude_profiles_list",
+    "flag_messages_list",
 ];
 
 /// Every `<Command>Request` fixture file, as (type name, file name).
@@ -66,9 +67,9 @@ fn roundtrips<T: DeserializeOwned + serde::Serialize>(cmd: &str, value: &Value) 
 fn check_result(cmd: &str, value: &Value) {
     match cmd {
         "app_snapshot" => roundtrips::<AppSnapshot>(cmd, value),
-        "app_quit" | "card_delete" | "tag_delete" | "view_delete" | "session_stop"
-        | "session_write" | "session_resize" | "terminal_detach" | "terminal_ack"
-        | "worktree_remove" | "url_open" => assert!(value.is_null(), "{cmd}: void is null"),
+        "app_quit" | "card_delete" | "tag_delete" | "session_stop" | "session_write"
+        | "session_resize" | "terminal_detach" | "terminal_ack" | "worktree_remove"
+        | "url_open" => assert!(value.is_null(), "{cmd}: void is null"),
         "dialog_pick_directory" => assert!(value.is_null() || value.is_string()),
         "dialog_pick_files" => roundtrips::<Vec<String>>(cmd, value),
         "card_attachments_add" | "card_attachment_remove" => {
@@ -88,23 +89,20 @@ fn check_result(cmd: &str, value: &Value) {
         | "board_repository_set_primary"
         | "board_set_claude_profile"
         | "board_set_instructions" => roundtrips::<Board>(cmd, value),
-        "column_create" | "column_rename" | "column_archive" | "column_unarchive" => {
-            roundtrips::<Column>(cmd, value)
-        }
-        "column_reorder" => roundtrips::<Vec<Column>>(cmd, value),
         "card_get"
         | "card_create"
         | "card_update"
         | "card_set_repositories"
         | "card_set_directories" => roundtrips::<CardDetail>(cmd, value),
-        "card_move" | "card_archive" | "card_unarchive" | "card_set_tags" | "card_set_color" => {
-            roundtrips::<CardSummary>(cmd, value)
+        "card_move" | "card_archive" | "card_unarchive" | "card_set_tags" | "card_set_color"
+        | "card_set_flag" => roundtrips::<CardSummary>(cmd, value),
+        "cards_search" | "view_cards" | "cards_archive" => {
+            roundtrips::<Vec<CardSummary>>(cmd, value)
         }
-        "cards_search" | "view_cards" => roundtrips::<Vec<CardSummary>>(cmd, value),
+        "flag_messages_list" | "flag_message_remove" => roundtrips::<Vec<String>>(cmd, value),
         "tags_list" => roundtrips::<Vec<Tag>>(cmd, value),
         "tag_create" | "tag_update" => roundtrips::<Tag>(cmd, value),
-        "views_list" | "view_reorder" => roundtrips::<Vec<View>>(cmd, value),
-        "view_create" | "view_update" => roundtrips::<View>(cmd, value),
+        "views_list" => roundtrips::<Vec<View>>(cmd, value),
         "agents_list" => roundtrips::<Vec<AgentInfo>>(cmd, value),
         "session_start" | "session_resume" => roundtrips::<SessionStartResult>(cmd, value),
         "session_metadata" => roundtrips::<Option<SessionMetadata>>(cmd, value),

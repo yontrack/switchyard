@@ -20,15 +20,13 @@ fn open_req(card_id: &str) -> CardOpenTerminalRequest {
 }
 
 async fn card_with(h: &Harness, path: &Path, mode: DirectoryMode) -> CardDetail {
-    let (board, column) = h.board().await;
+    let board = h.board().await;
     h.core()
         .card_create(CardCreateRequest {
             board_id: board.id,
-            column_id: column.id,
             title: "t".into(),
             model: None,
             permission_mode: None,
-            to_index: None,
             draft_prompt: None,
             agent: None,
             generic_command: None,

@@ -27,25 +27,14 @@ fn input(path: &Path) -> BoardRepositoryInput {
     }
 }
 
-async fn board_with(h: &Harness, repos: Vec<BoardRepositoryInput>) -> (Board, Column) {
-    let board = h
-        .core()
+async fn board_with(h: &Harness, repos: Vec<BoardRepositoryInput>) -> Board {
+    h.core()
         .board_create(BoardCreateRequest {
             name: "B".into(),
             repositories: Some(repos),
         })
         .await
-        .unwrap();
-    let column = h
-        .core()
-        .column_create(ColumnCreateRequest {
-            board_id: board.id.clone(),
-            name: "Todo".into(),
-            to_index: None,
-        })
-        .await
-        .unwrap();
-    (board, column)
+        .unwrap()
 }
 
 fn repo_dir(h: &Harness, name: &str) -> PathBuf {
@@ -54,15 +43,13 @@ fn repo_dir(h: &Harness, name: &str) -> PathBuf {
     dir
 }
 
-async fn new_card(h: &Harness, board: &Board, column: &Column, title: &str) -> CardDetail {
+async fn new_card(h: &Harness, board: &Board, title: &str) -> CardDetail {
     h.core()
         .card_create(CardCreateRequest {
             board_id: board.id.clone(),
-            column_id: column.id.clone(),
             title: title.into(),
             model: None,
             permission_mode: None,
-            to_index: None,
             draft_prompt: None,
             agent: None,
             generic_command: None,
@@ -114,7 +101,7 @@ fn dir_paths(card: &CardDetail) -> Vec<(DirectoryRole, String)> {
 async fn repositories_are_added_updated_reordered_flagged_and_removed() {
     let h = Harness::new().await;
     let (a, b, c) = (repo_dir(&h, "a"), repo_dir(&h, "b"), repo_dir(&h, "c"));
-    let (board, _col) = board_with(&h, vec![]).await;
+    let board = board_with(&h, vec![]).await;
     assert!(board.repositories.is_empty());
     let mut last = board.updated_at;
     let mut bumped = |board: &Board| {
@@ -161,10 +148,7 @@ async fn repositories_are_added_updated_reordered_flagged_and_removed() {
     }
     let board = h
         .core()
-        .board_get(BoardGetRequest {
-            board_id: board.id.clone(),
-            include_archived: None,
-        })
+        .board_get(BoardGetRequest { board_id: board.id.clone() })
         .await
         .unwrap()
         .board;
@@ -308,7 +292,7 @@ async fn repositories_are_added_updated_reordered_flagged_and_removed() {
         .await
         .unwrap();
     assert!(none.repositories.iter().all(|r| !r.primary));
-    let other = board_with(&h, vec![input(&a)]).await.0;
+    let other = board_with(&h, vec![input(&a)]).await;
     assert_eq!(
         code(
             h.core()
@@ -359,7 +343,7 @@ async fn a_folder_that_is_not_a_git_repository_is_refused() {
     let plain = h.tmp.path().join("plain");
     std::fs::create_dir_all(&plain).unwrap();
     let repo = repo_dir(&h, "ok");
-    let (board, _) = board_with(&h, vec![]).await;
+    let board = board_with(&h, vec![]).await;
     let add = |p: PathBuf| BoardRepositoryAddRequest {
         board_id: board.id.clone(),
         repository: input(&p),
@@ -455,10 +439,10 @@ async fn a_new_card_checks_the_primary_and_its_directories_are_computed() {
     second.primary = Some(true);
     second.branch_prefix = Some("feat/".into());
     second.base_ref = Some("main".into());
-    let (board, column) = board_with(&h, vec![input(&a), second]).await;
+    let board = board_with(&h, vec![input(&a), second]).await;
     let (ra, rb) = (board.repositories[0].clone(), board.repositories[1].clone());
 
-    let card = new_card(&h, &board, &column, "Fix the Login").await;
+    let card = new_card(&h, &board, "Fix the Login").await;
     assert!(card.uses_board_repositories);
     assert_eq!(card.directories.len(), 1);
     let d = &card.directories[0];
@@ -491,22 +475,22 @@ async fn a_new_card_checks_the_primary_and_its_directories_are_computed() {
     assert_eq!(none.branch_name, None);
 
     // Another board's repository, and both explicit lists.
-    let (other, ocol) = board_with(&h, vec![input(&a)]).await;
+    let other = board_with(&h, vec![input(&a)]).await;
     assert_eq!(
         code(select(&h, &card.id, &[&other.repositories[0].id]).await),
         ErrorCode::NotFound
     );
-    let mut req = new_card_req(&board, &column);
+    let mut req = new_card_req(&board);
     req.repository_ids = Some(vec![other.repositories[0].id.clone()]);
     assert_eq!(code(h.core().card_create(req).await), ErrorCode::NotFound);
-    let mut req = new_card_req(&board, &column);
+    let mut req = new_card_req(&board);
     req.repository_ids = Some(vec![]);
     req.directories = Some(vec![]);
     assert_eq!(
         code(h.core().card_create(req).await),
         ErrorCode::InvalidArgument
     );
-    let mut req = new_card_req(&board, &column);
+    let mut req = new_card_req(&board);
     req.repository_ids = Some(vec![]);
     assert!(
         h.core()
@@ -516,18 +500,15 @@ async fn a_new_card_checks_the_primary_and_its_directories_are_computed() {
             .directories
             .is_empty()
     );
-    let _ = ocol;
     h.finish().await;
 }
 
-fn new_card_req(board: &Board, column: &Column) -> CardCreateRequest {
+fn new_card_req(board: &Board) -> CardCreateRequest {
     CardCreateRequest {
         board_id: board.id.clone(),
-        column_id: column.id.clone(),
         title: "t".into(),
         model: None,
         permission_mode: None,
-        to_index: None,
         draft_prompt: None,
         agent: None,
         generic_command: None,
@@ -544,9 +525,9 @@ async fn starting_with_the_primary_unchecked_uses_the_first_checked_in_board_ord
     let (a, b, c) = (repo_dir(&h, "a"), repo_dir(&h, "b"), repo_dir(&h, "c"));
     let mut primary = input(&b);
     primary.primary = Some(true);
-    let (board, column) = board_with(&h, vec![input(&a), primary, input(&c)]).await;
+    let board = board_with(&h, vec![input(&a), primary, input(&c)]).await;
     let ids: Vec<String> = board.repositories.iter().map(|r| r.id.clone()).collect();
-    let card = new_card(&h, &board, &column, "Do it").await;
+    let card = new_card(&h, &board, "Do it").await;
     // Uncheck the primary; check the third and the first.
     select(&h, &card.id, &[&ids[2], &ids[0]]).await.unwrap();
     h.start(&card.id).await;
@@ -603,8 +584,8 @@ async fn the_branch_follows_the_title_until_the_first_start() {
     let a = repo_dir(&h, "a");
     let mut r = input(&a);
     r.primary = Some(true);
-    let (board, column) = board_with(&h, vec![r]).await;
-    let card = new_card(&h, &board, &column, "First title").await;
+    let board = board_with(&h, vec![r]).await;
+    let card = new_card(&h, &board, "First title").await;
     assert_eq!(card.branch_name.as_deref(), Some("sy/first-title"));
     let renamed = rename(&h, &card.id, "Café Ünïcode 🎉").await.unwrap();
     assert_eq!(renamed.branch_name.as_deref(), Some("sy/cafe-unicode"));
@@ -620,10 +601,7 @@ async fn the_branch_follows_the_title_until_the_first_start() {
     // The board's summary shows it too.
     let view = h
         .core()
-        .board_get(BoardGetRequest {
-            board_id: board.id.clone(),
-            include_archived: None,
-        })
+        .board_get(BoardGetRequest { board_id: board.id.clone() })
         .await
         .unwrap();
     assert_eq!(view.cards[0].branch_name, blank.branch_name);
@@ -647,8 +625,8 @@ async fn an_existing_branch_gets_a_numeric_suffix_stored_on_the_directory() {
     sh(&a, &["branch", "sy/taken-2"]);
     let mut r = input(&a);
     r.primary = Some(true);
-    let (board, column) = board_with(&h, vec![r]).await;
-    let card = new_card(&h, &board, &column, "Taken").await;
+    let board = board_with(&h, vec![r]).await;
+    let card = new_card(&h, &board, "Taken").await;
     // Computed as is until the start.
     assert_eq!(card.branch_name.as_deref(), Some("sy/taken"));
     h.start(&card.id).await;
@@ -671,8 +649,8 @@ async fn one_repository_listed_twice_gets_two_branches_in_one_start() {
     let a = repo_dir(&h, "a");
     let mut first = input(&a);
     first.primary = Some(true);
-    let (board, column) = board_with(&h, vec![first, input(&a)]).await;
-    let card = new_card(&h, &board, &column, "Twice").await;
+    let board = board_with(&h, vec![first, input(&a)]).await;
+    let card = new_card(&h, &board, "Twice").await;
     let ids: Vec<&str> = board.repositories.iter().map(|r| r.id.as_str()).collect();
     select(&h, &card.id, &ids).await.unwrap();
     h.start(&card.id).await;
@@ -692,8 +670,8 @@ async fn one_repository_listed_twice_gets_two_branches_in_one_start() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_board_with_no_repository_or_nothing_checked_cannot_start() {
     let h = Harness::new().await;
-    let (board, column) = h.board().await;
-    let card = new_card(&h, &board, &column, "x").await;
+    let board = h.board().await;
+    let card = new_card(&h, &board, "x").await;
     assert!(card.directories.is_empty());
     let e = h
         .core()
@@ -740,14 +718,14 @@ async fn a_board_with_no_repository_or_nothing_checked_cannot_start() {
 async fn a_card_with_explicit_directories_starts_in_place_and_can_switch() {
     let h = Harness::new().await;
     let repo = repo_dir(&h, "a");
-    let (board, column) = board_with(&h, vec![input(&repo)]).await;
-    let legacy = h.card_in(&board, &column, "Legacy", &h.work).await;
+    let board = board_with(&h, vec![input(&repo)]).await;
+    let legacy = h.card_in(&board, "Legacy", &h.work).await;
     assert!(!legacy.uses_board_repositories);
     assert_eq!(legacy.directories[0].mode, DirectoryMode::InPlace);
     assert_eq!(legacy.directories[0].board_repository_id, None);
     assert_eq!(legacy.branch_name, None);
 
-    let started = h.card_in(&board, &column, "Legacy two", &h.work).await;
+    let started = h.card_in(&board, "Legacy two", &h.work).await;
     h.start(&started.id).await;
     let after = get(&h, &started.id).await;
     assert_eq!(
@@ -804,13 +782,13 @@ async fn removing_a_repository_unchecks_it_on_drafts_and_events_name_the_cards()
     let (a, b) = (repo_dir(&h, "a"), repo_dir(&h, "b"));
     let mut first = input(&a);
     first.primary = Some(true);
-    let (board, column) = board_with(&h, vec![first, input(&b)]).await;
+    let board = board_with(&h, vec![first, input(&b)]).await;
     let ids: Vec<String> = board.repositories.iter().map(|r| r.id.clone()).collect();
-    let draft = new_card(&h, &board, &column, "Draft").await;
+    let draft = new_card(&h, &board, "Draft").await;
     select(&h, &draft.id, &[&ids[0], &ids[1]]).await.unwrap();
-    let started = new_card(&h, &board, &column, "Started").await;
+    let started = new_card(&h, &board, "Started").await;
     h.start(&started.id).await;
-    let explicit = h.card_in(&board, &column, "Explicit", &h.work).await;
+    let explicit = h.card_in(&board, "Explicit", &h.work).await;
 
     h.events.clear();
     h.core()
@@ -866,13 +844,13 @@ async fn moving_a_draft_to_another_board_resets_its_selection() {
     let (a, b) = (repo_dir(&h, "a"), repo_dir(&h, "b"));
     let mut pa = input(&a);
     pa.primary = Some(true);
-    let (board1, col1) = board_with(&h, vec![pa, input(&b)]).await;
+    let board1 = board_with(&h, vec![pa, input(&b)]).await;
     let mut pb = input(&b);
     pb.primary = Some(true);
-    let (board2, col2) = board_with(&h, vec![pb]).await;
-    let (board3, col3) = board_with(&h, vec![input(&a)]).await;
+    let board2 = board_with(&h, vec![pb]).await;
+    let board3 = board_with(&h, vec![input(&a)]).await;
     let ids1: Vec<String> = board1.repositories.iter().map(|r| r.id.clone()).collect();
-    let card = new_card(&h, &board1, &col1, "Mover").await;
+    let card = new_card(&h, &board1, "Mover").await;
     select(&h, &card.id, &[&ids1[0], &ids1[1]]).await.unwrap();
 
     let moved = h
@@ -880,8 +858,6 @@ async fn moving_a_draft_to_another_board_resets_its_selection() {
         .card_move(CardMoveRequest {
             card_id: card.id.clone(),
             to_board_id: board2.id.clone(),
-            to_column_id: col2.id.clone(),
-            to_index: 0,
         })
         .await
         .unwrap();
@@ -901,8 +877,6 @@ async fn moving_a_draft_to_another_board_resets_its_selection() {
         .card_move(CardMoveRequest {
             card_id: card.id.clone(),
             to_board_id: board3.id.clone(),
-            to_column_id: col3.id.clone(),
-            to_index: 0,
         })
         .await
         .unwrap();

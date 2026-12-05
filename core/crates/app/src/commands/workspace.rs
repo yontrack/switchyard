@@ -8,25 +8,28 @@ use switchyard_model::{
     AgentInfo, AgentKind, AppSnapshot, BUILTIN_DEFAULT_PROFILE, CardFilter, CardSummary, CoreError,
     CostScope, CostTotal, CostsTotalsRequest, DataChangeOp, DataEntity, DialogPickDirectoryRequest,
     DialogPickFilesRequest, ErrorCode, Settings, SettingsUpdateRequest, Tag, TagCreateRequest,
-    TagDeleteRequest, TagUpdateRequest, UrlOpenRequest, View, ViewCardsRequest, ViewCreateRequest,
-    ViewDeleteRequest, ViewDisplay, ViewReorderRequest, ViewUpdateRequest,
+    TagDeleteRequest, TagUpdateRequest, UrlOpenRequest, View, ViewCardsRequest,
 };
 use switchyard_state::SessionState;
-use switchyard_store::ViewRow;
 
-use super::common::{check_color, clean_name, validate_filter};
+use super::common::{check_color, clean_name};
 use crate::assemble::ReadCtx;
 use crate::config::AgentPolicy;
 use crate::core::AppCore;
 use crate::error::{invalid, not_found};
 use crate::inner::{Inner, change, lock, machine_config, new_id};
+
+/// The most board IDs `view_cards` and a view's cost total accept (`commands.md` 4.6).
+const VIEW_BOARD_IDS_MAX: usize = 1000;
 use crate::session::SessionMsg;
 
-const BUILTIN_PREFIX: &str = "builtin:";
-const VIEW_NAME_MAX: usize = 200;
 const TAG_NAME_MAX: usize = 50;
 
-/// The three built-in views (`commands.md` section 3), fixed IDs, not stored.
+/// The ID of the view whose count is highlighted when above 0.
+const NEEDS_ME: &str = "builtin:needsMe";
+
+/// The six built-in views (`commands.md` section 3), in position order, fixed IDs, not
+/// stored. There are no other views (issue #26). Each spans every board.
 fn builtin_views() -> Vec<(&'static str, &'static str, CardFilter)> {
     use SessionState as S;
     vec![
@@ -44,16 +47,18 @@ fn builtin_views() -> Vec<(&'static str, &'static str, CardFilter)> {
             },
         ),
         (
-            "builtin:allRunning",
-            "All running",
+            "builtin:working",
+            "Working",
             CardFilter {
-                states: Some(vec![
-                    S::Starting,
-                    S::Running,
-                    S::NeedsPermission,
-                    S::WaitingForMe,
-                    S::Stuck,
-                ]),
+                states: Some(vec![S::Starting, S::Running]),
+                ..Default::default()
+            },
+        ),
+        (
+            "builtin:stopped",
+            "Stopped",
+            CardFilter {
+                states: Some(vec![S::Stopped]),
                 ..Default::default()
             },
         ),
@@ -61,32 +66,50 @@ fn builtin_views() -> Vec<(&'static str, &'static str, CardFilter)> {
             "builtin:recentlyEnded",
             "Recently ended",
             CardFilter {
-                states: Some(vec![S::Ended, S::Failed]),
+                states: Some(vec![S::Ended]),
                 ended_within_ms: Some(86_400_000),
+                ..Default::default()
+            },
+        ),
+        (
+            "builtin:drafts",
+            "Drafts",
+            CardFilter {
+                states: Some(vec![S::Draft]),
+                ..Default::default()
+            },
+        ),
+        (
+            "builtin:flagged",
+            "Flagged",
+            CardFilter {
+                flagged: Some(true),
                 ..Default::default()
             },
         ),
     ]
 }
 
+/// The view's filter narrowed to `board_ids` (`commands.md` section 4.6): absent or empty is
+/// every board; an unknown or archived board matches nothing.
+fn narrowed(mut filter: CardFilter, board_ids: Option<&Vec<String>>) -> Result<CardFilter, CoreError> {
+    if let Some(ids) = board_ids {
+        if ids.len() > VIEW_BOARD_IDS_MAX {
+            return Err(invalid("boardIds", "at most 1000 board IDs"));
+        }
+        if !ids.is_empty() {
+            filter.board_ids = Some(ids.clone());
+        }
+    }
+    Ok(filter)
+}
+
 /// The longest URL `url_open` accepts, in bytes.
 const URL_OPEN_MAX: usize = 8192;
 
 impl Inner {
-    fn view_of(&self, ctx: &ReadCtx, row: ViewRow) -> Result<View, CoreError> {
-        let count = self.cards_matching(ctx, &row.filter)?.len();
-        Ok(View {
-            id: row.id,
-            name: row.name,
-            built_in: false,
-            filter: row.filter,
-            display: row.display,
-            position: row.position,
-            count: u32::try_from(count).unwrap_or(u32::MAX),
-            highlight: false,
-        })
-    }
-
+    /// The six built-in views with their counts over every board: never narrowed by
+    /// `Settings.viewSpaceFilter`, so the panel badges count every board (`commands.md` 4.6).
     pub(crate) fn all_views(&self, ctx: &ReadCtx) -> Result<Vec<View>, CoreError> {
         let mut views = Vec::new();
         for (position, (id, name, filter)) in builtin_views().into_iter().enumerate() {
@@ -94,31 +117,37 @@ impl Inner {
             views.push(View {
                 id: id.to_string(),
                 name: name.to_string(),
-                built_in: true,
                 filter,
-                display: ViewDisplay::List,
                 position: u32::try_from(position).unwrap_or(0),
                 count,
-                highlight: id == "builtin:needsMe" && count > 0,
+                highlight: id == NEEDS_ME && count > 0,
             });
-        }
-        for row in self.db(|s| s.views_list())? {
-            views.push(self.view_of(ctx, row)?);
         }
         Ok(views)
     }
 
+    /// A built-in view's filter; any other ID is `notFound`.
     fn filter_of_view(&self, view_id: &str) -> Result<CardFilter, CoreError> {
-        if view_id.starts_with(BUILTIN_PREFIX) {
-            return builtin_views()
-                .into_iter()
-                .find(|(id, _, _)| *id == view_id)
-                .map(|(_, _, f)| f)
-                .ok_or_else(|| not_found("view"));
-        }
-        self.db(|s| s.view_get(view_id))?
-            .map(|v| v.filter)
+        builtin_views()
+            .into_iter()
+            .find(|(id, _, _)| *id == view_id)
+            .map(|(_, _, f)| f)
             .ok_or_else(|| not_found("view"))
+    }
+
+    /// The settings as read (`commands.md` section 3): `viewSpaceFilter` leaves out the IDs
+    /// that name no non-archived board. The stored list keeps them, so unarchiving a board
+    /// brings it back.
+    pub(crate) fn settings_for_read(&self, mut settings: Settings) -> Result<Settings, CoreError> {
+        if !settings.view_space_filter.is_empty() {
+            let active: Vec<String> = self
+                .db(|s| s.boards_list(false))?
+                .into_iter()
+                .map(|b| b.id)
+                .collect();
+            settings.view_space_filter.retain(|id| active.contains(id));
+        }
+        Ok(settings)
     }
 
     /// The agents, probed now.
@@ -184,7 +213,7 @@ impl AppCore {
             boards,
             views: inner.all_views(&ctx)?,
             tags,
-            settings,
+            settings: inner.settings_for_read(settings)?,
             claude_profiles,
             agents: inner.agents().await,
             startup_card: None,
@@ -308,92 +337,20 @@ impl AppCore {
 
     // ---- views --------------------------------------------------------------------------
 
-    /// `views_list`: built-ins first, then custom, with live counts.
+    /// `views_list`: the six built-ins, with live counts over every board.
     pub async fn views_list(&self) -> Result<Vec<View>, CoreError> {
         let ctx = self.inner.read_ctx_warm().await;
         self.inner.all_views(&ctx)
     }
 
-    /// `view_cards`: in view order.
+    /// `view_cards`: in card order, narrowed to `boardIds` when given (`commands.md` 4.6).
     pub async fn view_cards(&self, req: ViewCardsRequest) -> Result<Vec<CardSummary>, CoreError> {
+        let filter = narrowed(
+            self.inner.filter_of_view(&req.view_id)?,
+            req.board_ids.as_ref(),
+        )?;
         let ctx = self.inner.read_ctx_warm().await;
-        let filter = self.inner.filter_of_view(&req.view_id)?;
         self.inner.cards_matching(&ctx, &filter)
-    }
-
-    /// `view_create`.
-    pub async fn view_create(&self, req: ViewCreateRequest) -> Result<View, CoreError> {
-        let name = clean_name(&req.name, "name", VIEW_NAME_MAX)?;
-        validate_filter(&req.filter)?;
-        let ctx = self.inner.read_ctx_warm().await;
-        let id = new_id();
-        let row = self
-            .inner
-            .db(|s| s.view_create(&id, &name, &req.filter, req.display, self.inner.now()))?;
-        self.inner
-            .data_changed(vec![change(DataEntity::View, &[&id], DataChangeOp::Upsert)]);
-        self.inner.view_of(&ctx, row)
-    }
-
-    /// `view_update`: custom views only.
-    pub async fn view_update(&self, req: ViewUpdateRequest) -> Result<View, CoreError> {
-        if req.view_id.starts_with(BUILTIN_PREFIX) {
-            return Err(invalid("viewId", "a built-in view cannot be changed"));
-        }
-        let name = req
-            .name
-            .as_deref()
-            .map(|n| clean_name(n, "name", VIEW_NAME_MAX))
-            .transpose()?;
-        if let Some(filter) = &req.filter {
-            validate_filter(filter)?;
-        }
-        let ctx = self.inner.read_ctx_warm().await;
-        let row = self.inner.db(|s| {
-            s.view_update(
-                &req.view_id,
-                name.as_deref(),
-                req.filter.as_ref(),
-                req.display,
-                self.inner.now(),
-            )
-        })?;
-        self.inner.data_changed(vec![change(
-            DataEntity::View,
-            &[&req.view_id],
-            DataChangeOp::Upsert,
-        )]);
-        self.inner.view_of(&ctx, row)
-    }
-
-    /// `view_reorder`: custom views only; the result is every view, built-ins first.
-    pub async fn view_reorder(&self, req: ViewReorderRequest) -> Result<Vec<View>, CoreError> {
-        if req.view_id.starts_with(BUILTIN_PREFIX) {
-            return Err(invalid("viewId", "a built-in view cannot be moved"));
-        }
-        let ctx = self.inner.read_ctx_warm().await;
-        self.inner
-            .db(|s| s.view_reorder(&req.view_id, req.to_index, self.inner.now()))?;
-        self.inner.data_changed(vec![change(
-            DataEntity::View,
-            &[&req.view_id],
-            DataChangeOp::Upsert,
-        )]);
-        self.inner.all_views(&ctx)
-    }
-
-    /// `view_delete`: custom views only.
-    pub async fn view_delete(&self, req: ViewDeleteRequest) -> Result<(), CoreError> {
-        if req.view_id.starts_with(BUILTIN_PREFIX) {
-            return Err(invalid("viewId", "a built-in view cannot be deleted"));
-        }
-        self.inner.db(|s| s.view_delete(&req.view_id))?;
-        self.inner.data_changed(vec![change(
-            DataEntity::View,
-            &[&req.view_id],
-            DataChangeOp::Delete,
-        )]);
-        Ok(())
     }
 
     // ---- cost totals --------------------------------------------------------------------
@@ -408,9 +365,9 @@ impl AppCore {
                     .ok_or(switchyard_store::StoreError::NotFound("board"))?;
                 s.board_active_card_ids(board_id)
             })?,
-            CostScope::View { view_id } => {
+            CostScope::View { view_id, board_ids } => {
+                let filter = narrowed(inner.filter_of_view(view_id)?, board_ids.as_ref())?;
                 let ctx = inner.read_ctx_warm().await;
-                let filter = inner.filter_of_view(view_id)?;
                 inner
                     .cards_matching(&ctx, &filter)?
                     .into_iter()
@@ -425,7 +382,7 @@ impl AppCore {
 
     /// `settings_get`.
     pub async fn settings_get(&self) -> Result<Settings, CoreError> {
-        Ok(self.inner.settings_now())
+        self.inner.settings_for_read(self.inner.settings_now())
     }
 
     /// `settings_update`: ranges, the `claudePath` check, the test-mode guard, and that the
@@ -458,6 +415,20 @@ impl AppCore {
                 id == BUILTIN_DEFAULT_PROFILE || inner.db(|s| s.claude_profile_get(id))?.is_some();
             if !known {
                 return Err(invalid("defaultClaudeProfileId", "unknownProfile"));
+            }
+        }
+        // Each ID names an existing, non-archived board (`commands.md` section 3); the count
+        // and the duplicates are the model's.
+        if let Some(ids) = &req.patch.view_space_filter
+            && ids.len() <= switchyard_model::VIEW_SPACE_FILTER_MAX
+        {
+            let active: Vec<String> = inner
+                .db(|s| s.boards_list(false))?
+                .into_iter()
+                .map(|b| b.id)
+                .collect();
+            if ids.iter().any(|id| !active.contains(id)) {
+                return Err(invalid("viewSpaceFilter", "unknownBoard"));
             }
         }
         if let Some(Some(app)) = &req.patch.terminal_app {
@@ -513,7 +484,7 @@ impl AppCore {
         if urls_before.is_some_and(|before| inner.instruction_urls() != before) {
             inner.gc_instruction_cache_async().await;
         }
-        Ok(settings)
+        inner.settings_for_read(settings)
     }
 
     /// `agents_list`: probes again.

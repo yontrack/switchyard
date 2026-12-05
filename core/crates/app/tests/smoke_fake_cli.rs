@@ -165,22 +165,12 @@ async fn the_fake_cli_runs_through_the_real_adapter_and_relay() {
         })
         .await
         .unwrap();
-    let column = core
-        .column_create(ColumnCreateRequest {
-            board_id: board.id.clone(),
-            name: "C".into(),
-            to_index: None,
-        })
-        .await
-        .unwrap();
     let card = core
         .card_create(CardCreateRequest {
             board_id: board.id.clone(),
-            column_id: column.id.clone(),
             title: "smoke".into(),
             model: None,
             permission_mode: None,
-            to_index: None,
             draft_prompt: Some("@scenario happy-path".into()),
             agent: None,
             generic_command: None,

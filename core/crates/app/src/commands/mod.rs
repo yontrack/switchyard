@@ -4,6 +4,7 @@
 mod attachments;
 mod cards;
 mod claude_profiles;
+mod flags;
 pub(crate) mod common;
 mod github;
 mod instructions;

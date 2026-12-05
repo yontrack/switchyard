@@ -462,10 +462,10 @@ impl Inner {
         let size = check_size(req.cols, req.rows)?;
         let card = self.load_card(&req.card_id)?;
         let state = self.live_state(&card);
-        if self.is_live(&card.id) || !matches!(state, SessionState::Ended | SessionState::Failed) {
+        if self.is_live(&card.id) || !crate::commands::common::ended_like(state) {
             return Err(err(
                 ErrorCode::InvalidState,
-                "the card is not ended or failed",
+                "the card is not ended, stopped or failed",
             ));
         }
         let reservation = self.reserve(&card.id)?;

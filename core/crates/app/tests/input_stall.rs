@@ -22,8 +22,8 @@ const DEAF: &str = "stty raw -echo; echo pid=$$ ready; exec sleep 600";
 
 /// A started card running [`DEAF`], with a view attached, and the child's pid.
 async fn deaf_card(h: &Harness) -> (CardDetail, FrameLog, u32) {
-    let (board, column) = h.board().await;
-    let card = h.card(&board, &column, "deaf").await;
+    let board = h.board().await;
+    let card = h.card(&board, "deaf").await;
     h.start(&card.id).await;
     let log = FrameLog::default();
     h.core()
