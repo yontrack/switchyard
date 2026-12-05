@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use crate::entities::{
     AttachmentSource, BoardRepositoryInput, BoardRepositoryPatch, CardDirectoryInput, CardFilter,
     ClaudeProfilePatch, CostScope, Instructions, ViewDisplay, WorktreeRemoveConfirmation,
+    WorktreesRemoveConfirmation, WorktreesScope,
 };
 use crate::ids::{
     AttachmentId, BoardId, CardId, ClaudeProfileId, Color, ColumnId, DirectoryId, RepositoryId,
@@ -459,6 +460,13 @@ request!(WorktreeRemoveRequest {
     worktree_id: WorktreeId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     confirmation: Option<WorktreeRemoveConfirmation>,
+});
+request!(WorktreesRemoveRequest {
+    scope: WorktreesScope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    confirmation: Option<WorktreesRemoveConfirmation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    keep_dirty: Option<bool>,
 });
 
 // ---- 4.10 Costs and 4.11 Settings ------------------------------------------------------

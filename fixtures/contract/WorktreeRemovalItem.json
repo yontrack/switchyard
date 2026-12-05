@@ -1,0 +1,24 @@
+[
+  {
+    "name": "clean",
+    "value": {
+      "worktreeId": "0190a0b0-0000-7000-8000-000000000040",
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "path": "/data/worktrees/repo-ab12cd/feature-x",
+      "branch": "feature-x",
+      "dirty": false,
+      "changedFiles": 0
+    }
+  },
+  {
+    "name": "dirty",
+    "value": {
+      "worktreeId": "0190a0b0-0000-7000-8000-000000000041",
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "path": "/data/worktrees/repo-ab12cd/feature-y",
+      "branch": "feature-y",
+      "dirty": true,
+      "changedFiles": 3
+    }
+  }
+]

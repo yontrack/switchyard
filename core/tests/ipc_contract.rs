@@ -114,6 +114,7 @@ fn check_result(cmd: &str, value: &Value) {
         "worktree_list" => roundtrips::<Vec<WorktreeInfo>>(cmd, value),
         "worktree_status" => roundtrips::<WorktreeStatus>(cmd, value),
         "worktree_create" => roundtrips::<CardDirectory>(cmd, value),
+        "worktrees_remove" => roundtrips::<WorktreesRemoveResult>(cmd, value),
         "costs_totals" => roundtrips::<CostTotal>(cmd, value),
         "settings_get" | "settings_update" => roundtrips::<Settings>(cmd, value),
         "github_repositories_list" => roundtrips::<Vec<GitHubRepository>>(cmd, value),

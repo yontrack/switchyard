@@ -618,6 +618,7 @@ pub fn build_app<R: Runtime>(
             commands::worktree_status,
             commands::worktree_create,
             commands::worktree_remove,
+            commands::worktrees_remove,
             commands::card_open_terminal,
             commands::costs_totals,
             commands::settings_get,

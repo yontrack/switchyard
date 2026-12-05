@@ -5,6 +5,8 @@ export interface MenuItem {
   onSelect: () => void;
   disabled?: boolean;
   danger?: boolean;
+  /** A tooltip for the entry. */
+  title?: string;
 }
 
 interface MenuProps {
@@ -76,6 +78,7 @@ export function Menu({ label, trigger, items, className }: MenuProps) {
               role="menuitem"
               className={item.danger ? 'menu__item menu__item--danger' : 'menu__item'}
               disabled={item.disabled}
+              title={item.title}
               onClick={() => {
                 setOpen(false);
                 item.onSelect();

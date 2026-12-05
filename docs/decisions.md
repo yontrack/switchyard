@@ -503,3 +503,17 @@ Amended after the implementation and its review (2026-12-05):
 - **scp-style addresses are never refused as `credentialsInUrl`.** Their user part ends at `@` and cannot hold a password, and an `@` in the path is legitimate.
 - **`GIT_ALLOW_PROTOCOL=file:https:ssh`** is set on every fetch, as a second barrier behind URL validation.
 - **The `instructionsStale` notice covers content errors too**, such as a deleted path, with neutral wording, because the notice cannot tell a failed fetch from a missing file.
+
+## 2026-12-05: removing worktrees when a card, a column or a board is cleared (issue #17)
+
+The behaviour was settled with the owner in issue #17; these are the choices made in implementing it. Contract revision: `commands.md` 16.
+
+- **One bulk command, composed by the UI.** `worktrees_remove` takes a scope (card, column, board) and does the removal with its own two-step token protocol. `card_archive`, `card_delete` and `board_archive` are unchanged: the UI calls `worktrees_remove` first and the archive or delete only when nothing failed. Adding a removal option to three commands would have repeated the token protocol three times. The cost is that the two calls are not one transaction: a card started between them makes the archive or delete refuse with `sessionActive`, the worktrees already removed stay removed, and they are recreated by the next start, as after **Remove worktree**.
+- **The first token is a preview.** The first call lists the worktrees, their dirtiness and the live cards that will be skipped. The archive and delete dialogs already hold the user's first confirmation, so the UI presents T1 straight away; only the dirty step shows a second dialog, as the working rules require. The bulk **Remove worktrees…** shows the list in its own first dialog.
+- **Archive board stops on a live card** before removing anything: the preview's `cardIds` is checked, because `board_archive` would refuse afterwards.
+- **"Keep the dirty worktrees"** removes the clean ones and still archives or deletes the card. A deleted card's kept worktree stays on disk and in `worktree_list`, as every worktree did before this change.
+- **Dirtiness is read again at removal time**: a worktree that became dirty after the first step is kept, never forced without the second step.
+- **The second token is bound to the worktrees it listed** (found in implementation): a worktree dirtied between the two steps is kept, not forced, because the user never saw it in the second dialog.
+- **A card whose worktree another live card uses is listed in `skippedCardIds`** (found in review), and the card Archive and Delete treat a non-empty `skippedCardIds` like a failure, so the card is never cleared while its worktree is left behind unannounced. Archive board stops on it too, so a live card on another board sharing a worktree also stops it; this needs a session pointed at another card's worktree and is rare.
+- **"Keep them" on a card shows a short notice** that the dirty worktrees stay on disk.
+- **Locally, the UI suite has three environmental failures** on the owner's machine: two number formats follow the system locale (they pass with `LC_ALL=en_US.UTF-8`) and `tauri.test.ts` cannot load `docs/contracts/commands.md?raw` with Node 23.7 against the jsdom 31 bump (#2), which needs Node 22.22, 24.15 or 26. CI passes them; the local Node is the owner's to upgrade.

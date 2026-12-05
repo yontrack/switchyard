@@ -133,6 +133,10 @@ import type {
   WorktreeInfo,
   WorktreeListRequest,
   WorktreeRemoveRequest,
+  WorktreesRemoveRequest,
+  WorktreesRemoveResult,
+  WorktreeRemovalItem,
+  WorktreesScope,
   WorktreeStatus,
   WorktreeStatusRequest,
   CostScope,
@@ -411,13 +415,20 @@ function invalid(field: string, reason: string): never {
   });
 }
 function confirmation(
-  kind: 'deleteCardWithSession' | 'removeWorktree' | 'removeDirtyWorktree' | 'quitWithLiveSessions',
+  kind:
+    | 'deleteCardWithSession'
+    | 'removeWorktree'
+    | 'removeDirtyWorktree'
+    | 'removeWorktrees'
+    | 'removeDirtyWorktrees'
+    | 'quitWithLiveSessions',
   extra: Partial<{
     liveSessionCount: number;
     cardIds: CardId[];
     changedFiles: number;
     worktreePath: string;
     token: string;
+    worktrees: WorktreeRemovalItem[];
   }>,
 ): never {
   throw makeError('confirmationRequired', 'Confirmation required', {
@@ -428,6 +439,7 @@ function confirmation(
     changedFiles: extra.changedFiles ?? null,
     worktreePath: extra.worktreePath ?? null,
     token: extra.token ?? null,
+    worktrees: extra.worktrees ?? null,
   });
 }
 
@@ -530,6 +542,13 @@ export class MockCore implements CoreApi {
     string,
     { worktreeId: WorktreeId; kind: string; expires: number }
   >();
+  /** Tokens of worktrees_remove, bound to the scope and the step (commands.md 4.9). */
+  private readonly bulkTokens = new Map<
+    string,
+    { scope: string; kind: string; expires: number; listed: string[] }
+  >();
+  /** Test hook: worktrees whose removal fails with this message (a git error). */
+  private readonly removalFailures = new Map<WorktreeId, string>();
   private pickIndex = 0;
   /** What gh answers per repository folder (issue #14); a folder not listed is not on GitHub. */
   private readonly github = new Map<string, MockGitHubRepository>();
@@ -2944,6 +2963,11 @@ export class MockCore implements CoreApi {
     };
     if (!stored) return issue('removeWorktree');
     if (stored.kind === 'removeWorktree' && dirty) return issue('removeDirtyWorktree');
+    this.markRemoved(w, now);
+    this.changed([{ entity: 'worktree', ids: [w.info.id], op: 'upsert' }]);
+  }
+
+  private markRemoved(w: WorktreeRecord, now: number): void {
     w.info.removedAt = now;
     w.info.exists = false;
     if (w.info.branch.includes('gone')) this.deleteBranch(w.info.repoPath, w.info.branch);
@@ -2953,7 +2977,126 @@ export class MockCore implements CoreApi {
         this.touch(card);
       }
     }
-    this.changed([{ entity: 'worktree', ids: [w.info.id], op: 'upsert' }]);
+  }
+
+  /**
+   * worktrees_remove (commands.md 4.9): the worktrees of a card, of the cards in a column or of
+   * every card on a board, behind two single-use tokens bound to the scope and the step.
+   */
+  async worktreesRemove(req: WorktreesRemoveRequest): Promise<WorktreesRemoveResult> {
+    const scope: WorktreesScope = req.scope;
+    let cards: CardDetail[];
+    if (scope.kind === 'card') {
+      cards = [this.requireCard(scope.cardId)];
+      if (isLive(cards[0]?.status.state ?? 'draft')) {
+        fail('sessionActive', 'The card has a live process');
+      }
+    } else if (scope.kind === 'column') {
+      this.requireColumn(scope.columnId);
+      cards = this.activeCardsIn(scope.columnId);
+    } else {
+      this.requireBoard(scope.boardId);
+      cards = [...this.cards.values()].filter((c) => c.boardId === scope.boardId);
+    }
+    const live = (c: CardDetail) => isLive(c.status.state);
+    const skipped = cards.filter(live).map((c) => c.id);
+    const liveWorktrees = new Set<WorktreeId>();
+    for (const c of this.cards.values()) {
+      if (!live(c)) continue;
+      for (const d of c.directories) if (d.worktree) liveWorktrees.add(d.worktree.id);
+    }
+    const items: WorktreeRemovalItem[] = [];
+    const seen = new Set<WorktreeId>();
+    for (const c of cards) {
+      if (live(c)) continue;
+      for (const d of c.directories) {
+        const record = d.worktree ? this.worktrees.get(d.worktree.id) : undefined;
+        if (!record || record.info.removedAt !== null || seen.has(record.info.id)) continue;
+        if (liveWorktrees.has(record.info.id)) {
+          if (!skipped.includes(c.id)) skipped.push(c.id);
+          continue;
+        }
+        seen.add(record.info.id);
+        items.push({
+          worktreeId: record.info.id,
+          cardId: c.id,
+          path: record.info.path,
+          branch: record.info.branch,
+          dirty: record.changedFiles > 0,
+          changedFiles: record.changedFiles,
+        });
+      }
+    }
+    const empty = (): WorktreesRemoveResult => ({
+      removed: [],
+      keptDirty: [],
+      skippedCardIds: skipped,
+      failed: [],
+    });
+    if (items.length === 0) return empty();
+
+    const key = JSON.stringify(scope);
+    const now = this.now();
+    const presented = req.confirmation;
+    const stored = presented ? this.bulkTokens.get(presented.token) : undefined;
+    const valid =
+      presented !== undefined &&
+      stored !== undefined &&
+      stored.scope === key &&
+      stored.kind === presented.kind &&
+      stored.expires >= now;
+    if (presented) this.bulkTokens.delete(presented.token); // single use
+    const issue = (
+      kind: 'removeWorktrees' | 'removeDirtyWorktrees',
+      listed: WorktreeRemovalItem[],
+    ): never => {
+      const token = this.randomToken();
+      this.bulkTokens.set(token, {
+        scope: key,
+        kind,
+        expires: now + 5 * 60_000,
+        listed: listed.map((i) => i.worktreeId),
+      });
+      return confirmation(kind, {
+        worktrees: listed,
+        ...(skipped.length > 0 ? { cardIds: skipped } : {}),
+        changedFiles: listed.reduce((n, i) => n + i.changedFiles, 0),
+        token,
+      });
+    };
+    const dirtyItems = items.filter((i) => i.dirty);
+    if (!valid || !presented) return issue('removeWorktrees', items);
+    const second = presented.kind === 'removeDirtyWorktrees';
+    if (!second && dirtyItems.length > 0) return issue('removeDirtyWorktrees', dirtyItems);
+
+    const result = empty();
+    for (const item of items) {
+      const record = this.worktrees.get(item.worktreeId);
+      if (!record || record.info.removedAt !== null) continue;
+      // Dirtiness is read again now: only a valid second step that listed it may force a dirty worktree.
+      const forcible = second && req.keepDirty !== true && stored.listed.includes(item.worktreeId);
+      if (record.changedFiles > 0 && !forcible) {
+        result.keptDirty.push(item.worktreeId);
+        continue;
+      }
+      const message = this.removalFailures.get(item.worktreeId);
+      if (message !== undefined) {
+        result.failed.push({ worktreeId: item.worktreeId, path: item.path, message });
+        continue;
+      }
+      this.markRemoved(record, now);
+      result.removed.push(item.worktreeId);
+    }
+    if (result.removed.length > 0) {
+      this.changed([{ entity: 'worktree', ids: result.removed, op: 'upsert' }]);
+    }
+    return result;
+  }
+
+  /** Test hook: the removal of this worktree fails with a git error (null: it works again). */
+  failWorktreeRemoval(worktreeId: WorktreeId, message: string | null): void {
+    if (message === null) this.removalFailures.delete(worktreeId);
+    else this.removalFailures.set(worktreeId, message);
   }
 
   private randomToken(): string {

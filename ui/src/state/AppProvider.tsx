@@ -53,6 +53,8 @@ export interface AppActions {
   ): Promise<void>;
   /** Runs a command, shows a failure as an error toast and returns undefined. */
   guard<T>(promise: Promise<T>): Promise<T | undefined>;
+  /** Shows a message that is not an error as a toast. */
+  info(title: string, message: string): void;
   dismissToast(id: number): void;
   dismissQuit(): void;
 }
@@ -400,6 +402,7 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
       async flushPending(cardId: CardId) {
         for (const flush of [...(flushers.current.get(cardId) ?? [])]) await flush();
       },
+      info: (title: string, message: string) => dispatch({ type: 'info', title, message }),
       dismissToast: (id: number) => dispatch({ type: 'dismissToast', id }),
       dismissQuit: () => dispatch({ type: 'quitDismissed' }),
       async createBoard(name: string) {

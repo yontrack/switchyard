@@ -1447,3 +1447,255 @@ describe('board repositories and cards that follow their board (commands.md 4.2 
     expect(details.some((d) => d.usesBoardRepositories && d.directories.length > 0)).toBe(true);
   });
 });
+
+describe('worktrees_remove (commands.md 4.9, issue #17)', () => {
+  /** Three cards in two columns, each with its own worktree, none started. */
+  async function wtSetup() {
+    const { core, board, todo, doing } = await setup();
+    const make = async (title: string, columnId: string, branch: string) => {
+      const card = await core.cardCreate(
+        newCard(board.id, columnId, {
+          title,
+          directories: [{ role: 'primary', path: REPO, mode: 'newWorktree', branchName: branch }],
+        }),
+      );
+      const dir = (await core.cardGet({ cardId: card.id })).directories[0];
+      const created = await core.worktreeCreate({ cardId: card.id, directoryId: dir?.id ?? '' });
+      return { card, worktree: created.worktree as NonNullable<typeof created.worktree> };
+    };
+    const a = await make('A', todo.id, 'fix/a');
+    const b = await make('B', todo.id, 'fix/b');
+    const c = await make('C', doing.id, 'fix/c');
+    return { core, board, todo, doing, a, b, c };
+  }
+
+  type Core = Awaited<ReturnType<typeof wtSetup>>['core'];
+  type Scope = Parameters<Core['worktreesRemove']>[0]['scope'];
+
+  async function step(
+    core: Core,
+    scope: Scope,
+    kind?: 'removeWorktrees' | 'removeDirtyWorktrees',
+    token?: string,
+  ) {
+    const confirmation = kind && token !== undefined ? { kind, token } : undefined;
+    const err = await rejection(
+      core.worktreesRemove(confirmation ? { scope, confirmation } : { scope }),
+    );
+    expect(err.code).toBe('confirmationRequired');
+    const d = err.details;
+    if (d?.kind !== 'confirmation' || d.token === null) throw new Error('no token');
+    return { kind: d.confirmation, token: d.token, details: d };
+  }
+
+  it('lists the worktrees of a board with the first token, and removes them with it', async () => {
+    const { core, board, a, b, c } = await wtSetup();
+    const scope = { kind: 'board', boardId: board.id } as const;
+    const t1 = await step(core, scope);
+    expect(t1.kind).toBe('removeWorktrees');
+    expect(t1.details.worktrees?.map((w) => w.worktreeId).sort()).toEqual(
+      [a.worktree.id, b.worktree.id, c.worktree.id].sort(),
+    );
+    expect(t1.details.worktrees?.every((w) => !w.dirty)).toBe(true);
+    const result = await core.worktreesRemove({
+      scope,
+      confirmation: { kind: 'removeWorktrees', token: t1.token },
+    });
+    expect(result.removed).toHaveLength(3);
+    expect(result.failed).toEqual([]);
+    expect(await core.worktreeList({})).toHaveLength(0);
+    // Nothing is left: the next call answers at once, without a token.
+    expect(await core.worktreesRemove({ scope })).toEqual({
+      removed: [],
+      keptDirty: [],
+      skippedCardIds: [],
+      failed: [],
+    });
+  });
+
+  it('limits a column to its own cards', async () => {
+    const { core, todo, a, b, c } = await wtSetup();
+    const scope = { kind: 'column', columnId: todo.id } as const;
+    const t1 = await step(core, scope);
+    const result = await core.worktreesRemove({
+      scope,
+      confirmation: { kind: 'removeWorktrees', token: t1.token },
+    });
+    expect(result.removed.sort()).toEqual([a.worktree.id, b.worktree.id].sort());
+    expect(await core.worktreeList({})).toHaveLength(1);
+    expect((await core.worktreeList({}))[0]?.id).toBe(c.worktree.id);
+  });
+
+  it('includes archived cards for a board but not for a column', async () => {
+    const { core, board, todo, a } = await wtSetup();
+    await core.cardArchive({ cardId: a.card.id });
+    const column = await step(core, { kind: 'column', columnId: todo.id });
+    expect(column.details.worktrees).toHaveLength(1);
+    const whole = await step(core, { kind: 'board', boardId: board.id });
+    expect(whole.details.worktrees).toHaveLength(3);
+  });
+
+  it('asks a second time when a worktree is dirty, listing only the dirty ones', async () => {
+    const { core, board, a } = await wtSetup();
+    core.setWorktreeChangedFiles(a.worktree.id, 4);
+    const scope = { kind: 'board', boardId: board.id } as const;
+    const t1 = await step(core, scope);
+    expect(t1.details.worktrees?.find((w) => w.worktreeId === a.worktree.id)).toMatchObject({
+      dirty: true,
+      changedFiles: 4,
+    });
+    expect(t1.details.changedFiles).toBe(4);
+    const t2 = await step(core, scope, 'removeWorktrees', t1.token);
+    expect(t2.kind).toBe('removeDirtyWorktrees');
+    expect(t2.details.worktrees?.map((w) => w.worktreeId)).toEqual([a.worktree.id]);
+    expect(await core.worktreeList({})).toHaveLength(3); // nothing removed yet
+    const result = await core.worktreesRemove({
+      scope,
+      confirmation: { kind: 'removeDirtyWorktrees', token: t2.token },
+    });
+    expect(result.removed).toHaveLength(3);
+    expect(result.keptDirty).toEqual([]);
+  });
+
+  it('keeps the dirty worktrees with keepDirty and removes the clean ones', async () => {
+    const { core, board, a, b, c } = await wtSetup();
+    core.setWorktreeChangedFiles(a.worktree.id, 1);
+    const scope = { kind: 'board', boardId: board.id } as const;
+    const t1 = await step(core, scope);
+    const t2 = await step(core, scope, 'removeWorktrees', t1.token);
+    const result = await core.worktreesRemove({
+      scope,
+      confirmation: { kind: 'removeDirtyWorktrees', token: t2.token },
+      keepDirty: true,
+    });
+    expect(result.keptDirty).toEqual([a.worktree.id]);
+    expect(result.removed.sort()).toEqual([b.worktree.id, c.worktree.id].sort());
+    expect((await core.worktreeList({})).map((w) => w.id)).toEqual([a.worktree.id]);
+  });
+
+  it('does not force a worktree that became dirty after the first step', async () => {
+    const { core, board, a } = await wtSetup();
+    const scope = { kind: 'board', boardId: board.id } as const;
+    const t1 = await step(core, scope);
+    core.setWorktreeChangedFiles(a.worktree.id, 2);
+    // T1 on a now dirty board: the core asks the second question instead of removing.
+    const t2 = await step(core, scope, 'removeWorktrees', t1.token);
+    expect(t2.kind).toBe('removeDirtyWorktrees');
+  });
+
+  it('single-use tokens, bound to the scope and the step: no step can be skipped', async () => {
+    const { core, board, todo } = await wtSetup();
+    const scope = { kind: 'board', boardId: board.id } as const;
+    const t1 = await step(core, scope);
+    // The token of another scope is refused: a new first token is issued.
+    const other = await step(
+      core,
+      { kind: 'column', columnId: todo.id },
+      'removeWorktrees',
+      t1.token,
+    );
+    expect(other.kind).toBe('removeWorktrees');
+    expect(other.token).not.toBe(t1.token);
+    // A dirty-step kind with a first-step token is refused.
+    const fresh = await step(core, scope);
+    expect((await step(core, scope, 'removeDirtyWorktrees', fresh.token)).kind).toBe(
+      'removeWorktrees',
+    );
+    // Once used, a token is dead.
+    const t = await step(core, scope);
+    await core.worktreesRemove({
+      scope,
+      confirmation: { kind: 'removeWorktrees', token: t.token },
+    });
+    expect(await core.worktreeList({})).toHaveLength(0);
+  });
+
+  it('expires a token after five minutes', async () => {
+    const { core, board } = await wtSetup();
+    const scope = { kind: 'board', boardId: board.id } as const;
+    const t1 = await step(core, scope);
+    await vi.advanceTimersByTimeAsync(5 * 60_000 + 1);
+    expect((await step(core, scope, 'removeWorktrees', t1.token)).token).not.toBe(t1.token);
+    expect(await core.worktreeList({})).toHaveLength(3);
+  });
+
+  it('skips and lists a live card, and refuses scope card for it', async () => {
+    const { core, board, a } = await wtSetup();
+    await core.sessionStart({ cardId: a.card.id, cols: 80, rows: 24 });
+    const scope = { kind: 'board', boardId: board.id } as const;
+    const t1 = await step(core, scope);
+    expect(t1.details.cardIds).toEqual([a.card.id]);
+    expect(t1.details.worktrees?.map((w) => w.worktreeId)).not.toContain(a.worktree.id);
+    const result = await core.worktreesRemove({
+      scope,
+      confirmation: { kind: 'removeWorktrees', token: t1.token },
+    });
+    expect(result.skippedCardIds).toEqual([a.card.id]);
+    expect(result.removed).toHaveLength(2);
+    expect(
+      (await rejection(core.worktreesRemove({ scope: { kind: 'card', cardId: a.card.id } }))).code,
+    ).toBe('sessionActive');
+  });
+
+  it('reports a failed removal and continues with the others', async () => {
+    const { core, board, a, b, c } = await wtSetup();
+    core.failWorktreeRemoval(b.worktree.id, 'fatal: cannot remove a locked working tree');
+    const scope = { kind: 'board', boardId: board.id } as const;
+    const t1 = await step(core, scope);
+    const result = await core.worktreesRemove({
+      scope,
+      confirmation: { kind: 'removeWorktrees', token: t1.token },
+    });
+    expect(result.removed.sort()).toEqual([a.worktree.id, c.worktree.id].sort());
+    expect(result.failed).toEqual([
+      {
+        worktreeId: b.worktree.id,
+        path: b.worktree.path,
+        message: 'fatal: cannot remove a locked working tree',
+      },
+    ]);
+  });
+
+  it('keeps the branch and lets the next worktree_create revive the worktree', async () => {
+    const { core, a } = await wtSetup();
+    const scope = { kind: 'card', cardId: a.card.id } as const;
+    const t1 = await step(core, scope);
+    await core.worktreesRemove({
+      scope,
+      confirmation: { kind: 'removeWorktrees', token: t1.token },
+    });
+    const detail = await core.cardGet({ cardId: a.card.id });
+    expect(detail.directories[0]?.worktree?.removedAt).not.toBeNull();
+    const again = await core.worktreeCreate({
+      cardId: a.card.id,
+      directoryId: detail.directories[0]?.id ?? '',
+    });
+    expect(again.worktree?.id).toBe(a.worktree.id);
+    expect(again.worktree?.removedAt).toBeNull();
+  });
+
+  it('answers notFound for an unknown card, column or board', async () => {
+    const { core } = await wtSetup();
+    for (const scope of [
+      { kind: 'card', cardId: 'nope' },
+      { kind: 'column', columnId: 'nope' },
+      { kind: 'board', boardId: 'nope' },
+    ] as const) {
+      expect((await rejection(core.worktreesRemove({ scope }))).code).toBe('notFound');
+    }
+  });
+
+  it('emits one sy:data-changed for the removed worktrees', async () => {
+    const { core, board } = await wtSetup();
+    const events = await record(core, 'sy:data-changed');
+    const scope = { kind: 'board', boardId: board.id } as const;
+    const t1 = await step(core, scope);
+    await core.worktreesRemove({
+      scope,
+      confirmation: { kind: 'removeWorktrees', token: t1.token },
+    });
+    const changes = events.flatMap((e) => e.changes).filter((c) => c.entity === 'worktree');
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.ids).toHaveLength(3);
+  });
+});

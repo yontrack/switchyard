@@ -1,6 +1,6 @@
 # Contract: UI-to-core command API
 
-Status: revision 15 (instructions, issue #10, 2026-12-05, amended after review: https ports, the per-URL fetch lock; §4.15, `board_set_instructions`, `instructions_preview`, `Board.instructions`, `Board.ignoreGlobalInstructions`, `Settings.instructions`, `LaunchRecord.instructions`, the `instructionsStale` notice); revision 14 (`SessionStatus.backgroundAgents`, issue #25, 2026-12-05); revision 13 (`Settings.keepAwake`, `AppSnapshot.keepAwakeSessions`, `AppCoreConfig.power` and the `PowerControl` trait, issue #11, 2026-12-05); revision 12 (the scene's `snapshot` and `webStorage`, and the non-persistent web storage in test mode, issue #23, 2026-12-05); revision 11 (`card_open_terminal`, `Settings.terminalApp`, the `pathMissing` and `openFailed` error codes and two `Dialogs` methods, issue #15, 2026-12-04; revision 10: Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
+Status: revision 16 (`worktrees_remove`, bulk removal of the worktrees of a card, a column or a board, the `removeWorktrees` and `removeDirtyWorktrees` confirmations and `ErrorDetails.worktrees`, issue #17, 2026-12-05); revision 15 (instructions, issue #10, 2026-12-05, amended after review: https ports, the per-URL fetch lock; §4.15, `board_set_instructions`, `instructions_preview`, `Board.instructions`, `Board.ignoreGlobalInstructions`, `Settings.instructions`, `LaunchRecord.instructions`, the `instructionsStale` notice); revision 14 (`SessionStatus.backgroundAgents`, issue #25, 2026-12-05); revision 13 (`Settings.keepAwake`, `AppSnapshot.keepAwakeSessions`, `AppCoreConfig.power` and the `PowerControl` trait, issue #11, 2026-12-05); revision 12 (the scene's `snapshot` and `webStorage`, and the non-persistent web storage in test mode, issue #23, 2026-12-05); revision 11 (`card_open_terminal`, `Settings.terminalApp`, the `pathMissing` and `openFailed` error codes and two `Dialogs` methods, issue #15, 2026-12-04; revision 10: Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
 
 ## 1. Conventions
 
@@ -24,6 +24,7 @@ These apply to every command, event and type in `commands.md` and `events.md`.
   | `CardFilter.tagMode` | `TagMode` |
   | `Settings.notifications`, `SettingsPatch.notifications` | `NotificationSwitches`, `NotificationSwitchesPatch` (§4.11) |
   | `WorktreeRemoveConfirmation.kind` | `WorktreeConfirmationKind` |
+  | `WorktreesRemoveConfirmation.kind` | `WorktreesConfirmationKind` |
   | `CardStatusEvent.cause`, its `source` | `StatusCause`, `CauseSource` (events.md) |
   | `SessionExitedEvent.outcome` | `ExitOutcome` |
   | `DataChange.op` | `DataChangeOp` |
@@ -85,7 +86,8 @@ type ErrorDetails =
   | { kind: 'validation'; field: string; reason: string }
   | { kind: 'confirmation'; confirmation: ConfirmationKind; liveSessionCount: number | null;
       cardIds: CardId[] | null; changedFiles: number | null; worktreePath: string | null;
-      token: string | null }    // worktree removal only (§4.9); null otherwise
+      token: string | null;     // worktree removal only (§4.9); null otherwise
+      worktrees: WorktreeRemovalItem[] | null }  // worktrees_remove only (§4.9); null otherwise
   | { kind: 'git'; exitCode: number | null; stderrFirstLine: string }
   | { kind: 'limit'; limit: number; actual: number }
   | { kind: 'github'; problem: GitHubProblem; stderrFirstLine: string | null };
@@ -100,6 +102,8 @@ type ConfirmationKind =
   | 'deleteCardWithSession'
   | 'removeWorktree'
   | 'removeDirtyWorktree'
+  | 'removeWorktrees'          // worktrees_remove, first step (§4.9)
+  | 'removeDirtyWorktrees'     // worktrees_remove, second step: some have uncommitted changes
   | 'quitWithLiveSessions';
 ```
 
@@ -632,12 +636,42 @@ Attach also resizes the session to `cols × rows`. A session has at most one att
 | `worktree_status` | `{ worktreeId }` | `WorktreeStatus` | `notFound`, `gitFailed` |
 | `worktree_create` | `{ cardId, directoryId, recreateBranch?: boolean }` | `CardDirectory` (with `worktree` set) | `notFound`, `invalidArgument` (mode is not `newWorktree`, or its worktree exists and is not removed, or `recreateBranch` given for a directory with no removed worktree), `notAGitRepository`, `branchExists`, `branchNotFound`, `worktreePathOccupied`, `gitFailed` |
 | `worktree_remove` | `{ worktreeId, confirmation?: WorktreeRemoveConfirmation }` | `void` | `notFound`, `worktreeInUse`, `confirmationRequired`, `gitFailed` |
+| `worktrees_remove` | `{ scope: WorktreesScope, confirmation?: WorktreesRemoveConfirmation, keepDirty?: boolean }` | `WorktreesRemoveResult` | `notFound`, `sessionActive` (scope `card` only: the card has a live process), `confirmationRequired` |
 | `card_open_terminal` | `{ cardId }` | `void` (the card's primary directory is opened in `Settings.terminalApp`, or Terminal when null, through `Dialogs::open_in_terminal`, §5) | `notFound`, `pathMissing`, `openFailed` |
 
 ```ts
 interface DirectoryInfo { path: string; exists: boolean; isDirectory: boolean; gitRoot: string | null; currentBranch: string | null; isWorktree: boolean }
 interface WorktreeRemoveConfirmation { kind: 'removeWorktree' | 'removeDirtyWorktree'; token: string }
+type WorktreesScope = { kind: 'card'; cardId: CardId } | { kind: 'column'; columnId: ColumnId } | { kind: 'board'; boardId: BoardId };
+interface WorktreesRemoveConfirmation { kind: 'removeWorktrees' | 'removeDirtyWorktrees'; token: string }
+interface WorktreeRemovalItem { worktreeId: WorktreeId; cardId: CardId; path: string; branch: string; dirty: boolean; changedFiles: number }
+interface WorktreeRemovalFailure { worktreeId: WorktreeId; path: string; message: string }
+interface WorktreesRemoveResult {
+  removed: WorktreeId[];          // removed by this call
+  keptDirty: WorktreeId[];        // left in place: uncommitted changes and keepDirty, or found dirty at removal time without the second step
+  skippedCardIds: CardId[];       // cards with a live process, and cards whose worktree another live card uses; their worktrees were not touched
+  failed: WorktreeRemovalFailure[];
+}
 ```
+
+`WorktreesScope` is internally tagged by `kind` (Rust: `#[serde(tag = "kind", rename_all = "camelCase")]`, fields camelCase).
+
+**`worktrees_remove`** (issue #17). Removes, in one confirmed operation, the worktrees of one card, of the cards in a column, or of every card on a board. The branch is always kept. A removed worktree is exactly as after `worktree_remove` (its row keeps `removedAt`; a restart recreates it). The UI uses it for **Remove worktrees…** on a board or a column, and before `card_archive`, `card_delete` and `board_archive` when the user ticks "Also remove its worktrees" (the card or board command runs only when the result has an empty `failed` and an empty `skippedCardIds`).
+
+- **Cards in scope.** `card`: that card, archived or not (`notFound` if it does not exist). `column`: the non-archived cards whose column it is (`notFound` if the column does not exist). `board`: every card on the board, archived ones included (`notFound` if the board does not exist). Archived columns and boards are accepted.
+- **Worktrees in scope.** The `worktrees` rows named by `card_directories.worktree_id` of the cards in scope, with `removedAt` null, each once. A card with a live process is put in `skippedCardIds` and its worktrees are left out, as is any worktree that one of its users (`worktree_users`, as in §4.9 step 3) has live; the in-scope card naming that worktree is then put in `skippedCardIds` too, although it is not live itself. For scope `card`, a live card gives `sessionActive` instead.
+- **Nothing to remove** (no worktree in scope): return the result at once, with `skippedCardIds` filled, and no confirmation.
+- **Token protocol**, single-use tokens with the rules of `worktree_remove` (128 random bits, 5 minutes, in memory, consumed by any call that presents them and reaches the token step: a call stopped earlier by `notFound`, `sessionActive` or nothing to remove leaves it), bound to the scope and the step:
+
+| Call | No worktree dirty | Some dirty |
+| --- | --- | --- |
+| no `confirmation`, or an invalid, expired or used token | `confirmationRequired` `removeWorktrees`, token T1 | same |
+| `{kind: 'removeWorktrees', token: T1}` | removes them all, returns the result | `confirmationRequired` `removeDirtyWorktrees`, token T2 |
+| `{kind: 'removeDirtyWorktrees', token: T2}` | removes them all | removes the clean ones; the dirty ones are forced, or with `keepDirty: true` left in `keptDirty` |
+
+  Each `confirmationRequired` has `details.worktrees` (the worktrees in scope, with `dirty` and `changedFiles` read now; for `removeDirtyWorktrees` only the dirty ones), `details.cardIds` (the skipped live cards, or null when none), `changedFiles` (the sum over the listed worktrees), `worktreePath` null. T2 is also bound to the dirty worktrees it listed. Dirtiness is read again at removal time: a worktree found dirty without a valid T2, or dirty but not listed by that T2, is not forced and goes to `keptDirty`. `keepDirty` is ignored without a T2.
+- **Removal** runs each worktree as steps 3 and 5 of `worktree_remove` (busy guard, live check, `git worktree remove`, `removedAt`), one after another. A failure (git error, the worktree being removed by another call, a card turned live meanwhile) is put in `failed` with a one-line message, and the others continue. One `sy:data-changed` lists the removed worktrees. Paths are never logged.
+
 
 **`card_open_terminal`** (issue #15). The core resolves the path itself; the UI never sends one. The primary directory is used: for `inPlace`, its `path`; for `newWorktree`, the `path` of its worktree, only when that worktree exists and `removedAt` is null (the repository is never opened in its place). `pathMissing` (`details: null`) when there is no such directory or it is not a directory on disk. `openFailed` (`details: null`) when `Dialogs::open_in_terminal` returns false. The path is never logged. In test mode the app's `Dialogs` never launches a terminal and answers true.
 

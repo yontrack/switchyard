@@ -42,6 +42,9 @@ import { CardFace } from './CardFace';
 import { boardProfileChip } from '../domain/profiles';
 import { BoardSettingsDialog } from './BoardRepositories';
 import { ConfirmDialog, PromptDialog } from './Dialog';
+import { ClearDialog, RemoveWorktreesFlow, useDirtyPrompt } from './WorktreeRemoval';
+import { removeBoardWorktrees } from '../domain/worktrees';
+import { userMessage } from '../domain/errors';
 import { CheckMenu, Menu } from './Menu';
 import { NewCardDialog } from './NewCardDialog';
 import { ImportIssuesDialog } from './ImportIssuesDialog';
@@ -125,6 +128,7 @@ function ColumnView({ column, index, count, isOver, onAddCard }: ColumnViewProps
   const { setNodeRef } = useDroppable({ id: column.id });
   const [renaming, setRenaming] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [removingWorktrees, setRemovingWorktrees] = useState(false);
   const cards = columnCards(state, column.id);
   const total = columnTotal(state, column.id);
   const filtered = state.matchIds !== null;
@@ -153,6 +157,11 @@ function ColumnView({ column, index, count, isOver, onAddCard }: ColumnViewProps
               disabled: index === count - 1,
               onSelect: () => void actions.moveColumn(column.id, index + 1),
             },
+            {
+              label: 'Remove worktrees…',
+              title: 'Remove the worktrees of the cards in this column; the branches are kept',
+              onSelect: () => setRemovingWorktrees(true),
+            },
             { label: 'Archive', danger: true, onSelect: () => setArchiving(true) },
           ]}
         />
@@ -178,6 +187,13 @@ function ColumnView({ column, index, count, isOver, onAddCard }: ColumnViewProps
             setRenaming(false);
             void actions.renameColumn(column.id, name);
           }}
+        />
+      )}
+      {removingWorktrees && (
+        <RemoveWorktreesFlow
+          scope={{ kind: 'column', columnId: column.id }}
+          subject={`the column "${column.name}"`}
+          onDone={() => setRemovingWorktrees(false)}
         />
       )}
       {archiving && (
@@ -238,6 +254,9 @@ export function BoardView() {
   const [newColumn, setNewColumn] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [removingWorktrees, setRemovingWorktrees] = useState(false);
+  const dirtyPrompt = useDirtyPrompt();
+  const core = useCore();
   const [tagsOpen, setTagsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -307,6 +326,24 @@ export function BoardView() {
     void actions.moveCard(String(active.id), board.id, target.toColumnId, target.toIndex);
   }
 
+  /** Archive board; with the checkbox ticked its worktrees are removed first. */
+  async function archiveBoard(boardId: string, removeWorktrees: boolean) {
+    if (removeWorktrees) {
+      try {
+        const outcome = await removeBoardWorktrees(core, boardId, dirtyPrompt.ask);
+        if (!outcome.ok) {
+          if (outcome.error) dispatch({ type: 'error', message: userMessage(outcome.error) });
+          await actions.refresh();
+          return;
+        }
+      } catch (error) {
+        dispatch({ type: 'error', message: userMessage(error) });
+        return;
+      }
+    }
+    await actions.archiveBoard(boardId);
+  }
+
   const filter = state.filter;
   const stateOptions = ALL_STATES.map((s) => ({ value: s, label: STATE_LABEL[s] }));
   const modelOptions = distinctModels(all).map((m) => ({ value: m, label: m }));
@@ -370,6 +407,11 @@ export function BoardView() {
                 label: 'Move down in sidebar',
                 disabled: boardIndex < 0 || boardIndex >= state.boards.length - 1,
                 onSelect: () => void actions.moveBoard(board.id, boardIndex + 1),
+              },
+              {
+                label: 'Remove worktrees…',
+                title: 'Remove the worktrees of every card on this board; the branches are kept',
+                onSelect: () => setRemovingWorktrees(true),
               },
               { label: 'Archive board', danger: true, onSelect: () => setArchiving(true) },
             ]}
@@ -561,18 +603,28 @@ export function BoardView() {
           }}
         />
       )}
+      {removingWorktrees && (
+        <RemoveWorktreesFlow
+          scope={{ kind: 'board', boardId: board.id }}
+          subject={`the board "${board.name}"`}
+          onDone={() => setRemovingWorktrees(false)}
+        />
+      )}
       {archiving && (
-        <ConfirmDialog
+        <ClearDialog
           title="Archive board"
           message={`Archive the board "${board.name}"? A board with a live session cannot be archived.`}
           confirmLabel="Archive board"
+          showCheckbox
+          defaultChecked={false}
           onCancel={() => setArchiving(false)}
-          onConfirm={() => {
+          onConfirm={(remove) => {
             setArchiving(false);
-            void actions.archiveBoard(board.id);
+            void archiveBoard(board.id, remove);
           }}
         />
       )}
+      {dirtyPrompt.dialog}
     </main>
   );
 }

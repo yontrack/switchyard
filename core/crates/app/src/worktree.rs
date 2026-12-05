@@ -8,10 +8,14 @@ use std::sync::Arc;
 use switchyard_model::{
     CardDirectory, ConfirmationKind, CoreError, DataChangeOp, DataEntity, DirectoryInfo,
     DirectoryMode, ErrorCode, ErrorDetails, WorktreeConfirmationKind, WorktreeCreateRequest,
-    WorktreeInfo, WorktreeListRequest, WorktreeRemoveRequest, WorktreeStatus,
+    WorktreeInfo, WorktreeListRequest, WorktreeRemovalFailure, WorktreeRemovalItem,
+    WorktreeRemoveRequest, WorktreeStatus, WorktreesConfirmationKind, WorktreesRemoveRequest,
+    WorktreesRemoveResult, WorktreesScope,
 };
 use switchyard_platform::paths::canonical_for_compare;
-use switchyard_store::{DirectoryRow, NewDirectory, NewWorktree, WorktreeQuery, WorktreeRow};
+use switchyard_store::{
+    CardQuery, DirectoryRow, NewDirectory, NewWorktree, WorktreeQuery, WorktreeRow,
+};
 use switchyard_worktree::{
     CreateWorktree, RecreateWorktree, WorktreeError, recreate, worktree_path,
 };
@@ -411,6 +415,8 @@ impl Inner {
             token.clone(),
             ConfirmToken {
                 worktree_id: worktree_id.to_string(),
+                scope: None,
+                dirty_ids: Vec::new(),
                 dirty_step,
                 expires_at: now + TOKEN_TTL_MS,
             },
@@ -439,6 +445,7 @@ impl Inner {
                 changed_files: Some(changed_files),
                 worktree_path: Some(row.path.clone()),
                 token: Some(token),
+                worktrees: None,
             })),
         }
     }
@@ -487,7 +494,10 @@ impl Inner {
         let now = self.now();
         let step_dirty = confirmation.kind == WorktreeConfirmationKind::RemoveDirtyWorktree;
         let valid = held.as_ref().is_some_and(|t| {
-            t.worktree_id == row.id && t.expires_at > now && t.dirty_step == step_dirty
+            t.scope.is_none()
+                && t.worktree_id == row.id
+                && t.expires_at > now
+                && t.dirty_step == step_dirty
         });
         if !valid {
             return first_prompt(self);
@@ -517,5 +527,287 @@ impl Inner {
             DataChangeOp::Upsert,
         )]);
         Ok(())
+    }
+
+    // ---- bulk removal (issue #17) ------------------------------------------------------
+
+    pub(crate) async fn worktrees_remove_impl(
+        self: &Arc<Self>,
+        req: WorktreesRemoveRequest,
+    ) -> Result<WorktreesRemoveResult, CoreError> {
+        let this = Arc::clone(self);
+        tokio::task::spawn_blocking(move || this.worktrees_remove_blocking(&req))
+            .await
+            .map_err(|_| crate::error::internal("worktree task failed"))?
+    }
+
+    /// The cards in scope, in board order, and the scope's key for the tokens.
+    fn cards_in_scope(
+        &self,
+        scope: &WorktreesScope,
+    ) -> Result<(String, Vec<switchyard_store::CardRow>), CoreError> {
+        match scope {
+            WorktreesScope::Card { card_id } => {
+                let card = self
+                    .db(|s| s.card_get(card_id))?
+                    .ok_or_else(|| not_found("card"))?;
+                Ok((format!("card:{card_id}"), vec![card]))
+            }
+            WorktreesScope::Column { column_id } => {
+                let column = self
+                    .db(|s| s.column_get(column_id))?
+                    .ok_or_else(|| not_found("column"))?;
+                let cards = self.db(|s| {
+                    s.cards_list(CardQuery {
+                        board_id: Some(&column.board_id),
+                        include_archived: true,
+                    })
+                })?;
+                Ok((
+                    format!("column:{column_id}"),
+                    cards
+                        .into_iter()
+                        .filter(|c| c.column_id == column.id && c.archived_at.is_none())
+                        .collect(),
+                ))
+            }
+            WorktreesScope::Board { board_id } => {
+                self.db(|s| s.board_get(board_id))?
+                    .ok_or_else(|| not_found("board"))?;
+                let cards = self.db(|s| {
+                    s.cards_list(CardQuery {
+                        board_id: Some(board_id),
+                        include_archived: true,
+                    })
+                })?;
+                Ok((format!("board:{board_id}"), cards))
+            }
+        }
+    }
+
+    fn issue_scope_token(
+        &self,
+        scope_key: &str,
+        dirty_ids: Vec<String>,
+    ) -> Result<String, CoreError> {
+        let token = random_hex(16)?;
+        let mut tokens = lock(&self.confirm_tokens);
+        let now = self.now();
+        tokens.retain(|_, t| t.expires_at > now);
+        tokens.insert(
+            token.clone(),
+            ConfirmToken {
+                worktree_id: String::new(),
+                scope: Some(scope_key.to_string()),
+                dirty_step: !dirty_ids.is_empty(),
+                dirty_ids,
+                expires_at: now + TOKEN_TTL_MS,
+            },
+        );
+        Ok(token)
+    }
+
+    fn scope_confirmation_error(
+        kind: ConfirmationKind,
+        items: Vec<WorktreeRemovalItem>,
+        skipped: &[String],
+        token: String,
+    ) -> CoreError {
+        let changed: u32 = items.iter().map(|i| i.changed_files).sum();
+        CoreError {
+            code: ErrorCode::ConfirmationRequired,
+            message: match kind {
+                ConfirmationKind::RemoveDirtyWorktrees => {
+                    "some worktrees have uncommitted changes; confirm again to remove them"
+                }
+                _ => "confirm the removal of the worktrees",
+            }
+            .to_string(),
+            details: Some(Box::new(ErrorDetails::Confirmation {
+                confirmation: kind,
+                live_session_count: None,
+                card_ids: (!skipped.is_empty()).then(|| skipped.to_vec()),
+                changed_files: Some(changed),
+                worktree_path: None,
+                token: Some(token),
+                worktrees: Some(items),
+            })),
+        }
+    }
+
+    fn worktrees_remove_blocking(
+        &self,
+        req: &WorktreesRemoveRequest,
+    ) -> Result<WorktreesRemoveResult, CoreError> {
+        let (scope_key, cards) = self.cards_in_scope(&req.scope)?;
+        // Live cards are skipped; for one card the call is refused.
+        let mut skipped: Vec<String> = Vec::new();
+        for card in cards.iter().filter(|c| self.is_live(&c.id)) {
+            if matches!(req.scope, WorktreesScope::Card { .. }) {
+                return Err(err(ErrorCode::SessionActive, "the card has a live process"));
+            }
+            skipped.push(card.id.clone());
+        }
+        // The worktrees in scope, each once, with the first in-scope card that names it.
+        let mut targets: Vec<(WorktreeRow, String)> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        for card in &cards {
+            if skipped.contains(&card.id) {
+                continue;
+            }
+            let dirs = self.db(|s| s.card_directories(&card.id))?;
+            for id in dirs.iter().filter_map(|d| d.worktree_id.as_ref()) {
+                if !seen.insert(id.clone()) {
+                    continue;
+                }
+                let Some(row) = self.db(|s| s.worktree_get(id))? else {
+                    continue;
+                };
+                if row.removed_at.is_some() {
+                    continue;
+                }
+                // Another user of the worktree has a live process: leave it, name the card.
+                let users = self.db(|s| s.worktree_users(&row.id))?;
+                if users.iter().any(|u| self.is_live(u)) {
+                    if !skipped.contains(&card.id) {
+                        skipped.push(card.id.clone());
+                    }
+                    continue;
+                }
+                targets.push((row, card.id.clone()));
+            }
+        }
+        let mut result = WorktreesRemoveResult {
+            skipped_card_ids: skipped.clone(),
+            ..Default::default()
+        };
+        if targets.is_empty() {
+            return Ok(result);
+        }
+        // Dirtiness read now. A worktree whose status cannot be read is listed as clean and
+        // fails at removal time.
+        let items: Vec<WorktreeRemovalItem> = targets
+            .iter()
+            .map(|(row, card_id)| {
+                let status = self.worktrees.status(Path::new(&row.path)).ok();
+                WorktreeRemovalItem {
+                    worktree_id: row.id.clone(),
+                    card_id: card_id.clone(),
+                    path: row.path.clone(),
+                    branch: row.branch.clone(),
+                    dirty: status.as_ref().is_some_and(|s| s.dirty),
+                    changed_files: status.as_ref().map_or(0, |s| s.changed_files),
+                }
+            })
+            .collect();
+        // A presented token is consumed by this call, whatever follows.
+        let step = req.confirmation.as_ref().and_then(|c| {
+            let held = lock(&self.confirm_tokens).remove(&c.token)?;
+            let dirty_step = c.kind == WorktreesConfirmationKind::RemoveDirtyWorktrees;
+            (held.scope.as_deref() == Some(scope_key.as_str())
+                && held.expires_at > self.now()
+                && held.dirty_step == dirty_step)
+                .then_some((c.kind, held.dirty_ids))
+        });
+        // The worktrees this call may force: those the second-step prompt listed, unless the
+        // caller keeps the dirty ones.
+        let forcible: Vec<String> = match step {
+            None => {
+                let token = self.issue_scope_token(&scope_key, Vec::new())?;
+                return Err(Self::scope_confirmation_error(
+                    ConfirmationKind::RemoveWorktrees,
+                    items,
+                    &skipped,
+                    token,
+                ));
+            }
+            Some((WorktreesConfirmationKind::RemoveWorktrees, _)) => {
+                if items.iter().any(|i| i.dirty) {
+                    let token = self.issue_scope_token(
+                        &scope_key,
+                        items
+                            .iter()
+                            .filter(|i| i.dirty)
+                            .map(|i| i.worktree_id.clone())
+                            .collect(),
+                    )?;
+                    let dirty = items.into_iter().filter(|i| i.dirty).collect();
+                    return Err(Self::scope_confirmation_error(
+                        ConfirmationKind::RemoveDirtyWorktrees,
+                        dirty,
+                        &skipped,
+                        token,
+                    ));
+                }
+                Vec::new()
+            }
+            Some((WorktreesConfirmationKind::RemoveDirtyWorktrees, ids)) => {
+                if req.keep_dirty.unwrap_or(false) {
+                    Vec::new()
+                } else {
+                    ids
+                }
+            }
+        };
+        for (row, _) in &targets {
+            match self.remove_one_of_many(row, forcible.contains(&row.id)) {
+                Ok(true) => result.removed.push(row.id.clone()),
+                Ok(false) => result.kept_dirty.push(row.id.clone()),
+                Err(message) => result.failed.push(WorktreeRemovalFailure {
+                    worktree_id: row.id.clone(),
+                    path: row.path.clone(),
+                    message,
+                }),
+            }
+        }
+        if !result.removed.is_empty() {
+            let ids: Vec<&str> = result.removed.iter().map(String::as_str).collect();
+            self.data_changed(vec![change(
+                DataEntity::Worktree,
+                &ids,
+                DataChangeOp::Upsert,
+            )]);
+        }
+        Ok(result)
+    }
+
+    /// Steps 3 and 5 of `worktree_remove` for one worktree of a bulk removal. `Ok(true)` is
+    /// removed, `Ok(false)` is kept because it is dirty and not forced; `Err` is the one-line
+    /// reason it failed.
+    fn remove_one_of_many(&self, row: &WorktreeRow, force_dirty: bool) -> Result<bool, String> {
+        let _removing = self
+            .busy_guard(format!("wt:{}", row.id))
+            .ok_or_else(|| "the worktree is being removed".to_string())?;
+        // Removed by another call since the listing: nothing left to do.
+        let current = self
+            .db(|s| s.worktree_get(&row.id))
+            .map_err(|e| e.message)?;
+        if current.is_none_or(|w| w.removed_at.is_some()) {
+            return Err("the worktree is already removed".to_string());
+        }
+        let users = self
+            .db(|s| s.worktree_users(&row.id))
+            .map_err(|e| e.message)?;
+        if users.iter().any(|card| self.is_live(card)) {
+            return Err("a card using this worktree has a live process".to_string());
+        }
+        let status = self
+            .worktrees
+            .status(Path::new(&row.path))
+            .map_err(|e| from_worktree(e).message)?;
+        if status.dirty && !force_dirty {
+            return Ok(false);
+        }
+        self.worktrees
+            .remove(
+                Path::new(&row.repo_path),
+                Path::new(&row.path),
+                status.dirty,
+            )
+            .map_err(|e| from_worktree(e).message)?;
+        let at = self.now();
+        self.db(|s| s.worktree_mark_removed(&row.id, at))
+            .map_err(|e| e.message)?;
+        Ok(true)
     }
 }

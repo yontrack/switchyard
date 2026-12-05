@@ -12,6 +12,14 @@
     "value": "removeDirtyWorktree"
   },
   {
+    "name": "removeWorktrees",
+    "value": "removeWorktrees"
+  },
+  {
+    "name": "removeDirtyWorktrees",
+    "value": "removeDirtyWorktrees"
+  },
+  {
     "name": "quitWithLiveSessions",
     "value": "quitWithLiveSessions"
   }

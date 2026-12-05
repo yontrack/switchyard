@@ -14,7 +14,7 @@ use switchyard_state::{CardNotice, EpochMs, ExitSummary, SessionStatus};
 use crate::error::GitHubProblem;
 use crate::ids::{
     AttachmentId, BoardId, CardId, ClaudeProfileId, Color, ColumnId, DirectoryId, LaunchId,
-    RepositoryId, SessionId, TagId, ViewId,
+    RepositoryId, SessionId, TagId, ViewId, WorktreeId,
 };
 use crate::settings::Settings;
 use crate::types::{AdapterCapabilities, AgentKind, ModelInfo, PermissionMode, WorktreeInfo};
@@ -615,6 +615,95 @@ impl std::fmt::Debug for WorktreeRemoveConfirmation {
             .field("token", &"<redacted>")
             .finish()
     }
+}
+
+/// `WorktreesRemoveConfirmation.kind`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WorktreesConfirmationKind {
+    RemoveWorktrees,
+    RemoveDirtyWorktrees,
+}
+
+/// A confirmation token is a secret of the call: never log it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorktreesRemoveConfirmation {
+    pub kind: WorktreesConfirmationKind,
+    pub token: String,
+}
+
+impl std::fmt::Debug for WorktreesRemoveConfirmation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorktreesRemoveConfirmation")
+            .field("kind", &self.kind)
+            .field("token", &"<redacted>")
+            .finish()
+    }
+}
+
+/// The worktrees of which cards `worktrees_remove` removes (`commands.md` section 4.9).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum WorktreesScope {
+    Card { card_id: CardId },
+    Column { column_id: ColumnId },
+    Board { board_id: BoardId },
+}
+
+/// One worktree `worktrees_remove` lists or removes. The path is never logged.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeRemovalItem {
+    pub worktree_id: WorktreeId,
+    pub card_id: CardId,
+    pub path: String,
+    pub branch: String,
+    pub dirty: bool,
+    pub changed_files: u32,
+}
+
+impl std::fmt::Debug for WorktreeRemovalItem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorktreeRemovalItem")
+            .field("worktree_id", &self.worktree_id)
+            .field("card_id", &self.card_id)
+            .field("dirty", &self.dirty)
+            .field("changed_files", &self.changed_files)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A worktree `worktrees_remove` could not remove.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeRemovalFailure {
+    pub worktree_id: WorktreeId,
+    pub path: String,
+    pub message: String,
+}
+
+impl std::fmt::Debug for WorktreeRemovalFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorktreeRemovalFailure")
+            .field("worktree_id", &self.worktree_id)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The result of `worktrees_remove`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreesRemoveResult {
+    pub removed: Vec<WorktreeId>,
+    pub kept_dirty: Vec<WorktreeId>,
+    pub skipped_card_ids: Vec<CardId>,
+    pub failed: Vec<WorktreeRemovalFailure>,
 }
 
 // ---- 4.12 GitHub issues imported as cards ---------------------------------------------

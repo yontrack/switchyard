@@ -1,0 +1,10 @@
+[
+  {
+    "name": "removeWorktrees",
+    "value": "removeWorktrees"
+  },
+  {
+    "name": "removeDirtyWorktrees",
+    "value": "removeDirtyWorktrees"
+  }
+]

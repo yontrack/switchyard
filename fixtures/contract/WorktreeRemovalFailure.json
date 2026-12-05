@@ -1,0 +1,10 @@
+[
+  {
+    "name": "git refused",
+    "value": {
+      "worktreeId": "0190a0b0-0000-7000-8000-000000000041",
+      "path": "/data/worktrees/repo-ab12cd/feature-y",
+      "message": "cannot remove a locked working tree"
+    }
+  }
+]

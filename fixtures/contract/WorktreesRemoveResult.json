@@ -1,0 +1,35 @@
+[
+  {
+    "name": "everything removed",
+    "value": {
+      "removed": [
+        "0190a0b0-0000-7000-8000-000000000040",
+        "0190a0b0-0000-7000-8000-000000000041"
+      ],
+      "keptDirty": [],
+      "skippedCardIds": [],
+      "failed": []
+    }
+  },
+  {
+    "name": "kept, skipped and failed",
+    "value": {
+      "removed": [
+        "0190a0b0-0000-7000-8000-000000000040"
+      ],
+      "keptDirty": [
+        "0190a0b0-0000-7000-8000-000000000041"
+      ],
+      "skippedCardIds": [
+        "0190a0b0-0000-7000-8000-000000000011"
+      ],
+      "failed": [
+        {
+          "worktreeId": "0190a0b0-0000-7000-8000-000000000042",
+          "path": "/data/worktrees/repo-ab12cd/feature-z",
+          "message": "cannot remove a locked working tree"
+        }
+      ]
+    }
+  }
+]

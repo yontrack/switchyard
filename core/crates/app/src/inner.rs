@@ -22,9 +22,14 @@ use crate::hub::Hub;
 use crate::session::Sessions;
 
 /// A worktree confirmation token (`commands.md` section 4.9): single use, in memory, bound to
-/// the worktree and the step, valid for 5 minutes.
+/// the worktree and the step, valid for 5 minutes. A `worktrees_remove` token (issue #17) is
+/// bound to its scope instead (`scope` set, `worktree_id` empty).
 pub(crate) struct ConfirmToken {
     pub worktree_id: String,
+    pub scope: Option<String>,
+    /// A second-step `worktrees_remove` token: the dirty worktrees its prompt listed, the only
+    /// ones it may force.
+    pub dirty_ids: Vec<String>,
     pub dirty_step: bool,
     pub expires_at: EpochMs,
 }

@@ -213,6 +213,13 @@ fn mapping() -> Vec<(&'static str, RoundTrip)> {
         entry!(WorktreeRemoveRequest),
         entry!(WorktreeStatus),
         entry!(WorktreeStatusRequest),
+        entry!(WorktreeRemovalFailure),
+        entry!(WorktreeRemovalItem),
+        entry!(WorktreesConfirmationKind),
+        entry!(WorktreesRemoveConfirmation),
+        entry!(WorktreesRemoveRequest),
+        entry!(WorktreesRemoveResult),
+        entry!(WorktreesScope),
     ]
 }
 

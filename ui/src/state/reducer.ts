@@ -132,6 +132,7 @@ export type Action =
   | { type: 'keepAwake'; sessions: number }
   | { type: 'quitDismissed' }
   | { type: 'error'; message: string }
+  | { type: 'info'; title: string; message: string }
   | { type: 'dismissToast'; id: number };
 
 /**
@@ -392,6 +393,13 @@ function reduceMain(state: AppState, action: Action): AppState {
         kind: 'error',
         cardId: null,
         title: 'Error',
+        body: action.message,
+      });
+    case 'info':
+      return pushToast(state, {
+        kind: 'notification',
+        cardId: null,
+        title: action.title,
         body: action.message,
       });
     case 'dismissToast':

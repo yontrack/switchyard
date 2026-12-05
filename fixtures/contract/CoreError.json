@@ -41,7 +41,8 @@
         ],
         "changedFiles": null,
         "worktreePath": null,
-        "token": null
+        "token": null,
+        "worktrees": null
       }
     }
   },
@@ -57,7 +58,34 @@
         "cardIds": null,
         "changedFiles": 0,
         "worktreePath": "/data/worktrees/repo-ab12cd/feature-x",
-        "token": "0123456789abcdef0123456789abcdef"
+        "token": "0123456789abcdef0123456789abcdef",
+        "worktrees": null
+      }
+    }
+  },
+  {
+    "name": "confirmationRequired with confirmation details (removeDirtyWorktrees)",
+    "value": {
+      "code": "confirmationRequired",
+      "message": "some worktrees have uncommitted changes; confirm again to remove them",
+      "details": {
+        "kind": "confirmation",
+        "confirmation": "removeDirtyWorktrees",
+        "liveSessionCount": null,
+        "cardIds": null,
+        "changedFiles": 3,
+        "worktreePath": null,
+        "token": "fedcba9876543210fedcba9876543210",
+        "worktrees": [
+          {
+            "worktreeId": "0190a0b0-0000-7000-8000-000000000041",
+            "cardId": "0190a0b0-0000-7000-8000-000000000011",
+            "path": "/data/worktrees/repo-ab12cd/feature-y",
+            "branch": "feature-y",
+            "dirty": true,
+            "changedFiles": 3
+          }
+        ]
       }
     }
   },

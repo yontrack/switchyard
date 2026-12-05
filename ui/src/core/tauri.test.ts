@@ -36,11 +36,16 @@ describe('Tauri client wrappers (commands.md section 1)', () => {
     invoke.mockResolvedValue(null);
     const core = createTauriCore();
     await core.worktreeRemove({ worktreeId: 'w' });
+    await core.worktreesRemove({ scope: { kind: 'column', columnId: 'k' }, keepDirty: true });
+    expect(invoke).toHaveBeenLastCalledWith('worktrees_remove', {
+      req: { scope: { kind: 'column', columnId: 'k' }, keepDirty: true },
+    });
     await core.cardSetDirectories({ cardId: 'c', directories: [] });
     await core.dialogPickDirectory({});
     await core.sessionStart({ cardId: 'c', cols: 80, rows: 24 });
     expect(invoke.mock.calls.map((c) => c[0])).toEqual([
       'worktree_remove',
+      'worktrees_remove',
       'card_set_directories',
       'dialog_pick_directory',
       'session_start',

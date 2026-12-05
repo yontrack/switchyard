@@ -76,7 +76,14 @@ export type ErrorCode =
   | 'internal';
 
 export type ConfirmationKind =
-  'deleteCardWithSession' | 'removeWorktree' | 'removeDirtyWorktree' | 'quitWithLiveSessions';
+  | 'deleteCardWithSession'
+  | 'removeWorktree'
+  | 'removeDirtyWorktree'
+  /** worktrees_remove, first step (commands.md 4.9). */
+  | 'removeWorktrees'
+  /** worktrees_remove, second step: some have uncommitted changes. */
+  | 'removeDirtyWorktrees'
+  | 'quitWithLiveSessions';
 
 export type ErrorDetails =
   | { kind: 'validation'; field: string; reason: string }
@@ -87,7 +94,10 @@ export type ErrorDetails =
       cardIds: CardId[] | null;
       changedFiles: number | null;
       worktreePath: string | null;
+      /** Worktree removal only (commands.md 4.9); null otherwise. */
       token: string | null;
+      /** worktrees_remove only (commands.md 4.9); null otherwise. */
+      worktrees: WorktreeRemovalItem[] | null;
     }
   | { kind: 'git'; exitCode: number | null; stderrFirstLine: string }
   | { kind: 'limit'; limit: number; actual: number }
@@ -581,6 +591,36 @@ export interface WorktreeRemoveConfirmation {
   kind: 'removeWorktree' | 'removeDirtyWorktree';
   token: string;
 }
+export type WorktreesScope =
+  | { kind: 'card'; cardId: CardId }
+  | { kind: 'column'; columnId: ColumnId }
+  | { kind: 'board'; boardId: BoardId };
+export interface WorktreesRemoveConfirmation {
+  kind: 'removeWorktrees' | 'removeDirtyWorktrees';
+  token: string;
+}
+export interface WorktreeRemovalItem {
+  worktreeId: WorktreeId;
+  cardId: CardId;
+  path: string;
+  branch: string;
+  dirty: boolean;
+  changedFiles: number;
+}
+export interface WorktreeRemovalFailure {
+  worktreeId: WorktreeId;
+  path: string;
+  message: string;
+}
+export interface WorktreesRemoveResult {
+  /** Removed by this call. */
+  removed: WorktreeId[];
+  /** Left in place: uncommitted changes and keepDirty, or found dirty at removal time without the second step. */
+  keptDirty: WorktreeId[];
+  /** Cards with a live process, whose worktrees were not touched. */
+  skippedCardIds: CardId[];
+  failed: WorktreeRemovalFailure[];
+}
 
 export type CostScope = { kind: 'board'; boardId: BoardId } | { kind: 'view'; viewId: ViewId };
 
@@ -821,6 +861,11 @@ export interface WorktreeCreateRequest {
 export interface WorktreeRemoveRequest {
   worktreeId: WorktreeId;
   confirmation?: WorktreeRemoveConfirmation;
+}
+export interface WorktreesRemoveRequest {
+  scope: WorktreesScope;
+  confirmation?: WorktreesRemoveConfirmation;
+  keepDirty?: boolean;
 }
 export interface CostsTotalsRequest {
   scope: CostScope;

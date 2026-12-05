@@ -253,6 +253,8 @@ const confirmationKind = enumOf<T.ConfirmationKind>({
   deleteCardWithSession: true,
   removeWorktree: true,
   removeDirtyWorktree: true,
+  removeWorktrees: true,
+  removeDirtyWorktrees: true,
   quitWithLiveSessions: true,
 });
 const gitHubProblem = enumOf<T.GitHubProblem>({
@@ -417,6 +419,43 @@ const cardNotice = union<T.CardNotice>({
     error: str,
   }),
 });
+const worktreeRemovalItem = obj<T.WorktreeRemovalItem>({
+  worktreeId: id,
+  cardId: id,
+  path: str,
+  branch: str,
+  dirty: bool,
+  changedFiles: int,
+});
+const worktreesScope = union<T.WorktreesScope>({
+  card: obj<Variant<T.WorktreesScope, 'card'>>({ kind: lit('card'), cardId: id }),
+  column: obj<Variant<T.WorktreesScope, 'column'>>({ kind: lit('column'), columnId: id }),
+  board: obj<Variant<T.WorktreesScope, 'board'>>({ kind: lit('board'), boardId: id }),
+});
+const worktreesConfirmationKind = enumOf<T.WorktreesRemoveConfirmation['kind']>({
+  removeWorktrees: true,
+  removeDirtyWorktrees: true,
+});
+const worktreesRemoveConfirmation = obj<T.WorktreesRemoveConfirmation>({
+  kind: worktreesConfirmationKind,
+  token: hexToken,
+});
+const worktreeRemovalFailure = obj<T.WorktreeRemovalFailure>({
+  worktreeId: id,
+  path: str,
+  message: str,
+});
+const worktreesRemoveResult = obj<T.WorktreesRemoveResult>({
+  removed: arr(id),
+  keptDirty: arr(id),
+  skippedCardIds: arr(id),
+  failed: arr(worktreeRemovalFailure),
+});
+const worktreesRemoveRequest = obj<T.WorktreesRemoveRequest>({
+  scope: worktreesScope,
+  confirmation: opt(worktreesRemoveConfirmation),
+  keepDirty: opt(bool),
+});
 const errorDetails = union<T.ErrorDetails>({
   validation: obj<Variant<T.ErrorDetails, 'validation'>>({
     kind: lit('validation'),
@@ -431,6 +470,8 @@ const errorDetails = union<T.ErrorDetails>({
     changedFiles: nullable(int),
     worktreePath: nullable(str),
     token: nullable(hexToken),
+    // The wire always carries it: null unless worktrees_remove answered.
+    worktrees: nullable(arr(worktreeRemovalItem)),
   }),
   git: obj<Variant<T.ErrorDetails, 'git'>>({
     kind: lit('git'),
@@ -1051,6 +1092,7 @@ const requests = {
     worktreeId: id,
     confirmation: opt(worktreeRemoveConfirmation),
   }),
+  WorktreesRemoveRequest: worktreesRemoveRequest,
   CostsTotalsRequest: obj<T.CostsTotalsRequest>({ scope: costScope }),
   SettingsUpdateRequest: obj<T.SettingsUpdateRequest>({ patch: settingsPatch }),
   GithubRepositoriesListRequest: obj<T.GithubRepositoriesListRequest>({ boardId: id }),
@@ -1145,6 +1187,7 @@ const enumSchemas: Record<string, EnumInfo> = {
   LaunchRecordKind: launchRecordKind,
   TagMode: tagMode,
   WorktreeConfirmationKind: worktreeConfirmationKind,
+  WorktreesConfirmationKind: worktreesConfirmationKind,
   CauseSource: causeSource,
   ExitOutcome: exitOutcome,
   DataChangeOp: dataChangeOp,
@@ -1157,6 +1200,7 @@ const unionSchemas: Record<string, UnionInfo> = {
   StuckReason: stuckReason,
   CardNotice: cardNotice,
   ErrorDetails: errorDetails,
+  WorktreesScope: worktreesScope,
   CostScope: costScope,
   TerminalFrame: terminalFrame,
   AttachmentSource: attachmentSource,
@@ -1209,6 +1253,10 @@ const structSchemas: Record<string, Checker> = {
   TerminalAttachResult: terminalAttachResult,
   DirectoryInfo: directoryInfo,
   WorktreeRemoveConfirmation: worktreeRemoveConfirmation,
+  WorktreesRemoveConfirmation: worktreesRemoveConfirmation,
+  WorktreesRemoveResult: worktreesRemoveResult,
+  WorktreeRemovalItem: worktreeRemovalItem,
+  WorktreeRemovalFailure: worktreeRemovalFailure,
   StatusCause: statusCause,
   CardStatusEvent: cardStatusEvent,
   CardNoticesEvent: cardNoticesEvent,
@@ -1327,7 +1375,9 @@ describe('contract fixtures: invalid cases are rejected by the types', () => {
 describe('contract fixtures: coverage of unions and enums', () => {
   it.each(Object.entries(enumSchemas))('%s fixtures cover every member', (name, schema) => {
     const covered = (fixtures.get(name) ?? []).map((c) => c.value);
-    expect([...new Set(covered)].sort()).toEqual([...schema.values].sort());
+    const seen = [...new Set(covered)].sort();
+    expect(seen).toEqual([...schema.values].sort());
+    expect(seen.every((v) => schema.values.includes(v as never))).toBe(true);
   });
 
   it.each(Object.entries(unionSchemas))('%s has a fixture for every member', (name, schema) => {
@@ -1514,4 +1564,128 @@ describe('types.ts matches the contract text', () => {
       expect(declared).toBe(true);
     });
   }
+});
+
+describe('worktrees_remove, revision 16', () => {
+  const W = '0190a0b0-0000-7000-8000-000000000040';
+  const C = '0190a0b0-0000-7000-8000-000000000010';
+  const item = {
+    worktreeId: W,
+    cardId: C,
+    path: '/data/worktrees/repo-ab12cd/feature-x',
+    branch: 'card/feature-x',
+    dirty: true,
+    changedFiles: 3,
+  };
+  const t1 = '0123456789abcdef0123456789abcdef';
+  const rejection = async (promise: Promise<unknown>): Promise<T.CoreError> => {
+    try {
+      await promise;
+    } catch (error) {
+      return error as T.CoreError;
+    }
+    throw new Error('expected a rejection');
+  };
+  const ok = (schema: Checker, value: unknown) => expect(problems(schema, value)).toEqual([]);
+  const bad = (schema: Checker, value: unknown) =>
+    expect(problems(schema, value).length).toBeGreaterThan(0);
+
+  it('accepts the three scopes, the tokens and keepDirty on a request', () => {
+    ok(worktreesRemoveRequest, { scope: { kind: 'card', cardId: C } });
+    ok(worktreesRemoveRequest, {
+      scope: { kind: 'column', columnId: C },
+      confirmation: { kind: 'removeWorktrees', token: t1 },
+    });
+    ok(worktreesRemoveRequest, {
+      scope: { kind: 'board', boardId: C },
+      confirmation: { kind: 'removeDirtyWorktrees', token: t1 },
+      keepDirty: true,
+    });
+  });
+
+  it('rejects an unknown scope, a worktree_remove kind and a short token', () => {
+    bad(worktreesRemoveRequest, { scope: { kind: 'view', viewId: C } });
+    bad(worktreesRemoveRequest, {
+      scope: { kind: 'card', cardId: C },
+      confirmation: { kind: 'removeWorktree', token: t1 },
+    });
+    bad(worktreesRemoveRequest, {
+      scope: { kind: 'card', cardId: C },
+      confirmation: { kind: 'removeWorktrees', token: 'abc' },
+    });
+  });
+
+  it('accepts a result with every list filled and rejects a missing one', () => {
+    const result = {
+      removed: [W],
+      keptDirty: [],
+      skippedCardIds: [C],
+      failed: [{ worktreeId: W, path: '/p', message: 'fatal: locked' }],
+    };
+    ok(worktreesRemoveResult, result);
+    bad(worktreesRemoveResult, { removed: [], keptDirty: [], skippedCardIds: [] });
+  });
+
+  it('accepts the confirmation details that carry the worktrees, and null for the others', () => {
+    const details = {
+      kind: 'confirmation',
+      confirmation: 'removeDirtyWorktrees',
+      liveSessionCount: null,
+      cardIds: null,
+      changedFiles: 3,
+      worktreePath: null,
+      token: t1,
+      worktrees: [item],
+    };
+    ok(errorDetails, details);
+    ok(errorDetails, { ...details, confirmation: 'removeWorktrees', worktrees: [] });
+    ok(errorDetails, { ...details, confirmation: 'quitWithLiveSessions', worktrees: null });
+    bad(errorDetails, { ...details, worktrees: [{ ...item, dirty: 'yes' }] });
+  });
+
+  it('the mocked core answers with the same shapes', async () => {
+    strictIds = false; // the mock mints its own ids
+    try {
+      const core = new MockCore();
+      const board = await core.boardCreate({ name: 'B' });
+      const column = await core.columnCreate({ boardId: board.id, name: 'C' });
+      const card = await core.cardCreate({
+        boardId: board.id,
+        columnId: column.id,
+        title: 'T',
+        model: null,
+        permissionMode: null,
+        directories: [
+          { role: 'primary', path: '/r/app', mode: 'newWorktree', branchName: 'fix/a' },
+        ],
+      });
+      const dir = (await core.cardGet({ cardId: card.id })).directories[0];
+      const made = await core.worktreeCreate({ cardId: card.id, directoryId: dir?.id ?? '' });
+      core.setWorktreeChangedFiles(made.worktree?.id ?? '', 2);
+      const scope = { kind: 'board', boardId: board.id } as const;
+      const first = await rejection(core.worktreesRemove({ scope }));
+      expect(problems(coreError, first)).toEqual([]);
+      const d1 = first.details;
+      if (d1?.kind !== 'confirmation') throw new Error('expected confirmation details');
+      expect(d1.confirmation).toBe('removeWorktrees');
+      const second = await rejection(
+        core.worktreesRemove({
+          scope,
+          confirmation: { kind: 'removeWorktrees', token: d1.token ?? '' },
+        }),
+      );
+      expect(problems(coreError, second)).toEqual([]);
+      const d2 = second.details;
+      if (d2?.kind !== 'confirmation') throw new Error('expected confirmation details');
+      expect(d2.confirmation).toBe('removeDirtyWorktrees');
+      const result = await core.worktreesRemove({
+        scope,
+        confirmation: { kind: 'removeDirtyWorktrees', token: d2.token ?? '' },
+      });
+      expect(problems(worktreesRemoveResult, result)).toEqual([]);
+      expect(result.removed).toHaveLength(1);
+    } finally {
+      strictIds = true;
+    }
+  });
 });

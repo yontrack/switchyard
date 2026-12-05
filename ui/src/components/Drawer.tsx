@@ -8,7 +8,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
-import { toCoreError } from '../core/api';
+import { makeError, toCoreError } from '../core/api';
 import { userMessage } from '../domain/errors';
 import { cardProfileLabel } from '../domain/profiles';
 import type {
@@ -33,7 +33,9 @@ import { useApp, useCore, useNow } from '../state/AppProvider';
 import { openCard as selectOpenCard } from '../state/selectors';
 import { TagChip } from './CardFace';
 import { ColourInput } from './ColourInput';
-import { ConfirmDialog, Dialog, PromptDialog } from './Dialog';
+import { Dialog, PromptDialog } from './Dialog';
+import { ClearDialog, useDirtyPrompt } from './WorktreeRemoval';
+import { failureError, hasLiveWorktree, removeCardWorktrees } from '../domain/worktrees';
 import { Icon } from './icons';
 import { IssueChip } from './IssueChip';
 import {
@@ -367,6 +369,8 @@ export function Drawer() {
   const [renaming, setRenaming] = useState(false);
   const [branchPrompt, setBranchPrompt] = useState<CardDirectory | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const dirtyPrompt = useDirtyPrompt();
   const [moving, setMoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -461,6 +465,38 @@ export function Drawer() {
     }
   }
 
+  /**
+   * Archive or delete. With the checkbox ticked the worktrees are removed first (the dialog was
+   * the first confirmation); the card is left untouched when the user cancels the second
+   * confirmation or when a removal fails.
+   */
+  async function clearCard(removeWorktrees: boolean, how: 'archive' | 'delete') {
+    await run(async () => {
+      if (removeWorktrees) {
+        const result = await removeCardWorktrees(core, id, dirtyPrompt.ask);
+        if (result === null) return;
+        const failure = failureError(result, 'The card');
+        if (failure) throw failure;
+        if (result.skippedCardIds.length > 0) {
+          throw makeError(
+            'worktreeInUse',
+            'A running card uses one of its worktrees. The card was not changed.',
+          );
+        }
+        if (result.keptDirty.length > 0) {
+          actions.info(
+            'Worktrees kept',
+            `${result.keptDirty.length === 1 ? 'A worktree with uncommitted changes was' : `${result.keptDirty.length} worktrees with uncommitted changes were`} kept on disk.`,
+          );
+        }
+      }
+      if (how === 'archive') await core.cardArchive({ cardId: id });
+      else await core.cardDelete({ cardId: id, confirmed: true });
+      actions.openCard(null);
+      restoreFocus(null);
+    });
+  }
+
   const id = summary.id;
 
   function launchSize(): TerminalSize {
@@ -501,6 +537,7 @@ export function Drawer() {
     }
   }
   const detailCard = detail;
+  const hasWorktree = detailCard !== null && hasLiveWorktree(detailCard.directories);
   const primaryMissing =
     detailCard !== null && !detailCard.directories.some((d) => d.role === 'primary');
   const boardHasNoRepositories =
@@ -744,14 +781,7 @@ export function Drawer() {
             className="btn"
             disabled={live}
             title={live ? 'Stop the session first' : 'Archive the card'}
-            onClick={() =>
-              void run(() =>
-                core.cardArchive({ cardId: id }).then(() => {
-                  actions.openCard(null);
-                  restoreFocus(null);
-                }),
-              )
-            }
+            onClick={() => (hasWorktree ? setArchiving(true) : void clearCard(false, 'archive'))}
           >
             <Icon name="archive" />
             Archive
@@ -841,28 +871,42 @@ export function Drawer() {
       )}
       {moving && <MoveCardDialog card={card} onClose={() => setMoving(false)} />}
       {deleting && (
-        <ConfirmDialog
+        <ClearDialog
           title="Delete card"
           message={
             (card.hasSession
-              ? 'This card has a session. Deleting it removes the card, its session history and its cost record. Worktrees stay on disk. This cannot be undone.'
+              ? 'This card has a session. Deleting it removes the card, its session history and its cost record. This cannot be undone.'
               : 'Delete this card? This cannot be undone.') +
             (card.attachmentCount > 0
               ? ` Its ${card.attachmentCount} attached ${card.attachmentCount === 1 ? 'file' : 'files'} will be deleted too.`
               : '')
           }
           confirmLabel="Delete card"
+          showCheckbox={hasWorktree}
+          defaultChecked
           onCancel={() => setDeleting(false)}
-          onConfirm={() => {
+          onConfirm={(remove) => {
             setDeleting(false);
-            void run(async () => {
-              await core.cardDelete({ cardId: id, confirmed: true });
-              actions.openCard(null);
-              restoreFocus(null);
-            });
+            void clearCard(remove, 'delete');
           }}
         />
       )}
+      {archiving && (
+        <ClearDialog
+          title="Archive card"
+          message="Archive this card? The Archived dialog restores it."
+          confirmLabel="Archive card"
+          danger={false}
+          showCheckbox={hasWorktree}
+          defaultChecked={false}
+          onCancel={() => setArchiving(false)}
+          onConfirm={(remove) => {
+            setArchiving(false);
+            void clearCard(remove, 'archive');
+          }}
+        />
+      )}
+      {dirtyPrompt.dialog}
     </aside>
   );
 }

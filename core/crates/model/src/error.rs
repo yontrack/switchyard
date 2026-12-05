@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::entities::WorktreeRemovalItem;
 use crate::ids::CardId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,6 +65,10 @@ pub enum ConfirmationKind {
     DeleteCardWithSession,
     RemoveWorktree,
     RemoveDirtyWorktree,
+    /// `worktrees_remove`, first step (`commands.md` section 4.9).
+    RemoveWorktrees,
+    /// `worktrees_remove`, second step: some worktrees have uncommitted changes.
+    RemoveDirtyWorktrees,
     QuitWithLiveSessions,
 }
 
@@ -85,6 +90,8 @@ pub enum ErrorDetails {
         changed_files: Option<u32>,
         worktree_path: Option<String>,
         token: Option<String>,
+        /// `worktrees_remove` only; `None` otherwise.
+        worktrees: Option<Vec<WorktreeRemovalItem>>,
     },
     Git {
         exit_code: Option<i32>,
@@ -123,6 +130,7 @@ impl std::fmt::Debug for ErrorDetails {
                 changed_files,
                 worktree_path,
                 token,
+                worktrees,
             } => f
                 .debug_struct("Confirmation")
                 .field("confirmation", confirmation)
@@ -131,6 +139,8 @@ impl std::fmt::Debug for ErrorDetails {
                 .field("changed_files", changed_files)
                 .field("worktree_path", worktree_path)
                 .field("token", &token.as_ref().map(|_| "<redacted>"))
+                // Paths are never logged: only the count.
+                .field("worktrees", &worktrees.as_ref().map(Vec::len))
                 .finish(),
             ErrorDetails::Git {
                 exit_code,
@@ -194,6 +204,7 @@ mod tests {
             changed_files: Some(2),
             worktree_path: None,
             token: Some("deadbeefsecret".into()),
+            worktrees: None,
         };
         let error = CoreError {
             code: ErrorCode::ConfirmationRequired,

@@ -86,11 +86,13 @@ fn error_details_variants() {
     rt::<ErrorDetails>(json!({"kind": "validation", "field": "title", "reason": "empty"}));
     rt::<ErrorDetails>(json!({
         "kind": "confirmation", "confirmation": "removeWorktree", "liveSessionCount": null,
-        "cardIds": null, "changedFiles": 3, "worktreePath": "/w", "token": "ab12"
+        "cardIds": null, "changedFiles": 3, "worktreePath": "/w", "token": "ab12",
+        "worktrees": null
     }));
     rt::<ErrorDetails>(json!({
         "kind": "confirmation", "confirmation": "quitWithLiveSessions", "liveSessionCount": 2,
-        "cardIds": ["a", "b"], "changedFiles": null, "worktreePath": null, "token": null
+        "cardIds": ["a", "b"], "changedFiles": null, "worktreePath": null, "token": null,
+        "worktrees": null
     }));
     rt::<ErrorDetails>(json!({"kind": "git", "exitCode": 128, "stderrFirstLine": "fatal: x"}));
     rt::<ErrorDetails>(json!({"kind": "git", "exitCode": null, "stderrFirstLine": ""}));
@@ -102,10 +104,20 @@ fn error_details_variants() {
     for p in ["ghNotFound", "notAuthenticated", "notGitHub", "failed"] {
         rt::<GitHubProblem>(json!(p));
     }
+    rt::<ErrorDetails>(json!({
+        "kind": "confirmation", "confirmation": "removeDirtyWorktrees", "liveSessionCount": null,
+        "cardIds": ["c2"], "changedFiles": 3, "worktreePath": null, "token": "ab12",
+        "worktrees": [{
+            "worktreeId": "w1", "cardId": "c1", "path": "/w", "branch": "b", "dirty": true,
+            "changedFiles": 3
+        }]
+    }));
     let kinds = [
         "deleteCardWithSession",
         "removeWorktree",
         "removeDirtyWorktree",
+        "removeWorktrees",
+        "removeDirtyWorktrees",
         "quitWithLiveSessions",
     ];
     for k in kinds {

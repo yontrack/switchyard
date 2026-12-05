@@ -409,6 +409,7 @@ impl AppCore {
                     changed_files: None,
                     worktree_path: None,
                     token: None,
+                    worktrees: None,
                 })),
             });
         }

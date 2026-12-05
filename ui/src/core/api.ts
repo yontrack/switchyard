@@ -92,6 +92,8 @@ import type {
   WorktreeInfo,
   WorktreeListRequest,
   WorktreeRemoveRequest,
+  WorktreesRemoveRequest,
+  WorktreesRemoveResult,
   WorktreeStatus,
   WorktreeStatusRequest,
   CardDirectory,
@@ -193,6 +195,7 @@ export interface CoreApi {
   worktreeStatus(req: WorktreeStatusRequest): Promise<WorktreeStatus>;
   worktreeCreate(req: WorktreeCreateRequest): Promise<CardDirectory>;
   worktreeRemove(req: WorktreeRemoveRequest): Promise<void>;
+  worktreesRemove(req: WorktreesRemoveRequest): Promise<WorktreesRemoveResult>;
   cardOpenTerminal(req: CardOpenTerminalRequest): Promise<void>;
   // 4.10 Cost
   costsTotals(req: CostsTotalsRequest): Promise<CostTotal>;

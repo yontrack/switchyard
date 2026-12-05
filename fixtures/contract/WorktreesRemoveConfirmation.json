@@ -1,0 +1,16 @@
+[
+  {
+    "name": "first prompt",
+    "value": {
+      "kind": "removeWorktrees",
+      "token": "0123456789abcdef0123456789abcdef"
+    }
+  },
+  {
+    "name": "dirty prompt",
+    "value": {
+      "kind": "removeDirtyWorktrees",
+      "token": "fedcba9876543210fedcba9876543210"
+    }
+  }
+]

@@ -13,6 +13,7 @@ use switchyard_model::{
     SessionStopRequest, SessionWriteRequest, TerminalAckRequest, TerminalAttachRequest,
     TerminalAttachResult, TerminalDetachRequest, WorktreeCreateRequest, WorktreeInfo,
     WorktreeListRequest, WorktreeRemoveRequest, WorktreeStatus, WorktreeStatusRequest,
+    WorktreesRemoveRequest, WorktreesRemoveResult,
 };
 use switchyard_state::StopRequester;
 
@@ -40,6 +41,7 @@ impl AppCore {
                     changed_files: None,
                     worktree_path: None,
                     token: None,
+                    worktrees: None,
                 })),
             });
         }
@@ -245,6 +247,15 @@ impl AppCore {
     /// `worktree_remove`: the single-use confirmation-token protocol.
     pub async fn worktree_remove(&self, req: WorktreeRemoveRequest) -> Result<(), CoreError> {
         self.inner.worktree_remove_impl(req).await
+    }
+
+    /// `worktrees_remove` (issue #17): the worktrees of a card, a column or a board, with two
+    /// single-use confirmation steps bound to the scope.
+    pub async fn worktrees_remove(
+        &self,
+        req: WorktreesRemoveRequest,
+    ) -> Result<WorktreesRemoveResult, CoreError> {
+        self.inner.worktrees_remove_impl(req).await
     }
 
     /// `card_open_terminal`: the card's primary directory in the terminal application of the
