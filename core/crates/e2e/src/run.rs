@@ -996,7 +996,7 @@ fn has_checks(exp: &Expectation) -> bool {
         || exp.notices.is_some()
         || exp.notification.is_some()
         || exp.tool_in_flight.is_some()
-        || exp.background_agents.is_some()
+        || exp.background_tasks.is_some()
         || exp.session_end_reason.is_some()
         || exp.resumable.is_some()
         || exp.restartable.is_some()
@@ -1028,10 +1028,10 @@ fn mismatch(detail: &CardDetail, exp: &Expectation) -> Option<String> {
             return Some(format!("toolInFlight is {got}, expected {want}"));
         }
     }
-    if let Some(want) = exp.background_agents {
-        let got = detail.status.background_agents;
+    if let Some(want) = exp.background_tasks {
+        let got = detail.status.background_tasks;
         if got != want {
-            return Some(format!("backgroundAgents is {got}, expected {want}"));
+            return Some(format!("backgroundTasks is {got}, expected {want}"));
         }
     }
     if let Some(want) = &exp.session_end_reason {

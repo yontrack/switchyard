@@ -110,9 +110,10 @@ struct BackgroundTask {
     status: Soft<String>,
 }
 
-/// Background task types that are agents doing work for this session. Background shells and
-/// monitors are left out: a dev server or a log tail may run for the whole session.
-const BACKGROUND_AGENT_TYPES: &[&str] = &["subagent", "workflow"];
+/// Background task types whose completion wakes the main agent: subagents, workflows and
+/// shells (issue #25, owner's decision). A shell that never ends, such as a dev server, keeps
+/// the card running. Monitors and the other types are left out.
+const BACKGROUND_TASK_TYPES: &[&str] = &["subagent", "workflow", "shell"];
 
 /// Statuses of a task that no longer runs. The docs leave the values open, so any other
 /// status, or none, counts as in flight.
@@ -125,8 +126,8 @@ const FINISHED_TASK_STATUSES: &[&str] = &[
     "canceled",
 ];
 
-/// The number of background agents in flight in a `Stop` body (`adapter.md` section 5.5).
-fn count_background_agents(tasks: Option<Vec<Soft<BackgroundTask>>>) -> u32 {
+/// The number of background tasks in flight in a `Stop` body (`adapter.md` section 5.5).
+fn count_background_tasks(tasks: Option<Vec<Soft<BackgroundTask>>>) -> u32 {
     let running = tasks
         .unwrap_or_default()
         .into_iter()
@@ -135,7 +136,7 @@ fn count_background_agents(tasks: Option<Vec<Soft<BackgroundTask>>>) -> u32 {
             t.kind
                 .0
                 .as_deref()
-                .is_some_and(|k| BACKGROUND_AGENT_TYPES.contains(&k))
+                .is_some_and(|k| BACKGROUND_TASK_TYPES.contains(&k))
                 && !t
                     .status
                     .0
@@ -167,8 +168,8 @@ pub(crate) struct ParsedHook {
     pub reason: Option<String>,
     /// `(tool_use_id, tool_response is a string starting with <tool_use_error>)` per call.
     pub batch: Vec<(Option<String>, bool)>,
-    /// `Stop` only: background agents still in flight.
-    pub background_agents: u32,
+    /// `Stop` only: background tasks still in flight.
+    pub background_tasks: u32,
 }
 
 // Written by hand: `error`, `reason` and the transcript path come from the CLI and can hold
@@ -190,7 +191,7 @@ impl std::fmt::Debug for ParsedHook {
             .field("error_len", &self.error.as_ref().map(String::len))
             .field("reason_len", &self.reason.as_ref().map(String::len))
             .field("batch", &self.batch.len())
-            .field("background_agents", &self.background_agents)
+            .field("background_tasks", &self.background_tasks)
             .finish()
     }
 }
@@ -224,8 +225,8 @@ pub(crate) fn parse_hook(body: &[u8]) -> Option<ParsedHook> {
     } else {
         Vec::new()
     };
-    let background_agents = if event_name == "Stop" {
-        count_background_agents(b.background_tasks.0)
+    let background_tasks = if event_name == "Stop" {
+        count_background_tasks(b.background_tasks.0)
     } else {
         0
     };
@@ -248,7 +249,7 @@ pub(crate) fn parse_hook(body: &[u8]) -> Option<ParsedHook> {
         error: b.error.0,
         reason: b.reason.0,
         batch,
-        background_agents,
+        background_tasks,
     })
 }
 
@@ -344,7 +345,7 @@ pub(crate) fn map_event(p: &ParsedHook, seen_tools: &mut HashSet<String>) -> Mac
         // Contracts README erratum 16: a `Stop` with a non-empty `agent_id` is a subagent's and
         // maps to `otherHook`, not `turnStopped` (untested against the real CLI).
         "Stop" if !subagent => MachineEvent::TurnStopped {
-            background_agents: p.background_agents,
+            background_tasks: p.background_tasks,
         },
         "StopFailure" => MachineEvent::TurnFailed {
             error: p.error.clone().unwrap_or_else(|| "unknown".to_owned()),
@@ -466,12 +467,12 @@ mod tests {
         map_event(&parse(&json), &mut HashSet::new())
     }
 
-    fn stopped(background_agents: u32) -> MachineEvent {
-        MachineEvent::TurnStopped { background_agents }
+    fn stopped(background_tasks: u32) -> MachineEvent {
+        MachineEvent::TurnStopped { background_tasks }
     }
 
     #[test]
-    fn stop_counts_the_background_agents_still_in_flight() {
+    fn stop_counts_the_background_tasks_still_in_flight() {
         assert_eq!(
             stopped_with(
                 r#"[{"id":"a1","type":"subagent","status":"running","description":"Core work","agent_type":"core-engineer"},
@@ -483,11 +484,32 @@ mod tests {
     }
 
     #[test]
-    fn background_shells_and_monitors_do_not_count() {
+    fn background_shells_count_alone_or_with_agents() {
+        assert_eq!(
+            stopped_with(
+                r#"[{"id":"s1","type":"shell","status":"running","command":"cargo build"},
+                    {"id":"s2","type":"shell","status":"running","command":"npm test"}]"#
+            ),
+            stopped(2)
+        );
         assert_eq!(
             stopped_with(
                 r#"[{"id":"s1","type":"shell","status":"running","command":"npm run dev"},
-                    {"id":"m1","type":"monitor","status":"running"},
+                    {"id":"a1","type":"subagent","status":"running"},
+                    {"id":"s2","type":"shell","status":"completed","command":"ls"}]"#
+            ),
+            stopped(2)
+        );
+    }
+
+    #[test]
+    fn monitors_and_other_task_types_do_not_count() {
+        assert_eq!(
+            stopped_with(
+                r#"[{"id":"m1","type":"monitor","status":"running"},
+                    {"id":"t1","type":"teammate","status":"running"},
+                    {"id":"c1","type":"cloud session","status":"running"},
+                    {"id":"p1","type":"MCP task","status":"running"},
                     {"id":"a1","type":"subagent","status":"running"}]"#
             ),
             stopped(1)
@@ -495,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn finished_background_agents_do_not_count() {
+    fn finished_background_tasks_do_not_count() {
         assert_eq!(
             stopped_with(
                 r#"[{"id":"a1","type":"subagent","status":"completed"},

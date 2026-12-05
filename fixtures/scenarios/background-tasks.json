@@ -1,0 +1,312 @@
+{
+  "name": "background-tasks",
+  "description": "Issue #25. The main agent launches two background subagents and a background shell, and stops while they work: Stop carries them in background_tasks (a monitor too, which does not count), so the card stays Running without a notification. The agents' agent_id hooks change nothing. Each task reporting back starts a main turn (UserPromptSubmit, docs) whose Stop counts again: two left, then only the shell, then none: Waiting for me.",
+  "rows": [
+    "T10",
+    "T17",
+    "T17b",
+    "T23"
+  ],
+  "steps": [
+    {
+      "do": "hook",
+      "afterMs": 40,
+      "event": "SessionStart"
+    },
+    {
+      "id": "prompted",
+      "do": "hook",
+      "afterMs": 30,
+      "event": "UserPromptSubmit",
+      "fields": {
+        "prompt": "fake prompt"
+      }
+    },
+    {
+      "do": "hook",
+      "afterMs": 30,
+      "event": "PreToolUse",
+      "fields": {
+        "tool_name": "Agent",
+        "tool_use_id": "toolu_fake_a1",
+        "tool_input": {
+          "description": "Core work",
+          "run_in_background": true
+        }
+      }
+    },
+    {
+      "do": "hook",
+      "afterMs": 30,
+      "event": "PostToolUse",
+      "fields": {
+        "tool_name": "Agent",
+        "tool_use_id": "toolu_fake_a1",
+        "tool_input": {
+          "description": "Core work"
+        },
+        "tool_response": {
+          "status": "async_launched",
+          "agentId": "agent_fake_1"
+        }
+      }
+    },
+    {
+      "do": "hook",
+      "afterMs": 30,
+      "event": "PostToolBatch",
+      "fields": {
+        "tool_calls": []
+      }
+    },
+    {
+      "id": "stopped-with-three",
+      "do": "hook",
+      "afterMs": 30,
+      "event": "Stop",
+      "note": "two subagents and a shell in flight, plus a monitor that does not count",
+      "fields": {
+        "stop_hook_active": false,
+        "last_assistant_message": "Two agents are running.",
+        "background_tasks": [
+          {
+            "id": "agent_fake_1",
+            "type": "subagent",
+            "status": "running",
+            "description": "Core work",
+            "agent_type": "core-engineer"
+          },
+          {
+            "id": "agent_fake_2",
+            "type": "subagent",
+            "status": "running",
+            "description": "UI work",
+            "agent_type": "ui-engineer"
+          },
+          {
+            "id": "shell_fake_1",
+            "type": "shell",
+            "status": "running",
+            "description": "build",
+            "command": "cargo build"
+          },
+          {
+            "id": "monitor_fake_1",
+            "type": "monitor",
+            "status": "running",
+            "description": "watch logs"
+          }
+        ],
+        "session_crons": []
+      }
+    },
+    {
+      "id": "sub-pre",
+      "do": "hook",
+      "afterMs": 1150,
+      "event": "PreToolUse",
+      "fields": {
+        "tool_name": "Bash",
+        "tool_use_id": "toolu_fake_sub1",
+        "tool_input": {
+          "command": "cargo test"
+        },
+        "agent_id": "agent_fake_1",
+        "agent_type": "core-engineer"
+      }
+    },
+    {
+      "id": "sub-post",
+      "do": "hook",
+      "afterMs": 350,
+      "event": "PostToolUse",
+      "fields": {
+        "tool_name": "Bash",
+        "tool_use_id": "toolu_fake_sub1",
+        "tool_input": {
+          "command": "cargo test"
+        },
+        "tool_response": "ok",
+        "agent_id": "agent_fake_1"
+      }
+    },
+    {
+      "id": "first-reported",
+      "do": "hook",
+      "afterMs": 1150,
+      "event": "UserPromptSubmit",
+      "note": "the first agent reports back: a turn the CLI starts itself",
+      "fields": {
+        "prompt": "<task-notification>"
+      }
+    },
+    {
+      "id": "stopped-with-two",
+      "do": "hook",
+      "afterMs": 350,
+      "event": "Stop",
+      "fields": {
+        "stop_hook_active": false,
+        "last_assistant_message": "Two tasks left.",
+        "background_tasks": [
+          {
+            "id": "agent_fake_1",
+            "type": "subagent",
+            "status": "completed",
+            "description": "Core work"
+          },
+          {
+            "id": "agent_fake_2",
+            "type": "subagent",
+            "status": "running",
+            "description": "UI work"
+          },
+          {
+            "id": "shell_fake_1",
+            "type": "shell",
+            "status": "running",
+            "description": "build",
+            "command": "cargo build"
+          }
+        ],
+        "session_crons": []
+      }
+    },
+    {
+      "id": "second-reported",
+      "do": "hook",
+      "afterMs": 1150,
+      "event": "UserPromptSubmit",
+      "fields": {
+        "prompt": "<task-notification>"
+      }
+    },
+    {
+      "id": "stopped-with-shell",
+      "do": "hook",
+      "afterMs": 350,
+      "event": "Stop",
+      "note": "only the background shell is left",
+      "fields": {
+        "stop_hook_active": false,
+        "last_assistant_message": "Waiting for the build.",
+        "background_tasks": [
+          {
+            "id": "shell_fake_1",
+            "type": "shell",
+            "status": "running",
+            "description": "build",
+            "command": "cargo build"
+          }
+        ],
+        "session_crons": []
+      }
+    },
+    {
+      "id": "shell-reported",
+      "do": "hook",
+      "afterMs": 1150,
+      "event": "UserPromptSubmit",
+      "note": "the shell finished: a turn the CLI starts itself",
+      "fields": {
+        "prompt": "<task-notification>"
+      }
+    },
+    {
+      "id": "stopped-alone",
+      "do": "hook",
+      "afterMs": 350,
+      "event": "Stop",
+      "fields": {
+        "stop_hook_active": false,
+        "last_assistant_message": "All background tasks are done.",
+        "background_tasks": [],
+        "session_crons": []
+      }
+    },
+    {
+      "id": "exit-typed",
+      "do": "waitInput",
+      "match": "/exit\r",
+      "timeoutMs": 10000
+    },
+    {
+      "do": "hook",
+      "afterMs": 20,
+      "event": "SessionEnd",
+      "fields": {
+        "reason": "prompt_input_exit"
+      }
+    },
+    {
+      "do": "costState",
+      "afterMs": 20
+    },
+    {
+      "do": "exit",
+      "afterMs": 50,
+      "code": 0
+    }
+  ],
+  "expect": [
+    {
+      "afterStep": "prompted",
+      "state": "running",
+      "backgroundTasks": 0
+    },
+    {
+      "afterStep": "stopped-with-three",
+      "state": "running",
+      "backgroundTasks": 3,
+      "notification": null
+    },
+    {
+      "afterStep": "sub-pre",
+      "state": "running",
+      "backgroundTasks": 3
+    },
+    {
+      "afterStep": "sub-post",
+      "state": "running",
+      "backgroundTasks": 3,
+      "notification": null
+    },
+    {
+      "afterStep": "first-reported",
+      "state": "running",
+      "backgroundTasks": 0
+    },
+    {
+      "afterStep": "stopped-with-two",
+      "state": "running",
+      "backgroundTasks": 2,
+      "notification": null
+    },
+    {
+      "afterStep": "second-reported",
+      "state": "running",
+      "backgroundTasks": 0
+    },
+    {
+      "afterStep": "stopped-with-shell",
+      "state": "running",
+      "backgroundTasks": 1,
+      "notification": null
+    },
+    {
+      "afterStep": "shell-reported",
+      "state": "running",
+      "backgroundTasks": 0
+    },
+    {
+      "afterStep": "stopped-alone",
+      "state": "waitingForMe",
+      "backgroundTasks": 0,
+      "notification": "waitingForMe",
+      "appAction": "typeAnswer"
+    },
+    {
+      "state": "ended"
+    }
+  ]
+}

@@ -18,17 +18,17 @@ describe('StateBadge', () => {
     expect(container.querySelector('.badge__icon')).toHaveAttribute('aria-hidden', 'true');
   });
 
-  it('issue #25: a running card names its background agents', () => {
-    const { rerender } = render(<StateBadge state="running" backgroundAgents={2} />);
-    expect(screen.getByText('Running · 2 background agents')).toBeInTheDocument();
-    rerender(<StateBadge state="running" backgroundAgents={1} />);
-    expect(screen.getByText('Running · 1 background agent')).toBeInTheDocument();
-    rerender(<StateBadge state="running" backgroundAgents={0} />);
+  it('issue #25: a running card names its background tasks', () => {
+    const { rerender } = render(<StateBadge state="running" backgroundTasks={2} />);
+    expect(screen.getByText('Running · 2 background tasks')).toBeInTheDocument();
+    rerender(<StateBadge state="running" backgroundTasks={1} />);
+    expect(screen.getByText('Running · 1 background task')).toBeInTheDocument();
+    rerender(<StateBadge state="running" backgroundTasks={0} />);
     expect(screen.getByText('Running')).toBeInTheDocument();
   });
 
-  it('issue #25: background agents show only while running', () => {
-    render(<StateBadge state="waitingForMe" backgroundAgents={2} />);
+  it('issue #25: background tasks show only while running', () => {
+    render(<StateBadge state="waitingForMe" backgroundTasks={2} />);
     expect(screen.getByText('Waiting for me')).toBeInTheDocument();
   });
 
@@ -86,15 +86,15 @@ describe('CardFace', () => {
     expect(screen.getByText('bug')).toBeInTheDocument();
   });
 
-  it('issue #25: the badge of a card waiting on background agents counts them', () => {
+  it('issue #25: the badge of a card waiting on background tasks counts them', () => {
     render(
       <CardFace
-        card={makeCard({ status: makeStatus('running', { backgroundAgents: 2 }) })}
+        card={makeCard({ status: makeStatus('running', { backgroundTasks: 2 }) })}
         tags={[]}
         now={0}
       />,
     );
-    expect(screen.getByText('Running · 2 background agents')).toBeInTheDocument();
+    expect(screen.getByText('Running · 2 background tasks')).toBeInTheDocument();
   });
 
   it('shows the agent for generic cards and "silent for" on a stuck card', () => {

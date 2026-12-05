@@ -23,7 +23,7 @@
             "lastSignalAt": null,
             "stopRequestedBy": null,
             "exit": null,
-            "backgroundAgents": 0
+            "backgroundTasks": 0
           },
           "notices": [],
           "sessionStartedAt": null,

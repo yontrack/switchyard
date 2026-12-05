@@ -76,9 +76,9 @@ fn denied(tool: &str, id: Option<&str>, subagent: bool) -> E {
         subagent,
     }
 }
-/// `turnStopped` with this many background agents still in flight.
-fn stop(background_agents: u32) -> E {
-    E::TurnStopped { background_agents }
+/// `turnStopped` with this many background tasks still in flight.
+fn stop(background_tasks: u32) -> E {
+    E::TurnStopped { background_tasks }
 }
 fn turn_failed(error: &str) -> E {
     E::TurnFailed {
@@ -218,7 +218,7 @@ fn live_status(state: S, mode: SignalMode) -> SessionStatus {
         last_signal_at: Some(8),
         stop_requested_by: None,
         exit: None,
-        background_agents: 0,
+        background_tasks: 0,
     }
 }
 
@@ -915,15 +915,15 @@ fn t17_stop_waits_for_me_and_notifies() {
 }
 
 #[test]
-fn t17b_stop_with_background_agents_keeps_running_without_notifying() {
+fn t17b_stop_with_background_tasks_keeps_running_without_notifying() {
     let mut m = running();
     step(&mut m, 20, tool_started("a", "Agent", false));
     let o = step(&mut m, 30, stop(2));
     expect_row(&o, S::Running, "T17b", None);
     assert!(m.in_flight.is_empty());
-    assert_eq!(o.status.background_agents, 2);
+    assert_eq!(o.status.background_tasks, 2);
     assert!(notified(&o).is_empty());
-    // The tool timer gives way to Silence, which the background agents' hooks keep restarting.
+    // The tool timer gives way to Silence, which the background agents' hooks keep restarting (a shell sends none).
     assert_eq!(
         o.effects,
         vec![start_t(K::Silence, 3, 300_000), cancel_t(K::ToolTimeout, 2)]
@@ -931,37 +931,37 @@ fn t17b_stop_with_background_agents_keeps_running_without_notifying() {
 }
 
 #[test]
-fn t17b_background_agents_reporting_back_end_with_waiting_for_me() {
+fn t17b_background_tasks_reporting_back_end_with_waiting_for_me() {
     let mut m = running();
     step(&mut m, 30, stop(2));
     // A background agent's own hooks change nothing.
     let o = step(&mut m, 40, tool_started("s", "Bash", true));
     expect_row(&o, S::Running, "T23", None);
-    assert_eq!(o.status.background_agents, 2);
+    assert_eq!(o.status.background_tasks, 2);
     // An agent reporting back starts a main turn; the count is re-read at its Stop.
     let o = step(&mut m, 50, prompt(false));
     expect_row(&o, S::Running, "T10", None);
-    assert_eq!(o.status.background_agents, 0);
+    assert_eq!(o.status.background_tasks, 0);
     let o = step(&mut m, 60, stop(1));
     expect_row(&o, S::Running, "T17b", None);
-    assert_eq!(o.status.background_agents, 1);
+    assert_eq!(o.status.background_tasks, 1);
     step(&mut m, 70, prompt(false));
     let o = step(&mut m, 80, stop(0));
     expect_row(&o, S::WaitingForMe, "T17", None);
-    assert_eq!(o.status.background_agents, 0);
+    assert_eq!(o.status.background_tasks, 0);
     assert_eq!(notified(&o), vec![N::WaitingForMe]);
 }
 
 #[test]
-fn t17b_background_agents_show_only_while_running() {
+fn t17b_background_tasks_show_only_while_running() {
     let mut m = running();
     step(&mut m, 30, stop(2));
     let o = step(&mut m, 40, perm("Bash", true));
     expect_row(&o, S::NeedsPermission, "T15", None);
-    assert_eq!(o.status.background_agents, 0);
+    assert_eq!(o.status.background_tasks, 0);
     let o = step(&mut m, 200, E::StatusLine);
     expect_row(&o, S::Running, "T35", None);
-    assert_eq!(o.status.background_agents, 2);
+    assert_eq!(o.status.background_tasks, 2);
 }
 
 #[test]
@@ -1214,11 +1214,11 @@ fn t39_stop_while_asking_waits() {
 }
 
 #[test]
-fn t39b_stop_with_background_agents_while_asking_keeps_running() {
+fn t39b_stop_with_background_tasks_while_asking_keeps_running() {
     let mut m = needs_perm();
     let o = step(&mut m, 300, stop(1));
     expect_row(&o, S::Running, "T17b", Some("T39b"));
-    assert_eq!(o.status.background_agents, 1);
+    assert_eq!(o.status.background_tasks, 1);
     assert!(notified(&o).is_empty());
 }
 
@@ -1229,11 +1229,11 @@ fn t39c_a_background_agent_dialog_survives_the_main_stop() {
     let o = step(&mut m, 40, stop(2));
     expect_row(&o, S::NeedsPermission, "T39c", None);
     assert!(notified(&o).is_empty());
-    assert_eq!(o.status.background_agents, 0);
+    assert_eq!(o.status.background_tasks, 0);
     // Answering it: the agent's next tool event returns to Running, counting the agents.
     let o = step(&mut m, 300, tool_ok("x", true));
     expect_row(&o, S::Running, "T23", Some("T37"));
-    assert_eq!(o.status.background_agents, 2);
+    assert_eq!(o.status.background_tasks, 2);
 }
 
 #[test]
@@ -1355,11 +1355,11 @@ fn t47_late_hooks_do_not_leave_waiting_for_me() {
 }
 
 #[test]
-fn t47c_stop_with_background_agents_while_waiting_runs_again() {
+fn t47c_stop_with_background_tasks_while_waiting_runs_again() {
     let mut m = waiting();
     let o = step(&mut m, 50, stop(2));
     expect_row(&o, S::Running, "T17b", Some("T47c"));
-    assert_eq!(o.status.background_agents, 2);
+    assert_eq!(o.status.background_tasks, 2);
     assert!(notified(&o).is_empty());
 }
 
@@ -1393,12 +1393,12 @@ fn t51_stop_or_idle_leaves_stuck_for_waiting() {
 }
 
 #[test]
-fn t51f_stop_with_background_agents_leaves_stuck_for_running() {
+fn t51f_stop_with_background_tasks_leaves_stuck_for_running() {
     let mut m = stuck_silence();
     let o = step(&mut m, 400_000, stop(3));
     expect_row(&o, S::Running, "T17b", Some("T51f"));
     assert!(o.status.stuck_reason.is_none());
-    assert_eq!(o.status.background_agents, 3);
+    assert_eq!(o.status.background_tasks, 3);
     assert!(notified(&o).is_empty());
 }
 
@@ -1616,9 +1616,9 @@ fn restore_of_a_live_status_waits_for_process_lost() {
 }
 
 #[test]
-fn restore_keeps_the_background_agents_of_a_running_status() {
+fn restore_keeps_the_background_tasks_of_a_running_status() {
     let mut status = live_status(S::Running, SignalMode::Hooks);
-    status.background_agents = 2;
+    status.background_tasks = 2;
     let m = SessionMachine::restore(&status, cfg());
     assert_eq!(m.status(), status);
 }

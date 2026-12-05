@@ -112,7 +112,7 @@ The badge comes from the CLI's own hook events, not from reading the terminal.
 | --- | --- |
 | Draft | Not started yet. |
 | Starting | Launched, the CLI has not reported its start yet. If it says "Waiting for your answer in the terminal", see [The folder trust question](#the-folder-trust-question). |
-| Running | Claude is working. When Claude has handed work to background agents and waits for them, the badge counts them, for example "Running · 2 background agents"; the card turns to Waiting for me only once they have reported back and Claude has finished. |
+| Running | Claude is working. When Claude has handed work to background agents or background shell commands and waits for them, the badge counts them, for example "Running · 3 background tasks"; the card turns to Waiting for me only once they have reported back and Claude has finished. |
 | Needs permission | Claude asks for permission to use a tool. Answer in the card's terminal. |
 | Waiting for me | Claude finished its turn and waits for your next message. |
 | Stuck | Running but silent for a while (5 minutes by default), a tool running too long, repeated tool failures, or a rate limit. |

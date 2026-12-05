@@ -322,7 +322,7 @@ fn deleting_a_card_removes_its_history_but_keeps_worktrees() {
         .unwrap();
     store.card_directory_set_worktree("d1", Some("w1")).unwrap();
     let event = MachineEvent::TurnStopped {
-        background_agents: 0,
+        background_tasks: 0,
     };
     store
         .session_event_insert(&NewSessionEvent {

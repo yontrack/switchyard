@@ -113,7 +113,7 @@
             "lastSignalAt": null,
             "stopRequestedBy": null,
             "exit": null,
-            "backgroundAgents": 0
+            "backgroundTasks": 0
           },
           "notices": [],
           "sessionStartedAt": null,
@@ -159,7 +159,7 @@
             "lastSignalAt": 1764374401500,
             "stopRequestedBy": null,
             "exit": null,
-            "backgroundAgents": 0
+            "backgroundTasks": 0
           },
           "notices": [
             {

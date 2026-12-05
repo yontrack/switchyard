@@ -57,10 +57,10 @@ fn every_event() -> Vec<MachineEvent> {
             subagent: false,
         },
         MachineEvent::TurnStopped {
-            background_agents: 0,
+            background_tasks: 0,
         },
         MachineEvent::TurnStopped {
-            background_agents: 2,
+            background_tasks: 2,
         },
         MachineEvent::TurnFailed {
             error: "rate_limit".into(),
@@ -125,7 +125,7 @@ fn insert(
 fn every_machine_event_round_trips_through_a_row() {
     let (_dir, mut store) = seeded();
     let events = every_event();
-    // The 25 events of the alphabet, `turnStopped` twice (with and without background agents).
+    // The 25 events of the alphabet, `turnStopped` twice (with and without background tasks).
     assert_eq!(events.len(), 26);
     for (i, event) in events.iter().enumerate() {
         insert(
@@ -232,7 +232,7 @@ fn a_row_with_a_foreign_key_in_its_detail_is_refused_on_read() {
         &mut store,
         1,
         &MachineEvent::TurnStopped {
-            background_agents: 0,
+            background_tasks: 0,
         },
         SessionState::Running,
         SessionState::WaitingForMe,

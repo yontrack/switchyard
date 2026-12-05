@@ -145,10 +145,11 @@ pub struct SessionStatus {
     pub last_signal_at: Option<EpochMs>,
     pub stop_requested_by: Option<StopRequester>,
     pub exit: Option<ExitSummary>,
-    /// Background agents still working after the main agent stopped; 0 outside `running`.
+    /// Background tasks (subagents, workflows, shells) still running after the main agent
+    /// stopped; 0 outside `running`.
     /// Statuses persisted before this field existed read as 0.
     #[serde(default)]
-    pub background_agents: u32,
+    pub background_tasks: u32,
 }
 
 /// Card IDs are plain strings here: `switchyard-state` cannot depend on `switchyard-model`.
@@ -243,11 +244,11 @@ pub enum MachineEvent {
         reason: Option<String>,
         subagent: bool,
     },
-    /// `backgroundAgents`: background subagents and workflows still in flight when the main
+    /// `backgroundTasks`: background subagents and workflows still in flight when the main
     /// agent stopped (`Stop` payload `background_tasks`). Absent on the wire when 0.
     TurnStopped {
         #[serde(default, skip_serializing_if = "is_zero")]
-        background_agents: u32,
+        background_tasks: u32,
     },
     TurnFailed {
         error: String,
@@ -380,9 +381,9 @@ impl std::fmt::Debug for MachineEvent {
                 .field("reason", &reason.as_ref().map(|r| Len(r.len())))
                 .field("subagent", subagent)
                 .finish(),
-            E::TurnStopped { background_agents } => f
+            E::TurnStopped { background_tasks } => f
                 .debug_struct("TurnStopped")
-                .field("background_agents", background_agents)
+                .field("background_tasks", background_tasks)
                 .finish(),
             E::TurnFailed { error } => f
                 .debug_struct("TurnFailed")
@@ -517,7 +518,7 @@ mod tests {
             last_signal_at: None,
             stop_requested_by: None,
             exit: None,
-            background_agents: 0,
+            background_tasks: 0,
         };
         let v = serde_json::to_value(&s).unwrap();
         assert_eq!(v["state"], "needsPermission");

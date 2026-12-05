@@ -46,7 +46,7 @@ pub struct SessionMachine {
     pub(crate) timers: [TimerSlot; 4],
     pub(crate) notices: Vec<CardNotice>,
     pub(crate) exit: Option<ExitSummary>,
-    pub(crate) background_agents: u32,
+    pub(crate) background_tasks: u32,
     pub(crate) config: MachineConfig,
 }
 
@@ -88,7 +88,7 @@ impl SessionMachine {
             timers: [TimerSlot::default(); 4],
             notices: Vec::new(),
             exit: None,
-            background_agents: 0,
+            background_tasks: 0,
             config,
         }
     }
@@ -111,7 +111,7 @@ impl SessionMachine {
             .as_ref()
             .and_then(|e| e.session_end_reason.clone());
         m.exit = status.exit.clone();
-        m.background_agents = status.background_agents;
+        m.background_tasks = status.background_tasks;
         m.restored = status.state.is_live();
         m
     }
@@ -135,8 +135,8 @@ impl SessionMachine {
             last_signal_at: self.last_signal_at,
             stop_requested_by: self.stop_requested,
             exit: self.exit.clone(),
-            background_agents: if self.state == SessionState::Running {
-                self.background_agents
+            background_tasks: if self.state == SessionState::Running {
+                self.background_tasks
             } else {
                 0
             },
@@ -164,7 +164,7 @@ impl SessionMachine {
         self.tool_progress_at = None;
         self.failures = 0;
         self.stuck = None;
-        self.background_agents = 0;
+        self.background_tasks = 0;
     }
 
     pub(crate) fn add_notice(&mut self, notice: CardNotice) {

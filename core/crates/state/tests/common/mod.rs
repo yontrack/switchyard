@@ -228,12 +228,12 @@ pub fn denied_sub(tool_name: &str) -> E {
 }
 pub fn turn_stopped() -> E {
     E::TurnStopped {
-        background_agents: 0,
+        background_tasks: 0,
     }
 }
-/// `turnStopped` with background agents still in flight (issue #25).
-pub fn turn_stopped_with(background_agents: u32) -> E {
-    E::TurnStopped { background_agents }
+/// `turnStopped` with background tasks still in flight (issue #25).
+pub fn turn_stopped_with(background_tasks: u32) -> E {
+    E::TurnStopped { background_tasks }
 }
 pub fn turn_failed(error: &str) -> E {
     E::TurnFailed {

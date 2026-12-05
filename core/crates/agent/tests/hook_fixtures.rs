@@ -107,7 +107,7 @@ fn expected(body: &Value, seen: &mut HashSet<String>) -> E {
             },
         },
         "Stop" => E::TurnStopped {
-            background_agents: 0,
+            background_tasks: 0,
         },
         "SessionEnd" => E::SessionEnded {
             reason: str_of(body, "reason").unwrap(),

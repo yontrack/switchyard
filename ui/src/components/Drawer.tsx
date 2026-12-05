@@ -606,7 +606,7 @@ export function Drawer() {
       <header className="drawer__header">
         <div>
           <h2 className="drawer__title">{title}</h2>
-          <StateBadge state={cardState} backgroundAgents={card.status.backgroundAgents} />
+          <StateBadge state={cardState} backgroundTasks={card.status.backgroundTasks} />
           {card.issue !== null && (
             <p className="drawer__issue">
               <IssueChip

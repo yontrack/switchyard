@@ -13,7 +13,7 @@
         "lastSignalAt": null,
         "stopRequestedBy": null,
         "exit": null,
-        "backgroundAgents": 0
+        "backgroundTasks": 0
       },
       "warnings": []
     }
@@ -32,7 +32,7 @@
         "lastSignalAt": null,
         "stopRequestedBy": null,
         "exit": null,
-        "backgroundAgents": 0
+        "backgroundTasks": 0
       },
       "warnings": [
         {

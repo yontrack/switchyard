@@ -20,7 +20,7 @@ fn status_json() -> Value {
     json!({
         "state": "running", "since": 1700000000000i64, "toolInFlight": null,
         "stuckReason": null, "mode": "hooks", "lastSignalAt": 1700000001000i64,
-        "stopRequestedBy": null, "exit": null, "backgroundAgents": 0
+        "stopRequestedBy": null, "exit": null, "backgroundTasks": 0
     })
 }
 
@@ -386,7 +386,7 @@ fn totals_scopes_snapshot_and_small_results() {
         "sessionId": "s1", "launchId": "l1",
         "status": {"state": "starting", "since": 1, "toolInFlight": null, "stuckReason": null,
                    "mode": "hooks", "lastSignalAt": null, "stopRequestedBy": null, "exit": null,
-                   "backgroundAgents": 0},
+                   "backgroundTasks": 0},
         "warnings": [{"kind": "sharedWorkingDirectory", "path": "/p", "otherCardIds": ["c2"]},
                      {"kind": "cliVersionUntested", "found": "2.2.0", "testedRange": "a - b"}]
     }));

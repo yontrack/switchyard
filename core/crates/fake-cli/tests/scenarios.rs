@@ -383,7 +383,7 @@ scenario_test!(
 );
 scenario_test!(interrupt_tool, "interrupt-tool", Kind::Fresh);
 scenario_test!(subagent_noise, "subagent-noise", Kind::Fresh);
-scenario_test!(background_agents, "background-agents", Kind::Fresh);
+scenario_test!(background_tasks, "background-tasks", Kind::Fresh);
 scenario_test!(repeated_failures, "repeated-failures", Kind::Fresh);
 scenario_test!(rejected_calls, "rejected-calls", Kind::Fresh);
 scenario_test!(silence, "silence", Kind::Fresh);

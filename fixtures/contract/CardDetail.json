@@ -21,7 +21,7 @@
         "lastSignalAt": null,
         "stopRequestedBy": null,
         "exit": null,
-        "backgroundAgents": 0
+        "backgroundTasks": 0
       },
       "notices": [],
       "sessionStartedAt": null,
@@ -82,7 +82,7 @@
         "lastSignalAt": 1764374401500,
         "stopRequestedBy": null,
         "exit": null,
-        "backgroundAgents": 0
+        "backgroundTasks": 0
       },
       "notices": [
         {
@@ -181,7 +181,7 @@
         "lastSignalAt": null,
         "stopRequestedBy": null,
         "exit": null,
-        "backgroundAgents": 0
+        "backgroundTasks": 0
       },
       "notices": [],
       "sessionStartedAt": null,
@@ -243,7 +243,7 @@
           "reachedSessionStart": true,
           "at": 1764374401500
         },
-        "backgroundAgents": 0
+        "backgroundTasks": 0
       },
       "notices": [],
       "sessionStartedAt": 1764374400000,
@@ -294,7 +294,7 @@
         "lastSignalAt": null,
         "stopRequestedBy": null,
         "exit": null,
-        "backgroundAgents": 0
+        "backgroundTasks": 0
       },
       "notices": [],
       "sessionStartedAt": null,
@@ -370,7 +370,7 @@
         "lastSignalAt": null,
         "stopRequestedBy": null,
         "exit": null,
-        "backgroundAgents": 0
+        "backgroundTasks": 0
       },
       "notices": [],
       "sessionStartedAt": null,
@@ -418,7 +418,7 @@
         "lastSignalAt": null,
         "stopRequestedBy": null,
         "exit": null,
-        "backgroundAgents": 0
+        "backgroundTasks": 0
       },
       "notices": [],
       "sessionStartedAt": null,

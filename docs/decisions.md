@@ -517,3 +517,13 @@ The behaviour was settled with the owner in issue #17; these are the choices mad
 - **A card whose worktree another live card uses is listed in `skippedCardIds`** (found in review), and the card Archive and Delete treat a non-empty `skippedCardIds` like a failure, so the card is never cleared while its worktree is left behind unannounced. Archive board stops on it too, so a live card on another board sharing a worktree also stops it; this needs a session pointed at another card's worktree and is rare.
 - **"Keep them" on a card shows a short notice** that the dirty worktrees stay on disk.
 - **Locally, the UI suite has three environmental failures** on the owner's machine: two number formats follow the system locale (they pass with `LC_ALL=en_US.UTF-8`) and `tauri.test.ts` cannot load `docs/contracts/commands.md?raw` with Node 23.7 against the jsdom 31 bump (#2), which needs Node 22.22, 24.15 or 26. CI passes them; the local Node is the owner's to upgrade.
+
+## 2026-12-05: background shells count too (issue #25, owner's decision)
+
+The owner decided that a background shell still running when the main agent stops keeps the card Running, like a background agent. This reverses "Only `subagent` and `workflow` entries count" above.
+
+- **Counted types: `subagent`, `workflow`, `shell`.** Monitors, teammates, cloud sessions and MCP tasks still do not count.
+- **The trade-off, accepted:** a shell that never ends (`npm run dev`, `tail -f`) keeps its card Running for as long as it runs, and no Waiting for me notification fires. A background shell sends no hook, so after `silence_ms` (5 minutes by default) with no other signal the card turns Stuck, which at least flags it.
+- **The field is renamed `backgroundTasks`** (`turnStopped.backgroundTasks`, `SessionStatus.backgroundTasks`, the event-log key), and the badge reads "Running · N background tasks". The old name was on `main` for under an hour and in no release, so no alias reads it.
+- **Unverified:** the hooks docs list a background subagent reporting back among the turns that fire `UserPromptSubmit`, but not a background shell finishing. The design does not depend on that hook: any main turn ends with a `Stop` that recounts. It does depend on the CLI waking the main agent when a background shell finishes, which the docs' "paused waiting for background work to wake it back up" suggests but no recording shows yet.
+- **The end-to-end scenario is renamed `background-tasks`** and adds a phase where only the shell is left.

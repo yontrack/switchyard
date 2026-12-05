@@ -40,7 +40,7 @@ pub(crate) fn status(state: SessionState, since: EpochMs) -> SessionStatus {
         last_signal_at: None,
         stop_requested_by: None,
         exit: None,
-        background_agents: 0,
+        background_tasks: 0,
     }
 }
 

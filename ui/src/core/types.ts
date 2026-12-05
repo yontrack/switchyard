@@ -139,8 +139,8 @@ export interface SessionStatus {
   lastSignalAt: EpochMs | null;
   stopRequestedBy: StopRequester | null;
   exit: ExitSummary | null;
-  /** Background agents still working after the main agent stopped; 0 outside running (issue #25). */
-  backgroundAgents: number;
+  /** Background tasks (subagents, workflows, shells) still running after the main agent stopped; 0 outside running (issue #25). */
+  backgroundTasks: number;
 }
 
 export type CardNotice =

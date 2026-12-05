@@ -1,6 +1,6 @@
 # Contract: session state machine
 
-Status: draft for Gate 1, revision 4 (`turnStopped.backgroundAgents`, rows T17b, T39b, T39c, T47c, T51f, issue #25, 2026-12-05); revision 3 was after the second contract review. Owner of the code: adapter-engineer (`core/crates/state`, crate `switchyard-state`). Tested CLI points: 2.1.273 and 2.1.326 (see `README.md`).
+Status: draft for Gate 1, revision 4 (`turnStopped.backgroundTasks`, rows T17b, T39b, T39c, T47c, T51f, issue #25, 2026-12-05); revision 3 was after the second contract review. Owner of the code: adapter-engineer (`core/crates/state`, crate `switchyard-state`). Tested CLI points: 2.1.273 and 2.1.326 (see `README.md`).
 
 One pure, deterministic machine per card session is the only writer of card state. The core feeds it inputs, keeps its output in memory, emits it, persists it and applies its effects. It never reads a clock, a file or a socket.
 
@@ -59,7 +59,7 @@ pub struct SessionMachine {
     timers: [TimerSlot; 4],            // indexed by TimerKind
     notices: Vec<CardNotice>,          // machine-owned kinds only, see §7
     exit: Option<ExitSummary>,
-    background_agents: u32,            // background agents in flight at the last turnStopped (T17b, T39c); 0 after clear and T10/T45
+    background_tasks: u32,            // background tasks in flight at the last turnStopped (T17b, T39c); 0 after clear and T10/T45
     config: MachineConfig,
 }
 pub struct InFlight { pub tool_use_id: Option<String>, pub tool_name: String }
@@ -84,7 +84,7 @@ impl SessionMachine {
     /// inactive: behaves exactly like a machine that reached this status.
     /// live: sets `restored = true`; the core must feed `processLost` (T29) next.
     /// Context not in SessionStatus (in_flight, timers, failures, notices) starts empty;
-    /// `background_agents` comes from `status.backgroundAgents`.
+    /// `background_tasks` comes from `status.backgroundTasks`.
     pub fn restore(status: &SessionStatus, config: MachineConfig) -> Self;
     pub fn set_config(&mut self, config: MachineConfig);  // affects timers started afterwards
     pub fn step(&mut self, input: MachineInput) -> StepOutput;
@@ -135,7 +135,7 @@ Serde wire forms (used in fixtures, `session_events.detail_json` and `commands.m
 | E7 | `toolBatchFinished` | `rejectedCalls: u32`, `subagent` | adapter: `PostToolBatch` |
 | E8 | `permissionRequested` | `toolName: string`, `subagent` | adapter: `PermissionRequest` |
 | E9 | `permissionDenied` | `toolName: string`, `toolUseId: string?`, `reason: string?`, `subagent` | adapter: `PermissionDenied` (auto mode) |
-| E10 | `turnStopped` | `backgroundAgents: u32` (absent on the wire when 0) | adapter: `Stop` (main agent only). `backgroundAgents` counts the `Stop` payload's `background_tasks` entries of `type` `subagent` or `workflow` whose `status` is not a finished one (`adapter.md` §5.5) |
+| E10 | `turnStopped` | `backgroundTasks: u32` (absent on the wire when 0) | adapter: `Stop` (main agent only). `backgroundTasks` counts the `Stop` payload's `background_tasks` entries of `type` `subagent`, `workflow` or `shell` whose `status` is not a finished one (`adapter.md` §5.5) |
 | E11 | `turnFailed` | `error: string` (`rate_limit`, `server_error`, …) | adapter: `StopFailure` |
 | E12 | `idlePrompt` | | adapter: `Notification` `idle_prompt` |
 | E13 | `quotaAutoResumed` | | adapter: `Notification` `quota_auto_resume_fired` |
@@ -185,7 +185,7 @@ So the "every signal restarts Silence" rule is B1 plus TM, never a row; the rows
 
 ### 5.2 Notation
 
-**clear** = `in_flight` emptied, `in_flight_since = None`, `tool_progress_at = None`, `failures = 0`, `stuck = None`, `background_agents = 0`. **N(k)** = the row requests `Notify { kind: k }` (subject to rule N). **+notice**/**−notice** = add or remove a machine notice (§7). **rmStart** = remove notices `answerPromptInTerminal` and `degradedMode`. **remove id** = remove the `in_flight` entry with that `toolUseId`; if the id is absent from the event or not found, remove the placeholder entry if present, else the oldest entry; nothing if empty. When a removal leaves `in_flight` non-empty, set `tool_progress_at = at`; when it empties it, set `in_flight_since = None` and `tool_progress_at = None`.
+**clear** = `in_flight` emptied, `in_flight_since = None`, `tool_progress_at = None`, `failures = 0`, `stuck = None`, `background_tasks = 0`. **N(k)** = the row requests `Notify { kind: k }` (subject to rule N). **+notice**/**−notice** = add or remove a machine notice (§7). **rmStart** = remove notices `answerPromptInTerminal` and `degradedMode`. **remove id** = remove the `in_flight` entry with that `toolUseId`; if the id is absent from the event or not found, remove the placeholder entry if present, else the oldest entry; nothing if empty. When a removal leaves `in_flight` non-empty, set `tool_progress_at = at`; when it empties it, set `in_flight_since = None` and `tool_progress_at = None`.
 
 Evidence column: **O** = observed, with the fixture (paths relative to `fixtures/spike/`); **D** = docs only; **U** = assumption to check in the Phase 3 manual run; **X** = design choice with no external signal to observe (timers, app actions).
 
@@ -243,7 +243,7 @@ T06 and T06b take the activity detector's current level (`terminal_busy`, rule B
 
 | # | States | Mode | Event | Guard | New state | Effects and context | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T10 | running | hooks | `promptSubmitted` | main | running | `failures = 0`; `background_agents = 0`; −`permissionDenied`, −`turnError` | O: `2.1.326/hooks/main/02-UserPromptSubmit.json` |
+| T10 | running | hooks | `promptSubmitted` | main | running | `failures = 0`; `background_tasks = 0`; −`permissionDenied`, −`turnError` | O: `2.1.326/hooks/main/02-UserPromptSubmit.json` |
 | T11 | running | hooks | `toolStarted` | main | running | push `{toolUseId, toolName}`; if `in_flight` was empty: `in_flight_since = at`; `tool_progress_at = at` | O: `2.1.326/hooks/main/03-PreToolUse-Bash.json` |
 | T12 | running | hooks | `toolSucceeded` | main | running | remove id; `failures = 0` | O: `2.1.326/hooks/main/12-PostToolUse-Read.json` |
 | T13 | running | hooks | `toolFailed` | main, `!isInterrupt`, `failures + 1 < failure_threshold` | running | remove id; `failures += 1` | O: `2.1.326/hooks/main/04-PostToolUseFailure-Bash.json` |
@@ -253,8 +253,8 @@ T06 and T06b take the activity detector's current level (`terminal_busy`, rule B
 | T14c | running | hooks | `toolBatchFinished` | main, `failures + rejectedCalls ≥ failure_threshold` | stuck | as T14; `stuck = repeatedToolFailures{count: failures}`; N(stuck) | X (threshold) |
 | T15 | running | hooks | `permissionRequested` | — | needsPermission | `permission_at = at`; `permission_subagent = subagent`; `permission_tool = Some(toolName)`; N(needsPermission) | O: `2.1.326/hooks/interrupt/04-PermissionRequest-Bash.json`, `hooks/main/03-PermissionRequest-Bash.json`. Subagent requests: U (decision: they count) |
 | T16 | running | hooks | `permissionDenied` | main | running | remove id (the denied call never runs); +`permissionDenied{toolName, reason, at}` | D (hooks docs: "When auto mode denies a tool call"; input has `tool_use_id`, `reason`) |
-| T17 | running | hooks | `turnStopped` | `backgroundAgents == 0` | waitingForMe | clear; N(waitingForMe) | O: `2.1.326/hooks/main/07-Stop.json` |
-| T17b | running | hooks | `turnStopped` | `backgroundAgents > 0` | running | clear; `background_agents = backgroundAgents`; no N (the main agent waits for its background agents; one reporting back fires a main `UserPromptSubmit`, T10, and that turn's `Stop` counts again). Silence keeps running and every hook of the background agents restarts it | D (hooks docs: `Stop` `background_tasks` tells "session is done" from "paused waiting for background work"; a background subagent reporting back fires `UserPromptSubmit`). Issue #25 |
+| T17 | running | hooks | `turnStopped` | `backgroundTasks == 0` | waitingForMe | clear; N(waitingForMe) | O: `2.1.326/hooks/main/07-Stop.json` |
+| T17b | running | hooks | `turnStopped` | `backgroundTasks > 0` | running | clear; `background_tasks = backgroundTasks`; no N (the main agent waits for its background tasks; one reporting back fires a main `UserPromptSubmit`, T10, and that turn's `Stop` counts again). Silence keeps running and every hook of a background agent restarts it (a background shell sends none, so a shell alone for longer than `silence_ms` turns the card stuck) | D (hooks docs: `Stop` `background_tasks` tells "session is done" from "paused waiting for background work"; a background subagent reporting back fires `UserPromptSubmit`). Issue #25 |
 | T18 | running | hooks | `turnFailed` | `error == "rate_limit"` | stuck | clear; `stuck = rateLimit`; N(stuck) | D (hooks docs, `StopFailure`) |
 | T19 | running | hooks | `turnFailed` | `error != "rate_limit"` | waitingForMe | clear; +`turnError{error, at}`; N(waitingForMe) | D |
 | T20 | running | hooks | `idlePrompt` | — | waitingForMe | clear; N(waitingForMe) (backstop for a lost `Stop`) | O event: `2.1.326/hooks/main/09-Notification-idle_prompt.json` (60 s after Stop). Transition: X |
@@ -282,9 +282,9 @@ D4 as amended: the state ends on the first of the next tool, stop or permission 
 | T36 | needsPermission | hooks | TRANSCRIPT | — | waitingForMe | clear; N(waitingForMe) | O: `2.1.326/transcript/interrupt-and-deny-records.json` (denial pair, `toolDenialBeforeRun: true`), `2.1.326/sequences/deny.jsonl` |
 | T37 | needsPermission | hooks | `toolSucceeded`, `toolFailed`, `toolBatchFinished` | `subagent == permission_subagent` | running→ | then T12, T13, T13b, T13c, T14, T14c or T23 | O: `sequences/main.jsonl` (PermissionRequest 2646 ms, PostToolUseFailure 8901 ms) |
 | T38 | needsPermission | hooks | `toolStarted` | `subagent == permission_subagent` | running→ | then T11 or T23 | X (D4 "next tool") |
-| T39 | needsPermission | hooks | `turnStopped` | `backgroundAgents == 0` | waitingForMe | clear; N(waitingForMe) | X (D4) |
-| T39b | needsPermission | hooks | `turnStopped` | `backgroundAgents > 0`, `!permission_subagent` | running→ | then T17b | X |
-| T39c | needsPermission | hooks | `turnStopped` | `backgroundAgents > 0`, `permission_subagent` | needsPermission | `background_agents = backgroundAgents`; no N (the dialog belongs to a background agent, which the main `Stop` does not answer; T37 or T38 then returns to running with the count) | X |
+| T39 | needsPermission | hooks | `turnStopped` | `backgroundTasks == 0` | waitingForMe | clear; N(waitingForMe) | X (D4) |
+| T39b | needsPermission | hooks | `turnStopped` | `backgroundTasks > 0`, `!permission_subagent` | running→ | then T17b | X |
+| T39c | needsPermission | hooks | `turnStopped` | `backgroundTasks > 0`, `permission_subagent` | needsPermission | `background_tasks = backgroundTasks`; no N (the dialog belongs to a background agent, which the main `Stop` does not answer; T37 or T38 then returns to running with the count) | X |
 | T40 | needsPermission | hooks | `permissionRequested` | — | needsPermission | as T15: `permission_at`, `permission_subagent`, `permission_tool` from this request; N(needsPermission) (a new request) | X (D4) |
 | T41 | needsPermission | hooks | `permissionDenied` | main | running→ | then T16 | D |
 | T42 | needsPermission | hooks | `promptSubmitted` | main | running→ | then T10 | X |
@@ -297,10 +297,10 @@ D4 as amended: the state ends on the first of the next tool, stop or permission 
 
 | # | States | Mode | Event | Guard | New state | Effects and context | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T45 | waitingForMe | hooks | `promptSubmitted` | main | running | `failures = 0`; `background_agents = 0`; −`permissionDenied`, −`turnError` | O: `2.1.326/hooks/main/10-UserPromptSubmit.json` |
+| T45 | waitingForMe | hooks | `promptSubmitted` | main | running | `failures = 0`; `background_tasks = 0`; −`permissionDenied`, −`turnError` | O: `2.1.326/hooks/main/10-UserPromptSubmit.json` |
 | T46 | waitingForMe | hooks | `permissionRequested` | — | needsPermission | as T15 | X |
-| T47 | waitingForMe | hooks | `turnStopped` with `backgroundAgents == 0`, `idlePrompt`, `statusLine`, TOOL, `permissionDenied`, `turnFailed`, `quotaAutoResumed`, `otherHook`, TRANSCRIPT, `transcriptActivity` | — | waitingForMe | none: a turn starts only with a main `promptSubmitted` | O: `2.1.326/hooks/main/09-Notification-idle_prompt.json`, `2.1.326/hooks/main/16-SubagentStop.json` (background work after `Stop`) |
-| T47c | waitingForMe | hooks | `turnStopped` | `backgroundAgents > 0` | running→ | then T17b | X |
+| T47 | waitingForMe | hooks | `turnStopped` with `backgroundTasks == 0`, `idlePrompt`, `statusLine`, TOOL, `permissionDenied`, `turnFailed`, `quotaAutoResumed`, `otherHook`, TRANSCRIPT, `transcriptActivity` | — | waitingForMe | none: a turn starts only with a main `promptSubmitted` | O: `2.1.326/hooks/main/09-Notification-idle_prompt.json`, `2.1.326/hooks/main/16-SubagentStop.json` (background work after `Stop`) |
+| T47c | waitingForMe | hooks | `turnStopped` | `backgroundTasks > 0` | running→ | then T17b | X |
 | T47b | waitingForMe | hooks | `promptSubmitted` | subagent | waitingForMe | none | X |
 | T31 | waitingForMe | activity | `terminalBusy` | — | running | `running_since = at` | X |
 
@@ -308,8 +308,8 @@ D4 as amended: the state ends on the first of the next tool, stop or permission 
 
 | # | States | Mode | Event | Guard | New state | Effects and context | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T51 | stuck | hooks | `turnStopped` with `backgroundAgents == 0`, `idlePrompt` | — | waitingForMe | clear; N(waitingForMe) | X |
-| T51f | stuck | hooks | `turnStopped` | `backgroundAgents > 0` | running→ | then T17b (its clear resets `stuck`) | X |
+| T51 | stuck | hooks | `turnStopped` with `backgroundTasks == 0`, `idlePrompt` | — | waitingForMe | clear; N(waitingForMe) | X |
+| T51f | stuck | hooks | `turnStopped` | `backgroundTasks > 0` | running→ | then T17b (its clear resets `stuck`) | X |
 | T51b | stuck | hooks | `permissionRequested` | — | needsPermission | `stuck = None`; as T15 | X |
 | T51c | stuck | hooks | TRANSCRIPT | — | waitingForMe | clear; N(waitingForMe) | O (transcript fixtures) |
 | T51e | stuck | hooks | `turnFailed` | — | running→ | `stuck = None`; then T18 or T19 | D |
@@ -332,7 +332,7 @@ Anything else in Stuck falls to D0 and stays Stuck: for example a status line wh
 
 ## 7. Derived status and notices
 
-`status()` returns `SessionStatus` (`commands.md` §3): `state`; `since`; `toolInFlight` (`{toolName, since: in_flight_since}` of the newest entry when `in_flight` is non-empty); `stuckReason`; `mode`; `lastSignalAt` (= `last_signal_at`); `stopRequestedBy`; `exit` (set by T28, T28a, T28b, T28c, T28d and T29); `backgroundAgents` (= `background_agents` while the state is `running`, else 0). `since` changes only when `state` changes.
+`status()` returns `SessionStatus` (`commands.md` §3): `state`; `since`; `toolInFlight` (`{toolName, since: in_flight_since}` of the newest entry when `in_flight` is non-empty); `stuckReason`; `mode`; `lastSignalAt` (= `last_signal_at`); `stopRequestedBy`; `exit` (set by T28, T28a, T28b, T28c, T28d and T29); `backgroundTasks` (= `background_tasks` while the state is `running`, else 0). `since` changes only when `state` changes.
 
 `notices()` returns the machine-owned notices in this order of kinds: `answerPromptInTerminal` (added by T05), `degradedMode` (T06, T06b), `permissionDenied` (T16; only the latest is kept), `turnError` (T19). Removal: `answerPromptInTerminal` and `degradedMode` by rmStart (T02, T03, T04, T04b, T28, T28a, T28b, T28c, T28d, T29, T33); `permissionDenied` and `turnError` by T10, T45, T32 and the `launched` reset (T52, T52b). `StepOutput.notices_changed` is true when the list changed. The core merges these with its own notices (`commands.md` §3, `CardNotice`) into `CardSummary.notices`. Machine notices are not persisted: after `restore` they are empty.
 

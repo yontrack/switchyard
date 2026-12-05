@@ -31,7 +31,7 @@ enum Chk {
     Signal(Option<i64>),
     Since(i64),
     State(SessionState),
-    BackgroundAgents(u32),
+    BackgroundTasks(u32),
 }
 
 struct Case {
@@ -182,11 +182,11 @@ fn check(chk: &Chk, st: &SessionStatus, notices: &[CardNotice]) -> Result<(), St
             }
             true
         }
-        Chk::BackgroundAgents(n) => {
-            if st.background_agents != *n {
+        Chk::BackgroundTasks(n) => {
+            if st.background_tasks != *n {
                 return Err(format!(
-                    "backgroundAgents {}, expected {n}",
-                    st.background_agents
+                    "backgroundTasks {}, expected {n}",
+                    st.background_tasks
                 ));
             }
             true
@@ -323,7 +323,7 @@ fn rs(
         last_signal_at: last_signal,
         stop_requested_by: stop,
         exit: None,
-        background_agents: 0,
+        background_tasks: 0,
     }
 }
 
@@ -2126,7 +2126,7 @@ fn cases() -> Vec<Case> {
     // T17b (issue #25)
     v.push(
         c(
-            "T17b/background-agents-keep-running",
+            "T17b/background-tasks-keep-running",
             running_tool(),
             ev(400, turn_stopped_with(2)),
             S::Running,
@@ -2134,7 +2134,7 @@ fn cases() -> Vec<Case> {
         )
         .fx(vec![Fx::Start(SL, 300_000), Fx::Cancel(TT)])
         .chk(Chk::Tool(None))
-        .chk(Chk::BackgroundAgents(2))
+        .chk(Chk::BackgroundTasks(2))
         .chk(Chk::Since(100)),
     );
     v.push(
@@ -2145,8 +2145,8 @@ fn cases() -> Vec<Case> {
             S::Running,
             Some("T10"),
         )
-        .pre(Chk::BackgroundAgents(2))
-        .chk(Chk::BackgroundAgents(0)),
+        .pre(Chk::BackgroundTasks(2))
+        .chk(Chk::BackgroundTasks(0)),
     );
     v.push(
         c(
@@ -2805,14 +2805,14 @@ fn cases() -> Vec<Case> {
 
     v.push(
         c(
-            "T39b/turn-stopped-with-background-agents",
+            "T39b/turn-stopped-with-background-tasks",
             needs_permission(),
             ev(400, turn_stopped_with(1)),
             S::Running,
             Some("T17b"),
         )
         .via("T39b")
-        .chk(Chk::BackgroundAgents(1)),
+        .chk(Chk::BackgroundTasks(1)),
     );
     v.push(
         c(
@@ -2823,7 +2823,7 @@ fn cases() -> Vec<Case> {
             Some("T39c"),
         )
         .fx(vec![])
-        .chk(Chk::BackgroundAgents(0))
+        .chk(Chk::BackgroundTasks(0))
         .chk(Chk::Since(300)),
     );
 
@@ -3096,21 +3096,21 @@ fn cases() -> Vec<Case> {
 
     v.push(
         c(
-            "T47c/turn-stopped-with-background-agents",
+            "T47c/turn-stopped-with-background-tasks",
             waiting(),
             ev(500, turn_stopped_with(2)),
             S::Running,
             Some("T17b"),
         )
         .via("T47c")
-        .chk(Chk::BackgroundAgents(2))
+        .chk(Chk::BackgroundTasks(2))
         .chk(Chk::Since(500)),
     );
 
     // ===== 5.3.7 stuck ===================================================================
     v.push(
         c(
-            "T51f/turn-stopped-with-background-agents",
+            "T51f/turn-stopped-with-background-tasks",
             stuck_silence(),
             ev(400_000, turn_stopped_with(3)),
             S::Running,
@@ -3118,7 +3118,7 @@ fn cases() -> Vec<Case> {
         )
         .via("T51f")
         .chk(Chk::Stuck(None))
-        .chk(Chk::BackgroundAgents(3)),
+        .chk(Chk::BackgroundTasks(3)),
     );
     for (name, setup, e) in [
         ("silence-turnStopped", stuck_silence(), turn_stopped()),

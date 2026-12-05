@@ -19,7 +19,7 @@
         "lastSignalAt": 1764374401500,
         "stopRequestedBy": null,
         "exit": null,
-        "backgroundAgents": 0
+        "backgroundTasks": 0
       },
       "cause": {
         "event": "permissionRequested",
@@ -45,7 +45,7 @@
         "lastSignalAt": 1764374416500,
         "stopRequestedBy": null,
         "exit": null,
-        "backgroundAgents": 0
+        "backgroundTasks": 0
       },
       "cause": {
         "event": "statusLine",
@@ -73,7 +73,7 @@
         "lastSignalAt": 1764374401500,
         "stopRequestedBy": null,
         "exit": null,
-        "backgroundAgents": 0
+        "backgroundTasks": 0
       },
       "cause": {
         "event": "turnFailed",
@@ -106,7 +106,7 @@
           "reachedSessionStart": true,
           "at": 1764374401500
         },
-        "backgroundAgents": 0
+        "backgroundTasks": 0
       },
       "cause": {
         "event": "processExited",

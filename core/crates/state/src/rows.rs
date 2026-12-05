@@ -174,27 +174,27 @@ fn reason_silence(r: &StuckReason) -> bool {
 
 // ----- shared row bodies -----
 
-/// T10 and T45. A main turn re-reads the background agents at its own `turnStopped`.
+/// T10 and T45. A main turn re-reads the background tasks at its own `turnStopped`.
 fn prompt_started(m: &mut SessionMachine) {
     m.failures = 0;
-    m.background_agents = 0;
+    m.background_tasks = 0;
     m.rm_turn_notices();
 }
 
-/// `backgroundAgents` of a `turnStopped`; 0 for any other event.
-fn background_agents(c: &Ctx) -> u32 {
+/// `backgroundTasks` of a `turnStopped`; 0 for any other event.
+fn background_tasks(c: &Ctx) -> u32 {
     match c.event {
-        E::TurnStopped { background_agents } => *background_agents,
+        E::TurnStopped { background_tasks } => *background_tasks,
         _ => 0,
     }
 }
 
-/// `turnStopped` with background agents still in flight (T17b, T39c; T39b, T47c, T51f lead to T17b).
+/// `turnStopped` with background tasks still in flight (T17b, T39c; T39b, T47c, T51f lead to T17b).
 fn stopped_with_background(c: &Ctx) -> bool {
-    background_agents(c) > 0
+    background_tasks(c) > 0
 }
 
-/// `turnStopped` with no background agent in flight (T17, T39, T47, T51).
+/// `turnStopped` with no background task in flight (T17, T39, T47, T51).
 fn stopped_alone(c: &Ctx) -> bool {
     matches!(c.event, E::TurnStopped { .. }) && !stopped_with_background(c)
 }
@@ -798,7 +798,7 @@ pub(crate) static STATE_ROWS: &[Row] = &[
         |_, c| stopped_with_background(c),
         |m, c, _| {
             m.clear();
-            m.background_agents = background_agents(c);
+            m.background_tasks = background_tasks(c);
             Flow::Stay
         }
     ),
@@ -1012,7 +1012,7 @@ pub(crate) static STATE_ROWS: &[Row] = &[
         |m, c| stopped_with_background(c) && m.permission_subagent,
         |m, c, _| {
             // A background agent's dialog is still on screen: the main Stop does not answer it.
-            m.background_agents = background_agents(c);
+            m.background_tasks = background_tasks(c);
             Flow::Stay
         }
     ),

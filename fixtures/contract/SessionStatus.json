@@ -10,7 +10,7 @@
       "lastSignalAt": null,
       "stopRequestedBy": null,
       "exit": null,
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -24,7 +24,7 @@
       "lastSignalAt": null,
       "stopRequestedBy": null,
       "exit": null,
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -38,7 +38,7 @@
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
       "exit": null,
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -55,7 +55,7 @@
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
       "exit": null,
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -72,7 +72,7 @@
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
       "exit": null,
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -86,7 +86,7 @@
       "lastSignalAt": null,
       "stopRequestedBy": null,
       "exit": null,
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -103,7 +103,7 @@
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
       "exit": null,
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -117,7 +117,7 @@
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
       "exit": null,
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -134,7 +134,7 @@
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
       "exit": null,
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -151,7 +151,7 @@
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
       "exit": null,
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -172,7 +172,7 @@
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
       "exit": null,
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -189,7 +189,7 @@
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
       "exit": null,
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -205,7 +205,7 @@
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": null,
       "exit": null,
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -226,7 +226,7 @@
         "reachedSessionStart": false,
         "at": 1764374401500
       },
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -247,7 +247,7 @@
         "reachedSessionStart": true,
         "at": 1764374401500
       },
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -268,7 +268,7 @@
         "reachedSessionStart": true,
         "at": 1764374401500
       },
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -289,7 +289,7 @@
         "reachedSessionStart": true,
         "at": 1764374401500
       },
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
@@ -303,11 +303,11 @@
       "lastSignalAt": 1764374401500,
       "stopRequestedBy": "user",
       "exit": null,
-      "backgroundAgents": 0
+      "backgroundTasks": 0
     }
   },
   {
-    "name": "running, waiting on background agents (issue #25)",
+    "name": "running, waiting on background tasks (issue #25)",
     "value": {
       "state": "running",
       "since": 1764374400000,
@@ -317,7 +317,7 @@
       "lastSignalAt": 1764374460000,
       "stopRequestedBy": null,
       "exit": null,
-      "backgroundAgents": 2
+      "backgroundTasks": 2
     }
   }
 ]

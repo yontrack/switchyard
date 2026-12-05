@@ -519,7 +519,7 @@ const sessionStatus = obj<T.SessionStatus>({
   lastSignalAt: nullable(int),
   stopRequestedBy: nullable(stopRequester),
   exit: nullable(exitSummary),
-  backgroundAgents: int,
+  backgroundTasks: int,
 });
 const boardRepository = obj<T.BoardRepository>({
   id,
