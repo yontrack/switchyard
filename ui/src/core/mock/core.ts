@@ -3056,7 +3056,13 @@ export class MockCore implements CoreApi {
         const b = this.boards.get(id);
         if (!b || b.archivedAt !== null) invalid('viewSpaceFilter', 'unknownBoard');
       }
-      next.viewSpaceFilter = [...new Set(p.viewSpaceFilter)];
+      // Reads leave archived boards out, so a write keeps the stored IDs of the boards archived
+      // now: the request's list, then those (commands.md section 3).
+      const merged = [...new Set(p.viewSpaceFilter)];
+      for (const id of this.settings.viewSpaceFilter) {
+        if (this.boards.get(id)?.archivedAt != null && !merged.includes(id)) merged.push(id);
+      }
+      next.viewSpaceFilter = merged.slice(0, 1_000);
     }
     if (p.instructions !== undefined) next.instructions = this.checkInstructions(p.instructions);
     this.settings = next;

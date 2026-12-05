@@ -1041,6 +1041,25 @@ describe('settings of issue #26', () => {
     await core.boardUnarchive({ boardId: a.id });
     expect((await core.settingsGet()).viewSpaceFilter).toEqual([a.id, b.id]);
   });
+
+  it('keeps the archived spaces of the space filter when the filter is written', async () => {
+    const core = new MockCore();
+    const a = await core.boardCreate({ name: 'A' });
+    const b = await core.boardCreate({ name: 'B' });
+    const c = await core.boardCreate({ name: 'C' });
+    await core.settingsUpdate({ patch: { viewSpaceFilter: [a.id, b.id] } });
+    await core.boardArchive({ boardId: a.id });
+    // The UI only sees [B] and writes [B, C]: A, archived, is kept after the request's list.
+    const written = await core.settingsUpdate({ patch: { viewSpaceFilter: [b.id, c.id] } });
+    expect(written.viewSpaceFilter).toEqual([b.id, c.id]);
+    await core.boardUnarchive({ boardId: a.id });
+    expect((await core.settingsGet()).viewSpaceFilter).toEqual([b.id, c.id, a.id]);
+    // A live space left out of the request is dropped (B); the archived one stays (A).
+    await core.boardArchive({ boardId: a.id });
+    await core.settingsUpdate({ patch: { viewSpaceFilter: [c.id] } });
+    await core.boardUnarchive({ boardId: a.id });
+    expect((await core.settingsGet()).viewSpaceFilter).toEqual([c.id, a.id]);
+  });
 });
 
 describe('flags (commands.md 4.16)', () => {
