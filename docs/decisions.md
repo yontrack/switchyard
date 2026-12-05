@@ -555,3 +555,21 @@ The behaviour was decided with the owner in issue #26. These are the contract ch
 - **Flags.** `CardSummary.flagged` and `flagMessage`, `card_set_flag`, `flag_messages_list`, `flag_message_remove`, `CardFilter.flagged`, and a `flagMessages` data entity with no IDs (a message is content, not an ID). The message is trimmed, empty means none, over 200 characters is refused. The recent list keeps 10 distinct messages, compared exactly, and is stored in a table `flag_messages` (the issue said `flag_templates`; "messages" matches the commands). A flag can be set on any card, archived or live, because it never touches the session.
 - **One migration, 0007,** drops `columns`, `views`, `cards.column_id`, `cards.position` and `boards.import_column_id`, and adds the flag columns and `flag_messages`. `boards` must be rebuilt too, because SQLite cannot drop a column used by a foreign key, and `session_launches` is rebuilt so its `outcome` can be `stopped`. The rebuilds follow SQLite's documented procedure, with foreign keys off around one transaction and `foreign_key_check` before the commit; the runner switches foreign keys off only for a file that starts with a marker line.
 - **Backup before any migration.** Before applying a pending migration to an existing database, the store writes `switchyard.sqlite3.pre-<NNNN>.bak` (the real file is `switchyard.sqlite3`, not `switchyard.db` as the issue wrote) with `VACUUM INTO`, because a plain copy of a WAL database can miss committed data. An existing backup is never overwritten. A failed backup stops the start with an error and no migration runs. The rule covers every later migration too, not only 0007.
+
+## 2026-12-05: spaces, stopped and flags (issue #26), implementation
+
+Choices made by the engineers while implementing the issue #26 contracts, accepted by the orchestrator.
+
+- **The store does not depend on the platform crate.** The backup's 0600 mode goes through a callback: `Store::open_with(path, make_private)`, which the app calls with the platform module's `ensure_private_file`. `README.md` §2 forbids a store → platform dependency. `Store::open(path)`, used by tests and the e2e harness, skips the mode step.
+- **The backup's `.tmp` file is created empty at 0600 before `VACUUM INTO`,** and set to 0600 again after, so the copy is never readable by others, not even for a moment.
+- **Reasons the contract left unnamed:**
+  - `viewSpaceFilter` with more than 1000 entries gives `invalidArgument` with reason `tooMany`.
+  - `cardIds` that is empty or over 1000 (`cards_archive`, the `cards` scope) gives `field: 'cardIds'`.
+  - `boardIds` over 1000 gives `field: 'boardIds'`.
+- **Creating a card on an archived or missing board** is refused in the store too, not only in the app.
+- **`SessionState::is_exited()`** (`ended`, `stopped`, `failed`) replaces every `ended | failed` check in the app, so `stopped` is resumed, restarted, and has its draft prompt and attachments edited exactly like `ended`. `ExitOutcome::of_state` gives `stopped` for a launch that ended that way.
+- **The UI's card menu is new.** "Flag…" lives in a ⋯ menu on each card, shown on hover or focus, since cards had no menu. A card is a `div role="button"` in spaces and views so that the menu button can sit inside it.
+- **Archive all and Remove worktrees… on the Ended column act on the cards the column shows.** With a filter active, that is only the matching cards, and the confirmation says so.
+- **Views have the same filter row as spaces** (search, Model, Repository, Tags, Flagged), without the State filter, because the state is the view itself. The search intersects `cards_search` with the view's cards.
+- **⌥⌘←/→ and ⌘\ are handled on `window` in the capture phase,** and the xterm key handler lets them through, so they work with the focus in the terminal.
+- **`@dnd-kit` stays,** for the reordering of board repositories. Only card drag and drop is gone.

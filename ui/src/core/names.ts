@@ -41,7 +41,6 @@ export const COMMAND_NAMES = {
   cardDelete: 'card_delete',
   cardSetTags: 'card_set_tags',
   cardSetColor: 'card_set_color',
-  cardSetFlag: 'card_set_flag',
   cardsSearch: 'cards_search',
   tagsList: 'tags_list',
   tagCreate: 'tag_create',
@@ -75,8 +74,6 @@ export const COMMAND_NAMES = {
   claudeProfileUpdate: 'claude_profile_update',
   claudeProfileDelete: 'claude_profile_delete',
   instructionsPreview: 'instructions_preview',
-  flagMessagesList: 'flag_messages_list',
-  flagMessageRemove: 'flag_message_remove',
   githubRepositoriesList: 'github_repositories_list',
   githubLabelsList: 'github_labels_list',
   githubMilestonesList: 'github_milestones_list',
@@ -87,6 +84,9 @@ export const COMMAND_NAMES = {
   cardAttachmentsAdd: 'card_attachments_add',
   cardAttachmentRemove: 'card_attachment_remove',
   cardAttachmentPreview: 'card_attachment_preview',
+  cardSetFlag: 'card_set_flag',
+  flagMessagesList: 'flag_messages_list',
+  flagMessageRemove: 'flag_message_remove',
 } as const satisfies Record<CommandMethod, string>;
 
 /** Commands that take no request: `invoke` is called without arguments. */
