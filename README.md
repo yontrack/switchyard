@@ -79,6 +79,10 @@ Instructions are text that Switchyard adds to Claude's system prompt in every se
 - The order is: global repository, global text, board repository, board text. Claude is told that board instructions win where they conflict. Tick **Ignore global instructions** for a board where the global rules do not fit.
 - **Preview effective instructions**, in Board settings, shows exactly what a session on that board receives, with each repository's commit.
 
+![The Instructions tab of Settings: a repository URL, the default branch and the team-rules folder, the commit fetched under a minute ago, and one line of inline text](docs/images/settings-instructions.png)
+
+![The effective instructions of the Storefront board: the global part from the team-rules folder and the inline text, then the board part from backend.md, and the two sources with their commits](docs/images/instructions-preview.png)
+
 Switchyard fetches a repository when you save it, when you press **Refresh**, and each time a card starts or resumes, with your own git and its credentials (SSH agent, credential helper or `gh auth setup-git`). It never asks for or stores a password, and refuses a URL that contains one. A fetch that takes more than 10 seconds or fails falls back to the last copy fetched, and the card says so. With no copy yet, the session starts without that source.
 
 Changes apply to new sessions and to resumes. A running session keeps the instructions it started with. Instructions are sent with every request, so keep them short: the editor warns above 32 KB, and a session does not start above 256 KB. Anyone who can push to the source repository can change what your sessions are told; point to a tag for a fixed version.

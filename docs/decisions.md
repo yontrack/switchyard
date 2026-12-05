@@ -527,3 +527,12 @@ The owner decided that a background shell still running when the main agent stop
 - **The field is renamed `backgroundTasks`** (`turnStopped.backgroundTasks`, `SessionStatus.backgroundTasks`, the event-log key), and the badge reads "Running · N background tasks". The old name was on `main` for under an hour and in no release, so no alias reads it.
 - **Unverified:** the hooks docs list a background subagent reporting back among the turns that fire `UserPromptSubmit`, but not a background shell finishing. The design does not depend on that hook: any main turn ends with a `Stop` that recounts. It does depend on the CLI waking the main agent when a background shell finishes, which the docs' "paused waiting for background work to wake it back up" suggests but no recording shows yet.
 - **The end-to-end scenario is renamed `background-tasks`** and adds a phase where only the shell is left.
+
+## 2026-12-05: screenshots of the instructions (issue #10)
+
+Contract revision `commands.md` 18: `AppSnapshot.startupDialog` and the scene's `openDialog`, test mode only, so a shot can open Settings on a tab, Board settings, or a board's instructions preview without synthetic input.
+
+- **The Settings dialog and the preview are 820 px wide** (`size="large"`). At 560 px the five tabs wrapped onto two rows and pushed Save off a 768 px window, and the preview's `Source:` lines wrapped.
+- **Dialogs no longer give initial focus to an element with `tabindex="-1"`.** The first focus landed on an unselected tab, which showed a focus ring on General while Instructions was selected. Every dialog uses the same rule.
+- **Each shot's temporary directory is `/tmp/sy-XXXXXX`**, falling back to the system temporary directory, so the `file://` URLs shown stay short. It is still fresh per shot and deleted afterwards.
+- The seeder makes a local `handbook` repository with `file://` sources (the only scheme test mode fetches) and fetches them through `instructions_preview` before the app starts, so the shots show real commits.
