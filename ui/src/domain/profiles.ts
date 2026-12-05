@@ -30,7 +30,7 @@ export function boardProfileChip(
   return found ? found.name : null;
 }
 
-/** The options of the board's profile select, in order. The first one has the value ''. */
+/** The options of the space's profile select, in order. The first one has the value ''. */
 export function boardProfileOptions(
   settings: Pick<Settings, 'defaultClaudeProfileId'> | null,
   profiles: readonly ClaudeProfile[],
@@ -80,9 +80,9 @@ export function inUseMessage(
   boards: readonly Pick<Board, 'name' | 'claudeProfileId'>[],
   settings: Pick<Settings, 'defaultClaudeProfileId'> | null,
 ): string {
-  const users = boardsUsingProfile(profile.id, boards).map((n) => `board ${n}`);
+  const users = boardsUsingProfile(profile.id, boards).map((n) => `space ${n}`);
   if (settings?.defaultClaudeProfileId === profile.id) users.push('the app default');
-  const who = users.length > 0 ? users.join(', ') : 'a board (an archived one)';
+  const who = users.length > 0 ? users.join(', ') : 'a space (an archived one)';
   return `${profile.name} cannot be deleted: it is used by ${who}. Choose another profile there first.`;
 }
 

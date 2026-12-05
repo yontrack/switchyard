@@ -22,8 +22,8 @@ export function makeCard(overrides: Partial<CardSummary> = {}): CardSummary {
   return {
     id: `card-${counter}`,
     boardId: 'board-1',
-    columnId: 'col-1',
-    position: 0,
+    flagged: false,
+    flagMessage: null,
     title: `Card ${counter}`,
     color: null,
     tagIds: [],
@@ -44,6 +44,7 @@ export function makeCard(overrides: Partial<CardSummary> = {}): CardSummary {
     restartable: false,
     liveSeq: 0,
     archivedAt: null,
+    createdAt: 1_000,
     updatedAt: 1_000,
     ...overrides,
   };
@@ -59,7 +60,6 @@ export function makeDetail(overrides: Partial<CardDetail> = {}): CardDetail {
     usesBoardRepositories: true,
     claudeConfigDir: null,
     attachments: [],
-    createdAt: 1_000,
     ...overrides,
   };
 }

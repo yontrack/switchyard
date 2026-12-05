@@ -32,7 +32,7 @@ describe('StateBadge', () => {
     expect(screen.getByText('Waiting for me')).toBeInTheDocument();
   });
 
-  it('has the eight labels of the requirements table', () => {
+  it('has the nine labels of the states, Stopped included (issue #26)', () => {
     expect(ALL_STATES.map((s) => STATE_LABEL[s])).toEqual([
       'Draft',
       'Starting',
@@ -41,8 +41,71 @@ describe('StateBadge', () => {
       'Waiting for me',
       'Stuck',
       'Failed',
+      'Stopped',
       'Ended',
     ]);
+  });
+
+  it('shows Stopped with its own state hook, separate from Ended', () => {
+    const { container } = render(<StateBadge state="stopped" />);
+    expect(screen.getByText('Stopped')).toBeInTheDocument();
+    expect(container.querySelector('.badge--stopped')).not.toBeNull();
+    expect(container.querySelector('.badge--ended')).toBeNull();
+  });
+});
+
+describe('CardFace: flags and the reduced face (issue #26)', () => {
+  const flagged = makeCard({
+    title: 'Check billing',
+    flagged: true,
+    flagMessage: 'Ask finance first',
+    agent: 'claudeCode',
+    model: 'opus',
+    status: makeStatus('needsPermission'),
+    branchName: 'sy/check-billing',
+  });
+
+  it('full: the flag icon beside the title, and the message on one line with a tooltip', () => {
+    render(<CardFace card={flagged} tags={[]} now={0} />);
+    const icon = screen.getByRole('img', { name: 'Flagged: Ask finance first' });
+    expect(icon).toHaveClass('card__flag');
+    expect(screen.getByRole('heading', { name: 'Check billing' })).toBeInTheDocument();
+    const message = screen.getByText('Ask finance first');
+    expect(message).toHaveAttribute('title', 'Ask finance first');
+    expect(message).toHaveClass('card__flag-message');
+    expect(screen.getByText('Claude Code · opus')).toBeInTheDocument();
+  });
+
+  it('a flag without a message shows the icon only', () => {
+    render(<CardFace card={makeCard({ flagged: true })} tags={[]} now={0} />);
+    expect(screen.getByRole('img', { name: 'Flagged' })).toBeInTheDocument();
+    expect(document.querySelector('.card__flag-message')).toBeNull();
+  });
+
+  it('an unflagged card shows no flag', () => {
+    render(<CardFace card={makeCard()} tags={[]} now={0} />);
+    expect(screen.queryByRole('img', { name: /Flagged/ })).toBeNull();
+  });
+
+  it('reduced: title, state badge and flag icon only, with the space name in views', () => {
+    render(
+      <CardFace
+        card={flagged}
+        tags={[{ id: 't', name: 'backend', color: '#6366f1' }]}
+        now={0}
+        detail="reduced"
+        boardName="Platform"
+      />,
+    );
+    expect(screen.getByRole('heading', { name: 'Check billing' })).toBeInTheDocument();
+    expect(screen.getByText('Needs permission')).toBeInTheDocument();
+    expect(screen.getByText('Platform')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Flagged: Ask finance first' })).toBeInTheDocument();
+    // Everything else is left out, the message line included (the icon carries it in a tooltip).
+    expect(screen.queryByText('Claude Code · opus')).toBeNull();
+    expect(screen.queryByText('Ask finance first')).toBeNull();
+    expect(screen.queryByText('sy/check-billing')).toBeNull();
+    expect(document.querySelector('.card--reduced')).not.toBeNull();
   });
 });
 
@@ -131,11 +194,7 @@ describe('CardFace', () => {
 
   it('keeps the state badge independent of the column: it renders from status only', () => {
     render(
-      <CardFace
-        card={makeCard({ columnId: 'done', status: makeStatus('needsPermission') })}
-        tags={tags}
-        now={0}
-      />,
+      <CardFace card={makeCard({ status: makeStatus('needsPermission') })} tags={tags} now={0} />,
     );
     expect(screen.getByText('Needs permission')).toBeInTheDocument();
   });
@@ -179,7 +238,7 @@ describe('NoticeList', () => {
         now,
       ),
     ).toBe(
-      'Board instructions from git@github.com:acme/ai-rules.git: path not found. Last successful fetch 2 h ago.',
+      'Space instructions from git@github.com:acme/ai-rules.git: path not found. Last successful fetch 2 h ago.',
     );
     expect(
       noticeText(

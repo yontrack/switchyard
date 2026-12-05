@@ -52,12 +52,9 @@ async function setup(
   init: { state?: 'draft' | 'running'; files?: string[]; generic?: boolean } = {},
 ) {
   const core = new MockCore({ stepMs: 1_000_000 });
-  const seeded = core.seedBoard('Work', ['Todo']);
-  const column = seeded.columns[0];
-  if (column === undefined) throw new Error('no column');
+  const seeded = core.seedBoard('Work');
   const card: CardDetail = core.seedCard({
     boardId: seeded.board.id,
-    columnId: column.id,
     title: 'Spec work',
     directories: inPlace,
   });

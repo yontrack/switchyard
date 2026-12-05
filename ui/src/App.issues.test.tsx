@@ -67,23 +67,20 @@ function first<T>(list: readonly T[]): T {
 
 interface Seeded {
   boardId: string;
-  columnIds: string[];
   repoIds: string[];
 }
 
 interface Options {
-  columns?: string[];
   repos?: string[];
   webIssues?: MockGitHubIssue[];
   seed?: (core: MockCore, seeded: Seeded) => void;
 }
 
 /**
- * One board "Work". By default: columns Todo and Doing; repositories shop-web (primary, on GitHub
+ * One space "Work". By default: repositories shop-web (primary, on GitHub
  * as demo/shop-web), shop-api (on GitHub as demo/shop-api) and notes (not on GitHub).
  */
 async function renderBoard(options: Options = {}) {
-  const columns = options.columns ?? ['Todo', 'Doing'];
   const repos = options.repos ?? [WEB, API, NOTES];
   const core = new MockCore({
     stepMs: 1_000_000,
@@ -99,18 +96,16 @@ async function renderBoard(options: Options = {}) {
         labels: [],
         issues: [{ number: 50, title: 'API issue', createdAt: 9_000 }],
       });
-      const { board, columns: cols } = c.seedBoard('Work', columns);
+      const { board } = c.seedBoard('Work');
       const repoIds = repos.map(
         (path, i) => c.seedRepository(board.id, { path, primary: i === 0 }).id,
       );
-      options.seed?.(c, { boardId: board.id, columnIds: cols.map((col) => col.id), repoIds });
+      options.seed?.(c, { boardId: board.id, repoIds });
     },
   });
   render(<App core={core} />);
-  await screen.findByRole('main', { name: 'Board Work' });
-  const firstColumn = columns[0];
-  if (firstColumn !== undefined)
-    await screen.findByRole('region', { name: `Column ${firstColumn}` });
+  await screen.findByRole('main', { name: 'Space Work' });
+  await screen.findByRole('region', { name: 'Column Draft' });
   return core;
 }
 
@@ -140,13 +135,11 @@ function issueNumbers(dialog: HTMLElement): number[] {
 }
 
 /** Imports through the core, as another dialog or a stale list would. */
-async function importBehind(core: MockCore, numbers: number[], columnIndex = 0) {
+async function importBehind(core: MockCore, numbers: number[]) {
   const board = first(await core.boardsList({}));
-  const view = await core.boardGet({ boardId: board.id });
   const repo = first(board.repositories);
   return core.issuesImport({
     boardId: board.id,
-    columnId: view.columns[columnIndex]?.id ?? '',
     repositoryId: repo.id,
     repo: 'demo/shop-web',
     issues: numbers.map((n) => ({
@@ -165,31 +158,22 @@ describe('Import issues button', () => {
     expect(button).toHaveAttribute('aria-disabled', 'true');
     await waitFor(() =>
       expect(button).toHaveAccessibleDescription(
-        'Add a repository in Board settings to import issues.',
+        'Add a repository in Space settings to import issues.',
       ),
     );
     fireEvent.click(button);
     expect(screen.queryByRole('dialog', { name: 'Import issues' })).toBeNull();
   });
 
-  it('is disabled, with the reason, on a board without columns', async () => {
-    await renderBoard({ columns: [] });
-    const button = importButton();
-    expect(button).toHaveAttribute('aria-disabled', 'true');
-    expect(button).toHaveAccessibleDescription('Add a column to import issues.');
-    fireEvent.click(button);
-    expect(screen.queryByRole('dialog', { name: 'Import issues' })).toBeNull();
-  });
-
-  it('is enabled on a board with a column and a repository', async () => {
+  it('is enabled on a space with a repository', async () => {
     await renderBoard();
     expect(importButton()).not.toHaveAttribute('aria-disabled', 'true');
   });
 });
 
 describe('Import issues dialog', () => {
-  it('imports the checked issues into the chosen column and reports it', async () => {
-    const core = await renderBoard();
+  it('imports the checked issues as drafts and reports it', async () => {
+    await renderBoard();
     const dialog = await openImport();
     const repository = within(dialog).getByLabelText('Repository') as HTMLSelectElement;
     expect(repository.selectedOptions[0]?.textContent).toBe('shop-web (demo/shop-web)');
@@ -197,9 +181,8 @@ describe('Import issues dialog', () => {
     const row = issueBox(dialog, 2).closest('li') as HTMLElement;
     expect(row).toHaveTextContent('bug');
     expect(row).toHaveTextContent('ui');
-    expect((within(dialog).getByLabelText('Column') as HTMLSelectElement).value).toBe(
-      (await core.boardGet({ boardId: first(await core.boardsList({})).id })).columns[0]?.id,
-    );
+    // Issues import as drafts: there is no column to choose (issue #26).
+    expect(within(dialog).queryByLabelText('Column')).toBeNull();
     expect((within(dialog).getByLabelText('Prompt template') as HTMLTextAreaElement).value).toBe(
       DEFAULT_TEMPLATE,
     );
@@ -211,7 +194,7 @@ describe('Import issues dialog', () => {
     await waitFor(() => expect(within(dialog).getByRole('status')).toHaveTextContent('2 imported'));
     expect(within(dialog).getByRole('status')).not.toHaveTextContent('already');
     // The new cards are on the board, in the list order, with their chip.
-    const todo = await screen.findByRole('region', { name: 'Column Todo' });
+    const todo = await screen.findByRole('region', { name: 'Column Draft' });
     await within(todo).findByText('#4 Checkout totals');
     expect(within(todo).getByText('#2 Checkout crash')).toBeInTheDocument();
     expect(
@@ -219,7 +202,7 @@ describe('Import issues dialog', () => {
     ).toBeInTheDocument();
     // The dialog stays open and the imported issues are no longer listed.
     await waitFor(() => expect(issueNumbers(dialog)).toEqual([3, 1]));
-    expect(dialog).toHaveTextContent('2 open issues · 2 already on this board, not listed');
+    expect(dialog).toHaveTextContent('2 open issues · 2 already on this space, not listed');
     expect(within(dialog).getByRole('button', { name: 'Import' })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Import issues' })).toBeNull());
@@ -230,7 +213,6 @@ describe('Import issues dialog', () => {
       seed: (c, s) => {
         c.seedCard({
           boardId: s.boardId,
-          columnId: first(s.columnIds),
           title: '#3 Dark mode',
           repositoryIds: [first(s.repoIds)],
           issue: {
@@ -244,7 +226,7 @@ describe('Import issues dialog', () => {
     void core;
     const dialog = await openImport();
     expect(issueNumbers(dialog)).toEqual([4, 2, 1]);
-    expect(dialog).toHaveTextContent('3 open issues · 1 already on this board, not listed');
+    expect(dialog).toHaveTextContent('3 open issues · 1 already on this space, not listed');
     // Select all never reaches it.
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Select all' }));
     expect(within(dialog).getByRole('button', { name: 'Import 3 issues' })).toBeEnabled();
@@ -256,7 +238,6 @@ describe('Import issues dialog', () => {
         for (const number of [1, 2, 3, 4])
           c.seedCard({
             boardId: s.boardId,
-            columnId: first(s.columnIds),
             title: `#${number}`,
             repositoryIds: [first(s.repoIds)],
             issue: {
@@ -269,7 +250,7 @@ describe('Import issues dialog', () => {
     });
     const dialog = await openImport();
     expect(issueNumbers(dialog)).toEqual([]);
-    expect(dialog).toHaveTextContent('Every matching issue is already on this board.');
+    expect(dialog).toHaveTextContent('Every matching issue is already on this space.');
     expect(within(dialog).getByRole('checkbox', { name: 'Select all' })).toBeDisabled();
   });
 
@@ -336,7 +317,7 @@ describe('Import issues dialog', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Import 2 issues' }));
     await waitFor(() =>
       expect(within(dialog).getByRole('status')).toHaveTextContent(
-        '1 imported, 1 already on this board',
+        '1 imported, 1 already on this space',
       ),
     );
   });
@@ -482,10 +463,8 @@ describe('Import issues dialog', () => {
     });
     await importBehind(core, [1]);
     const board = first(await core.boardsList({}));
-    const view = await core.boardGet({ boardId: board.id });
     await core.issuesImport({
       boardId: board.id,
-      columnId: first(view.columns).id,
       repositoryId: first(board.repositories).id,
       repo: 'demo/shop-web',
       issues: [{ number: 1, title: 'x', url: 'https://github.com/demo/shop-web/issues/1' }],
@@ -518,14 +497,6 @@ describe('Import issues dialog', () => {
       'Look at {{url}}',
     );
   });
-
-  it('defaults the column to the last one used for an import on this board', async () => {
-    const core = await renderBoard();
-    await importBehind(core, [1], 1);
-    const dialog = await openImport();
-    const column = within(dialog).getByLabelText('Column') as HTMLSelectElement;
-    expect(column.selectedOptions[0]?.textContent).toBe('Doing');
-  });
 });
 
 describe('the issue on an imported card', () => {
@@ -534,7 +505,6 @@ describe('the issue on an imported card', () => {
       seed: (c, s) => {
         c.seedCard({
           boardId: s.boardId,
-          columnId: first(s.columnIds),
           title: '#3 Dark mode',
           draftPrompt: 'Work on issue #3: Dark mode',
           repositoryIds: [first(s.repoIds)],
@@ -609,7 +579,6 @@ describe('the issue on an imported card', () => {
       seed: (c, s) => {
         c.seedCard({
           boardId: s.boardId,
-          columnId: first(s.columnIds),
           title: '#7 Looks imported',
           repositoryIds: [first(s.repoIds)],
         });

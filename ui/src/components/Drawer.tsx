@@ -25,13 +25,15 @@ import {
   formatCost,
   formatElapsed,
   formatStarted,
+  isFinishedState,
   isLiveState,
   modelLabel,
   NOTICE_TEXT,
 } from '../domain/format';
 import { useApp, useCore, useNow } from '../state/AppProvider';
 import { openCard as selectOpenCard } from '../state/selectors';
-import { TagChip } from './CardFace';
+import { FlagIcon, TagChip } from './CardFace';
+import { FlagPopover } from './FlagPopover';
 import { ColourInput } from './ColourInput';
 import { Dialog, PromptDialog } from './Dialog';
 import { ClearDialog, useDirtyPrompt } from './WorktreeRemoval';
@@ -138,32 +140,13 @@ function Tile({ label, value }: { label: string; value: string }) {
 }
 
 function MoveCardDialog({ card, onClose }: { card: CardSummary; onClose: () => void }) {
-  const core = useCore();
   const { state, actions } = useApp();
   const [boardId, setBoardId] = useState(card.boardId);
-  const [columns, setColumns] = useState<{ id: string; name: string }[]>([]);
-  const [columnId, setColumnId] = useState(card.columnId);
-  useEffect(() => {
-    let cancelled = false;
-    core
-      .boardGet({ boardId })
-      .then((v) => {
-        if (cancelled) return;
-        setColumns(v.columns.map((c) => ({ id: c.id, name: c.name })));
-        setColumnId((current) =>
-          v.columns.some((c) => c.id === current) ? current : (v.columns[0]?.id ?? ''),
-        );
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [core, boardId]);
   return (
-    <Dialog title="Move card to another board" onClose={onClose}>
+    <Dialog title="Move card to another space" onClose={onClose}>
       <div className="dialog__body form">
         <label className="field__label" htmlFor="move-board">
-          Board
+          Space
         </label>
         <select
           id="move-board"
@@ -178,21 +161,7 @@ function MoveCardDialog({ card, onClose }: { card: CardSummary; onClose: () => v
             </option>
           ))}
         </select>
-        <label className="field__label" htmlFor="move-column">
-          Column
-        </label>
-        <select
-          id="move-column"
-          className="input"
-          value={columnId}
-          onChange={(e) => setColumnId(e.target.value)}
-        >
-          {columns.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+        <p className="muted">The card keeps its state, so it lands in the matching column.</p>
       </div>
       <div className="dialog__actions">
         <button type="button" className="btn" onClick={onClose}>
@@ -201,10 +170,10 @@ function MoveCardDialog({ card, onClose }: { card: CardSummary; onClose: () => v
         <button
           type="button"
           className="btn btn--primary"
-          disabled={columnId === ''}
+          disabled={boardId === card.boardId}
           onClick={() => {
             onClose();
-            void actions.moveCard(card.id, boardId, columnId, 99_999);
+            void actions.moveCard(card.id, boardId);
           }}
         >
           Move card
@@ -221,7 +190,7 @@ function TagsAndColour({ card, onChanged }: { card: CardDetail; onChanged: () =>
     <div className="tags-colour">
       <div className="tags-colour__tags" role="group" aria-label="Card tags">
         {state.tags.length === 0 && (
-          <span className="muted">No tags defined. Create them from the board.</span>
+          <span className="muted">No tags defined. Create them from a space.</span>
         )}
         {state.tags.map((tag) => {
           const on = card.tagIds.includes(tag.id);
@@ -372,6 +341,8 @@ export function Drawer() {
   const [archiving, setArchiving] = useState(false);
   const dirtyPrompt = useDirtyPrompt();
   const [moving, setMoving] = useState(false);
+  const [flagging, setFlagging] = useState(false);
+  const flagAnchor = useRef<HTMLSpanElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
@@ -398,8 +369,7 @@ export function Drawer() {
       had: live || (same && track.had),
     });
   }
-  const showTerminal =
-    card !== null && (live || (track.had && (cardState === 'ended' || cardState === 'failed')));
+  const showTerminal = card !== null && (live || (track.had && isFinishedState(cardState)));
   // Terminal first (issue #16): the details are hidden while a terminal is shown, and shown when
   // there is none. A flip by the user lasts until another card opens or the terminal comes or goes.
   // The launch counter is in the key, so a flip does not come back with a later terminal.
@@ -547,7 +517,7 @@ export function Drawer() {
     detailCard === null || !primaryMissing
       ? null
       : detailCard.usesBoardRepositories && boardHasNoRepositories
-        ? 'This board has no repositories.'
+        ? 'This space has no repositories.'
         : detailCard.usesBoardRepositories
           ? 'Select a repository to start.'
           : 'Add a primary directory to start.';
@@ -563,7 +533,7 @@ export function Drawer() {
       )
     : null;
   const cost = card.costUsd;
-  const setupOpenByDefault = !live && !(cardState === 'ended' || cardState === 'failed');
+  const setupOpenByDefault = !live && !isFinishedState(cardState);
   const style: CSSProperties | undefined = expanded ? undefined : { width };
   const title = card.title;
   const restartButton = (
@@ -607,6 +577,14 @@ export function Drawer() {
         <div>
           <h2 className="drawer__title">{title}</h2>
           <StateBadge state={cardState} backgroundTasks={card.status.backgroundTasks} />
+          {card.flagged && (
+            <p className="drawer__flag" data-testid="drawer-flag">
+              <FlagIcon message={card.flagMessage} />
+              {card.flagMessage !== null && (
+                <span className="drawer__flag-message">{card.flagMessage}</span>
+              )}
+            </p>
+          )}
           {card.issue !== null && (
             <p className="drawer__issue">
               <IssueChip
@@ -635,7 +613,7 @@ export function Drawer() {
               Start
             </button>
           )}
-          {(cardState === 'ended' || cardState === 'failed') && card.resumable && (
+          {isFinishedState(cardState) && card.resumable && (
             <button
               type="button"
               className="btn btn--primary"
@@ -647,7 +625,7 @@ export function Drawer() {
               Resume session
             </button>
           )}
-          {(cardState === 'ended' || cardState === 'failed') &&
+          {isFinishedState(cardState) &&
             !card.resumable &&
             card.restartable &&
             !notStarted &&
@@ -675,6 +653,18 @@ export function Drawer() {
             <Icon name="info" />
             Details
           </button>
+          <span ref={flagAnchor} className="drawer__flag-anchor">
+            <button
+              type="button"
+              className={card.flagged ? 'btn btn--ghost btn--flagged' : 'btn btn--ghost'}
+              aria-pressed={card.flagged}
+              title={card.flagged ? 'Edit or clear the flag' : 'Flag the card'}
+              onClick={() => setFlagging((f) => !f)}
+            >
+              <Icon name="flag" />
+              Flag
+            </button>
+          </span>
           <button
             type="button"
             className="btn btn--ghost"
@@ -708,6 +698,10 @@ export function Drawer() {
           </button>
         </div>
       </header>
+
+      {flagging && (
+        <FlagPopover card={card} anchor={flagAnchor} onClose={() => setFlagging(false)} />
+      )}
 
       {(card.notices.length > 0 ||
         notStarted ||
@@ -770,11 +764,11 @@ export function Drawer() {
           <button
             type="button"
             className="btn"
-            title="Move the card to another board"
+            title="Move the card to another space"
             onClick={() => setMoving(true)}
           >
             <Icon name="move" />
-            Move to board
+            Move to space
           </button>
           <button
             type="button"

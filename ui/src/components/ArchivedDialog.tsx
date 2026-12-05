@@ -1,30 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Board, CardSummary, Column } from '../core/types';
+import type { Board, CardSummary } from '../core/types';
 import { toCoreError } from '../core/api';
 import { userMessage } from '../domain/errors';
 import { STATE_LABEL } from '../domain/format';
 import { useApp, useCore } from '../state/AppProvider';
 import { Dialog } from './Dialog';
 
-/** An archived column and the board it belongs to. */
-interface ArchivedColumn {
-  column: Column;
-  boardName: string;
-}
-
 interface Archived {
   boards: Board[];
-  columns: ArchivedColumn[];
   cards: CardSummary[];
   /** Every board by id, archived or not, to name the board of a card. */
   allBoards: Board[];
 }
 
 /**
- * The way back from Archive: lists archived boards and archived cards (the `includeArchived`
+ * The way back from Archive: lists archived spaces and archived cards (the `includeArchived`
  * options of `boards_list` and `cards_search`) and restores them with `board_unarchive` and
- * `card_unarchive`. Archived columns come from `board_get` with `includeArchived` for each active
- * board and are restored with `column_unarchive` (they come back last).
+ * `card_unarchive`. A card comes back in its creation-time place.
  */
 export function ArchivedDialog({ onClose }: { onClose: () => void }) {
   const core = useCore();
@@ -42,18 +34,10 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
         core.boardsList({ includeArchived: true }),
         core.cardsSearch({ filter: { includeArchived: true } }),
       ]);
-      const columns: ArchivedColumn[] = [];
-      for (const board of boards.filter((b) => b.archivedAt === null)) {
-        const view = await core.boardGet({ boardId: board.id, includeArchived: true });
-        for (const column of view.columns) {
-          if (column.archivedAt !== null) columns.push({ column, boardName: board.name });
-        }
-      }
       if (cancelled) return;
       setData({
         allBoards: boards,
         boards: boards.filter((b) => b.archivedAt !== null),
-        columns,
         cards: cards.filter((c) => c.archivedAt !== null),
       });
     }
@@ -89,7 +73,7 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
   );
 
   const boardName = (id: string) =>
-    data?.allBoards.find((b) => b.id === id)?.name ?? 'Unknown board';
+    data?.allBoards.find((b) => b.id === id)?.name ?? 'Unknown space';
   const boardArchived = (id: string) =>
     data?.allBoards.find((b) => b.id === id)?.archivedAt != null;
 
@@ -109,11 +93,11 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
         {!data && !loadError && <p className="muted">Loading</p>}
         {data && (
           <>
-            <h3 className="archived__heading">Boards</h3>
+            <h3 className="archived__heading">Spaces</h3>
             {data.boards.length === 0 ? (
-              <p className="muted">No archived boards.</p>
+              <p className="muted">No archived spaces.</p>
             ) : (
-              <ul className="archived__list" aria-label="Archived boards">
+              <ul className="archived__list" aria-label="Archived spaces">
                 {data.boards.map((board) => (
                   <li key={board.id} className="archived__item">
                     <span className="archived__name">{board.name}</span>
@@ -121,33 +105,9 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
                       type="button"
                       className="btn"
                       disabled={busy !== null}
-                      aria-label={`Restore board ${board.name}`}
+                      aria-label={`Restore space ${board.name}`}
                       onClick={() =>
                         void restore(board.id, () => core.boardUnarchive({ boardId: board.id }))
-                      }
-                    >
-                      Restore
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <h3 className="archived__heading">Columns</h3>
-            {data.columns.length === 0 ? (
-              <p className="muted">No archived columns.</p>
-            ) : (
-              <ul className="archived__list" aria-label="Archived columns">
-                {data.columns.map(({ column, boardName: board }) => (
-                  <li key={column.id} className="archived__item">
-                    <span className="archived__name">{column.name}</span>
-                    <span className="muted archived__meta">{board}</span>
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={busy !== null}
-                      aria-label={`Restore column ${column.name}`}
-                      onClick={() =>
-                        void restore(column.id, () => core.columnUnarchive({ columnId: column.id }))
                       }
                     >
                       Restore
@@ -173,7 +133,7 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
                         type="button"
                         className="btn"
                         disabled={busy !== null || blocked}
-                        title={blocked ? 'Restore its board first' : undefined}
+                        title={blocked ? 'Restore its space first' : undefined}
                         aria-label={`Restore card ${card.title}`}
                         onClick={() =>
                           void restore(card.id, () => core.cardUnarchive({ cardId: card.id }))

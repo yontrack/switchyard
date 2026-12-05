@@ -6,10 +6,9 @@
 
 export type EpochMs = number;
 export type BoardId = string;
-export type ColumnId = string;
 export type CardId = string;
 export type TagId = string;
-/** Custom: UUID. Built-in: 'builtin:allRunning' | 'builtin:needsMe' | 'builtin:recentlyEnded'. */
+/** One of the six built-ins: 'builtin:needsMe', 'working', 'stopped', 'recentlyEnded', 'drafts', 'flagged'. */
 export type ViewId = string;
 export type SessionId = string;
 export type LaunchId = string;
@@ -30,7 +29,10 @@ export type SessionState =
   | 'waitingForMe'
   | 'stuck'
   | 'failed'
-  | 'ended';
+  | 'ended'
+  | 'stopped';
+/** The five columns of a space (commands.md section 3); not on the wire. */
+export type StateGroup = 'draft' | 'working' | 'needsMe' | 'stopped' | 'ended';
 export type AgentKind = 'claudeCode' | 'generic';
 export type PermissionMode =
   'default' | 'acceptEdits' | 'auto' | 'bypassPermissions' | 'dontAsk' | 'plan';
@@ -58,7 +60,6 @@ export type ErrorCode =
   | 'branchNotFound'
   | 'worktreePathOccupied'
   | 'worktreeInUse'
-  | 'columnNotEmpty'
   | 'promptTooLong'
   /** A card would hold more than 20 attachments; details.kind = 'limit' (commands.md 4.13). */
   | 'tooManyAttachments'
@@ -197,15 +198,6 @@ export interface BoardRepository {
   primary: boolean;
 }
 
-export interface Column {
-  id: ColumnId;
-  boardId: BoardId;
-  name: string;
-  position: number;
-  archivedAt: EpochMs | null;
-  cardCount: number;
-}
-
 export interface Tag {
   id: TagId;
   name: string;
@@ -220,8 +212,10 @@ export interface ModelInfo {
 export interface CardSummary {
   id: CardId;
   boardId: BoardId;
-  columnId: ColumnId;
-  position: number;
+  /** commands.md 4.16; never changed by the state machine, archive or move. */
+  flagged: boolean;
+  /** null when not flagged, or flagged without a message. */
+  flagMessage: string | null;
   title: string;
   color: Color | null;
   tagIds: TagId[];
@@ -245,6 +239,8 @@ export interface CardSummary {
   restartable: boolean;
   liveSeq: number;
   archivedAt: EpochMs | null;
+  /** The card's order key (commands.md section 3, card order); never changes. */
+  createdAt: EpochMs;
   updatedAt: EpochMs;
 }
 
@@ -305,7 +301,6 @@ export interface CardDetail extends CardSummary {
   claudeConfigDir: string | null;
   /** In the order they were added (commands.md 4.13). */
   attachments: CardAttachment[];
-  createdAt: EpochMs;
 }
 
 export type AttachmentId = string;
@@ -409,16 +404,15 @@ export interface CardFilter {
   boardIds?: BoardId[];
   endedWithinMs?: number;
   includeArchived?: boolean;
+  /** true: flagged only; false: unflagged only; absent: both (commands.md 4.16). */
+  flagged?: boolean;
 }
 
-export type ViewDisplay = 'list' | 'boardByState';
-
+/** Every view is built in and shown as a list (commands.md 4.6). */
 export interface View {
   id: ViewId;
   name: string;
-  builtIn: boolean;
   filter: CardFilter;
-  display: ViewDisplay;
   position: number;
   count: number;
   highlight: boolean;
@@ -467,7 +461,15 @@ export interface Settings {
   keepAwake: boolean;
   /** Global instructions (4.15); default { text: '', source: null }. */
   instructions: Instructions;
+  /** Default 'full'; the card face in spaces and views. */
+  cardDetail: CardDetailMode;
+  /** Default false; the left panel shown as the icon rail. */
+  panelCollapsed: boolean;
+  /** Default []: every board. The boards the views list, shared by every view (4.6). */
+  viewSpaceFilter: BoardId[];
 }
+
+export type CardDetailMode = 'full' | 'reduced';
 
 export interface CostTotal {
   usd: number;
@@ -492,6 +494,10 @@ export interface SettingsPatch {
   keepAwake?: boolean;
   /** Replaces the whole value (4.15). */
   instructions?: Instructions;
+  cardDetail?: CardDetailMode;
+  panelCollapsed?: boolean;
+  /** Replaces the whole list; [] is every board. */
+  viewSpaceFilter?: BoardId[];
 }
 
 /** A named Claude configuration directory (commands.md 4.14). */
@@ -509,7 +515,14 @@ export interface ClaudeProfilePatch {
 }
 
 export type DataEntity =
-  'board' | 'column' | 'card' | 'tag' | 'view' | 'settings' | 'worktree' | 'claudeProfile';
+  | 'board'
+  | 'card'
+  | 'tag'
+  | 'settings'
+  | 'worktree'
+  | 'claudeProfile'
+  /** The recent flag messages changed; ids is [] (events.md 3). */
+  | 'flagMessages';
 
 // ---- Commands (commands.md section 4) ----
 
@@ -544,17 +557,14 @@ export interface AppSnapshot {
 export interface BoardView {
   seq: number;
   board: Board;
-  columns: Column[];
   cards: CardSummary[];
 }
 
 export interface CardCreateRequest {
   boardId: BoardId;
-  columnId: ColumnId;
   title: string;
   model: string | null;
   permissionMode: PermissionMode | null;
-  toIndex?: number;
   draftPrompt?: string;
   agent?: AgentKind;
   genericCommand?: string[];
@@ -606,7 +616,7 @@ export interface WorktreeRemoveConfirmation {
 }
 export type WorktreesScope =
   | { kind: 'card'; cardId: CardId }
-  | { kind: 'column'; columnId: ColumnId }
+  | { kind: 'cards'; cardIds: CardId[] }
   | { kind: 'board'; boardId: BoardId };
 export interface WorktreesRemoveConfirmation {
   kind: 'removeWorktrees' | 'removeDirtyWorktrees';
@@ -635,7 +645,8 @@ export interface WorktreesRemoveResult {
   failed: WorktreeRemovalFailure[];
 }
 
-export type CostScope = { kind: 'board'; boardId: BoardId } | { kind: 'view'; viewId: ViewId };
+export type CostScope =
+  { kind: 'board'; boardId: BoardId } | { kind: 'view'; viewId: ViewId; boardIds?: BoardId[] };
 
 // Request types: `<Command>Request` per commands.md section 1.
 export interface AppQuitRequest {
@@ -667,7 +678,6 @@ export interface BoardsListRequest {
 }
 export interface BoardGetRequest {
   boardId: BoardId;
-  includeArchived?: boolean;
 }
 export interface BoardRepositoryInput {
   /** Any folder inside a git repository; stored as its top level. */
@@ -721,25 +731,6 @@ export interface BoardArchiveRequest {
 export interface BoardUnarchiveRequest {
   boardId: BoardId;
 }
-export interface ColumnCreateRequest {
-  boardId: BoardId;
-  name: string;
-  toIndex?: number;
-}
-export interface ColumnRenameRequest {
-  columnId: ColumnId;
-  name: string;
-}
-export interface ColumnReorderRequest {
-  columnId: ColumnId;
-  toIndex: number;
-}
-export interface ColumnArchiveRequest {
-  columnId: ColumnId;
-}
-export interface ColumnUnarchiveRequest {
-  columnId: ColumnId;
-}
 export interface CardGetRequest {
   cardId: CardId;
 }
@@ -759,15 +750,25 @@ export interface CardSetDirectoriesRequest {
 export interface CardMoveRequest {
   cardId: CardId;
   toBoardId: BoardId;
-  toColumnId: ColumnId;
-  toIndex: number;
 }
 export interface CardArchiveRequest {
   cardId: CardId;
 }
+export interface CardsArchiveRequest {
+  /** 1 to 1,000 IDs. */
+  cardIds: CardId[];
+}
 export interface CardUnarchiveRequest {
   cardId: CardId;
-  toColumnId?: ColumnId;
+}
+export interface CardSetFlagRequest {
+  cardId: CardId;
+  flagged: boolean;
+  /** Trimmed, at most 200 characters; absent and null mean no message. */
+  message?: string | null;
+}
+export interface FlagMessageRemoveRequest {
+  message: string;
 }
 export interface CardDeleteRequest {
   cardId: CardId;
@@ -798,24 +799,8 @@ export interface TagDeleteRequest {
 }
 export interface ViewCardsRequest {
   viewId: ViewId;
-}
-export interface ViewCreateRequest {
-  name: string;
-  filter: CardFilter;
-  display: ViewDisplay;
-}
-export interface ViewUpdateRequest {
-  viewId: ViewId;
-  name?: string;
-  filter?: CardFilter;
-  display?: ViewDisplay;
-}
-export interface ViewReorderRequest {
-  viewId: ViewId;
-  toIndex: number;
-}
-export interface ViewDeleteRequest {
-  viewId: ViewId;
+  /** Absent or empty: every board (4.6). */
+  boardIds?: BoardId[];
 }
 export interface SessionStartRequest {
   cardId: CardId;
@@ -923,8 +908,6 @@ export interface GitHubMilestone {
 export interface IssuesImportOptions {
   /** The template history, most recent first; never empty. */
   templates: string[];
-  /** The last import column if still active, else the board's first active column; null with no column. */
-  columnId: ColumnId | null;
 }
 export interface IssueToImport {
   number: number;
@@ -933,7 +916,6 @@ export interface IssueToImport {
 }
 export interface IssuesImportRequest {
   boardId: BoardId;
-  columnId: ColumnId;
   /** The board repository the issues come from. */
   repositoryId: RepositoryId;
   /** 'owner/name' from github_repositories_list. */
@@ -1035,7 +1017,7 @@ export interface SessionExitedEvent {
   cardId: CardId;
   sessionId: SessionId;
   launchId: LaunchId;
-  outcome: 'ended' | 'failed';
+  outcome: 'ended' | 'stopped' | 'failed';
   exit: ExitSummary;
   resumable: boolean;
   restartable: boolean;

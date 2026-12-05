@@ -18,7 +18,7 @@ import {
   useInstructionsPreview,
 } from './InstructionsEditor';
 
-/** The Instructions section of Board settings (commands.md 4.15), saved with its own button. */
+/** The Instructions section of Space settings (commands.md 4.15), saved with its own button. */
 export function BoardInstructionsSection({
   board,
   openPreviewOnMount = false,
@@ -98,7 +98,7 @@ export function BoardInstructionsSection({
   return (
     <form
       className="instructions-board"
-      aria-label="Board instructions"
+      aria-label="Space instructions"
       onSubmit={(e) => void save(e)}
     >
       <label className="check">

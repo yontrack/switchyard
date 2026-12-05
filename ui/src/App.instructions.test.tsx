@@ -49,7 +49,7 @@ async function renderApp(seed?: (core: MockCore, boardId: string) => void) {
   const core = new MockCore({
     stepMs: 1_000_000,
     seed: (c) => {
-      const { board } = c.seedBoard('Work', ['Todo']);
+      const { board } = c.seedBoard('Work');
       c.seedInstructionRepository(RULES, {
         commit: COMMIT,
         files: { 'rules/backend.md': 'Use the Makefile.' },
@@ -58,12 +58,12 @@ async function renderApp(seed?: (core: MockCore, boardId: string) => void) {
     },
   });
   render(<App core={core} />);
-  await screen.findByRole('main', { name: 'Board Work' });
+  await screen.findByRole('main', { name: 'Space Work' });
   return core;
 }
 
 async function openSettings(tab?: string): Promise<HTMLElement> {
-  const sidebar = within(screen.getByRole('navigation', { name: 'Boards and views' }));
+  const sidebar = within(screen.getByRole('navigation', { name: 'Spaces and views' }));
   fireEvent.click(sidebar.getByRole('button', { name: 'Settings' }));
   const dialog = await screen.findByRole('dialog', { name: 'Settings' });
   if (tab) fireEvent.click(within(dialog).getByRole('tab', { name: tab }));
@@ -71,8 +71,8 @@ async function openSettings(tab?: string): Promise<HTMLElement> {
 }
 
 async function openBoardSettings(): Promise<HTMLElement> {
-  fireEvent.click(screen.getByRole('button', { name: 'Board settings' }));
-  return screen.findByRole('dialog', { name: /Board settings/ });
+  fireEvent.click(screen.getByRole('button', { name: 'Space settings' }));
+  return screen.findByRole('dialog', { name: /Space settings/ });
 }
 
 const TABS = [
@@ -363,12 +363,12 @@ describe('Global instructions in Settings', () => {
   });
 });
 
-describe('Board instructions in Board settings', () => {
+describe('Space instructions in Space settings', () => {
   it('saves inline text and the repository of the board, then fetches it', async () => {
     const core = await renderApp();
     const preview = vi.spyOn(core, 'instructionsPreview');
     const dialog = await openBoardSettings();
-    const section = within(within(dialog).getByRole('form', { name: 'Board instructions' }));
+    const section = within(within(dialog).getByRole('form', { name: 'Space instructions' }));
     expect(section.getByRole('button', { name: 'Save instructions' })).toBeDisabled();
     fireEvent.change(section.getByLabelText('Inline instructions (Markdown)'), {
       target: { value: 'Board tweak.' },
@@ -396,7 +396,7 @@ describe('Board instructions in Board settings', () => {
   it('has the Ignore global instructions switch, off by default, and saves it', async () => {
     const core = await renderApp();
     const dialog = await openBoardSettings();
-    const section = within(within(dialog).getByRole('form', { name: 'Board instructions' }));
+    const section = within(within(dialog).getByRole('form', { name: 'Space instructions' }));
     const ignore = section.getByRole('switch', { name: 'Ignore global instructions' });
     expect(ignore).not.toBeChecked();
     fireEvent.click(ignore);
@@ -413,7 +413,7 @@ describe('Board instructions in Board settings', () => {
   it('shows a core validation error next to the URL and keeps the edit', async () => {
     const core = await renderApp();
     const dialog = await openBoardSettings();
-    const section = within(within(dialog).getByRole('form', { name: 'Board instructions' }));
+    const section = within(within(dialog).getByRole('form', { name: 'Space instructions' }));
     fireEvent.click(section.getByRole('button', { name: 'Use a repository' }));
     const url = section.getByLabelText('Repository URL');
     fireEvent.change(url, { target: { value: 'git://github.com/acme/rules.git' } });
@@ -447,14 +447,14 @@ describe('Board instructions in Board settings', () => {
     expect(text).toHaveTextContent('Use the Makefile.');
     expect(within(view).getByText(/bytes/)).toBeInTheDocument();
     const sources = within(view).getByRole('list', { name: 'Sources' });
-    expect(sources).toHaveTextContent('Board');
+    expect(sources).toHaveTextContent('Space');
     expect(sources).toHaveTextContent(`${RULES} @ main`);
     expect(sources).toHaveTextContent('rules/backend.md');
     expect(sources).toHaveTextContent('3b18e512dba7');
     expect(sources).toHaveTextContent('fetched');
     fireEvent.click(within(view).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog', { name: 'Effective instructions: Work' })).toBeNull();
-    expect(screen.getByRole('dialog', { name: /Board settings/ })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /Space settings/ })).toBeInTheDocument();
   });
 
   it('shows an empty state when nothing applies', async () => {
@@ -503,7 +503,7 @@ describe('Board instructions in Board settings', () => {
       });
     });
     const dialog = await openBoardSettings();
-    const section = within(within(dialog).getByRole('form', { name: 'Board instructions' }));
+    const section = within(within(dialog).getByRole('form', { name: 'Space instructions' }));
     const pathField = await section.findByLabelText('Path in the repository (a file or a folder)');
     fireEvent.change(pathField, { target: { value: '/rules/' } });
     expect(section.getByRole('button', { name: 'Save instructions' })).toBeDisabled();
@@ -533,7 +533,7 @@ describe('Board instructions in Board settings', () => {
       return real(req);
     });
     const dialog = await openBoardSettings();
-    const section = within(within(dialog).getByRole('form', { name: 'Board instructions' }));
+    const section = within(within(dialog).getByRole('form', { name: 'Space instructions' }));
     fireEvent.click(await section.findByRole('button', { name: 'Refresh' }));
     expect(await section.findByText('3b18e512dba7')).toBeInTheDocument();
     release({ ...stale, sources: [], text: 'STALE' });

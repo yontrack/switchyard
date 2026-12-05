@@ -12,7 +12,7 @@ import {
 } from 'react';
 import { toCoreError, type CoreApi, type Unsubscribe } from '../core/api';
 import { userMessage } from '../domain/errors';
-import type { BoardId, CardId, CardSummary, ColumnId } from '../core/types';
+import type { BoardId, CardId, CardSummary, SettingsPatch } from '../core/types';
 import { toCardFilter } from '../domain/filters';
 import { initialState, reducer, type Action, type AppState, type Selection } from './reducer';
 
@@ -41,16 +41,10 @@ export interface AppActions {
   renameBoard(boardId: BoardId, name: string): Promise<void>;
   archiveBoard(boardId: BoardId): Promise<void>;
   moveBoard(boardId: BoardId, toIndex: number): Promise<void>;
-  createColumn(boardId: BoardId, name: string): Promise<void>;
-  renameColumn(columnId: ColumnId, name: string): Promise<void>;
-  archiveColumn(columnId: ColumnId): Promise<void>;
-  moveColumn(columnId: ColumnId, toIndex: number): Promise<void>;
-  moveCard(
-    cardId: CardId,
-    toBoardId: BoardId,
-    toColumnId: ColumnId,
-    toIndex: number,
-  ): Promise<void>;
+  /** Moves a card to another space (card_move); it lands in the column of its state. */
+  moveCard(cardId: CardId, toBoardId: BoardId): Promise<void>;
+  /** Saves a setting (the panel, the card detail, the view space filter) and shows it at once. */
+  updateSettings(patch: SettingsPatch): Promise<void>;
   /** Runs a command, shows a failure as an error toast and returns undefined. */
   guard<T>(promise: Promise<T>): Promise<T | undefined>;
   /** Shows a message that is not an error as a toast. */
@@ -126,7 +120,10 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
         const view = await core.boardGet({ boardId: selection.boardId });
         dispatch({ type: 'boardLoaded', view });
       } else if (selection?.kind === 'view') {
-        const cards = await core.viewCards({ viewId: selection.viewId });
+        const cards = await core.viewCards({
+          viewId: selection.viewId,
+          boardIds: stateRef.current.settings?.viewSpaceFilter ?? [],
+        });
         dispatch({ type: 'viewLoaded', viewId: selection.viewId, cards });
       }
     },
@@ -148,7 +145,7 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
       dispatch({ type: 'settingsLoaded', settings });
       dispatch({ type: 'claudeProfilesLoaded', profiles });
       const current = stateRef.current;
-      // A saved view deleted elsewhere: leave it for the first board instead of reading it.
+      // A view the core does not know: leave it for the first board instead of reading it.
       const viewSel = current.selection?.kind === 'view' ? current.selection : null;
       if (viewSel && !views.some((v) => v.id === viewSel.viewId)) {
         const first = boards[0];
@@ -237,7 +234,10 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
       const sel = stateRef.current.selection;
       if (sel?.kind !== 'view') return;
       void core
-        .viewCards({ viewId: sel.viewId })
+        .viewCards({
+          viewId: sel.viewId,
+          boardIds: stateRef.current.settings?.viewSpaceFilter ?? [],
+        })
         .then((cards) => dispatch({ type: 'viewLoaded', viewId: sel.viewId, cards }))
         .catch(() => undefined);
     }, 200);
@@ -303,9 +303,15 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
         ),
         core.on('sy:focus-card', (event) => deliver(event, (e) => void openCard(e.cardId))),
         core.on('sy:data-changed', (event) =>
-          deliver(event, () => {
+          deliver(event, (e) => {
             dispatch({ type: 'dataChanged' });
             refreshThrottle.call();
+            if (e.changes.some((c) => c.entity === 'flagMessages')) {
+              void core
+                .flagMessagesList()
+                .then((messages) => dispatch({ type: 'flagMessagesLoaded', messages }))
+                .catch(() => undefined);
+            }
           }),
         ),
         core.on('sy:quit-requested', (event) =>
@@ -324,6 +330,10 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
         const snapshot = await core.appSnapshot();
         if (cancelled) return;
         dispatch({ type: 'snapshot', snapshot });
+        void core
+          .flagMessagesList()
+          .then((messages) => dispatch({ type: 'flagMessagesLoaded', messages }))
+          .catch(() => undefined);
         // A start-up dialog of a board shows that board; otherwise the first one.
         const dialog = snapshot.startupDialog;
         const named =
@@ -354,21 +364,33 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
     };
   }, [core, refresh, openCard]);
 
+  // The spaces the views list (Settings.viewSpaceFilter), as one key: a new list reads them again.
+  const spaceFilterKey = (state.settings?.viewSpaceFilter ?? []).join(',');
+
   // Load what the selection shows.
   useEffect(() => {
     if (!state.ready) return;
     void loadSelection(state.selection).catch((error: unknown) =>
       dispatch({ type: 'error', message: userMessage(error) }),
     );
-  }, [state.ready, state.selection, loadSelection]);
+    // `spaceFilterKey`: a view is read again when the shared space filter changes.
+  }, [state.ready, state.selection, loadSelection, spaceFilterKey]);
 
-  // Search: the core's `cards_search` is the source of truth for filtering.
-  const boardId = state.selection?.kind === 'board' ? state.selection.boardId : null;
+  // Search: the core's `cards_search` is the source of truth for filtering. In a space it is
+  // narrowed to that space; in a view, to the spaces of the shared filter, and the result is
+  // intersected with the view's own cards.
+  const selection = state.selection;
   const filter = state.filter;
   const dataVersion = state.dataVersion;
   useEffect(() => {
-    if (boardId === null) return;
-    const cardFilter = toCardFilter(filter, boardId);
+    if (selection === null) return;
+    const boardIds =
+      selection.kind === 'board'
+        ? [selection.boardId]
+        : spaceFilterKey === ''
+          ? []
+          : spaceFilterKey.split(',');
+    const cardFilter = toCardFilter(filter, boardIds);
     if (cardFilter === null) {
       dispatch({ type: 'matches', ids: null });
       return;
@@ -386,7 +408,7 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [core, boardId, filter, dataVersion]);
+  }, [core, selection, filter, dataVersion, spaceFilterKey]);
 
   const actions = useMemo<AppActions>(() => {
     const act = {
@@ -426,25 +448,15 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
       async moveBoard(id: BoardId, toIndex: number) {
         if (await guard(core.boardReorder({ boardId: id, toIndex }))) await refresh();
       },
-      async createColumn(id: BoardId, name: string) {
-        if (await guard(core.columnCreate({ boardId: id, name }))) await refresh();
-      },
-      async renameColumn(id: ColumnId, name: string) {
-        if (await guard(core.columnRename({ columnId: id, name }))) await refresh();
-      },
-      async archiveColumn(id: ColumnId) {
-        if (await guard(core.columnArchive({ columnId: id }))) await refresh();
-      },
-      async moveColumn(id: ColumnId, toIndex: number) {
-        if (await guard(core.columnReorder({ columnId: id, toIndex }))) await refresh();
-      },
-      async moveCard(cardId: CardId, toBoardId: BoardId, toColumnId: ColumnId, toIndex: number) {
-        // Optimistic for the board that is on screen; the core's answer then wins.
-        if (stateRef.current.selection?.kind === 'board') {
-          dispatch({ type: 'moveLocal', cardId, toColumnId, toIndex });
-        }
-        await guard(core.cardMove({ cardId, toBoardId, toColumnId, toIndex }));
+      async moveCard(cardId: CardId, toBoardId: BoardId) {
+        await guard(core.cardMove({ cardId, toBoardId }));
         await refresh();
+      },
+      async updateSettings(patch: SettingsPatch) {
+        dispatch({ type: 'settingsPatched', patch });
+        const settings = await guard(core.settingsUpdate({ patch }));
+        if (settings) dispatch({ type: 'settingsLoaded', settings });
+        else await refresh();
       },
     };
     return act;

@@ -43,10 +43,8 @@ class FakeTerm implements TerminalLike {
 async function liveCard() {
   const core = new MockCore({ stepMs: 1000 });
   const board = await core.boardCreate({ name: 'B' });
-  const column = await core.columnCreate({ boardId: board.id, name: 'C' });
   const card = await core.cardCreate({
     boardId: board.id,
-    columnId: column.id,
     title: 'T',
     model: null,
     permissionMode: null,

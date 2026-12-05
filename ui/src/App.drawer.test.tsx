@@ -1,8 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { MockCore } from './core/mock';
 import type { SessionState } from './core/types';
+import { openCardByTitle } from './test/helpers';
 
 // xterm.js needs a real DOM and canvas; the protocol client is tested separately.
 vi.mock('@xterm/xterm', () => {
@@ -49,26 +50,18 @@ type Seed = Omit<Parameters<MockCore['seedCard']>[0], 'boardId' | 'columnId' | '
 /** One board with one card per seed; a card is titled after its state unless the seed names it. */
 function boardWith(seeds: (SessionState | Seed)[], stepMs = 1_000_000) {
   const core = new MockCore({ stepMs });
-  const seeded = core.seedBoard('Work', ['Todo']);
-  const column = seeded.columns[0];
-  if (column === undefined) throw new Error('no column');
+  const seeded = core.seedBoard('Work');
   for (const seed of seeds) {
     const init: Seed = typeof seed === 'string' ? { state: seed } : seed;
     core.seedCard({
       directories: inPlace,
       ...init,
       boardId: seeded.board.id,
-      columnId: column.id,
       title: init.title ?? `Card ${init.state ?? 'draft'}`,
     });
   }
   render(<App core={core} />);
   return core;
-}
-
-async function openCardByTitle(title: string) {
-  fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${title},`) }));
-  return screen.findByRole('complementary', { name: `Card ${title}` });
 }
 
 const detailsToggle = (drawer: HTMLElement) =>
@@ -134,7 +127,7 @@ describe('card drawer: what stays on screen with the details hidden', () => {
     boardWith(['running']);
     const drawer = await openCardByTitle('Card running');
     expect(header(drawer).getByRole('button', { name: 'Stop' })).toBeVisible();
-    expect(within(drawer).queryByRole('button', { name: 'Move to board' })).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: 'Move to space' })).toBeNull();
     expect(within(drawer).queryByRole('button', { name: 'Archive' })).toBeNull();
     expect(within(drawer).queryByRole('button', { name: 'Delete' })).toBeNull();
   });

@@ -25,7 +25,7 @@ function first<T>(list: readonly T[]): T {
   return item;
 }
 
-/** A board "Work" (Todo, Doing) with shop-web (GitHub, primary), shop-api (GitHub) and notes (not GitHub). */
+/** A board "Work" with shop-web (GitHub, primary), shop-api (GitHub) and notes (not GitHub). */
 async function setup() {
   const core = new MockCore();
   core.seedGitHub(WEB, {
@@ -49,11 +49,9 @@ async function setup() {
     name: 'Work',
     repositories: [{ path: WEB, primary: true }, { path: API }, { path: NOTES }],
   });
-  const todo = await core.columnCreate({ boardId: board.id, name: 'Todo' });
-  const doing = await core.columnCreate({ boardId: board.id, name: 'Doing' });
   const [web, api, notes] = board.repositories;
   if (!web || !api || !notes) throw new Error('repositories');
-  return { core, board, todo, doing, web, api, notes };
+  return { core, board, web, api, notes };
 }
 
 const issue = (number: number, title = `Issue ${number}`): IssueToImport => ({
@@ -235,7 +233,7 @@ describe('github_issues_list', () => {
   });
 
   it('marks an issue on the board: case-insensitive repo, archived cards count, deleted cards free it', async () => {
-    const { core, board, todo, web } = await setup();
+    const { core, board, web } = await setup();
     const onBoard = async () =>
       (await core.githubIssuesList({ repositoryId: web.id })).issues
         .filter((i) => i.onBoard)
@@ -244,7 +242,6 @@ describe('github_issues_list', () => {
     const [two, three] = (
       await core.issuesImport({
         boardId: board.id,
-        columnId: todo.id,
         repositoryId: web.id,
         repo: 'demo/SHOP-WEB',
         issues: [issue(2), issue(3)],
@@ -260,7 +257,6 @@ describe('github_issues_list', () => {
     // A card created by hand, even titled like an imported one, has no issue.
     await core.cardCreate({
       boardId: board.id,
-      columnId: todo.id,
       title: '#6 Checkout totals',
       model: null,
       permissionMode: null,
@@ -271,10 +267,8 @@ describe('github_issues_list', () => {
   it('does not count a card of another board', async () => {
     const { core, web } = await setup();
     const other = await core.boardCreate({ name: 'Other', repositories: [{ path: WEB }] });
-    const column = await core.columnCreate({ boardId: other.id, name: 'Todo' });
     await core.issuesImport({
       boardId: other.id,
-      columnId: column.id,
       repositoryId: first(other.repositories).id,
       repo: 'Demo/shop-web',
       issues: [issue(6)],
@@ -286,61 +280,40 @@ describe('github_issues_list', () => {
 });
 
 describe('issues_import_options', () => {
-  it('starts with the default template and the first active column', async () => {
-    const { core, board, todo } = await setup();
+  it('starts with the default template and has no import column any more', async () => {
+    const { core, board } = await setup();
     expect(await core.issuesImportOptions({ boardId: board.id })).toEqual({
       templates: [DEFAULT_TEMPLATE],
-      columnId: todo.id,
     });
     expect((await rejection(core.issuesImportOptions({ boardId: 'nope' }))).code).toBe('notFound');
-  });
-
-  it('remembers the last import column per board while it is active', async () => {
-    const { core, board, todo, doing, web } = await setup();
-    await core.issuesImport({
-      boardId: board.id,
-      columnId: doing.id,
-      repositoryId: web.id,
-      repo: 'Demo/shop-web',
-      issues: [issue(1)],
-      template: DEFAULT_TEMPLATE,
-    });
-    expect((await core.issuesImportOptions({ boardId: board.id })).columnId).toBe(doing.id);
-    const card = first((await core.boardGet({ boardId: board.id })).cards);
-    await core.cardMove({ cardId: card.id, toBoardId: board.id, toColumnId: todo.id, toIndex: 0 });
-    await core.columnArchive({ columnId: doing.id });
-    expect((await core.issuesImportOptions({ boardId: board.id })).columnId).toBe(todo.id);
-  });
-
-  it('has no column for a board without active columns', async () => {
-    const core = new MockCore();
-    const board = await core.boardCreate({ name: 'Empty' });
-    expect((await core.issuesImportOptions({ boardId: board.id })).columnId).toBeNull();
   });
 });
 
 describe('issues_import', () => {
-  it('creates one draft card per issue at the bottom of the column, in request order', async () => {
-    const { core, board, todo, web } = await setup();
+  it('creates one draft card per issue, last in card order, in request order', async () => {
+    const { core, board, web } = await setup();
     const existing = await core.cardCreate({
       boardId: board.id,
-      columnId: todo.id,
       title: 'Already here',
       model: null,
       permissionMode: null,
     });
     const result = await core.issuesImport({
       boardId: board.id,
-      columnId: todo.id,
       repositoryId: web.id,
       repo: 'Demo/shop-web',
       issues: [issue(6, '  Checkout totals  '), issue(2, 'Checkout crash')],
       template: DEFAULT_TEMPLATE,
     });
     expect(result.skipped).toEqual([]);
-    expect(result.cards.map((c) => [c.title, c.position, c.columnId])).toEqual([
-      ['#6 Checkout totals', 1, todo.id],
-      ['#2 Checkout crash', 2, todo.id],
+    expect(result.cards.map((c) => [c.title, c.status.state])).toEqual([
+      ['#6 Checkout totals', 'draft'],
+      ['#2 Checkout crash', 'draft'],
+    ]);
+    expect((await core.boardGet({ boardId: board.id })).cards.map((c) => c.title)).toEqual([
+      'Already here',
+      '#6 Checkout totals',
+      '#2 Checkout crash',
     ]);
     const card = first(result.cards);
     expect(card.issue).toEqual({
@@ -364,10 +337,9 @@ describe('issues_import', () => {
   });
 
   it('checks only the repository the issues come from, not the board primary', async () => {
-    const { core, board, todo, api } = await setup();
+    const { core, board, api } = await setup();
     const result = await core.issuesImport({
       boardId: board.id,
-      columnId: todo.id,
       repositoryId: api.id,
       repo: 'demo/shop-api',
       issues: [{ number: 9, title: 'API issue', url: 'https://github.com/demo/shop-api/issues/9' }],
@@ -378,10 +350,9 @@ describe('issues_import', () => {
   });
 
   it('expands every placeholder once, everywhere, and leaves the unknown ones', async () => {
-    const { core, board, todo, web } = await setup();
+    const { core, board, web } = await setup();
     const result = await core.issuesImport({
       boardId: board.id,
-      columnId: todo.id,
       repositoryId: web.id,
       repo: 'Demo/shop-web',
       issues: [issue(7, 'Fix {{url}} in {{body}}')],
@@ -395,10 +366,9 @@ describe('issues_import', () => {
   });
 
   it('skips the issues already on the board, archived included, and still creates the others', async () => {
-    const { core, board, todo, web } = await setup();
+    const { core, board, web } = await setup();
     const req = (numbers: number[]) => ({
       boardId: board.id,
-      columnId: todo.id,
       repositoryId: web.id,
       repo: 'Demo/shop-web',
       issues: numbers.map((n) => issue(n)),
@@ -414,13 +384,12 @@ describe('issues_import', () => {
   });
 
   it('uses the default agent, model and permission mode, with Claude Code for a Generic default', async () => {
-    const { core, board, todo, web } = await setup();
+    const { core, board, web } = await setup();
     await core.settingsUpdate({
       patch: { defaultAgent: 'generic', defaultModel: 'opus', defaultPermissionMode: 'plan' },
     });
     const result = await core.issuesImport({
       boardId: board.id,
-      columnId: todo.id,
       repositoryId: web.id,
       repo: 'Demo/shop-web',
       issues: [issue(1)],
@@ -434,11 +403,10 @@ describe('issues_import', () => {
   });
 
   it('keeps the default template once it is used', async () => {
-    const { core, board, todo, web } = await setup();
+    const { core, board, web } = await setup();
     const run = (template: string, n: number) =>
       core.issuesImport({
         boardId: board.id,
-        columnId: todo.id,
         repositoryId: web.id,
         repo: 'Demo/shop-web',
         issues: [issue(n)],
@@ -453,13 +421,11 @@ describe('issues_import', () => {
   });
 
   it('records the template in a global history: distinct, most recent first, at most 20', async () => {
-    const { core, board, todo, web } = await setup();
+    const { core, board, web } = await setup();
     const other = await core.boardCreate({ name: 'Other' });
-    await core.columnCreate({ boardId: other.id, name: 'Todo' });
     const run = (template: string, n: number) =>
       core.issuesImport({
         boardId: board.id,
-        columnId: todo.id,
         repositoryId: web.id,
         repo: 'Demo/shop-web',
         issues: [issue(n)],
@@ -489,12 +455,11 @@ describe('issues_import', () => {
   });
 
   it('announces the created cards and the board in one sy:data-changed', async () => {
-    const { core, board, todo, web } = await setup();
+    const { core, board, web } = await setup();
     const events: CoreEventMap['sy:data-changed'][] = [];
     await core.on('sy:data-changed', (e) => events.push(e));
     const result = await core.issuesImport({
       boardId: board.id,
-      columnId: todo.id,
       repositoryId: web.id,
       repo: 'Demo/shop-web',
       issues: [issue(1), issue(2)],
@@ -509,7 +474,6 @@ describe('issues_import', () => {
     events.length = 0;
     await core.issuesImport({
       boardId: board.id,
-      columnId: todo.id,
       repositoryId: web.id,
       repo: 'Demo/shop-web',
       issues: [issue(1)],
@@ -522,14 +486,10 @@ describe('issues_import', () => {
   });
 
   it('validates the request before creating anything', async () => {
-    const { core, board, todo, web } = await setup();
+    const { core, board, web } = await setup();
     const other = await core.boardCreate({ name: 'Other', repositories: [{ path: API }] });
-    const otherColumn = await core.columnCreate({ boardId: other.id, name: 'X' });
-    const archived = await core.columnCreate({ boardId: board.id, name: 'Old' });
-    await core.columnArchive({ columnId: archived.id });
     const base = {
       boardId: board.id,
-      columnId: todo.id,
       repositoryId: web.id,
       repo: 'Demo/shop-web',
       issues: [issue(1)],
@@ -537,10 +497,7 @@ describe('issues_import', () => {
     };
     const cases: [Partial<typeof base>, string, string | null][] = [
       [{ boardId: 'nope' }, 'notFound', null],
-      [{ columnId: 'nope' }, 'notFound', null],
       [{ repositoryId: first(other.repositories).id }, 'notFound', null],
-      [{ columnId: otherColumn.id }, 'invalidArgument', 'columnId'],
-      [{ columnId: archived.id }, 'invalidArgument', 'columnId'],
       [{ issues: [] }, 'invalidArgument', 'issues'],
       [
         { issues: Array.from({ length: 101 }, (_, i) => issue(i + 1)) },
@@ -574,10 +531,9 @@ describe('issues_import', () => {
 
 describe('card_issue_open and card_move (commands.md 4.12, 4.4)', () => {
   it('opens the issue URL of an imported card, and refuses a card without an issue', async () => {
-    const { core, board, todo, web } = await setup();
+    const { core, board, web } = await setup();
     const { cards } = await core.issuesImport({
       boardId: board.id,
-      columnId: todo.id,
       repositoryId: web.id,
       repo: 'Demo/shop-web',
       issues: [issue(2)],
@@ -587,7 +543,6 @@ describe('card_issue_open and card_move (commands.md 4.12, 4.4)', () => {
     expect(core.openedUrls).toEqual(['https://github.com/Demo/shop-web/issues/2']);
     const plain = await core.cardCreate({
       boardId: board.id,
-      columnId: todo.id,
       title: 'By hand',
       model: null,
       permissionMode: null,
@@ -598,10 +553,9 @@ describe('card_issue_open and card_move (commands.md 4.12, 4.4)', () => {
   });
 
   it('keeps the issue when the title changes', async () => {
-    const { core, board, todo, web } = await setup();
+    const { core, board, web } = await setup();
     const { cards } = await core.issuesImport({
       boardId: board.id,
-      columnId: todo.id,
       repositoryId: web.id,
       repo: 'Demo/shop-web',
       issues: [issue(2)],
@@ -615,27 +569,20 @@ describe('card_issue_open and card_move (commands.md 4.12, 4.4)', () => {
   });
 
   it('refuses to move a card to a board that already has its issue, archived included', async () => {
-    const { core, board, todo, web } = await setup();
+    const { core, board, web } = await setup();
     const other = await core.boardCreate({ name: 'Other', repositories: [{ path: WEB }] });
-    const column = await core.columnCreate({ boardId: other.id, name: 'Todo' });
-    const req = (boardId: string, columnId: string, repositoryId: string) => ({
+    const req = (boardId: string, repositoryId: string) => ({
       boardId,
-      columnId,
       repositoryId,
       repo: 'Demo/shop-web',
       issues: [issue(2), issue(3)],
       template: DEFAULT_TEMPLATE,
     });
-    const here = await core.issuesImport(req(board.id, todo.id, web.id));
-    const there = await core.issuesImport(req(other.id, column.id, first(other.repositories).id));
+    const here = await core.issuesImport(req(board.id, web.id));
+    const there = await core.issuesImport(req(other.id, first(other.repositories).id));
     await core.cardArchive({ cardId: first(there.cards).id });
     const error = await rejection(
-      core.cardMove({
-        cardId: first(here.cards).id,
-        toBoardId: other.id,
-        toColumnId: column.id,
-        toIndex: 0,
-      }),
+      core.cardMove({ cardId: first(here.cards).id, toBoardId: other.id }),
     );
     expect(error.code).toBe('invalidArgument');
     expect(error.details).toEqual({
@@ -645,19 +592,9 @@ describe('card_issue_open and card_move (commands.md 4.12, 4.4)', () => {
     });
     expect((await core.cardGet({ cardId: first(here.cards).id })).boardId).toBe(board.id);
     // Within its own board the card moves freely; once the other copy is deleted it may go there.
-    await core.cardMove({
-      cardId: first(here.cards).id,
-      toBoardId: board.id,
-      toColumnId: todo.id,
-      toIndex: 1,
-    });
+    await core.cardMove({ cardId: first(here.cards).id, toBoardId: board.id });
     await core.cardDelete({ cardId: first(there.cards).id, confirmed: false });
-    const moved = await core.cardMove({
-      cardId: first(here.cards).id,
-      toBoardId: other.id,
-      toColumnId: column.id,
-      toIndex: 0,
-    });
+    const moved = await core.cardMove({ cardId: first(here.cards).id, toBoardId: other.id });
     expect(moved.boardId).toBe(other.id);
   });
 });

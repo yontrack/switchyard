@@ -22,7 +22,6 @@ const CODES: ErrorCode[] = [
   'branchNotFound',
   'worktreePathOccupied',
   'worktreeInUse',
-  'columnNotEmpty',
   'promptTooLong',
   'tooManyAttachments',
   'attachmentTooLarge',
@@ -110,7 +109,7 @@ describe('userMessage (N8)', () => {
           reason: 'issueAlreadyOnBoard',
         }),
       ),
-    ).toBe('That board already has a card for this issue.');
+    ).toBe('That space already has a card for this issue.');
   });
 });
 
@@ -125,7 +124,7 @@ describe('the instructions size error at launch (issue #10)', () => {
     );
     expect(message).toContain('over 256 KB');
     expect(message).toContain('cannot start');
-    expect(message).toContain('Board settings');
+    expect(message).toContain('Space settings');
     expect(message).not.toContain('(tooLarge)');
   });
 });

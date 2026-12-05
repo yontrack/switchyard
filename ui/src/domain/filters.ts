@@ -1,12 +1,14 @@
 import type { BoardId, CardFilter, CardSummary, SessionState, TagId } from '../core/types';
 
-/** The board toolbar's filters. Search itself is the core's `cards_search`. */
+/** The filters of a space and of a view. Search itself is the core's `cards_search`. */
 export interface UiFilter {
   text: string;
   tagIds: TagId[];
   states: SessionState[];
   models: string[];
   repositories: string[];
+  /** true: flagged cards only (`CardFilter.flagged`). */
+  flagged: boolean;
 }
 
 export const EMPTY_FILTER: UiFilter = {
@@ -15,6 +17,7 @@ export const EMPTY_FILTER: UiFilter = {
   states: [],
   models: [],
   repositories: [],
+  flagged: false,
 };
 
 export function isFilterActive(filter: UiFilter): boolean {
@@ -23,19 +26,25 @@ export function isFilterActive(filter: UiFilter): boolean {
     filter.tagIds.length > 0 ||
     filter.states.length > 0 ||
     filter.models.length > 0 ||
-    filter.repositories.length > 0
+    filter.repositories.length > 0 ||
+    filter.flagged
   );
 }
 
-/** The `CardFilter` to send to `cards_search`, or null when nothing is filtered. */
-export function toCardFilter(filter: UiFilter, boardId: BoardId): CardFilter | null {
+/**
+ * The `CardFilter` to send to `cards_search`, or null when nothing is filtered. `boardIds` is
+ * the space, or in a view the spaces of the shared filter (empty: every space).
+ */
+export function toCardFilter(filter: UiFilter, boardIds: BoardId[]): CardFilter | null {
   if (!isFilterActive(filter)) return null;
-  const out: CardFilter = { boardIds: [boardId], tagMode: 'any' };
+  const out: CardFilter = { tagMode: 'any' };
+  if (boardIds.length > 0) out.boardIds = boardIds;
   if (filter.text.trim() !== '') out.text = filter.text.trim();
   if (filter.tagIds.length > 0) out.tagIds = filter.tagIds;
   if (filter.states.length > 0) out.states = filter.states;
   if (filter.models.length > 0) out.models = filter.models;
   if (filter.repositories.length > 0) out.repositories = filter.repositories;
+  if (filter.flagged) out.flagged = true;
   return out;
 }
 
@@ -57,14 +66,4 @@ export function distinctRepositories(cards: readonly CardSummary[]): string[] {
   const set = new Set<string>();
   for (const c of cards) for (const p of c.repositoryPaths) set.add(p);
   return [...set].sort((a, b) => a.localeCompare(b));
-}
-
-/** Group cards of a `boardByState` view, in the contract's state order, skipping empty groups. */
-export function groupByState(
-  cards: readonly CardSummary[],
-  order: readonly SessionState[],
-): { state: SessionState; cards: CardSummary[] }[] {
-  return order
-    .map((state) => ({ state, cards: cards.filter((c) => c.status.state === state) }))
-    .filter((g) => g.cards.length > 0);
 }

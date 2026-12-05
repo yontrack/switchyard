@@ -181,7 +181,7 @@ export function SettingsDialog({
     general: (
       <>
         <p className="muted">
-          Repositories are set per board, in Board settings. Each card checks which of them it uses.
+          Repositories are set per space, in Space settings. Each card checks which of them it uses.
         </p>
         <section aria-label="Agents">
           <h3 className="archived__heading">Detected agents</h3>
@@ -305,7 +305,7 @@ export function SettingsDialog({
         <h3 className="archived__heading">Global instructions</h3>
         <p className="muted">
           Added to the system prompt of every Claude Code session Switchyard starts or resumes,
-          before the board&apos;s own instructions.
+          before the space&apos;s own instructions.
         </p>
         <InstructionsEditor
           idPrefix={fieldId('instructions')}

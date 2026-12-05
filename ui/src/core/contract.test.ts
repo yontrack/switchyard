@@ -202,7 +202,9 @@ const sessionState = enumOf<T.SessionState>({
   stuck: true,
   failed: true,
   ended: true,
+  stopped: true,
 });
+const cardDetailMode = enumOf<T.CardDetailMode>({ full: true, reduced: true });
 const agentKind = enumOf<T.AgentKind>({ claudeCode: true, generic: true });
 const permissionMode = enumOf<T.PermissionMode>({
   default: true,
@@ -240,7 +242,6 @@ const errorCode = enumOf<T.ErrorCode>({
   branchNotFound: true,
   worktreePathOccupied: true,
   worktreeInUse: true,
-  columnNotEmpty: true,
   promptTooLong: true,
   githubUnavailable: true,
   githubFailed: true,
@@ -265,16 +266,14 @@ const gitHubProblem = enumOf<T.GitHubProblem>({
 });
 const directoryMode = enumOf<T.DirectoryMode>({ inPlace: true, newWorktree: true });
 const directoryRole = enumOf<'primary' | 'additional'>({ primary: true, additional: true });
-const viewDisplay = enumOf<T.ViewDisplay>({ list: true, boardByState: true });
 const dataEntity = enumOf<T.DataEntity>({
   board: true,
-  column: true,
   card: true,
   tag: true,
-  view: true,
   settings: true,
   worktree: true,
   claudeProfile: true,
+  flagMessages: true,
 });
 const machineEventType = enumOf<T.MachineEventType>({
   launched: true,
@@ -330,7 +329,11 @@ const causeSource = enumOf<T.CardStatusEvent['cause']['source']>({
   timer: true,
   app: true,
 });
-const exitOutcome = enumOf<T.SessionExitedEvent['outcome']>({ ended: true, failed: true });
+const exitOutcome = enumOf<T.SessionExitedEvent['outcome']>({
+  ended: true,
+  stopped: true,
+  failed: true,
+});
 const dataChangeOp = enumOf<T.DataChange['op']>({ upsert: true, delete: true });
 const focusReason = enumOf<T.FocusCardEvent['reason']>({ notificationActivated: true });
 const detachReason = enumOf<T.DetachReason>({ replaced: true, requested: true, sessionGone: true });
@@ -429,7 +432,7 @@ const worktreeRemovalItem = obj<T.WorktreeRemovalItem>({
 });
 const worktreesScope = union<T.WorktreesScope>({
   card: obj<Variant<T.WorktreesScope, 'card'>>({ kind: lit('card'), cardId: id }),
-  column: obj<Variant<T.WorktreesScope, 'column'>>({ kind: lit('column'), columnId: id }),
+  cards: obj<Variant<T.WorktreesScope, 'cards'>>({ kind: lit('cards'), cardIds: arr(id) }),
   board: obj<Variant<T.WorktreesScope, 'board'>>({ kind: lit('board'), boardId: id }),
 });
 const worktreesConfirmationKind = enumOf<T.WorktreesRemoveConfirmation['kind']>({
@@ -488,7 +491,11 @@ const errorDetails = union<T.ErrorDetails>({
 });
 const costScope = union<T.CostScope>({
   board: obj<Variant<T.CostScope, 'board'>>({ kind: lit('board'), boardId: id }),
-  view: obj<Variant<T.CostScope, 'view'>>({ kind: lit('view'), viewId }),
+  view: obj<Variant<T.CostScope, 'view'>>({
+    kind: lit('view'),
+    viewId,
+    boardIds: opt(arr(id)),
+  }),
 });
 const startupSettingsTab = enumOf<T.StartupSettingsTab>({
   general: true,
@@ -565,14 +572,6 @@ const board = obj<T.Board>({
   instructions,
   ignoreGlobalInstructions: bool,
 });
-const column = obj<T.Column>({
-  id,
-  boardId: id,
-  name: str,
-  position: int,
-  archivedAt: nullable(int),
-  cardCount: int,
-});
 const tag = obj<T.Tag>({ id, name: str, color });
 const cardIssue = obj<T.CardIssue>({ repo: str, number: int, url: str });
 const issueToImport = obj<T.IssueToImport>({ number: uint, title: str, url: str });
@@ -580,8 +579,8 @@ const modelInfo = obj<T.ModelInfo>({ id: str, displayName: nullable(str) });
 const cardSummaryShape = {
   id,
   boardId: id,
-  columnId: id,
-  position: int,
+  flagged: bool,
+  flagMessage: nullable(str),
   title: str,
   color: nullable(color),
   tagIds: arr(id),
@@ -602,6 +601,7 @@ const cardSummaryShape = {
   restartable: bool,
   liveSeq: int,
   archivedAt: nullable(int),
+  createdAt: int,
   updatedAt: int,
 };
 const attachmentKind = enumOf<T.AttachmentKind>({ image: true, pdf: true, other: true });
@@ -740,13 +740,12 @@ const cardFilter = obj<T.CardFilter>({
   boardIds: opt(arr(id)),
   endedWithinMs: opt(int),
   includeArchived: opt(bool),
+  flagged: opt(bool),
 });
 const view = obj<T.View>({
   id: viewId,
   name: str,
-  builtIn: bool,
   filter: cardFilter,
-  display: viewDisplay,
   position: int,
   count: int,
   highlight: bool,
@@ -809,6 +808,9 @@ const settings = obj<T.Settings>({
   terminalApp: nullable(str),
   keepAwake: bool,
   instructions,
+  cardDetail: cardDetailMode,
+  panelCollapsed: bool,
+  viewSpaceFilter: arr(id),
 });
 const costTotal = obj<T.CostTotal>({
   usd: num,
@@ -831,6 +833,9 @@ const settingsPatch = obj<T.SettingsPatch>({
   terminalApp: opt(nullable(str)),
   keepAwake: opt(bool),
   instructions: opt(instructions),
+  cardDetail: opt(cardDetailMode),
+  panelCollapsed: opt(bool),
+  viewSpaceFilter: opt(arr(id)),
 });
 const cardPatch = obj<T.CardPatch>({
   title: opt(str),
@@ -867,7 +872,6 @@ const appSnapshot = obj<T.AppSnapshot>({
 const boardView = obj<T.BoardView>({
   seq: int,
   board,
-  columns: arr(column),
   cards: arr(cardSummary),
 });
 const sessionStartResult = obj<T.SessionStartResult>({
@@ -979,7 +983,7 @@ const requests = {
   AppQuitRequest: obj<T.AppQuitRequest>({ confirmed: bool }),
   DialogPickDirectoryRequest: obj<T.DialogPickDirectoryRequest>({ title: opt(str) }),
   BoardsListRequest: obj<T.BoardsListRequest>({ includeArchived: opt(bool) }),
-  BoardGetRequest: obj<T.BoardGetRequest>({ boardId: id, includeArchived: opt(bool) }),
+  BoardGetRequest: obj<T.BoardGetRequest>({ boardId: id }),
   BoardCreateRequest: obj<T.BoardCreateRequest>({
     name: str,
     repositories: opt(arr(boardRepositoryInput)),
@@ -1024,19 +1028,12 @@ const requests = {
   BoardReorderRequest: obj<T.BoardReorderRequest>({ boardId: id, toIndex: int }),
   BoardArchiveRequest: obj<T.BoardArchiveRequest>({ boardId: id }),
   BoardUnarchiveRequest: obj<T.BoardUnarchiveRequest>({ boardId: id }),
-  ColumnCreateRequest: obj<T.ColumnCreateRequest>({ boardId: id, name: str, toIndex: opt(int) }),
-  ColumnRenameRequest: obj<T.ColumnRenameRequest>({ columnId: id, name: str }),
-  ColumnReorderRequest: obj<T.ColumnReorderRequest>({ columnId: id, toIndex: int }),
-  ColumnArchiveRequest: obj<T.ColumnArchiveRequest>({ columnId: id }),
-  ColumnUnarchiveRequest: obj<T.ColumnUnarchiveRequest>({ columnId: id }),
   CardGetRequest: obj<T.CardGetRequest>({ cardId: id }),
   CardCreateRequest: obj<T.CardCreateRequest>({
     boardId: id,
-    columnId: id,
     title: str,
     model: nullable(str),
     permissionMode: nullable(permissionMode),
-    toIndex: opt(int),
     draftPrompt: opt(str),
     agent: opt(agentKind),
     genericCommand: opt(arr(str)),
@@ -1054,14 +1051,16 @@ const requests = {
     cardId: id,
     directories: arr(cardDirectoryInput),
   }),
-  CardMoveRequest: obj<T.CardMoveRequest>({
-    cardId: id,
-    toBoardId: id,
-    toColumnId: id,
-    toIndex: int,
-  }),
+  CardMoveRequest: obj<T.CardMoveRequest>({ cardId: id, toBoardId: id }),
   CardArchiveRequest: obj<T.CardArchiveRequest>({ cardId: id }),
-  CardUnarchiveRequest: obj<T.CardUnarchiveRequest>({ cardId: id, toColumnId: opt(id) }),
+  CardsArchiveRequest: obj<T.CardsArchiveRequest>({ cardIds: arr(id) }),
+  CardUnarchiveRequest: obj<T.CardUnarchiveRequest>({ cardId: id }),
+  CardSetFlagRequest: obj<T.CardSetFlagRequest>({
+    cardId: id,
+    flagged: bool,
+    message: opt(nullable(str)),
+  }),
+  FlagMessageRemoveRequest: obj<T.FlagMessageRemoveRequest>({ message: str }),
   CardDeleteRequest: obj<T.CardDeleteRequest>({ cardId: id, confirmed: bool }),
   CardSetTagsRequest: obj<T.CardSetTagsRequest>({ cardId: id, tagIds: arr(id) }),
   CardSetColorRequest: obj<T.CardSetColorRequest>({ cardId: id, color: nullable(color) }),
@@ -1069,20 +1068,7 @@ const requests = {
   TagCreateRequest: obj<T.TagCreateRequest>({ name: str, color }),
   TagUpdateRequest: obj<T.TagUpdateRequest>({ tagId: id, name: opt(str), color: opt(color) }),
   TagDeleteRequest: obj<T.TagDeleteRequest>({ tagId: id }),
-  ViewCardsRequest: obj<T.ViewCardsRequest>({ viewId }),
-  ViewCreateRequest: obj<T.ViewCreateRequest>({
-    name: str,
-    filter: cardFilter,
-    display: viewDisplay,
-  }),
-  ViewUpdateRequest: obj<T.ViewUpdateRequest>({
-    viewId,
-    name: opt(str),
-    filter: opt(cardFilter),
-    display: opt(viewDisplay),
-  }),
-  ViewReorderRequest: obj<T.ViewReorderRequest>({ viewId, toIndex: int }),
-  ViewDeleteRequest: obj<T.ViewDeleteRequest>({ viewId }),
+  ViewCardsRequest: obj<T.ViewCardsRequest>({ viewId, boardIds: opt(arr(id)) }),
   SessionStartRequest: obj<T.SessionStartRequest>({ cardId: id, cols: int, rows: int }),
   SessionResumeRequest: obj<T.SessionResumeRequest>({
     cardId: id,
@@ -1147,7 +1133,6 @@ const requests = {
   }),
   IssuesImportRequest: obj<T.IssuesImportRequest>({
     boardId: id,
-    columnId: id,
     repositoryId: id,
     repo: str,
     issues: arr(issueToImport),
@@ -1179,7 +1164,6 @@ const gitHubIssuePage = obj<T.GitHubIssuePage>({
 });
 const issuesImportOptions = obj<T.IssuesImportOptions>({
   templates: arr(str),
-  columnId: nullable(id),
 });
 const issuesImportResult = obj<T.IssuesImportResult>({
   cards: arr(cardSummary),
@@ -1200,7 +1184,7 @@ const enumSchemas: Record<string, EnumInfo> = {
   ConfirmationKind: confirmationKind,
   DirectoryMode: directoryMode,
   DirectoryRole: directoryRole,
-  ViewDisplay: viewDisplay,
+  CardDetailMode: cardDetailMode,
   DataEntity: dataEntity,
   MachineEventType: machineEventType,
   TokenSource: tokenSource,
@@ -1239,7 +1223,6 @@ const structSchemas: Record<string, Checker> = {
   BoardRepository: boardRepository,
   BoardRepositoryInput: boardRepositoryInput,
   BoardRepositoryPatch: boardRepositoryPatch,
-  Column: column,
   Tag: tag,
   ModelInfo: modelInfo,
   CardSummary: cardSummary,
@@ -1454,7 +1437,7 @@ describe('contract fixtures: coverage of unions and enums', () => {
     for (const r of repos) expect(r.repo === null).toBe(r.problem !== null);
   });
 
-  it('SessionStatus covers all 8 states, every stuck reason, tool in flight and exit summaries', () => {
+  it('SessionStatus covers all 9 states, every stuck reason, tool in flight and exit summaries', () => {
     const statuses = values('SessionStatus') as unknown as T.SessionStatus[];
     expect(new Set(statuses.map((s) => s.state))).toEqual(new Set(sessionState.values));
     expect(new Set(statuses.map((s) => s.stuckReason?.kind).filter(Boolean))).toEqual(
@@ -1529,10 +1512,9 @@ describe('contract fixtures: the mocked core returns the same shapes', () => {
       const options = await core.issuesImportOptions({ boardId: platform.id });
       expect(problems(issuesImportOptions, options)).toEqual([]);
       const issue = page.issues.find((i) => !i.onBoard);
-      if (!issue || options.columnId === null) throw new Error('no issue to import');
+      if (!issue) throw new Error('no issue to import');
       const result = await core.issuesImport({
         boardId: platform.id,
-        columnId: options.columnId,
         repositoryId: github.repositoryId,
         repo: github.repo,
         issues: [{ number: issue.number, title: issue.title, url: issue.url }],
@@ -1616,7 +1598,7 @@ describe('worktrees_remove, revision 16', () => {
   it('accepts the three scopes, the tokens and keepDirty on a request', () => {
     ok(worktreesRemoveRequest, { scope: { kind: 'card', cardId: C } });
     ok(worktreesRemoveRequest, {
-      scope: { kind: 'column', columnId: C },
+      scope: { kind: 'cards', cardIds: [C] },
       confirmation: { kind: 'removeWorktrees', token: t1 },
     });
     ok(worktreesRemoveRequest, {
@@ -1671,10 +1653,8 @@ describe('worktrees_remove, revision 16', () => {
     try {
       const core = new MockCore();
       const board = await core.boardCreate({ name: 'B' });
-      const column = await core.columnCreate({ boardId: board.id, name: 'C' });
       const card = await core.cardCreate({
         boardId: board.id,
-        columnId: column.id,
         title: 'T',
         model: null,
         permissionMode: null,

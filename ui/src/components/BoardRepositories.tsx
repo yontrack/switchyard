@@ -39,7 +39,7 @@ export type RepositoryRow = Pick<
 
 /**
  * What the list does with the user's edits. Each method resolves to an error message or null.
- * Board settings runs them against the core; the board creation dialog keeps them in memory.
+ * Space settings runs them against the core; the board creation dialog keeps them in memory.
  */
 export interface RepositoryController {
   add(path: string): Promise<string | null>;
@@ -249,7 +249,7 @@ export function RepositoryList({
   return (
     <div className="brepos">
       {repositories.length === 0 ? (
-        <p className="brepos__empty muted">This board has no repositories.</p>
+        <p className="brepos__empty muted">This space has no repositories.</p>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={ids} strategy={verticalListSortingStrategy}>
@@ -283,7 +283,7 @@ export function RepositoryList({
   );
 }
 
-/** Board settings: the repositories of one board, every change applied at once. */
+/** Space settings: the repositories of one board, every change applied at once. */
 export function BoardSettingsDialog({
   boardId,
   openPreview = false,
@@ -322,7 +322,7 @@ export function BoardSettingsDialog({
 
   return (
     <Dialog
-      title={board ? `Board settings: ${board.name}` : 'Board settings'}
+      title={board ? `Space settings: ${board.name}` : 'Space settings'}
       onClose={onClose}
       size="wide"
     >
@@ -435,7 +435,7 @@ export function useDraftRepositories(): {
   return { rows, controller, inputs };
 }
 
-/** New board: a name and, optionally, its repositories. */
+/** New space: a name and, optionally, its repositories. */
 export function NewBoardDialog({ onClose }: { onClose: () => void }) {
   const core = useCore();
   const { actions } = useApp();
@@ -470,11 +470,11 @@ export function NewBoardDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Dialog title="New board" onClose={onClose} size="wide">
+    <Dialog title="New space" onClose={onClose} size="wide">
       <form onSubmit={(e) => void submit(e)}>
         <div className="dialog__body form">
           <label htmlFor={nameId} className="field__label">
-            Board name
+            Space name
           </label>
           <input
             id={nameId}
@@ -500,7 +500,7 @@ export function NewBoardDialog({ onClose }: { onClose: () => void }) {
             Cancel
           </button>
           <button type="submit" className="btn btn--primary" disabled={!valid || busy}>
-            Create board
+            Create space
           </button>
         </div>
       </form>

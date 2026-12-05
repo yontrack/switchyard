@@ -140,7 +140,7 @@ export async function removeBoardWorktrees(
   askDirty: (dirty: WorktreeRemovalItem[]) => Promise<DirtyAnswer>,
 ): Promise<BoardRemoval> {
   const scope: WorktreesScope = { kind: 'board', boardId };
-  const live = makeError('sessionActive', 'A card on this board has a live process');
+  const live = makeError('sessionActive', 'A card in this space has a live process');
   const preview = await previewRemoval(core, scope);
   const skipped =
     preview.kind === 'nothing' ? preview.result.skippedCardIds : preview.skippedCardIds;
@@ -148,7 +148,7 @@ export async function removeBoardWorktrees(
   if (preview.kind === 'nothing') return { ok: true };
   const result = await confirmRemoval(core, scope, preview.token, askDirty);
   if (result === null) return { ok: false, error: null };
-  const failure = failureError(result, 'The board');
+  const failure = failureError(result, 'The space');
   if (failure) return { ok: false, error: failure };
   if (result.skippedCardIds.length > 0) return { ok: false, error: live };
   return { ok: true };

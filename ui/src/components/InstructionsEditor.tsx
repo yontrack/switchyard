@@ -120,7 +120,7 @@ export function SizeWarnings({ preview }: { preview: InstructionsPreview | null 
 
 /**
  * The editor of one level of instructions (commands.md 4.15): a repository source and inline
- * Markdown. The same component serves Settings (global) and Board settings.
+ * Markdown. The same component serves Settings (global) and Space settings.
  */
 export function InstructionsEditor({
   idPrefix,
@@ -278,7 +278,7 @@ export function InstructionsPreviewDialog({
           <ul className="instructions__sources" aria-label="Sources">
             {preview.sources.map((s) => (
               <li key={`${s.level}-${s.url}-${s.ref ?? ''}-${s.path}`}>
-                <strong>{s.level === 'global' ? 'Global' : 'Board'}</strong>{' '}
+                <strong>{s.level === 'global' ? 'Global' : 'Space'}</strong>{' '}
                 <code>
                   {s.url} @ {s.ref ?? 'default branch'}
                 </code>

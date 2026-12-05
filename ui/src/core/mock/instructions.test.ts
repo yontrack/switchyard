@@ -19,7 +19,7 @@ const COMMIT = '3b18e512dba79e4c8300dd08aeb37f8e728b8dad';
 
 function setup() {
   const core = new MockCore({ stepMs: 1_000_000 });
-  const { board } = core.seedBoard('Backlog 📋', ['Todo']);
+  const { board } = core.seedBoard('Backlog 📋');
   core.seedInstructionRepository(RULES, {
     commit: COMMIT,
     files: {
@@ -306,12 +306,9 @@ describe('instructions in the mocked core', () => {
 
   describe('at launch', () => {
     async function card(core: MockCore, boardId: string) {
-      const column = (await core.boardGet({ boardId })).columns[0];
-      if (!column) throw new Error('no column');
       core.seedRepository(boardId, { path: '/Users/demo/projects/shop-web', primary: true });
       return core.cardCreate({
         boardId,
-        columnId: column.id,
         title: 'T',
         model: null,
         permissionMode: null,

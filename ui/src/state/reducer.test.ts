@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeCard, makeStatus } from '../test/factories';
 import { initialState, mergeCardRead, reducer, type Action, type AppState } from './reducer';
-import { boardCards, columnCards } from './selectors';
+import { boardCards, focusedGroup, groupCards, groupTotal, viewCardList } from './selectors';
 import type { Board, CardStatusEvent } from '../core/types';
 
 const board: Board = {
@@ -23,7 +23,7 @@ function run(state: AppState, ...actions: Action[]): AppState {
 }
 
 function withBoard(
-  cards = [makeCard({ id: 'a', position: 0 }), makeCard({ id: 'b', position: 1 })],
+  cards = [makeCard({ id: 'a', createdAt: 1 }), makeCard({ id: 'b', createdAt: 2 })],
 ) {
   return run(
     { ...initialState, boards: [board] },
@@ -33,24 +33,6 @@ function withBoard(
       view: {
         seq: 5,
         board,
-        columns: [
-          {
-            id: 'col-1',
-            boardId: 'board-1',
-            name: 'One',
-            position: 0,
-            archivedAt: null,
-            cardCount: 0,
-          },
-          {
-            id: 'col-2',
-            boardId: 'board-1',
-            name: 'Two',
-            position: 1,
-            archivedAt: null,
-            cardCount: 0,
-          },
-        ],
         cards,
       },
     },
@@ -131,7 +113,6 @@ describe('ordering rules for live status (events.md section 2)', () => {
       view: {
         seq: 5,
         board,
-        columns: [],
         cards: [makeCard({ id: 'late', status: makeStatus('running'), liveSeq: 5 })],
       },
     });
@@ -149,7 +130,6 @@ describe('ordering rules for live status (events.md section 2)', () => {
         view: {
           seq: 12,
           board,
-          columns: [],
           cards: [makeCard({ id: 'x', status: makeStatus('ended'), liveSeq: 11 })],
         },
       },
@@ -178,8 +158,7 @@ describe('ordering rules for live status (events.md section 2)', () => {
       view: {
         seq: liveSeq,
         board,
-        columns: [],
-        cards: [makeCard({ id: 'a', position: 0, status: makeStatus(state), liveSeq })],
+        cards: [makeCard({ id: 'a', status: makeStatus(state), liveSeq })],
       },
     });
     let s = run(
@@ -200,7 +179,7 @@ describe('ordering rules for live status (events.md section 2)', () => {
     let s = withBoard();
     s = run(s, {
       type: 'boardLoaded',
-      view: { seq: 6, board, columns: [], cards: [makeCard({ id: 'a', position: 0 })] },
+      view: { seq: 6, board, cards: [makeCard({ id: 'a' })] },
     });
     expect(Object.keys(s.cards)).toEqual(['a']);
   });
@@ -336,43 +315,122 @@ describe('board state and selectors', () => {
     s = run(s, { type: 'cardRead', card: makeCard({ id: 'other', boardId: 'board-9' }) });
     s = run(s, {
       type: 'boardLoaded',
-      view: { seq: 6, board, columns: s.columns, cards: [makeCard({ id: 'a', position: 0 })] },
+      view: { seq: 6, board, cards: [makeCard({ id: 'a' })] },
     });
     expect(Object.keys(s.cards).sort()).toEqual(['a', 'other']);
   });
 
-  it('groups by column in position order and narrows by search matches', () => {
+  it('groups by state in creation order and narrows by search matches', () => {
     let s = withBoard([
-      makeCard({ id: 'a', columnId: 'col-1', position: 1 }),
-      makeCard({ id: 'b', columnId: 'col-1', position: 0 }),
-      makeCard({ id: 'c', columnId: 'col-2', position: 0 }),
+      makeCard({ id: 'a', createdAt: 20 }),
+      makeCard({ id: 'b', createdAt: 10 }),
+      makeCard({ id: 'c', createdAt: 5, status: makeStatus('running') }),
+      makeCard({ id: 'd', createdAt: 5, status: makeStatus('starting') }),
+      makeCard({ id: 'e', createdAt: 5, status: makeStatus('failed') }),
+      makeCard({ id: 'f', createdAt: 5, status: makeStatus('stopped') }),
+      makeCard({ id: 'g', createdAt: 5, status: makeStatus('ended') }),
     ]);
-    expect(columnCards(s, 'col-1').map((c) => c.id)).toEqual(['b', 'a']);
+    expect(groupCards(s, 'draft').map((c) => c.id)).toEqual(['b', 'a']);
+    // Same creation time: the id breaks the tie.
+    expect(groupCards(s, 'working').map((c) => c.id)).toEqual(['c', 'd']);
+    expect(groupCards(s, 'needsMe').map((c) => c.id)).toEqual(['e']);
+    expect(groupCards(s, 'stopped').map((c) => c.id)).toEqual(['f']);
+    expect(groupCards(s, 'ended').map((c) => c.id)).toEqual(['g']);
     s = run(s, { type: 'matches', ids: ['a', 'c'] });
-    expect(columnCards(s, 'col-1').map((c) => c.id)).toEqual(['a']);
-    expect(boardCards(s)).toHaveLength(3);
+    expect(groupCards(s, 'draft').map((c) => c.id)).toEqual(['a']);
+    expect(groupTotal(s, 'draft')).toBe(2);
+    expect(boardCards(s)).toHaveLength(7);
     s = run(s, { type: 'matches', ids: null });
-    expect(columnCards(s, 'col-1')).toHaveLength(2);
+    expect(groupCards(s, 'draft')).toHaveLength(2);
   });
 
-  it('moves a card locally within and across columns with dense positions', () => {
+  it('a card changes column when its state changes, not its place in the order', () => {
     let s = withBoard([
-      makeCard({ id: 'a', columnId: 'col-1', position: 0 }),
-      makeCard({ id: 'b', columnId: 'col-1', position: 1 }),
-      makeCard({ id: 'c', columnId: 'col-1', position: 2 }),
-      makeCard({ id: 'd', columnId: 'col-2', position: 0 }),
+      makeCard({ id: 'a', createdAt: 1 }),
+      makeCard({ id: 'b', createdAt: 2 }),
+      makeCard({ id: 'c', createdAt: 3 }),
     ]);
-    s = run(s, { type: 'moveLocal', cardId: 'c', toColumnId: 'col-1', toIndex: 0 });
-    expect(columnCards(s, 'col-1').map((c) => c.id)).toEqual(['c', 'a', 'b']);
-    s = run(s, { type: 'moveLocal', cardId: 'a', toColumnId: 'col-2', toIndex: 99 });
-    expect(columnCards(s, 'col-1').map((c) => [c.id, c.position])).toEqual([
-      ['c', 0],
-      ['b', 1],
-    ]);
-    expect(columnCards(s, 'col-2').map((c) => [c.id, c.position])).toEqual([
-      ['d', 0],
-      ['a', 1],
-    ]);
+    s = run(s, { type: 'cardStatus', event: statusEvent(9, 'b', 'running') });
+    expect(groupCards(s, 'draft').map((c) => c.id)).toEqual(['a', 'c']);
+    expect(groupCards(s, 'working').map((c) => c.id)).toEqual(['b']);
+    s = run(s, { type: 'cardStatus', event: statusEvent(10, 'a', 'running') });
+    expect(groupCards(s, 'working').map((c) => c.id)).toEqual(['a', 'b']);
+  });
+
+  it('lists a view in the core order, narrowed by the search', () => {
+    let s = run(
+      { ...initialState },
+      { type: 'select', selection: { kind: 'view', viewId: 'builtin:flagged' } },
+      {
+        type: 'viewLoaded',
+        viewId: 'builtin:flagged',
+        cards: [makeCard({ id: 'a' }), makeCard({ id: 'b' })],
+      },
+    );
+    expect(viewCardList(s).map((c) => c.id)).toEqual(['a', 'b']);
+    s = run(s, { type: 'matches', ids: ['b'] });
+    expect(viewCardList(s).map((c) => c.id)).toEqual(['b']);
+  });
+
+  it('opens a space on the card column and does not follow the card afterwards', () => {
+    let s = withBoard([makeCard({ id: 'a', createdAt: 1, status: makeStatus('running') })]);
+    expect(focusedGroup(s)).toBeNull();
+    s = run(s, { type: 'openCard', cardId: 'a' });
+    expect(s.columnFocus).toBe('working');
+    expect(focusedGroup(s)).toBe('working');
+    // The card needs me now: the open column stays.
+    s = run(s, { type: 'cardStatus', event: statusEvent(9, 'a', 'needsPermission') });
+    expect(focusedGroup(s)).toBe('working');
+    s = run(s, { type: 'openCard', cardId: null });
+    expect(s.columnFocus).toBeNull();
+    expect(focusedGroup(s)).toBeNull();
+  });
+
+  it('switches the column one step, stopping at the first and the last', () => {
+    let s = withBoard([makeCard({ id: 'a', status: makeStatus('draft') })]);
+    s = run(s, { type: 'openCard', cardId: 'a' });
+    expect(focusedGroup(s)).toBe('draft');
+    s = run(s, { type: 'switchColumn', delta: -1 });
+    expect(focusedGroup(s)).toBe('draft');
+    s = run(s, { type: 'switchColumn', delta: 1 }, { type: 'switchColumn', delta: 1 });
+    expect(focusedGroup(s)).toBe('needsMe');
+    s = run(s, { type: 'setColumnFocus', group: 'ended' }, { type: 'switchColumn', delta: 1 });
+    expect(focusedGroup(s)).toBe('ended');
+    // With no card open there is nothing to switch.
+    s = run(s, { type: 'openCard', cardId: null }, { type: 'switchColumn', delta: -1 });
+    expect(s.columnFocus).toBeNull();
+  });
+
+  it('applies a settings patch at once and keeps the notifications it does not name', () => {
+    const base = {
+      ...initialState,
+      settings: {
+        notifications: {
+          needsPermission: true,
+          waitingForMe: true,
+          stuck: true,
+          failed: true,
+          answerPrompt: true,
+        },
+        cardDetail: 'full',
+        panelCollapsed: false,
+        viewSpaceFilter: [],
+      } as unknown as NonNullable<AppState['settings']>,
+    };
+    const s = run(
+      base,
+      {
+        type: 'settingsPatched',
+        patch: { cardDetail: 'reduced', notifications: { stuck: false } },
+      },
+      { type: 'settingsPatched', patch: { panelCollapsed: true, viewSpaceFilter: ['x'] } },
+    );
+    expect(s.settings).toMatchObject({
+      cardDetail: 'reduced',
+      panelCollapsed: true,
+      viewSpaceFilter: ['x'],
+      notifications: { stuck: false, failed: true },
+    });
   });
 
   it('clears the open card when it is removed and stacks toasts', () => {
@@ -388,9 +446,9 @@ describe('board state and selectors', () => {
   it('ignores board loads for a board that is no longer selected', () => {
     let s = withBoard();
     s = run(s, { type: 'select', selection: { kind: 'view', viewId: 'builtin:needsMe' } });
-    const before = s.columns;
-    s = run(s, { type: 'boardLoaded', view: { seq: 1, board, columns: [], cards: [makeCard()] } });
-    expect(s.columns).toBe(before);
+    const before = s.cards;
+    s = run(s, { type: 'boardLoaded', view: { seq: 1, board, cards: [makeCard()] } });
+    expect(s.cards).toBe(before);
   });
 });
 

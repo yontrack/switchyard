@@ -44,27 +44,19 @@ afterEach(cleanup);
 const REPO = '/Users/demo/projects/shop-web';
 const inPlace = [{ role: 'primary' as const, path: REPO, mode: 'inPlace' as const }];
 
-function first<T>(list: readonly T[]): T {
-  const item = list[0];
-  if (item === undefined) throw new Error('empty list');
-  return item;
-}
-
 /** Two boards with a scripted running card each; the scripts only move when the test says so. */
 function twoBoards() {
   const core = new MockCore({ stepMs: 1_000_000 });
-  const one = core.seedBoard('One', ['Todo']);
-  const two = core.seedBoard('Two', ['Doing']);
+  const one = core.seedBoard('One');
+  const two = core.seedBoard('Two');
   const alpha = core.seedCard({
     boardId: one.board.id,
-    columnId: first(one.columns).id,
     title: 'Alpha',
     state: 'running',
     directories: inPlace,
   });
   const beta = core.seedCard({
     boardId: two.board.id,
-    columnId: first(two.columns).id,
     title: 'Beta',
     state: 'running',
     directories: inPlace,
@@ -73,177 +65,6 @@ function twoBoards() {
 }
 
 const sidebar = () => within(screen.getByRole('navigation'));
-
-/** Opens a menu by its trigger and picks an item. */
-async function pick(trigger: string, item: string) {
-  fireEvent.click(screen.getByRole('button', { name: trigger }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: item }));
-}
-
-async function createViewFromNeedsMe(name: string, display: 'list' | 'boardByState') {
-  fireEvent.click(sidebar().getByRole('button', { name: /Needs me/ }));
-  await screen.findByRole('main', { name: 'View Needs me' });
-  await pick('View actions', 'Save as custom view…');
-  const dialog = await screen.findByRole('dialog', { name: 'Save as view' });
-  fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: name } });
-  fireEvent.change(within(dialog).getByLabelText('Display'), { target: { value: display } });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Create view' }));
-  await screen.findByRole('main', { name: `View ${name}` });
-}
-
-describe('custom saved views', () => {
-  it('saves the board filter as a view, selects it and counts its cards', async () => {
-    const { core, one } = twoBoards();
-    render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search cards' }), {
-      target: { value: 'alp' },
-    });
-    fireEvent.click(await screen.findByRole('button', { name: 'Save as view' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Save as view' });
-    // The board's filter is carried over: the text and this board.
-    expect(within(dialog).getByLabelText('Text in the title or draft prompt')).toHaveValue('alp');
-    expect(within(dialog).getByRole('checkbox', { name: 'One' })).toBeChecked();
-    expect(within(dialog).getByRole('checkbox', { name: 'Two' })).not.toBeChecked();
-    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Alpha work' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create view' }));
-    await screen.findByRole('main', { name: 'View Alpha work' });
-    const saved = (await core.viewsList()).find((v) => v.name === 'Alpha work');
-    expect(saved?.filter).toEqual({ text: 'alp', boardIds: [one.board.id] });
-    expect(saved?.display).toBe('list');
-    expect(saved?.builtIn).toBe(false);
-    // Under the built-in views, with its live count.
-    expect(sidebar().getByRole('heading', { name: 'Saved views' })).toBeInTheDocument();
-    expect(await sidebar().findByRole('button', { name: /Alpha work/ })).toHaveTextContent('1');
-    expect(await screen.findByRole('button', { name: 'Alpha, Running' })).toBeInTheDocument();
-  });
-
-  it('follows card state changes in the sidebar count and in a board grouped by state', async () => {
-    const { core, alpha } = twoBoards();
-    render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
-    await createViewFromNeedsMe('Attention', 'boardByState');
-    const view = screen.getByRole('main', { name: 'View Attention' });
-    expect(within(view).queryByRole('button', { name: /Alpha/ })).toBeNull();
-    expect(sidebar().getByRole('button', { name: /Attention/ })).toHaveTextContent('0');
-
-    await act(async () => core.playNextStep(alpha.id)); // permissionRequested
-    const group = await within(view).findByRole('region', { name: 'Needs permission' });
-    expect(
-      await within(group).findByRole('button', { name: 'Alpha, Needs permission' }),
-    ).toBeInTheDocument();
-    await waitFor(() =>
-      expect(sidebar().getByRole('button', { name: /Attention/ })).toHaveTextContent('1'),
-    );
-
-    await act(async () => core.playNextStep(alpha.id)); // granted: running again
-    await waitFor(() => expect(within(view).queryByRole('button', { name: /Alpha/ })).toBeNull());
-    await waitFor(() =>
-      expect(sidebar().getByRole('button', { name: /Attention/ })).toHaveTextContent('0'),
-    );
-  });
-
-  it('edits the name, the filter and the display of a view', async () => {
-    const { core } = twoBoards();
-    render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
-    await createViewFromNeedsMe('Mine', 'list');
-    await pick('View actions', 'Edit view…');
-    const dialog = await screen.findByRole('dialog', { name: 'Edit view' });
-    expect(within(dialog).getByLabelText('Name')).toHaveValue('Mine');
-    // Needs me's states are carried over.
-    expect(within(dialog).getByRole('checkbox', { name: 'Needs permission' })).toBeChecked();
-    expect(within(dialog).getByRole('checkbox', { name: 'Running' })).not.toBeChecked();
-    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Running now' } });
-    for (const label of ['Needs permission', 'Waiting for me', 'Stuck', 'Failed']) {
-      fireEvent.click(within(dialog).getByRole('checkbox', { name: label }));
-    }
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Running' }));
-    fireEvent.change(within(dialog).getByLabelText('Display'), {
-      target: { value: 'boardByState' },
-    });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save view' }));
-    const view = await screen.findByRole('main', { name: 'View Running now' });
-    const saved = (await core.viewsList()).find((v) => v.name === 'Running now');
-    expect(saved?.filter).toEqual({ states: ['running'] });
-    expect(saved?.display).toBe('boardByState');
-    // Two running cards, grouped under Running.
-    const group = await within(view).findByRole('region', { name: 'Running' });
-    expect(within(group).getAllByRole('button')).toHaveLength(2);
-    expect(await sidebar().findByRole('button', { name: /Running now/ })).toHaveTextContent('2');
-  });
-
-  it('reorders custom views and keeps the built-in ones first', async () => {
-    const { core } = twoBoards();
-    render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
-    await createViewFromNeedsMe('First', 'list');
-    await createViewFromNeedsMe('Second', 'list');
-    const order = async () => (await core.viewsList()).map((v) => v.name);
-    expect((await order()).slice(3)).toEqual(['First', 'Second']);
-    // The panel of "Second" is open: move it up.
-    await pick('View actions', 'Move up in sidebar');
-    await waitFor(async () => expect((await order()).slice(3)).toEqual(['Second', 'First']));
-    await waitFor(() => {
-      const names = within(screen.getByRole('navigation'))
-        .getAllByRole('button')
-        .map((b) => b.textContent ?? '');
-      expect(names.findIndex((n) => n.startsWith('Second'))).toBeLessThan(
-        names.findIndex((n) => n.startsWith('First')),
-      );
-    });
-    // The first one cannot move further up.
-    fireEvent.click(screen.getByRole('button', { name: 'View actions' }));
-    expect(await screen.findByRole('menuitem', { name: 'Move up in sidebar' })).toBeDisabled();
-  });
-
-  it('asks before deleting and then falls back to a board', async () => {
-    const { core } = twoBoards();
-    render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
-    await createViewFromNeedsMe('Doomed', 'list');
-    await pick('View actions', 'Delete view');
-    let dialog = await screen.findByRole('dialog', { name: 'Delete view' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect((await core.viewsList()).some((v) => v.name === 'Doomed')).toBe(true);
-    await pick('View actions', 'Delete view');
-    dialog = await screen.findByRole('dialog', { name: 'Delete view' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete view' }));
-    await screen.findByRole('main', { name: 'Board One' });
-    expect((await core.viewsList()).some((v) => v.name === 'Doomed')).toBe(false);
-    expect(sidebar().queryByRole('button', { name: /Doomed/ })).toBeNull();
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('offers no edit or delete on a built-in view', async () => {
-    const { core } = twoBoards();
-    render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
-    fireEvent.click(sidebar().getByRole('button', { name: /All running/ }));
-    await screen.findByRole('main', { name: 'View All running' });
-    fireEvent.click(screen.getByRole('button', { name: 'View actions' }));
-    const items = (await screen.findAllByRole('menuitem')).map((i) => i.textContent);
-    expect(items).toEqual(['Save as custom view…']);
-  });
-
-  it('shows a refused name on the name field and keeps the dialog open', async () => {
-    const { core } = twoBoards();
-    vi.spyOn(core, 'viewCreate').mockRejectedValue(
-      makeError('invalidArgument', 'bad', { kind: 'validation', field: 'name', reason: 'empty' }),
-    );
-    render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
-    fireEvent.click(sidebar().getByRole('button', { name: /Needs me/ }));
-    await pick('View actions', 'Save as custom view…');
-    const dialog = await screen.findByRole('dialog', { name: 'Save as view' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Create view' }));
-    const message = await within(dialog).findByText('The name must be 1 to 200 characters.');
-    expect(within(dialog).getByLabelText('Name')).toHaveAccessibleDescription(
-      message.textContent ?? '',
-    );
-    expect(within(dialog).getByLabelText('Name')).toBeInvalid();
-  });
-});
 
 describe('settings screen', () => {
   async function openSettings() {
@@ -259,7 +80,7 @@ describe('settings screen', () => {
     const { core } = twoBoards();
     const update = vi.spyOn(core, 'settingsUpdate');
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     let dialog = await openSettings();
     expect(within(dialog).getByRole('button', { name: 'Save settings' })).toBeDisabled();
 
@@ -338,6 +159,9 @@ describe('settings screen', () => {
       terminalApp: null,
       keepAwake: false,
       instructions: { text: '', source: null },
+      cardDetail: 'full',
+      panelCollapsed: false,
+      viewSpaceFilter: [],
     });
 
     // Reopened, the dialog shows what was saved; emptied nullable fields are sent as null.
@@ -375,7 +199,7 @@ describe('settings screen', () => {
     const { core } = twoBoards();
     const update = vi.spyOn(core, 'settingsUpdate');
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     const dialog = await openSettings();
     openTab(dialog, 'Notifications and timers');
     fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Stuck' }));
@@ -388,7 +212,7 @@ describe('settings screen', () => {
     const { core } = twoBoards();
     const update = vi.spyOn(core, 'settingsUpdate');
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     const dialog = await openSettings();
     for (const range of [
       'Whole number from 1 to 240.',
@@ -419,7 +243,7 @@ describe('settings screen', () => {
     const { core } = twoBoards();
     const update = vi.spyOn(core, 'settingsUpdate');
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     const dialog = await openSettings();
     fireEvent.change(within(dialog).getByLabelText('Start-up notice after (seconds)'), {
       target: { value: '100' },
@@ -437,7 +261,7 @@ describe('settings screen', () => {
   it('puts a validation error of the core on the field it names', async () => {
     const { core } = twoBoards();
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     const dialog = await openSettings();
     // Only the core can tell whether the program is usable: the mock refuses a relative path.
     const path = within(dialog).getByLabelText(
@@ -459,7 +283,7 @@ describe('settings screen', () => {
   it('sets the terminal application, refuses one that is not installed, and resets it', async () => {
     const { core } = twoBoards();
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     let dialog = await openSettings();
     const label = 'Terminal application (empty: Terminal)';
     let field = within(dialog).getByLabelText(label);
@@ -500,7 +324,7 @@ describe('settings screen', () => {
       }),
     );
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     const dialog = await openSettings();
     const field = within(dialog).getByLabelText('Tool timeout (minutes)');
     fireEvent.change(field, { target: { value: '20' } });
@@ -513,7 +337,7 @@ describe('settings screen', () => {
   it('lists the detected agents with their version and flags an untested one', async () => {
     const { core } = twoBoards();
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     let dialog = await openSettings();
     const agents = await within(dialog).findByRole('list', { name: 'Detected agents' });
     expect(within(agents).getByText(/version 2\.1\.300/)).toBeInTheDocument();
@@ -531,7 +355,7 @@ describe('settings screen', () => {
     const { core } = twoBoards();
     const update = vi.spyOn(core, 'settingsUpdate');
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     const dialog = await openSettings();
     fireEvent.change(within(dialog).getByLabelText('Tool timeout (minutes)'), {
       target: { value: '20' },
@@ -546,7 +370,7 @@ describe('notifications follow the switches', () => {
   it('shows a toast only for a kind that is on, and a click opens the card', async () => {
     const { core, alpha, beta } = twoBoards();
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     // Turn "Needs permission" off in the settings screen.
     fireEvent.click(sidebar().getByRole('button', { name: 'Settings' }));
     const dialog = await screen.findByRole('dialog', { name: 'Settings' });
@@ -573,21 +397,20 @@ describe('notifications follow the switches', () => {
 
     fireEvent.click(await within(toasts).findByRole('button', { name: /Beta/ }));
     expect(await screen.findByRole('complementary', { name: 'Card Beta' })).toBeInTheDocument();
-    expect(await screen.findByRole('main', { name: 'Board Two' })).toBeInTheDocument();
+    expect(await screen.findByRole('main', { name: 'Space Two' })).toBeInTheDocument();
   });
 });
 
 describe('cost and metadata', () => {
-  it('labels the board total and a custom view total "API-equivalent estimate"', async () => {
+  it('labels the space total and a view total "API-equivalent estimate"', async () => {
     const core = new MockCore({ stepMs: 1_000_000 });
-    const board = core.seedBoard('Work', ['Todo']);
+    const board = core.seedBoard('Work');
     for (const [title, costUsd] of [
       ['Cheap', 1.5],
       ['Dear', 2.25],
     ] as const) {
       core.seedCard({
         boardId: board.board.id,
-        columnId: first(board.columns).id,
         title,
         state: 'ended',
         costUsd,
@@ -595,13 +418,13 @@ describe('cost and metadata', () => {
       });
     }
     render(<App core={core} />);
-    const main = await screen.findByRole('main', { name: 'Board Work' });
+    const main = await screen.findByRole('main', { name: 'Space Work' });
     const boardTotal = await within(main).findByText('$3.75', { exact: false });
     expect(boardTotal.closest('.cost-total')).toHaveTextContent('$3.75 API-equivalent estimate');
     expect(main.textContent).not.toMatch(/bill|charge|price/i);
 
-    await createViewFromRecentlyEnded('Finished');
-    const view = screen.getByRole('main', { name: 'View Finished' });
+    fireEvent.click(sidebar().getByRole('button', { name: /Recently ended/ }));
+    const view = await screen.findByRole('main', { name: 'View Recently ended' });
     const viewTotal = await within(view).findByText('$3.75', { exact: false });
     expect(viewTotal.closest('.cost-total')).toHaveTextContent('$3.75 API-equivalent estimate');
     expect(viewTotal.closest('.cost-total')).toHaveAttribute('title', '2 of 2 cards report a cost');
@@ -610,7 +433,7 @@ describe('cost and metadata', () => {
   it('shows model, start, active time, tokens and cost with its source in the details', async () => {
     const { core, alpha } = twoBoards();
     render(<App core={core} />);
-    await screen.findByRole('main', { name: 'Board One' });
+    await screen.findByRole('main', { name: 'Space One' });
     fireEvent.click(await screen.findByRole('button', { name: /^Alpha,/ }));
     const drawer = await screen.findByRole('complementary', { name: 'Card Alpha' });
     await act(async () => core.playNextStep(alpha.id)); // permissionRequested
@@ -636,13 +459,3 @@ describe('cost and metadata', () => {
     expect(details?.textContent ?? '').not.toMatch(/\bbill\b|charge|price/i);
   });
 });
-
-async function createViewFromRecentlyEnded(name: string) {
-  fireEvent.click(sidebar().getByRole('button', { name: /Recently ended/ }));
-  await screen.findByRole('main', { name: 'View Recently ended' });
-  await pick('View actions', 'Save as custom view…');
-  const dialog = await screen.findByRole('dialog', { name: 'Save as view' });
-  fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: name } });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Create view' }));
-  await screen.findByRole('main', { name: `View ${name}` });
-}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { columnSwitchDirection, isPanelToggle } from './domain/shortcuts';
 import { createCore, type CoreApi } from './core/api';
 import { BoardView } from './components/BoardView';
 import { Drawer } from './components/Drawer';
@@ -8,8 +9,38 @@ import { ViewPanel } from './components/ViewPanel';
 import { AppProvider, useApp } from './state/AppProvider';
 import './styles.css';
 
+/**
+ * App-wide keys, taken in the capture phase so that they work wherever the focus is, the terminal
+ * included: Cmd+Backslash toggles the left panel, Option+Cmd+Left/Right switch the column of a
+ * space while a card is open.
+ */
+function useShortcuts() {
+  const { state, dispatch, actions } = useApp();
+  const collapsed = state.settings?.panelCollapsed ?? false;
+  const cardOpen = state.openCardId !== null && state.selection?.kind === 'board';
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (isPanelToggle(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        void actions.updateSettings({ panelCollapsed: !collapsed });
+        return;
+      }
+      const direction = columnSwitchDirection(event);
+      if (direction !== null && cardOpen) {
+        event.preventDefault();
+        event.stopPropagation();
+        dispatch({ type: 'switchColumn', delta: direction });
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [actions, dispatch, collapsed, cardOpen]);
+}
+
 function Shell() {
   const { state } = useApp();
+  useShortcuts();
   if (!state.ready) return <div className="loading">Loading</div>;
   return (
     <div className="app">

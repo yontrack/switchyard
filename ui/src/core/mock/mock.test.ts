@@ -18,16 +18,13 @@ const inPlace = [{ role: 'primary' as const, path: REPO, mode: 'inPlace' as cons
 async function setup(opts: { trustPrompt?: boolean } = {}) {
   const core = new MockCore({ stepMs: 1000, ...opts });
   const board = await core.boardCreate({ name: 'Platform' });
-  const todo = await core.columnCreate({ boardId: board.id, name: 'Todo' });
-  const doing = await core.columnCreate({ boardId: board.id, name: 'Doing' });
-  const card = await core.cardCreate(newCard(board.id, todo.id));
-  return { core, board, todo, doing, card };
+  const card = await core.cardCreate(newCard(board.id));
+  return { core, board, card };
 }
 
-function newCard(boardId: string, columnId: string, extra: Partial<CardCreateRequest> = {}) {
+function newCard(boardId: string, extra: Partial<CardCreateRequest> = {}) {
   return {
     boardId,
-    columnId,
     title: 'Fix it',
     model: null,
     permissionMode: null,
@@ -89,23 +86,16 @@ describe('boards, columns and ordering', () => {
     expect(last.map((x) => x.name)).toEqual(['A', 'B', 'C']);
   });
 
-  it('reorders columns and archives only empty ones', async () => {
-    const { core, board, todo, doing } = await setup();
-    const cols = await core.columnReorder({ columnId: doing.id, toIndex: 0 });
-    expect(cols.map((c) => c.name)).toEqual(['Doing', 'Todo']);
-    expect((await rejection(core.columnArchive({ columnId: todo.id }))).code).toBe(
-      'columnNotEmpty',
-    );
-    const archived = await core.columnArchive({ columnId: doing.id });
-    expect(archived.archivedAt).not.toBeNull();
+  it('lists a board with its cards in creation order and no column', async () => {
+    const { core, board } = await setup();
+    await core.cardCreate(newCard(board.id, { title: 'Second' }));
+    await core.cardCreate(newCard(board.id, { title: 'Third' }));
     const view = await core.boardGet({ boardId: board.id });
-    expect(view.columns.map((c) => c.name)).toEqual(['Todo']);
-    const withArchived = await core.boardGet({ boardId: board.id, includeArchived: true });
-    expect(withArchived.columns.map((c) => c.name)).toEqual(['Todo', 'Doing']);
-    expect(withArchived.columns[1]?.archivedAt).not.toBeNull();
-    const restored = await core.columnUnarchive({ columnId: doing.id });
-    expect(restored.archivedAt).toBeNull();
-    expect(restored.position).toBe(1);
+    expect(view.cards.map((c) => c.title)).toEqual(['Fix it', 'Second', 'Third']);
+    expect(Object.keys(view).sort()).toEqual(['board', 'cards', 'seq']);
+    expect(view.cards.map((c) => c.createdAt)).toEqual(
+      [...view.cards.map((c) => c.createdAt)].sort((a, b) => a - b),
+    );
   });
 
   it('refuses to unarchive a card while its board is archived', async () => {
@@ -131,38 +121,29 @@ describe('boards, columns and ordering', () => {
 });
 
 describe('cards', () => {
-  it('creates a draft card at the requested index', async () => {
-    const { core, board, todo, card } = await setup();
+  it('creates a draft card last in card order, not flagged', async () => {
+    const { core, board, card } = await setup();
     expect(card.status.state).toBe('draft');
     expect(card.hasSession).toBe(false);
     expect(card.liveSeq).toBe(0);
-    const top = await core.cardCreate(newCard(board.id, todo.id, { title: 'Top', toIndex: 0 }));
+    expect(card.flagged).toBe(false);
+    expect(card.flagMessage).toBeNull();
+    const last = await core.cardCreate(newCard(board.id, { title: 'Last' }));
     const view = await core.boardGet({ boardId: board.id });
-    expect(view.cards.map((c) => c.title)).toEqual(['Top', 'Fix it']);
-    expect(top.position).toBe(0);
+    expect(view.cards.map((c) => c.title)).toEqual(['Fix it', 'Last']);
+    expect(last.createdAt).toBeGreaterThanOrEqual(card.createdAt);
   });
 
-  it('rejects a column that is not on the board and a generic card without a command', async () => {
-    const { core, board, card } = await setup();
-    const other = await core.boardCreate({ name: 'Other' });
-    const col = await core.columnCreate({ boardId: other.id, name: 'X' });
-    expect((await rejection(core.cardCreate(newCard(board.id, col.id)))).code).toBe(
-      'invalidArgument',
-    );
-    const view = await core.boardGet({ boardId: board.id });
-    const column = view.columns[0];
-    expect(column).toBeDefined();
-    const err = await rejection(
-      core.cardCreate(newCard(board.id, column?.id ?? '', { agent: 'generic' })),
-    );
+  it('rejects a generic card without a command', async () => {
+    const { core, board } = await setup();
+    const err = await rejection(core.cardCreate(newCard(board.id, { agent: 'generic' })));
     expect(err.details).toMatchObject({ field: 'genericCommand' });
-    expect(card.id).toBeTruthy();
   });
 
   it('validates directories: missing, not a repository, bad branch', async () => {
-    const { core, board, todo } = await setup();
+    const { core, board } = await setup();
     const make = (directories: CardCreateRequest['directories']) =>
-      core.cardCreate(newCard(board.id, todo.id, { directories }));
+      core.cardCreate(newCard(board.id, { directories }));
     expect(
       (await rejection(make([{ role: 'primary', path: '/missing/dir', mode: 'inPlace' }]))).code,
     ).toBe('directoryNotFound');
@@ -192,46 +173,36 @@ describe('cards', () => {
     ).toBe('invalidArgument');
   });
 
-  it('moves within a column and across columns and boards with toIndex after removal', async () => {
-    const { core, board, todo, doing } = await setup();
-    const b = await core.cardCreate(newCard(board.id, todo.id, { title: 'B' }));
-    const c = await core.cardCreate(newCard(board.id, todo.id, { title: 'C' }));
-    // [Fix it, B, C] -> move C to 0
-    await core.cardMove({ cardId: c.id, toBoardId: board.id, toColumnId: todo.id, toIndex: 0 });
-    let view = await core.boardGet({ boardId: board.id });
-    expect(view.cards.map((x) => x.title)).toEqual(['C', 'Fix it', 'B']);
-    // move B to doing, index beyond the count means last
-    await core.cardMove({ cardId: b.id, toBoardId: board.id, toColumnId: doing.id, toIndex: 99 });
-    view = await core.boardGet({ boardId: board.id });
-    expect(view.cards.filter((x) => x.columnId === todo.id).map((x) => x.position)).toEqual([0, 1]);
-    expect(view.columns.map((x) => x.cardCount)).toEqual([2, 1]);
-    // across boards
+  it('moves a card to another board, keeping its state, and refuses an issue already there', async () => {
+    const { core, board, card } = await setup();
     const other = await core.boardCreate({ name: 'Other' });
-    const oc = await core.columnCreate({ boardId: other.id, name: 'Col' });
-    const moved = await core.cardMove({
-      cardId: b.id,
-      toBoardId: other.id,
-      toColumnId: oc.id,
-      toIndex: 0,
-    });
+    const moved = await core.cardMove({ cardId: card.id, toBoardId: other.id });
     expect(moved.boardId).toBe(other.id);
-    expect((await core.boardsList({})).map((x) => x.cardCount)).toEqual([2, 1]);
-    // column must belong to board
-    const err = await rejection(
-      core.cardMove({ cardId: b.id, toBoardId: board.id, toColumnId: oc.id, toIndex: 0 }),
+    expect(moved.status.state).toBe('draft');
+    expect((await core.boardsList({})).map((x) => x.cardCount)).toEqual([0, 1]);
+    // The same board changes nothing; an archived board is not found.
+    expect((await core.cardMove({ cardId: card.id, toBoardId: other.id })).boardId).toBe(other.id);
+    await core.boardArchive({ boardId: board.id });
+    expect((await rejection(core.cardMove({ cardId: card.id, toBoardId: board.id }))).code).toBe(
+      'notFound',
     );
-    expect(err.code).toBe('invalidArgument');
+  });
+
+  it('a moved card keeps its place in creation order among the destination cards', async () => {
+    const { core, board } = await setup();
+    const other = await core.boardCreate({ name: 'Other' });
+    const early = await core.cardCreate(newCard(board.id, { title: 'Early' }));
+    await core.cardCreate(newCard(other.id, { title: 'Late' }));
+    await core.cardMove({ cardId: early.id, toBoardId: other.id });
+    const view = await core.boardGet({ boardId: other.id });
+    expect(view.cards.map((c) => c.title)).toEqual(['Early', 'Late']);
   });
 
   it('moving a live card keeps its state', async () => {
-    const { core, board, doing, card } = await setup();
+    const { core, card } = await setup();
+    const other = await core.boardCreate({ name: 'Other' });
     await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
-    const moved = await core.cardMove({
-      cardId: card.id,
-      toBoardId: board.id,
-      toColumnId: doing.id,
-      toIndex: 0,
-    });
+    const moved = await core.cardMove({ cardId: card.id, toBoardId: other.id });
     expect(moved.status.state).toBe('starting');
   });
 
@@ -274,21 +245,43 @@ describe('cards', () => {
     expect(err.code).toBe('invalidState');
   });
 
-  it('archives, unarchives into its column or the first one, and refuses live cards', async () => {
-    const { core, board, todo, card } = await setup();
+  it('archives, unarchives in its creation-time place, and refuses live cards', async () => {
+    const { core, board, card } = await setup();
+    const second = await core.cardCreate(newCard(board.id, { title: 'Second' }));
     await core.cardArchive({ cardId: card.id });
-    expect((await core.boardGet({ boardId: board.id })).cards).toHaveLength(0);
-    await core.columnArchive({ columnId: todo.id });
+    expect((await core.boardGet({ boardId: board.id })).cards).toHaveLength(1);
     const restored = await core.cardUnarchive({ cardId: card.id });
     expect(restored.archivedAt).toBeNull();
-    expect(restored.columnId).not.toBe(todo.id);
+    expect((await core.boardGet({ boardId: board.id })).cards.map((c) => c.id)).toEqual([
+      card.id,
+      second.id,
+    ]);
     await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
     expect((await rejection(core.cardArchive({ cardId: card.id }))).code).toBe('sessionActive');
   });
 
+  it('archives several cards at once, all or none, and keeps flags', async () => {
+    const { core, board, card } = await setup();
+    const b = await core.cardCreate(newCard(board.id, { title: 'B' }));
+    const c = await core.cardCreate(newCard(board.id, { title: 'C' }));
+    await core.cardSetFlag({ cardId: b.id, flagged: true, message: 'keep me' });
+    expect((await rejection(core.cardsArchive({ cardIds: [] }))).code).toBe('invalidArgument');
+    expect((await rejection(core.cardsArchive({ cardIds: [b.id, 'nope'] }))).code).toBe('notFound');
+    await core.sessionStart({ cardId: c.id, cols: 80, rows: 24 });
+    expect((await rejection(core.cardsArchive({ cardIds: [b.id, c.id] }))).code).toBe(
+      'sessionActive',
+    );
+    expect((await core.boardGet({ boardId: board.id })).cards).toHaveLength(3);
+    const archived = await core.cardsArchive({ cardIds: [b.id, card.id, b.id] });
+    expect(archived.map((x) => x.id)).toEqual([card.id, b.id]);
+    expect(archived.every((x) => x.archivedAt !== null)).toBe(true);
+    expect((await core.cardUnarchive({ cardId: b.id })).flagMessage).toBe('keep me');
+    expect((await core.boardsList({}))[0]?.cardCount).toBe(2);
+  });
+
   it('deleting a card with a session needs confirmation; a draft does not', async () => {
-    const { core, board, todo, card } = await setup();
-    const draft = await core.cardCreate(newCard(board.id, todo.id, { title: 'Draft' }));
+    const { core, board, card } = await setup();
+    const draft = await core.cardCreate(newCard(board.id, { title: 'Draft' }));
     await core.cardDelete({ cardId: draft.id, confirmed: false });
     await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
     expect((await rejection(core.cardDelete({ cardId: card.id, confirmed: true }))).code).toBe(
@@ -333,18 +326,18 @@ describe('cards', () => {
 
 describe('search and views', () => {
   it('filters by text, tag mode, state, model, repository and orders in view order', async () => {
-    const { core, board, todo } = await setup();
+    const { core, board } = await setup();
     const t1 = await core.tagCreate({ name: 'a', color: '#111111' });
     const t2 = await core.tagCreate({ name: 'b', color: '#222222' });
     const x = await core.cardCreate(
-      newCard(board.id, todo.id, {
+      newCard(board.id, {
         title: 'Alpha',
         draftPrompt: 'refactor billing',
         tagIds: [t1.id, t2.id],
         model: 'opus',
       }),
     );
-    await core.cardCreate(newCard(board.id, todo.id, { title: 'Beta', tagIds: [t1.id] }));
+    await core.cardCreate(newCard(board.id, { title: 'Beta', tagIds: [t1.id] }));
     expect((await core.cardsSearch({ filter: { text: 'BILLING' } })).map((c) => c.id)).toEqual([
       x.id,
     ]);
@@ -360,45 +353,69 @@ describe('search and views', () => {
     expect(await core.cardsSearch({ filter: { repositories: ['/other'] } })).toHaveLength(0);
   });
 
-  it('computes built-in views, highlights Needs me and orders by state then recency', async () => {
+  it('has exactly the six built-in views, in order, with Needs me highlighted', async () => {
     const core = new MockCore({ seed: seedDemo });
     const views = await core.viewsList();
-    expect(views.slice(0, 3).map((v) => v.id)).toEqual([
+    expect(views.map((v) => v.id)).toEqual([
       'builtin:needsMe',
-      'builtin:allRunning',
+      'builtin:working',
+      'builtin:stopped',
       'builtin:recentlyEnded',
+      'builtin:drafts',
+      'builtin:flagged',
     ]);
-    const needs = views[0];
-    expect(needs?.count).toBe(4); // permission, stuck, waiting, failed
-    expect(needs?.highlight).toBe(true);
-    expect(views[1]?.count).toBe(4);
-    expect(views[1]?.highlight).toBe(false);
-    const cards = await core.viewCards({ viewId: 'builtin:needsMe' });
-    expect(cards.map((c) => c.status.state)).toEqual([
-      'needsPermission',
-      'stuck',
-      'failed',
-      'waitingForMe',
-    ]);
+    expect(views.map((v) => v.position)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(views.map((v) => v.count)).toEqual([4, 1, 1, 1, 8, 1]);
+    expect(views.map((v) => v.highlight)).toEqual([true, false, false, false, false, false]);
+    expect(views.some((v) => 'builtIn' in v || 'display' in v)).toBe(false);
+    expect((await rejection(core.viewCards({ viewId: 'builtin:allRunning' }))).code).toBe(
+      'notFound',
+    );
   });
 
-  it('manages custom views and refuses to edit built-ins', async () => {
+  it('lists a view in creation order and narrows it to the boards asked for', async () => {
     const core = new MockCore({ seed: seedDemo });
-    const v = await core.viewCreate({
-      name: 'Opus',
-      filter: { models: ['opus'] },
-      display: 'boardByState',
+    const needs = await core.viewCards({ viewId: 'builtin:needsMe' });
+    expect(needs.map((c) => c.title)).toEqual([
+      'Fix flaky checkout test',
+      'Upgrade build pipeline',
+      'Refactor billing module',
+      'Crash on rotate',
+    ]);
+    expect(needs.map((c) => c.createdAt)).toEqual(
+      [...needs.map((c) => c.createdAt)].sort((a, b) => a - b),
+    );
+    const [platform, mobile] = await core.boardsList({});
+    const onMobile = await core.viewCards({
+      viewId: 'builtin:needsMe',
+      boardIds: [mobile?.id ?? ''],
     });
-    expect(v.builtIn).toBe(false);
-    expect(v.count).toBe(2);
-    expect((await rejection(core.viewUpdate({ viewId: 'builtin:needsMe', name: 'x' }))).code).toBe(
-      'invalidArgument',
+    expect(onMobile.map((c) => c.title)).toEqual(['Crash on rotate']);
+    // Empty means every board; an unknown board matches nothing.
+    expect(await core.viewCards({ viewId: 'builtin:needsMe', boardIds: [] })).toHaveLength(4);
+    expect(await core.viewCards({ viewId: 'builtin:needsMe', boardIds: ['nope'] })).toEqual([]);
+    // The counts of views_list ignore the filter.
+    expect((await core.viewsList())[0]?.count).toBe(4);
+    expect(platform?.name).toBe('Platform');
+  });
+
+  it('puts stopped cards in the Stopped view and out of Recently ended', async () => {
+    const core = new MockCore({ seed: seedDemo });
+    expect((await core.viewCards({ viewId: 'builtin:stopped' })).map((c) => c.title)).toEqual([
+      'Cache product pages',
+    ]);
+    expect((await core.viewCards({ viewId: 'builtin:recentlyEnded' })).map((c) => c.title)).toEqual(
+      ['Add CSV export'],
     );
-    expect((await rejection(core.viewDelete({ viewId: 'builtin:needsMe' }))).code).toBe(
-      'invalidArgument',
-    );
-    await core.viewDelete({ viewId: v.id });
-    expect((await rejection(core.viewCards({ viewId: v.id }))).code).toBe('notFound');
+  });
+
+  it('filters by the flagged toggle', async () => {
+    const core = new MockCore({ seed: seedDemo });
+    const flagged = await core.cardsSearch({ filter: { flagged: true } });
+    expect(flagged.map((c) => c.title)).toEqual(['Cache product pages']);
+    const unflagged = await core.cardsSearch({ filter: { flagged: false } });
+    expect(unflagged.some((c) => c.flagged)).toBe(false);
+    expect((await core.cardsSearch({ filter: {} })).length).toBe(flagged.length + unflagged.length);
   });
 
   it('totals costs per board and per view', async () => {
@@ -406,13 +423,16 @@ describe('search and views', () => {
     const boards = await core.boardsList({});
     const platform = boards[0];
     const total = await core.costsTotals({ scope: { kind: 'board', boardId: platform?.id ?? '' } });
-    expect(total.usd).toBeCloseTo(1.82 + 0.42 + 0.9 + 3.1 + 0.61);
-    expect(total.cardCount).toBe(8); // seven from the mockup, plus the card imported from an issue (#14)
-    expect(total.cardsWithCost).toBe(5);
-    const running = await core.costsTotals({
-      scope: { kind: 'view', viewId: 'builtin:allRunning' },
+    expect(total.usd).toBeCloseTo(1.82 + 0.42 + 0.9 + 3.1 + 0.61 + 0.27);
+    expect(total.cardCount).toBe(9); // eight from the mockup and the issue (#14), plus a stopped one
+    expect(total.cardsWithCost).toBe(6);
+    const needsMe = await core.costsTotals({ scope: { kind: 'view', viewId: 'builtin:needsMe' } });
+    expect(needsMe.cardCount).toBe(4);
+    const mobile = boards[1];
+    const narrowed = await core.costsTotals({
+      scope: { kind: 'view', viewId: 'builtin:needsMe', boardIds: [mobile?.id ?? ''] },
     });
-    expect(running.cardCount).toBe(4);
+    expect(narrowed.cardCount).toBe(1);
   });
 });
 
@@ -508,7 +528,7 @@ describe('scripted session', () => {
   it('enforces start, stop, write and resume error codes', async () => {
     const { core, card } = await setup();
     const noDir = await core.cardCreate({
-      ...newCard(card.boardId, card.columnId),
+      ...newCard(card.boardId),
       directories: [],
     });
     const err = await rejection(core.sessionStart({ cardId: noDir.id, cols: 80, rows: 24 }));
@@ -571,8 +591,8 @@ describe('scripted session', () => {
   });
 
   it('warns when two live cards share an in-place directory, and clears it on exit', async () => {
-    const { core, board, todo, card } = await setup();
-    const other = await core.cardCreate(newCard(board.id, todo.id, { title: 'Other' }));
+    const { core, board, card } = await setup();
+    const other = await core.cardCreate(newCard(board.id, { title: 'Other' }));
     await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
     const result = await core.sessionStart({ cardId: other.id, cols: 80, rows: 24 });
     expect(result.warnings).toEqual([
@@ -599,9 +619,32 @@ describe('scripted session', () => {
     });
     await core.appQuit({ confirmed: true });
     const c = await core.cardGet({ cardId: card.id });
-    expect(c.status.state).toBe('ended');
+    expect(c.status.state).toBe('stopped');
     expect(c.status.exit?.stopRequestedBy).toBe('appQuit');
+    expect(c.restartable || c.resumable).toBe(true);
     expect(core.requestQuit()).toBe(true);
+  });
+
+  it('a card the user stopped before the quit ends, not stopped', async () => {
+    const { core, card } = await setup();
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    await core.sessionStop({ cardId: card.id });
+    await core.appQuit({ confirmed: true });
+    expect((await core.cardGet({ cardId: card.id })).status.state).toBe('ended');
+  });
+
+  it('resumes or restarts a stopped card like an ended one', async () => {
+    const { core, card } = await setup();
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    await core.appQuit({ confirmed: true });
+    const stoppedCard = await core.cardGet({ cardId: card.id });
+    expect(stoppedCard.status.state).toBe('stopped');
+    if (stoppedCard.resumable) {
+      await core.sessionResume({ cardId: card.id, cols: 80, rows: 24 });
+    } else {
+      await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    }
+    expect((await core.cardGet({ cardId: card.id })).status.state).toBe('starting');
   });
 
   it('marks a crashed session failed', async () => {
@@ -691,7 +734,7 @@ describe('worktrees', () => {
   async function worktreeCard() {
     const ctx = await setup();
     const card = await ctx.core.cardCreate(
-      newCard(ctx.board.id, ctx.todo.id, {
+      newCard(ctx.board.id, {
         title: 'WT',
         directories: [{ role: 'primary', path: REPO, mode: 'newWorktree', branchName: 'fix/a' }],
       }),
@@ -802,7 +845,7 @@ describe('worktrees', () => {
   async function removed(repoPath: string, branchName: string) {
     const ctx = await setup();
     const card = await ctx.core.cardCreate(
-      newCard(ctx.board.id, ctx.todo.id, {
+      newCard(ctx.board.id, {
         directories: [{ role: 'primary', path: repoPath, mode: 'newWorktree', branchName }],
       }),
     );
@@ -884,9 +927,9 @@ describe('worktrees', () => {
   });
 
   it('rejects a branch that already exists on a live worktree of the same repository', async () => {
-    const { core, board, todo } = await worktreeCard();
+    const { core, board } = await worktreeCard();
     const other = await core.cardCreate(
-      newCard(board.id, todo.id, {
+      newCard(board.id, {
         directories: [{ role: 'primary', path: REPO, mode: 'newWorktree', branchName: 'fix/a' }],
       }),
     );
@@ -964,42 +1007,132 @@ describe('settings', () => {
   });
 });
 
-describe('custom views, reorder and validation', () => {
-  it('keeps positions dense through reorder and delete, after the built-ins', async () => {
+describe('settings of issue #26', () => {
+  it('keeps the card detail, the panel state and the shared view space filter', async () => {
     const core = new MockCore();
-    const make = (name: string) => core.viewCreate({ name, filter: {}, display: 'list' });
-    const [a, b, c] = [await make('A'), await make('B'), await make('C')];
-    const names = async () => (await core.viewsList()).map((v) => `${v.name}:${v.position}`);
-    expect((await names()).slice(3)).toEqual(['A:3', 'B:4', 'C:5']);
-    await core.viewReorder({ viewId: c.id, toIndex: 0 });
-    expect((await names()).slice(3)).toEqual(['C:3', 'A:4', 'B:5']);
-    await core.viewDelete({ viewId: a.id });
-    expect((await names()).slice(3)).toEqual(['C:3', 'B:4']);
-    expect(b.builtIn).toBe(false);
-    expect(
-      (await rejection(core.viewReorder({ viewId: 'builtin:needsMe', toIndex: 0 }))).code,
-    ).toBe('invalidArgument');
+    const a = await core.boardCreate({ name: 'A' });
+    const b = await core.boardCreate({ name: 'B' });
+    const defaults = await core.settingsGet();
+    expect(defaults).toMatchObject({
+      cardDetail: 'full',
+      panelCollapsed: false,
+      viewSpaceFilter: [],
+    });
+    const next = await core.settingsUpdate({
+      patch: { cardDetail: 'reduced', panelCollapsed: true, viewSpaceFilter: [b.id, a.id, b.id] },
+    });
+    expect(next).toMatchObject({
+      cardDetail: 'reduced',
+      panelCollapsed: true,
+      viewSpaceFilter: [b.id, a.id],
+    });
+    expect((await core.appSnapshot()).settings.viewSpaceFilter).toEqual([b.id, a.id]);
   });
 
-  it('refuses an empty name and an over-long filter, and an update is all or nothing', async () => {
+  it('refuses an unknown or archived board in the space filter, and leaves archived ones out on read', async () => {
     const core = new MockCore();
+    const a = await core.boardCreate({ name: 'A' });
+    const b = await core.boardCreate({ name: 'B' });
+    const err = await rejection(core.settingsUpdate({ patch: { viewSpaceFilter: ['nope'] } }));
+    expect(err.details).toMatchObject({ field: 'viewSpaceFilter', reason: 'unknownBoard' });
+    await core.settingsUpdate({ patch: { viewSpaceFilter: [a.id, b.id] } });
+    await core.boardArchive({ boardId: a.id });
+    expect((await core.settingsGet()).viewSpaceFilter).toEqual([b.id]);
+    await core.boardUnarchive({ boardId: a.id });
+    expect((await core.settingsGet()).viewSpaceFilter).toEqual([a.id, b.id]);
+  });
+});
+
+describe('flags (commands.md 4.16)', () => {
+  it('flags with or without a message, trims it, and clears both on unflag', async () => {
+    const { core, card } = await setup();
+    const events = await record(core, 'sy:data-changed');
+    const plain = await core.cardSetFlag({ cardId: card.id, flagged: true });
+    expect([plain.flagged, plain.flagMessage]).toEqual([true, null]);
+    const withMessage = await core.cardSetFlag({
+      cardId: card.id,
+      flagged: true,
+      message: '  look at this  ',
+    });
+    expect(withMessage.flagMessage).toBe('look at this');
     expect(
-      (await rejection(core.viewCreate({ name: '  ', filter: {}, display: 'list' }))).details,
-    ).toMatchObject({ kind: 'validation', field: 'name' });
-    expect(
-      (
-        await rejection(
-          core.viewCreate({ name: 'x', filter: { text: 'a'.repeat(1001) }, display: 'list' }),
-        )
-      ).code,
-    ).toBe('invalidArgument');
-    const view = await core.viewCreate({ name: 'Keep', filter: { text: 'a' }, display: 'list' });
-    await rejection(
-      core.viewUpdate({ viewId: view.id, name: 'Changed', filter: { text: 'b'.repeat(1001) } }),
+      (await core.cardSetFlag({ cardId: card.id, flagged: true, message: '   ' })).flagMessage,
+    ).toBeNull();
+    const cleared = await core.cardSetFlag({ cardId: card.id, flagged: false, message: 'ignored' });
+    expect([cleared.flagged, cleared.flagMessage]).toEqual([false, null]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events.flatMap((e) => e.changes).some((c) => c.entity === 'card')).toBe(true);
+  });
+
+  it('refuses a message over 200 characters and changes nothing', async () => {
+    const { core, card } = await setup();
+    const err = await rejection(
+      core.cardSetFlag({ cardId: card.id, flagged: true, message: 'x'.repeat(201) }),
     );
-    const after = (await core.viewsList()).find((v) => v.id === view.id);
-    expect(after?.name).toBe('Keep');
-    expect(after?.filter).toEqual({ text: 'a' });
+    expect(err.code).toBe('invalidArgument');
+    expect(err.details).toMatchObject({ field: 'message', reason: 'tooLong' });
+    expect((await core.cardGet({ cardId: card.id })).flagged).toBe(false);
+    const ok = await core.cardSetFlag({ cardId: card.id, flagged: true, message: 'x'.repeat(200) });
+    expect(ok.flagMessage).toHaveLength(200);
+    expect((await rejection(core.cardSetFlag({ cardId: 'nope', flagged: true }))).code).toBe(
+      'notFound',
+    );
+  });
+
+  it('keeps the 10 most recent distinct messages, most recent first', async () => {
+    const { core, card } = await setup();
+    const events = await record(core, 'sy:data-changed');
+    for (let i = 1; i <= 11; i += 1) {
+      await core.cardSetFlag({ cardId: card.id, flagged: true, message: `m${i}` });
+    }
+    let list = await core.flagMessagesList();
+    expect(list).toHaveLength(10);
+    expect(list[0]).toBe('m11');
+    expect(list).not.toContain('m1');
+    // Reusing one moves it to the top; an empty message is never kept.
+    await core.cardSetFlag({ cardId: card.id, flagged: true, message: 'm5' });
+    await core.cardSetFlag({ cardId: card.id, flagged: true, message: '' });
+    list = await core.flagMessagesList();
+    expect(list.slice(0, 2)).toEqual(['m5', 'm11']);
+    expect(list).toHaveLength(10);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(
+      events.flatMap((e) => e.changes).filter((c) => c.entity === 'flagMessages')[0],
+    ).toMatchObject({ ids: [], op: 'upsert' });
+  });
+
+  it('removes a recent message without touching the cards that carry it', async () => {
+    const { core, card } = await setup();
+    await core.cardSetFlag({ cardId: card.id, flagged: true, message: 'keep' });
+    await core.cardSetFlag({ cardId: card.id, flagged: true, message: 'drop' });
+    const events = await record(core, 'sy:data-changed');
+    expect(await core.flagMessageRemove({ message: ' keep ' })).toEqual(['drop']);
+    expect(await core.flagMessageRemove({ message: 'unknown' })).toEqual(['drop']);
+    expect((await core.cardGet({ cardId: card.id })).flagMessage).toBe('drop');
+    await core.flagMessageRemove({ message: 'drop' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(
+      events.flatMap((e) => e.changes).filter((c) => c.entity === 'flagMessages'),
+    ).toHaveLength(2);
+  });
+
+  it('survives a state change, an archive and a move', async () => {
+    const { core, card } = await setup();
+    const other = await core.boardCreate({ name: 'Other' });
+    await core.cardSetFlag({ cardId: card.id, flagged: true, message: 'stay' });
+    await core.sessionStart({ cardId: card.id, cols: 80, rows: 24 });
+    await core.appQuit({ confirmed: true });
+    expect(await core.cardGet({ cardId: card.id })).toMatchObject({
+      flagged: true,
+      flagMessage: 'stay',
+    });
+    await core.cardMove({ cardId: card.id, toBoardId: other.id });
+    await core.cardArchive({ cardId: card.id });
+    await core.cardUnarchive({ cardId: card.id });
+    expect(await core.cardGet({ cardId: card.id })).toMatchObject({
+      flagged: true,
+      flagMessage: 'stay',
+    });
   });
 });
 
@@ -1039,8 +1172,7 @@ describe('asynchrony of the real core', () => {
   it('delays a command by the configured time', async () => {
     const delayed = new MockCore({ delayMs: { cardUpdate: 500 } });
     const board = await delayed.boardCreate({ name: 'B' });
-    const col = await delayed.columnCreate({ boardId: board.id, name: 'C' });
-    const made = await delayed.cardCreate(newCard(board.id, col.id));
+    const made = await delayed.cardCreate(newCard(board.id));
     let done = false;
     const update = delayed.cardUpdate({ cardId: made.id, patch: { draftPrompt: 'x' } }).then(() => {
       done = true;
@@ -1118,12 +1250,10 @@ describe('board repositories and cards that follow their board (commands.md 4.2 
 
   async function boardWith(core: MockCore, repositories: { path: string; primary?: boolean }[]) {
     const board = await core.boardCreate({ name: 'Repos', repositories });
-    const column = await core.columnCreate({ boardId: board.id, name: 'Todo' });
-    return { board, column };
+    return { board };
   }
-  const draft = (boardId: string, columnId: string, extra: Partial<CardCreateRequest> = {}) => ({
+  const draft = (boardId: string, extra: Partial<CardCreateRequest> = {}) => ({
     boardId,
-    columnId,
     title: 'Fix the flaky test',
     model: null,
     permissionMode: null,
@@ -1246,10 +1376,10 @@ describe('board repositories and cards that follow their board (commands.md 4.2 
 
   it('preselects the primary on a new card and computes its directories (rule 8, branch rule)', async () => {
     const core = new MockCore();
-    const { board, column } = await boardWith(core, [{ path: WEB }, { path: API, primary: true }]);
+    const { board } = await boardWith(core, [{ path: WEB }, { path: API, primary: true }]);
     const [web, api] = board.repositories;
     if (!web || !api) throw new Error('missing');
-    const card = await core.cardCreate(draft(board.id, column.id));
+    const card = await core.cardCreate(draft(board.id));
     expect(card.usesBoardRepositories).toBe(true);
     expect(
       card.directories.map((d) => [d.role, d.boardRepositoryId, d.branchName, d.mode, d.path]),
@@ -1281,30 +1411,24 @@ describe('board repositories and cards that follow their board (commands.md 4.2 
     expect(empty.branchName).toBeNull();
 
     // An explicit empty selection stays empty; absent means the primary, when there is one.
-    const unchecked = await core.cardCreate(draft(board.id, column.id, { repositoryIds: [] }));
+    const unchecked = await core.cardCreate(draft(board.id, { repositoryIds: [] }));
     expect(unchecked.directories).toEqual([]);
-    const noDefault = await core.cardCreate(draft(board.id, column.id));
+    const noDefault = await core.cardCreate(draft(board.id));
     expect(noDefault.directories).toEqual([]);
-    const unknown = await rejection(
-      core.cardCreate(draft(board.id, column.id, { repositoryIds: ['nope'] })),
-    );
+    const unknown = await rejection(core.cardCreate(draft(board.id, { repositoryIds: ['nope'] })));
     expect(unknown.code).toBe('notFound');
     const mixed = await rejection(
-      core.cardCreate(
-        draft(board.id, column.id, { repositoryIds: [web.id], directories: inPlace }),
-      ),
+      core.cardCreate(draft(board.id, { repositoryIds: [web.id], directories: inPlace })),
     );
     expect(mixed.code).toBe('invalidArgument');
   });
 
   it('follows the title, the settings and the removal of repositories while a draft (rule 18)', async () => {
     const core = new MockCore();
-    const { board, column } = await boardWith(core, [{ path: WEB, primary: true }, { path: API }]);
+    const { board } = await boardWith(core, [{ path: WEB, primary: true }, { path: API }]);
     const [web, api] = board.repositories;
     if (!web || !api) throw new Error('missing');
-    const card = await core.cardCreate(
-      draft(board.id, column.id, { repositoryIds: [web.id, api.id] }),
-    );
+    const card = await core.cardCreate(draft(board.id, { repositoryIds: [web.id, api.id] }));
     const events = await record(core, 'sy:data-changed');
 
     await core.cardUpdate({ cardId: card.id, patch: { title: 'Brand new title' } });
@@ -1333,16 +1457,16 @@ describe('board repositories and cards that follow their board (commands.md 4.2 
 
   it('transliterates the slug, cuts it on a dash and falls back to the card id (branch rule)', async () => {
     const core = new MockCore();
-    const { board, column } = await boardWith(core, [{ path: WEB, primary: true }]);
+    const { board } = await boardWith(core, [{ path: WEB, primary: true }]);
     const title = async (t: string) =>
-      (await core.cardCreate(draft(board.id, column.id, { title: t }))).branchName;
+      (await core.cardCreate(draft(board.id, { title: t }))).branchName;
     expect(await title("Café déjà vu: l'été!")).toBe('sy/cafe-deja-vu-l-ete');
     expect(await title('  --Hello__World--  ')).toBe('sy/hello-world');
     expect(await title(`${'abcdefghi '.repeat(8)}`)).toBe(
       'sy/abcdefghi-abcdefghi-abcdefghi-abcdefghi-abcdefghi',
     );
     expect(await title('x'.repeat(80))).toBe(`sy/${'x'.repeat(50)}`);
-    const empty = await core.cardCreate(draft(board.id, column.id, { title: '!!!' }));
+    const empty = await core.cardCreate(draft(board.id, { title: '!!!' }));
     expect(empty.branchName).toBe(`sy/card-${empty.id.slice(0, 8)}`);
   });
 
@@ -1350,32 +1474,22 @@ describe('board repositories and cards that follow their board (commands.md 4.2 
     const core = new MockCore();
     const a = await boardWith(core, [{ path: WEB, primary: true }]);
     const b = await boardWith(core, [{ path: API }, { path: WEB, primary: true }]);
-    const card = await core.cardCreate(draft(a.board.id, a.column.id));
-    await core.cardMove({
-      cardId: card.id,
-      toBoardId: b.board.id,
-      toColumnId: b.column.id,
-      toIndex: 0,
-    });
+    const card = await core.cardCreate(draft(a.board.id));
+    await core.cardMove({ cardId: card.id, toBoardId: b.board.id });
     const moved = await core.cardGet({ cardId: card.id });
     expect(moved.directories.map((d) => d.boardRepositoryId)).toEqual([
       b.board.repositories[1]?.id,
     ]);
     const c = await boardWith(core, [{ path: API }]);
-    await core.cardMove({
-      cardId: card.id,
-      toBoardId: c.board.id,
-      toColumnId: c.column.id,
-      toIndex: 0,
-    });
+    await core.cardMove({ cardId: card.id, toBoardId: c.board.id });
     expect((await core.cardGet({ cardId: card.id })).directories).toEqual([]);
   });
 
   it('stores the directories at start with a free branch (-2, -3) and locks them', async () => {
     const core = new MockCore();
-    const { board, column } = await boardWith(core, [{ path: WEB, primary: true }]);
-    const first = await core.cardCreate(draft(board.id, column.id));
-    const second = await core.cardCreate(draft(board.id, column.id));
+    const { board } = await boardWith(core, [{ path: WEB, primary: true }]);
+    const first = await core.cardCreate(draft(board.id));
+    const second = await core.cardCreate(draft(board.id));
     await core.sessionStart({ cardId: first.id, cols: 80, rows: 24 });
     await core.sessionStart({ cardId: second.id, cols: 80, rows: 24 });
     const a = await core.cardGet({ cardId: first.id });
@@ -1398,7 +1512,7 @@ describe('board repositories and cards that follow their board (commands.md 4.2 
   it('starts only with a repository selected (noPrimaryDirectory)', async () => {
     const core = new MockCore();
     const empty = await boardWith(core, []);
-    const card = await core.cardCreate(draft(empty.board.id, empty.column.id));
+    const card = await core.cardCreate(draft(empty.board.id));
     const err = await rejection(core.sessionStart({ cardId: card.id, cols: 80, rows: 24 }));
     expect(err.details).toMatchObject({
       kind: 'validation',
@@ -1409,8 +1523,8 @@ describe('board repositories and cards that follow their board (commands.md 4.2 
 
   it('keeps cards created before revision 4 on their stored directories until "use board repositories"', async () => {
     const core = new MockCore();
-    const { board, column } = await boardWith(core, [{ path: API, primary: true }]);
-    const legacy = await core.cardCreate(draft(board.id, column.id, { directories: inPlace }));
+    const { board } = await boardWith(core, [{ path: API, primary: true }]);
+    const legacy = await core.cardCreate(draft(board.id, { directories: inPlace }));
     expect(legacy.usesBoardRepositories).toBe(false);
     expect(legacy.directories[0]).toMatchObject({
       boardRepositoryId: null,
@@ -1449,12 +1563,12 @@ describe('board repositories and cards that follow their board (commands.md 4.2 
 });
 
 describe('worktrees_remove (commands.md 4.9, issue #17)', () => {
-  /** Three cards in two columns, each with its own worktree, none started. */
+  /** Three cards, each with its own worktree, none started; C is ended and the others are drafts. */
   async function wtSetup() {
-    const { core, board, todo, doing } = await setup();
-    const make = async (title: string, columnId: string, branch: string) => {
+    const { core, board } = await setup();
+    const make = async (title: string, branch: string) => {
       const card = await core.cardCreate(
-        newCard(board.id, columnId, {
+        newCard(board.id, {
           title,
           directories: [{ role: 'primary', path: REPO, mode: 'newWorktree', branchName: branch }],
         }),
@@ -1463,10 +1577,10 @@ describe('worktrees_remove (commands.md 4.9, issue #17)', () => {
       const created = await core.worktreeCreate({ cardId: card.id, directoryId: dir?.id ?? '' });
       return { card, worktree: created.worktree as NonNullable<typeof created.worktree> };
     };
-    const a = await make('A', todo.id, 'fix/a');
-    const b = await make('B', todo.id, 'fix/b');
-    const c = await make('C', doing.id, 'fix/c');
-    return { core, board, todo, doing, a, b, c };
+    const a = await make('A', 'fix/a');
+    const b = await make('B', 'fix/b');
+    const c = await make('C', 'fix/c');
+    return { core, board, a, b, c };
   }
 
   type Core = Awaited<ReturnType<typeof wtSetup>>['core'];
@@ -1513,9 +1627,9 @@ describe('worktrees_remove (commands.md 4.9, issue #17)', () => {
     });
   });
 
-  it('limits a column to its own cards', async () => {
-    const { core, todo, a, b, c } = await wtSetup();
-    const scope = { kind: 'column', columnId: todo.id } as const;
+  it('limits the cards scope to the listed cards', async () => {
+    const { core, a, b, c } = await wtSetup();
+    const scope: Scope = { kind: 'cards', cardIds: [b.card.id, a.card.id, a.card.id] };
     const t1 = await step(core, scope);
     const result = await core.worktreesRemove({
       scope,
@@ -1526,11 +1640,11 @@ describe('worktrees_remove (commands.md 4.9, issue #17)', () => {
     expect((await core.worktreeList({}))[0]?.id).toBe(c.worktree.id);
   });
 
-  it('includes archived cards for a board but not for a column', async () => {
-    const { core, board, todo, a } = await wtSetup();
+  it('includes archived cards for a board and for a listed card', async () => {
+    const { core, board, a, b } = await wtSetup();
     await core.cardArchive({ cardId: a.card.id });
-    const column = await step(core, { kind: 'column', columnId: todo.id });
-    expect(column.details.worktrees).toHaveLength(1);
+    const listed = await step(core, { kind: 'cards', cardIds: [a.card.id, b.card.id] });
+    expect(listed.details.worktrees).toHaveLength(2);
     const whole = await step(core, { kind: 'board', boardId: board.id });
     expect(whole.details.worktrees).toHaveLength(3);
   });
@@ -1584,13 +1698,13 @@ describe('worktrees_remove (commands.md 4.9, issue #17)', () => {
   });
 
   it('single-use tokens, bound to the scope and the step: no step can be skipped', async () => {
-    const { core, board, todo } = await wtSetup();
+    const { core, board, a } = await wtSetup();
     const scope = { kind: 'board', boardId: board.id } as const;
     const t1 = await step(core, scope);
     // The token of another scope is refused: a new first token is issued.
     const other = await step(
       core,
-      { kind: 'column', columnId: todo.id },
+      { kind: 'cards', cardIds: [a.card.id] },
       'removeWorktrees',
       t1.token,
     );
@@ -1674,13 +1788,17 @@ describe('worktrees_remove (commands.md 4.9, issue #17)', () => {
     expect(again.worktree?.removedAt).toBeNull();
   });
 
-  it('answers notFound for an unknown card, column or board', async () => {
+  it('answers notFound for an unknown card, listed card or board, and refuses a bad list', async () => {
     const { core } = await wtSetup();
-    for (const scope of [
+    expect(
+      (await rejection(core.worktreesRemove({ scope: { kind: 'cards', cardIds: [] } }))).code,
+    ).toBe('invalidArgument');
+    const scopes: Scope[] = [
       { kind: 'card', cardId: 'nope' },
-      { kind: 'column', columnId: 'nope' },
+      { kind: 'cards', cardIds: ['nope'] },
       { kind: 'board', boardId: 'nope' },
-    ] as const) {
+    ];
+    for (const scope of scopes) {
       expect((await rejection(core.worktreesRemove({ scope }))).code).toBe('notFound');
     }
   });

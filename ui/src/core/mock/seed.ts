@@ -6,9 +6,7 @@ export function seedDemo(core: MockCore): void {
   const frontend = core.seedTag('frontend', '#14b8a6');
   const bug = core.seedTag('bug', '#ef4444');
 
-  const platform = core.seedBoard('Platform', ['Backlog', 'In progress', 'Review', 'Done']);
-  const [backlog, progress, review, done] = platform.columns;
-  if (!backlog || !progress || !review || !done) return;
+  const platform = core.seedBoard('Platform');
   const b = platform.board.id;
   const shopWeb = '/Users/demo/projects/shop-web';
   // Board repositories (issue #4): shop-web is the primary. The cards below that carry explicit
@@ -84,7 +82,6 @@ export function seedDemo(core: MockCore): void {
 
   core.seedCard({
     boardId: b,
-    columnId: backlog.id,
     title: 'Rate limiter design',
     draftPrompt: 'Sketch a token-bucket rate limiter for the public API.',
     tagIds: [backend.id],
@@ -92,7 +89,6 @@ export function seedDemo(core: MockCore): void {
   });
   core.seedCard({
     boardId: b,
-    columnId: backlog.id,
     title: 'Dark mode for settings',
     tagIds: [frontend.id],
     repositoryIds: [webRepo.id],
@@ -100,7 +96,6 @@ export function seedDemo(core: MockCore): void {
   // A card imported from issue #12 of shop-web (issue #14).
   core.seedCard({
     boardId: b,
-    columnId: backlog.id,
     title: '#12 Checkout button overlaps the footer on small screens',
     draftPrompt: 'Work on issue #12: Checkout button overlaps the footer on small screens',
     tagIds: [],
@@ -113,7 +108,6 @@ export function seedDemo(core: MockCore): void {
   });
   core.seedCard({
     boardId: b,
-    columnId: progress.id,
     title: 'Migrate auth to OAuth2',
     state: 'running',
     model: 'opus',
@@ -124,7 +118,6 @@ export function seedDemo(core: MockCore): void {
   });
   core.seedCard({
     boardId: b,
-    columnId: progress.id,
     title: 'Fix flaky checkout test',
     state: 'needsPermission',
     model: 'sonnet',
@@ -142,7 +135,6 @@ export function seedDemo(core: MockCore): void {
   });
   core.seedCard({
     boardId: b,
-    columnId: progress.id,
     title: 'Upgrade build pipeline',
     state: 'stuck',
     model: 'sonnet',
@@ -152,7 +144,6 @@ export function seedDemo(core: MockCore): void {
   });
   core.seedCard({
     boardId: b,
-    columnId: review.id,
     title: 'Refactor billing module',
     state: 'waitingForMe',
     model: 'opus',
@@ -162,38 +153,40 @@ export function seedDemo(core: MockCore): void {
   });
   core.seedCard({
     boardId: b,
-    columnId: done.id,
     title: 'Add CSV export',
     state: 'ended',
     model: 'sonnet',
     minutesAgo: 23,
     costUsd: 0.61,
   });
+  // Stopped by an app quit (issue #26), and a card flagged with a message.
+  core.seedCard({
+    boardId: b,
+    title: 'Cache product pages',
+    state: 'stopped',
+    model: 'sonnet',
+    minutesAgo: 35,
+    costUsd: 0.27,
+    flagged: true,
+    flagMessage: 'Check with the infra team before merging',
+  });
 
-  const mobile = core.seedBoard('Mobile app', ['Backlog', 'Doing', 'Done']);
-  const [mBacklog, , mDone] = mobile.columns;
-  if (mBacklog && mDone) {
-    for (const title of ['Push notification setup', 'Offline cache', 'Login screen polish']) {
-      core.seedCard({ boardId: mobile.board.id, columnId: mBacklog.id, title });
-    }
-    core.seedCard({
-      boardId: mobile.board.id,
-      columnId: mDone.id,
-      title: 'Crash on rotate',
-      state: 'failed',
-      model: 'sonnet',
-      minutesAgo: 90,
-      costUsd: 0.2,
-    });
+  const mobile = core.seedBoard('Mobile app');
+  for (const title of ['Push notification setup', 'Offline cache', 'Login screen polish']) {
+    core.seedCard({ boardId: mobile.board.id, title });
   }
-  const experiments = core.seedBoard('Experiments', ['Ideas', 'Trying']);
-  const [ideas] = experiments.columns;
-  if (ideas) {
-    core.seedCard({
-      boardId: experiments.board.id,
-      columnId: ideas.id,
-      title: 'Try the plan mode',
-    });
-    core.seedCard({ boardId: experiments.board.id, columnId: ideas.id, title: 'Compare models' });
-  }
+  core.seedCard({
+    boardId: mobile.board.id,
+    title: 'Crash on rotate',
+    state: 'failed',
+    model: 'sonnet',
+    minutesAgo: 90,
+    costUsd: 0.2,
+  });
+  const experiments = core.seedBoard('Experiments');
+  core.seedCard({
+    boardId: experiments.board.id,
+    title: 'Try the plan mode',
+  });
+  core.seedCard({ boardId: experiments.board.id, title: 'Compare models' });
 }
