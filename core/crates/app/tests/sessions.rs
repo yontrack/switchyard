@@ -128,6 +128,7 @@ async fn lifecycle_draft_to_ended_with_events_in_order() {
             CoreEvent::DataChanged(x) => x.seq,
             CoreEvent::QuitRequested(x) => x.seq,
             CoreEvent::FocusCard(x) => x.seq,
+            CoreEvent::KeepAwake(x) => x.seq,
         })
         .collect();
     assert!(seqs.windows(2).all(|w| w[0] < w[1]), "{seqs:?}");

@@ -5,6 +5,7 @@ import type { Selection } from '../state/reducer';
 import { useApp } from '../state/AppProvider';
 import { ArchivedDialog } from './ArchivedDialog';
 import { NewBoardDialog } from './BoardRepositories';
+import { Icon } from './icons';
 import { SettingsDialog } from './SettingsDialog';
 
 function ViewList({
@@ -42,6 +43,18 @@ function ViewList({
         );
       })}
     </ul>
+  );
+}
+
+/** Shown while the core keeps the computer awake (Settings.keepAwake). */
+function KeepAwakeIndicator({ sessions }: { sessions: number }) {
+  if (sessions === 0) return null;
+  const label = `Keeping the computer awake: ${sessions} ${sessions === 1 ? 'session' : 'sessions'} working`;
+  return (
+    <div className="keep-awake" role="status" aria-label={label} title={label}>
+      <Icon name="coffee" />
+      <span className="keep-awake__text">Awake</span>
+    </div>
   );
 }
 
@@ -97,6 +110,7 @@ export function Sidebar() {
       )}
 
       <div className="sidebar__spacer" />
+      <KeepAwakeIndicator sessions={state.keepAwakeSessions} />
       <button type="button" className="new-board" onClick={() => setCreating(true)}>
         New board
       </button>

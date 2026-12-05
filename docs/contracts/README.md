@@ -65,7 +65,7 @@ Only `switchyard` depends on `tauri`. The binaries `switchyard-relay` and `switc
 | Every request type (`<Command>Request`, derivable, `commands.md` §1), `TerminalAttachResult`, `NotificationSwitches`, `NotificationSwitchesPatch` and the other inline types named in `commands.md` §1 | `switchyard-model` | `commands.md` §1, §4 |
 | `AgentProbe`, `ProbeContext`, `LaunchRequest`, `SettingsLookup`, `LaunchSpec`, `RelayRegistration`, `MetadataUpdate`, `AdapterOutput`, `AdapterNotice`, `SessionEvidence`, `parse_transcript_line` | `switchyard-agent` (internal, never on the wire) | `adapter.md` §2, §5.6 |
 | `GitStatus`, `RepoInfo`, `CreateWorktree`, `CreatedWorktree`, `GitWorktree` | `switchyard-worktree` (internal) | `adapter.md` §8 |
-| `AppCore`, `AppCoreConfig`, `AgentPolicy`, `ClockSource`, `TestClock`, `EventSink`, `CoreEvent`, `FrameSink`, `FrameSinkClosed`, `SystemNotifier`, `Dialogs`, `DeliveryCounts` | `switchyard-app` | `commands.md` §5 |
+| `AppCore`, `AppCoreConfig`, `AgentPolicy`, `ClockSource`, `TestClock`, `EventSink`, `CoreEvent`, `FrameSink`, `FrameSinkClosed`, `SystemNotifier`, `Dialogs`, `PowerControl`, `SystemPower`, `DeliveryCounts` | `switchyard-app` | `commands.md` §5 |
 
 ## 3. File ownership in Phase 2
 

@@ -435,6 +435,8 @@ export interface Settings {
   defaultClaudeProfileId: ClaudeProfileId;
   /** The terminal application for card_open_terminal, a name or a bundle ID; null is Terminal. */
   terminalApp: string | null;
+  /** Default false: keep the computer awake while a session is starting, running or stuck. */
+  keepAwake: boolean;
 }
 
 export interface CostTotal {
@@ -457,6 +459,7 @@ export interface SettingsPatch {
   claudePath?: string | null;
   defaultClaudeProfileId?: ClaudeProfileId;
   terminalApp?: string | null;
+  keepAwake?: boolean;
 }
 
 /** A named Claude configuration directory (commands.md 4.14). */
@@ -489,6 +492,8 @@ export interface AppSnapshot {
   agents: AgentInfo[];
   /** The card to open once the snapshot is applied. Null except in test mode with a scene. */
   startupCard: CardId | null;
+  /** Sessions keeping the computer awake now (Settings.keepAwake); 0 while it is off. */
+  keepAwakeSessions: number;
 }
 
 export interface BoardView {
@@ -979,6 +984,11 @@ export interface DataChangedEvent {
   seq: number;
   changes: DataChange[];
 }
+/** The number of sessions keeping the computer awake changed; 0 while the setting is off. */
+export interface KeepAwakeEvent {
+  seq: number;
+  sessions: number;
+}
 export interface QuitRequestedEvent {
   seq: number;
   liveSessionCount: number;
@@ -995,6 +1005,7 @@ export interface CoreEventMap {
   'sy:focus-card': FocusCardEvent;
   'sy:data-changed': DataChangedEvent;
   'sy:quit-requested': QuitRequestedEvent;
+  'sy:keep-awake': KeepAwakeEvent;
 }
 export type CoreEventName = keyof CoreEventMap;
 

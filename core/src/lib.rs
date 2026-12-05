@@ -125,6 +125,7 @@ fn build_config<R: Runtime>(
             })
         }),
         github: overrides.github,
+        power: None,
     })
 }
 

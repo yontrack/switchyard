@@ -76,6 +76,8 @@ export interface AppState {
   toasts: Toast[];
   nextToastId: number;
   quitRequest: QuitRequestedEvent | null;
+  /** Sessions keeping the computer awake (Settings.keepAwake); 0 while it is off. */
+  keepAwakeSessions: number;
 }
 
 export const initialState: AppState = {
@@ -101,6 +103,7 @@ export const initialState: AppState = {
   toasts: [],
   nextToastId: 1,
   quitRequest: null,
+  keepAwakeSessions: 0,
 };
 
 export type Action =
@@ -126,6 +129,7 @@ export type Action =
   | { type: 'notification'; event: NotificationEvent }
   | { type: 'dataChanged' }
   | { type: 'quitRequested'; event: QuitRequestedEvent }
+  | { type: 'keepAwake'; sessions: number }
   | { type: 'quitDismissed' }
   | { type: 'error'; message: string }
   | { type: 'dismissToast'; id: number };
@@ -218,6 +222,7 @@ function reduceMain(state: AppState, action: Action): AppState {
         settings: s.settings,
         claudeProfiles: s.claudeProfiles,
         agents: s.agents,
+        keepAwakeSessions: s.keepAwakeSessions,
       };
     }
     case 'boardsLoaded':
@@ -378,6 +383,8 @@ function reduceMain(state: AppState, action: Action): AppState {
       return { ...state, dataVersion: state.dataVersion + 1 };
     case 'quitRequested':
       return { ...state, quitRequest: action.event };
+    case 'keepAwake':
+      return { ...state, keepAwakeSessions: action.sessions };
     case 'quitDismissed':
       return { ...state, quitRequest: null };
     case 'error':

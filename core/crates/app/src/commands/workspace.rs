@@ -188,6 +188,7 @@ impl AppCore {
             claude_profiles,
             agents: inner.agents().await,
             startup_card: None,
+            keep_awake_sessions: u32::try_from(ctx.awake_sessions).unwrap_or(u32::MAX),
         })
     }
 
@@ -481,6 +482,7 @@ impl AppCore {
                 .map_err(CoreError::from)?
         };
         *lock(&inner.settings) = settings.clone();
+        inner.hub.set_keep_awake(settings.keep_awake);
         let config = machine_config(&settings);
         for machine in lock(&inner.machines).values_mut() {
             machine.set_config(config);

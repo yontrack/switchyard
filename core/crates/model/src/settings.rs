@@ -86,6 +86,9 @@ pub struct Settings {
     /// The terminal application `card_open_terminal` uses, a name or a bundle ID; default
     /// `None` ([`DEFAULT_TERMINAL_APP`]).
     pub terminal_app: Option<String>,
+    /// Default `false`: while on, the computer does not sleep when idle as long as a session is
+    /// `starting`, `running` or `stuck`.
+    pub keep_awake: bool,
 }
 
 /// The terminal application used when `Settings.terminal_app` is `None`: Terminal.app.
@@ -113,6 +116,7 @@ impl Default for Settings {
             claude_path: None,
             default_claude_profile_id: BUILTIN_DEFAULT_PROFILE.to_string(),
             terminal_app: None,
+            keep_awake: false,
         }
     }
 }
@@ -163,6 +167,8 @@ pub struct SettingsPatch {
         with = "crate::serde_helpers::double_option"
     )]
     pub terminal_app: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_awake: Option<bool>,
 }
 
 fn invalid(field: &str, reason: &str) -> CoreError {
@@ -256,6 +262,9 @@ impl Settings {
         }
         if let Some(v) = &patch.terminal_app {
             next.terminal_app = v.clone();
+        }
+        if let Some(v) = patch.keep_awake {
+            next.keep_awake = v;
         }
         next.validate()?;
         Ok(next)
@@ -406,6 +415,20 @@ mod tests {
             base.with_patch(&set).unwrap().default_model.as_deref(),
             Some("haiku")
         );
+    }
+
+    #[test]
+    fn keep_awake_is_off_by_default_and_patchable() {
+        let base = Settings::default();
+        assert!(!base.keep_awake);
+        let on = base
+            .with_patch(&SettingsPatch {
+                keep_awake: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(on.keep_awake);
+        assert_eq!(on.with_patch(&SettingsPatch::default()).unwrap(), on);
     }
 
     #[test]

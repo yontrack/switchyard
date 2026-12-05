@@ -241,6 +241,7 @@ exec '{real}' "${{args[@]}}"
             notifier,
             dialogs: Arc::new(ScriptedDialogs(None)),
             github: None,
+            power: None,
         }
     }
 

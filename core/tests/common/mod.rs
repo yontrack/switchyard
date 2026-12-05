@@ -33,7 +33,7 @@ use tempfile::TempDir;
 pub const TEST_PATH: &str = "/usr/bin:/bin";
 
 /// The `sy:` events of `events.md` section 3.
-pub const EVENT_NAMES: [&str; 8] = [
+pub const EVENT_NAMES: [&str; 9] = [
     "sy:card-status",
     "sy:card-notices",
     "sy:session-metadata",
@@ -42,6 +42,7 @@ pub const EVENT_NAMES: [&str; 8] = [
     "sy:focus-card",
     "sy:data-changed",
     "sy:quit-requested",
+    "sy:keep-awake",
 ];
 
 /// How long a wait for an event may take before the test fails. A wait returns as soon as the

@@ -305,7 +305,8 @@ fn settings_and_patch_wire_forms() {
         "notifications": {"needsPermission": true, "waitingForMe": true, "stuck": false,
                           "failed": true, "answerPrompt": true},
         "defaultAgent": "claudeCode", "defaultModel": null, "defaultPermissionMode": "plan",
-        "claudePath": null, "defaultClaudeProfileId": "builtin:default", "terminalApp": "iTerm"
+        "claudePath": null, "defaultClaudeProfileId": "builtin:default", "terminalApp": "iTerm",
+        "keepAwake": true
     }));
     // Empty patch: every field unchanged.
     let empty: SettingsPatch = rt(json!({}));
@@ -324,6 +325,7 @@ fn settings_and_patch_wire_forms() {
     assert_eq!(p.notifications.unwrap().stuck, Some(false));
     rt::<SettingsPatch>(json!({"claudePath": "/x/claude"}));
     rt::<SettingsPatch>(json!({"terminalApp": null}));
+    rt::<SettingsPatch>(json!({"keepAwake": true}));
     // A null switch in the notifications patch is treated as absent.
     let n: NotificationSwitchesPatch = serde_json::from_value(json!({"stuck": null})).unwrap();
     assert_eq!(n, NotificationSwitchesPatch::default());
@@ -351,10 +353,11 @@ fn totals_scopes_snapshot_and_small_results() {
             "notifications": {"needsPermission": true, "waitingForMe": true, "stuck": true,
                               "failed": true, "answerPrompt": true},
             "defaultAgent": "generic", "defaultModel": "haiku", "defaultPermissionMode": null,
-            "claudePath": "/c", "defaultClaudeProfileId": "p1", "terminalApp": null
+            "claudePath": "/c", "defaultClaudeProfileId": "p1", "terminalApp": null,
+            "keepAwake": false
         },
         "claudeProfiles": [{"id": "p1", "name": "Work", "configDir": "/p/work", "createdAt": 1, "updatedAt": 2}],
-        "agents": [], "startupCard": null
+        "agents": [], "startupCard": null, "keepAwakeSessions": 0
     }));
     rt::<AppSnapshot>(json!({
         "seq": 7, "boards": [], "views": [], "tags": [],
@@ -364,10 +367,11 @@ fn totals_scopes_snapshot_and_small_results() {
             "notifications": {"needsPermission": true, "waitingForMe": true, "stuck": true,
                               "failed": true, "answerPrompt": true},
             "defaultAgent": "generic", "defaultModel": "haiku", "defaultPermissionMode": null,
-            "claudePath": "/c", "defaultClaudeProfileId": "builtin:default", "terminalApp": null
+            "claudePath": "/c", "defaultClaudeProfileId": "builtin:default", "terminalApp": null,
+            "keepAwake": false
         },
         "claudeProfiles": [],
-        "agents": [], "startupCard": "c1"
+        "agents": [], "startupCard": "c1", "keepAwakeSessions": 2
     }));
     rt::<SessionStartResult>(json!({
         "sessionId": "s1", "launchId": "l1",
@@ -429,6 +433,7 @@ fn event_payloads() {
         "seq": 7, "cardId": "c1", "kind": "needsPermission", "title": "T",
         "body": "Needs permission", "shownBySystem": false, "at": 9
     }));
+    rt::<KeepAwakeEvent>(json!({"seq": 51, "sessions": 2}));
     rt::<FocusCardEvent>(json!({
         "seq": 8, "cardId": "c1", "reason": "notificationActivated", "at": 10
     }));

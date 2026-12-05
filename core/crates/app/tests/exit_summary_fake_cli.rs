@@ -129,6 +129,7 @@ async fn exit_summary_says_whether_the_launch_reached_its_session_start() {
         notifier: Arc::new(Quiet),
         dialogs: Arc::new(Quiet),
         github: None,
+        power: None,
     })
     .await
     .unwrap();

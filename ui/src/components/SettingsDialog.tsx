@@ -367,6 +367,22 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             </div>
           </section>
 
+          <fieldset className="fieldset">
+            <legend className="archived__heading">Power</legend>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={form.keepAwake}
+                onChange={(e) => set({ keepAwake: e.target.checked })}
+              />
+              Keep the computer awake while a session is working
+            </label>
+            <p className="muted setting__hint">
+              While a session is starting, running or stuck, the Mac does not go to sleep when idle.
+              The display still turns off, and closing the lid still puts it to sleep.
+            </p>
+          </fieldset>
+
           {errors.form && (
             <p role="alert" className="form__error">
               {errors.form}

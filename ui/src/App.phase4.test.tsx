@@ -331,6 +331,7 @@ describe('settings screen', () => {
       claudePath: '/opt/claude/bin/claude',
       defaultClaudeProfileId: 'builtin:default',
       terminalApp: null,
+      keepAwake: false,
     });
 
     // Reopened, the dialog shows what was saved; emptied nullable fields are sent as null.

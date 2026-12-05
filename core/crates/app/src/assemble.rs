@@ -27,6 +27,8 @@ const REPO_CACHE_TTL: Duration = Duration::from_secs(60);
 pub(crate) struct ReadCtx {
     pub seq: u64,
     pub live: HashMap<String, Live>,
+    /// Sessions keeping the computer awake at `seq`.
+    pub awake_sessions: usize,
 }
 
 /// Everything the database says about a set of cards, read under one store lock. `dirs` holds
@@ -122,8 +124,12 @@ impl Inner {
     }
 
     pub fn read_ctx(&self) -> ReadCtx {
-        let (seq, live) = self.hub.read_all();
-        ReadCtx { seq, live }
+        let (seq, live, awake_sessions) = self.hub.read_all_awake();
+        ReadCtx {
+            seq,
+            live,
+            awake_sessions,
+        }
     }
 
     /// The repository root of a directory, cached for a minute. A directory outside a

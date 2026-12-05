@@ -1,6 +1,6 @@
 # Contract: core-to-UI event protocol
 
-Status: draft for Gate 1, revision 3. Owner of the code: core-engineer (`core/crates/app` produces `CoreEvent` values through `EventSink`, `commands.md` §5; `core/src/events/` is the Tauri `EventSink`). Consumer: ui-engineer. Types and wire conventions: `commands.md` §1 and §3.
+Status: draft for Gate 1, revision 4 (`sy:keep-awake`, issue #11, 2026-12-05). Owner of the code: core-engineer (`core/crates/app` produces `CoreEvent` values through `EventSink`, `commands.md` §5; `core/src/events/` is the Tauri `EventSink`). Consumer: ui-engineer. Types and wire conventions: `commands.md` §1 and §3.
 
 ## 1. Two transports
 
@@ -130,6 +130,16 @@ interface QuitRequestedEvent { seq: number; liveSessionCount: number; cardIds: C
 ```
 
 The UI shows a confirmation, then calls `app_quit { confirmed: true }`, or does nothing to cancel.
+
+### `sy:keep-awake`
+
+The number of sessions keeping the computer awake changed (`Settings.keepAwake`, `commands.md` §5 `PowerControl`): sessions in `starting`, `running` or `stuck` while the setting is on, `0` while it is off. The hub recounts at the end of each critical section and emits this in the same section as the `sy:card-status` or settings change that moved the count, so it follows that event. The starting value is `AppSnapshot.keepAwakeSessions`.
+
+```ts
+interface KeepAwakeEvent { seq: number; sessions: number }
+```
+
+The UI shows an indicator while `sessions > 0`.
 
 ## 4. Terminal stream
 

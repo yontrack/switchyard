@@ -470,6 +470,8 @@ pub struct AppSnapshot {
     /// The card the UI opens once the snapshot is applied. `AppCore` always answers `None`; the
     /// app binary fills it from the test-mode start-up scene (`commands.md` section 5).
     pub startup_card: Option<CardId>,
+    /// Sessions keeping the computer awake now (`Settings.keepAwake`); `0` while it is off.
+    pub keep_awake_sessions: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

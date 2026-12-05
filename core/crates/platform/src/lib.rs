@@ -14,6 +14,7 @@
 pub mod env;
 pub mod lock;
 pub mod paths;
+pub mod power;
 pub mod process;
 pub mod pty;
 pub mod shell;

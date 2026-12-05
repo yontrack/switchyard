@@ -702,6 +702,7 @@ const settings = obj<T.Settings>({
   claudePath: nullable(str),
   defaultClaudeProfileId: str,
   terminalApp: nullable(str),
+  keepAwake: bool,
 });
 const costTotal = obj<T.CostTotal>({
   usd: num,
@@ -722,6 +723,7 @@ const settingsPatch = obj<T.SettingsPatch>({
   claudePath: opt(nullable(str)),
   defaultClaudeProfileId: opt(str),
   terminalApp: opt(nullable(str)),
+  keepAwake: opt(bool),
 });
 const cardPatch = obj<T.CardPatch>({
   title: opt(str),
@@ -752,6 +754,7 @@ const appSnapshot = obj<T.AppSnapshot>({
   claudeProfiles: arr(claudeProfile),
   agents: arr(agentInfo),
   startupCard: nullable(id),
+  keepAwakeSessions: int,
 });
 const boardView = obj<T.BoardView>({
   seq: int,
@@ -829,6 +832,7 @@ const focusCardEvent = obj<T.FocusCardEvent>({
 });
 const dataChange = obj<T.DataChange>({ entity: dataEntity, ids: arr(str), op: dataChangeOp });
 const dataChangedEvent = obj<T.DataChangedEvent>({ seq: int, changes: arr(dataChange) });
+const keepAwakeEvent = obj<T.KeepAwakeEvent>({ seq: int, sessions: int });
 const quitRequestedEvent = obj<T.QuitRequestedEvent>({
   seq: int,
   liveSessionCount: int,
@@ -1158,6 +1162,7 @@ const structSchemas: Record<string, Checker> = {
   DataChange: dataChange,
   DataChangedEvent: dataChangedEvent,
   QuitRequestedEvent: quitRequestedEvent,
+  KeepAwakeEvent: keepAwakeEvent,
   CardIssue: cardIssue,
   IssueToImport: issueToImport,
   GitHubRepository: gitHubRepository,

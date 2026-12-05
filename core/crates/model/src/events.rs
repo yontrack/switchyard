@@ -104,6 +104,15 @@ pub struct FocusCardEvent {
     pub at: EpochMs,
 }
 
+/// `sy:keep-awake`: the number of sessions keeping the computer awake changed
+/// (`Settings.keepAwake`, issue #11). `0` while the setting is off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeepAwakeEvent {
+    pub seq: u64,
+    pub sessions: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum DataEntity {

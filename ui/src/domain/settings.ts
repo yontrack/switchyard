@@ -72,6 +72,7 @@ export interface SettingsForm {
   defaultClaudeProfileId: string;
   /** '' is Terminal. */
   terminalApp: string;
+  keepAwake: boolean;
 }
 
 export function formFromSettings(s: Settings): SettingsForm {
@@ -90,6 +91,7 @@ export function formFromSettings(s: Settings): SettingsForm {
     claudePath: s.claudePath ?? '',
     defaultClaudeProfileId: s.defaultClaudeProfileId,
     terminalApp: s.terminalApp ?? '',
+    keepAwake: s.keepAwake,
   };
 }
 
@@ -149,6 +151,7 @@ export function buildPatch(initial: Settings, form: SettingsForm): SettingsPatch
   }
   const terminal = form.terminalApp.trim() === '' ? null : form.terminalApp.trim();
   if (terminal !== initial.terminalApp) patch.terminalApp = terminal;
+  if (form.keepAwake !== initial.keepAwake) patch.keepAwake = form.keepAwake;
   return patch;
 }
 

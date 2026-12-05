@@ -11,11 +11,14 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use switchyard_model::{CardNoticesEvent, DataChange, DataChangedEvent};
+use switchyard_model::{CardNoticesEvent, DataChange, DataChangedEvent, KeepAwakeEvent};
 use switchyard_state::{CardNotice, EpochMs, SessionStatus};
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::events::CoreEvent;
+use std::sync::Arc;
+
+use crate::awake::working_sessions;
+use crate::events::{CoreEvent, PowerControl};
 
 /// A card's in-memory status and notices.
 #[derive(Debug, Clone)]
@@ -50,11 +53,19 @@ impl Live {
 struct HubState {
     seq: u64,
     cards: HashMap<String, Live>,
+    /// `Settings.keepAwake`.
+    keep_awake: bool,
+    /// The sessions keeping the computer awake, as last announced by `sy:keep-awake`.
+    awake_sessions: usize,
 }
 
 pub(crate) struct Hub {
     state: Mutex<HubState>,
     queue: UnboundedSender<CoreEvent>,
+    power: Arc<dyn PowerControl>,
+    /// The count last given to `power`. Held while `power` is called, so the calls follow the
+    /// order of the counts.
+    power_applied: Mutex<usize>,
 }
 
 /// What a critical section may do.
@@ -64,6 +75,20 @@ pub(crate) struct Publisher<'a> {
 }
 
 impl Publisher<'_> {
+    /// Recounts the working sessions at the end of a critical section and announces a change
+    /// (`sy:keep-awake`).
+    fn settle_awake(&mut self) {
+        let n = working_sessions(
+            self.state.keep_awake,
+            self.state.cards.values().map(|l| l.status.state),
+        );
+        if n != self.state.awake_sessions {
+            self.state.awake_sessions = n;
+            let sessions = u32::try_from(n).unwrap_or(u32::MAX);
+            self.emit(|seq| CoreEvent::KeepAwake(KeepAwakeEvent { seq, sessions }));
+        }
+    }
+
     /// Assigns the next `seq`, queues the event built with it, and returns the `seq`.
     pub fn emit(&mut self, build: impl FnOnce(u64) -> CoreEvent) -> u64 {
         self.state.seq += 1;
@@ -122,13 +147,37 @@ impl Publisher<'_> {
 }
 
 impl Hub {
-    pub fn new(queue: UnboundedSender<CoreEvent>) -> Hub {
+    pub fn new(
+        queue: UnboundedSender<CoreEvent>,
+        power: Arc<dyn PowerControl>,
+        keep_awake: bool,
+    ) -> Hub {
         Hub {
             state: Mutex::new(HubState {
                 seq: 0,
                 cards: HashMap::new(),
+                keep_awake,
+                awake_sessions: 0,
             }),
             queue,
+            power,
+            power_applied: Mutex::new(0),
+        }
+    }
+
+    /// `Settings.keepAwake` changed.
+    pub fn set_keep_awake(&self, enabled: bool) {
+        self.publish(|p| p.state.keep_awake = enabled);
+    }
+
+    /// Gives the power control the current count if it changed. Called after each critical
+    /// section, with the hub lock released (the call may block briefly).
+    fn apply_power(&self) {
+        let mut applied = crate::inner::lock(&self.power_applied);
+        let n = self.lock().awake_sessions;
+        if *applied != n {
+            *applied = n;
+            self.power.keep_awake(n);
         }
     }
 
@@ -138,12 +187,18 @@ impl Hub {
 
     /// One critical section.
     pub fn publish<R>(&self, f: impl FnOnce(&mut Publisher<'_>) -> R) -> R {
-        let mut guard = self.lock();
-        let mut publisher = Publisher {
-            state: &mut guard,
-            queue: &self.queue,
+        let result = {
+            let mut guard = self.lock();
+            let mut publisher = Publisher {
+                state: &mut guard,
+                queue: &self.queue,
+            };
+            let result = f(&mut publisher);
+            publisher.settle_awake();
+            result
         };
-        f(&mut publisher)
+        self.apply_power();
+        result
     }
 
     /// The last `seq` assigned and a copy of every live record, in one critical section: the
@@ -153,16 +208,26 @@ impl Hub {
         (guard.seq, guard.cards.clone())
     }
 
+    /// [`Hub::read_all`] and the sessions keeping the computer awake, in one critical section.
+    pub fn read_all_awake(&self) -> (u64, HashMap<String, Live>, usize) {
+        let guard = self.lock();
+        (guard.seq, guard.cards.clone(), guard.awake_sessions)
+    }
+
     pub fn read_card(&self, card_id: &str) -> Option<Live> {
         self.lock().cards.get(card_id).cloned()
     }
 
     pub fn insert(&self, card_id: &str, live: Live) {
-        self.lock().cards.insert(card_id.to_string(), live);
+        self.publish(|p| {
+            p.state.cards.insert(card_id.to_string(), live);
+        });
     }
 
     pub fn remove(&self, card_id: &str) {
-        self.lock().cards.remove(card_id);
+        self.publish(|p| {
+            p.state.cards.remove(card_id);
+        });
     }
 
     /// `sy:data-changed` for committed changes. Skipped when there are none.

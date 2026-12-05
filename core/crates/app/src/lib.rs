@@ -13,6 +13,7 @@
 
 mod assemble;
 mod attachments;
+mod awake;
 mod board_dirs;
 mod clock;
 mod commands;
@@ -29,6 +30,7 @@ mod session;
 mod timers;
 mod worktree;
 
+pub use awake::SystemPower;
 pub use clock::ClockSource;
 #[cfg(feature = "test-clock")]
 pub use clock::TestClock;
@@ -36,5 +38,7 @@ pub use config::{AgentPolicy, AppCoreConfig};
 pub use core::{AppCore, AppDeps};
 #[cfg(feature = "test-clock")]
 pub use core::{DeliveryCounts, TestFault};
-pub use events::{CoreEvent, Dialogs, EventSink, FrameSink, FrameSinkClosed, SystemNotifier};
+pub use events::{
+    CoreEvent, Dialogs, EventSink, FrameSink, FrameSinkClosed, PowerControl, SystemNotifier,
+};
 pub use github::{GhRunner, GitHubError, GitHubIssueData, GitHubOps, IssueFilter, MilestoneFilter};

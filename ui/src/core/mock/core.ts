@@ -364,6 +364,7 @@ const DEFAULT_SETTINGS: Settings = {
   claudePath: null,
   defaultClaudeProfileId: BUILTIN_PROFILE,
   terminalApp: null,
+  keepAwake: false,
 };
 
 const clone = <T>(value: T): T => structuredClone(value);
@@ -596,6 +597,25 @@ export class MockCore implements CoreApi {
   /** Last seq assigned (events.md section 2). */
   currentSeq(): number {
     return this.seqCounter;
+  }
+
+  /** Sessions keeping the computer awake, as last announced by sy:keep-awake. */
+  private awakeSessions = 0;
+
+  /** The sessions keeping the computer awake now: starting, running or stuck, while it is on. */
+  private countAwake(): number {
+    if (!this.settings.keepAwake) return 0;
+    return [...this.cards.values()].filter((c) =>
+      ['starting', 'running', 'stuck'].includes(c.status.state),
+    ).length;
+  }
+
+  /** Announces a change of the count (sy:keep-awake), as the real core does after each step. */
+  private settleAwake(): void {
+    const sessions = this.countAwake();
+    if (sessions === this.awakeSessions) return;
+    this.awakeSessions = sessions;
+    this.emit('sy:keep-awake', { sessions });
   }
 
   private emit<K extends CoreEventName>(name: K, payload: Omit<CoreEventMap[K], 'seq'>): number {
@@ -847,6 +867,7 @@ export class MockCore implements CoreApi {
       const record = this.worktrees.get(dir.worktree.id);
       if (record) record.changedFiles = init.worktreeDirty ?? 0;
     }
+    this.settleAwake();
     return this.detail(card);
   }
 
@@ -1277,6 +1298,7 @@ export class MockCore implements CoreApi {
       at: now,
     });
     card.liveSeq = seq;
+    this.settleAwake();
   }
 
   private setNotices(card: CardDetail, notices: CardNotice[]): void {
@@ -1570,6 +1592,7 @@ export class MockCore implements CoreApi {
       claudeProfiles: this.sortedProfiles(),
       agents: clone(this.agents),
       startupCard: this.startupCard,
+      keepAwakeSessions: this.countAwake(),
     };
   }
 
@@ -2960,8 +2983,10 @@ export class MockCore implements CoreApi {
       }
       next.terminalApp = p.terminalApp;
     }
+    if (p.keepAwake !== undefined) next.keepAwake = p.keepAwake;
     this.settings = next;
     this.changed([{ entity: 'settings', ids: ['settings'], op: 'upsert' }]);
+    this.settleAwake();
     return clone(next);
   }
 

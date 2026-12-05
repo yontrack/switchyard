@@ -216,6 +216,7 @@ describe('ordering rules for live status (events.md section 2)', () => {
         claudeProfiles: [],
         agents: [],
         startupCard: null,
+        keepAwakeSessions: 0,
       },
     });
     s = run(s, { type: 'cardStatus', event: statusEvent(10, 'a', 'running') });

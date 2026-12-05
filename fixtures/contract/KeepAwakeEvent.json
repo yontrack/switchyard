@@ -1,0 +1,16 @@
+[
+  {
+    "name": "two sessions working",
+    "value": {
+      "seq": 51,
+      "sessions": 2
+    }
+  },
+  {
+    "name": "released",
+    "value": {
+      "seq": 52,
+      "sessions": 0
+    }
+  }
+]

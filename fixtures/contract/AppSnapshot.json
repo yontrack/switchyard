@@ -24,11 +24,13 @@
         "defaultPermissionMode": null,
         "claudePath": null,
         "defaultClaudeProfileId": "builtin:default",
-        "terminalApp": null
+        "terminalApp": null,
+        "keepAwake": false
       },
       "agents": [],
       "startupCard": null,
-      "claudeProfiles": []
+      "claudeProfiles": [],
+      "keepAwakeSessions": 0
     }
   },
   {
@@ -123,7 +125,8 @@
         "defaultPermissionMode": null,
         "claudePath": null,
         "defaultClaudeProfileId": "builtin:default",
-        "terminalApp": null
+        "terminalApp": null,
+        "keepAwake": false
       },
       "agents": [
         {
@@ -156,7 +159,8 @@
           "createdAt": 1764374400000,
           "updatedAt": 1764374401500
         }
-      ]
+      ],
+      "keepAwakeSessions": 1
     }
   }
 ]

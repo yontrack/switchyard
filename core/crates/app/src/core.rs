@@ -154,6 +154,7 @@ impl AppCore {
             notifier,
             dialogs,
             github,
+            power,
         } = config;
 
         // The data directory, the database file (0600 before the store opens it, errata 19)
@@ -235,7 +236,17 @@ impl AppCore {
                 events.emit(event);
             }
         });
-        let hub = Hub::new(event_tx);
+        // `Settings.keepAwake` (issue #11). A test core never holds a real assertion.
+        let power: Arc<dyn crate::events::PowerControl> = match power {
+            Some(control) => control,
+            None => match &agent_policy {
+                crate::config::AgentPolicy::Production => {
+                    Arc::new(crate::awake::SystemPower::default())
+                }
+                crate::config::AgentPolicy::TestOnly { .. } => Arc::new(crate::awake::NoPower),
+            },
+        };
+        let hub = Hub::new(event_tx, power, settings.keep_awake);
 
         // The hook server: one per `AppCore`. Deliveries go to the card's session task.
         let sessions: Arc<Sessions> = Arc::new(Mutex::new(HashMap::new()));

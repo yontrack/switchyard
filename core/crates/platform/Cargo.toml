@@ -34,7 +34,7 @@ tempfile = "3.27.0"
 # The web view snapshot (`snapshot.rs`), the versions tauri 2.13 already pulls in. MIT.
 objc2 = "0.6.5"
 block2 = "0.6.2"
-objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFBase", "CFString"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSString", "NSValue"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSBitmapImageRep", "NSImage", "NSImageRep", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "WKSnapshotConfiguration", "WKWebView", "objc2-app-kit", "objc2-core-foundation"] }

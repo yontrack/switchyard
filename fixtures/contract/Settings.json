@@ -19,7 +19,8 @@
       "defaultPermissionMode": null,
       "claudePath": null,
       "defaultClaudeProfileId": "builtin:default",
-      "terminalApp": null
+      "terminalApp": null,
+      "keepAwake": false
     }
   },
   {
@@ -42,7 +43,8 @@
       "defaultPermissionMode": "plan",
       "claudePath": "/opt/claude/bin/claude",
       "defaultClaudeProfileId": "0190a0b0-0000-7000-8000-0000000000c1",
-      "terminalApp": "iTerm"
+      "terminalApp": "iTerm",
+      "keepAwake": true
     }
   }
 ]

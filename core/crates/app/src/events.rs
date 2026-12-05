@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use switchyard_model::{
-    CardNoticesEvent, CardStatusEvent, DataChangedEvent, FocusCardEvent, NotificationEvent,
-    QuitRequestedEvent, SessionExitedEvent, SessionMetadataEvent, TerminalFrame,
+    CardNoticesEvent, CardStatusEvent, DataChangedEvent, FocusCardEvent, KeepAwakeEvent,
+    NotificationEvent, QuitRequestedEvent, SessionExitedEvent, SessionMetadataEvent, TerminalFrame,
 };
 
 /// One variant per event of `events.md` section 3. Serialises to exactly that event's payload.
@@ -20,6 +20,7 @@ pub enum CoreEvent {
     DataChanged(DataChangedEvent),
     QuitRequested(QuitRequestedEvent),
     FocusCard(FocusCardEvent),
+    KeepAwake(KeepAwakeEvent),
 }
 
 impl CoreEvent {
@@ -34,6 +35,7 @@ impl CoreEvent {
             CoreEvent::DataChanged(_) => "sy:data-changed",
             CoreEvent::QuitRequested(_) => "sy:quit-requested",
             CoreEvent::FocusCard(_) => "sy:focus-card",
+            CoreEvent::KeepAwake(_) => "sy:keep-awake",
         }
     }
 }
@@ -54,6 +56,14 @@ pub trait FrameSink: Send + 'static {
 pub trait SystemNotifier: Send + Sync + 'static {
     /// `false` if the OS refused.
     fn show(&self, title: &str, body: &str) -> bool;
+}
+
+/// Keeps the computer awake (`Settings.keepAwake`, issue #11). Called only when the count
+/// changes, never with the hub lock held.
+pub trait PowerControl: Send + Sync + 'static {
+    /// `working_sessions > 0`: hold an idle-sleep assertion naming that count (replacing any
+    /// held one); `0`: release it.
+    fn keep_awake(&self, working_sessions: usize);
 }
 
 pub trait Dialogs: Send + Sync + 'static {

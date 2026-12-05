@@ -31,6 +31,7 @@ fn seq_of(e: &CoreEvent) -> u64 {
         CoreEvent::DataChanged(x) => x.seq,
         CoreEvent::QuitRequested(x) => x.seq,
         CoreEvent::FocusCard(x) => x.seq,
+        CoreEvent::KeepAwake(x) => x.seq,
     }
 }
 

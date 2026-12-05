@@ -335,6 +335,7 @@ async fn seed(
         notifier,
         dialogs: Arc::new(ScriptedDialogs(None)),
         github: None,
+        power: None,
     })
     .await
     .map_err(|e| format!("AppCore::open: {e:?}"))?;

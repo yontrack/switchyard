@@ -309,6 +309,9 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
         core.on('sy:quit-requested', (event) =>
           deliver(event, (e) => dispatch({ type: 'quitRequested', event: e })),
         ),
+        core.on('sy:keep-awake', (event) =>
+          deliver(event, (e) => dispatch({ type: 'keepAwake', sessions: e.sessions })),
+        ),
       ]);
       if (cancelled) {
         subs.forEach((u) => u());

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::clock::ClockSource;
-use crate::events::{Dialogs, EventSink, SystemNotifier};
+use crate::events::{Dialogs, EventSink, PowerControl, SystemNotifier};
 use crate::github::GitHubOps;
 
 pub struct AppCoreConfig {
@@ -29,6 +29,10 @@ pub struct AppCoreConfig {
     /// with `githubUnavailable`/`ghNotFound`, so a test never runs the real `gh`. Tests pass a
     /// fake.
     pub github: Option<Arc<dyn GitHubOps>>,
+    /// `Settings.keepAwake` (issue #11). `None`: the platform's idle-sleep assertion
+    /// ([`crate::SystemPower`]) under [`AgentPolicy::Production`]; under
+    /// [`AgentPolicy::TestOnly`], nothing, so a test never keeps the computer awake.
+    pub power: Option<Arc<dyn PowerControl>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

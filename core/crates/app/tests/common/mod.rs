@@ -21,7 +21,7 @@ use switchyard_agent::{
 };
 use switchyard_app::{
     AgentPolicy, AppCore, AppCoreConfig, AppDeps, ClockSource, CoreEvent, Dialogs, EventSink,
-    FrameSink, FrameSinkClosed, SystemNotifier, TestClock,
+    FrameSink, FrameSinkClosed, PowerControl, SystemNotifier, TestClock,
 };
 use switchyard_model::{
     AdapterCapabilities, AgentKind, Board, BoardCreateRequest, CardCreateRequest, CardDetail,
@@ -99,6 +99,42 @@ impl SystemNotifier for Recorder {
             .unwrap()
             .push((title.to_string(), body.to_string()));
         !*self.refuse.lock().unwrap()
+    }
+}
+
+/// Every count the core asked the power assertion for (`0` = released). Nothing is held.
+#[derive(Default)]
+pub struct PowerRecorder {
+    calls: Mutex<Vec<usize>>,
+}
+
+impl PowerControl for PowerRecorder {
+    fn keep_awake(&self, working_sessions: usize) {
+        self.calls.lock().unwrap().push(working_sessions);
+    }
+}
+
+impl PowerRecorder {
+    pub fn calls(&self) -> Vec<usize> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    /// The last count asked for, `0` when none has been.
+    pub fn held(&self) -> usize {
+        self.calls().last().copied().unwrap_or(0)
+    }
+
+    /// Waits until the last count asked for is `n`. Panics after [`WAIT`].
+    pub async fn wait_held(&self, n: usize) {
+        let deadline = tokio::time::Instant::now() + WAIT;
+        while self.held() != n {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "timed out waiting for {n} working sessions; calls: {:?}",
+                self.calls()
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
     }
 }
 
@@ -516,6 +552,7 @@ pub struct Harness {
     pub events: Arc<Collector>,
     pub notifier: Arc<Recorder>,
     pub dialogs: Arc<ScriptedDialogs>,
+    pub power: Arc<PowerRecorder>,
     pub adapter: Arc<ScriptedAdapter>,
     /// `None`: GitHub is unavailable (the test-mode policy).
     pub github: Option<Arc<dyn switchyard_app::GitHubOps>>,
@@ -553,6 +590,7 @@ impl Harness {
             events: Arc::default(),
             notifier: Arc::default(),
             dialogs: Arc::default(),
+            power: Arc::default(),
             adapter: ScriptedAdapter::new(script),
             github,
             core: None,
@@ -579,6 +617,7 @@ impl Harness {
             notifier: self.notifier.clone(),
             dialogs: self.dialogs.clone(),
             github: self.github.clone(),
+            power: Some(self.power.clone()),
         }
     }
 

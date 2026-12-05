@@ -1,6 +1,6 @@
 # Contract: UI-to-core command API
 
-Status: revision 12 (the scene's `snapshot` and `webStorage`, and the non-persistent web storage in test mode, issue #23, 2026-12-05); revision 11 (`card_open_terminal`, `Settings.terminalApp`, the `pathMissing` and `openFailed` error codes and two `Dialogs` methods, issue #15, 2026-12-04; revision 10: Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
+Status: revision 13 (`Settings.keepAwake`, `AppSnapshot.keepAwakeSessions`, `AppCoreConfig.power` and the `PowerControl` trait, issue #11, 2026-12-05); revision 12 (the scene's `snapshot` and `webStorage`, and the non-persistent web storage in test mode, issue #23, 2026-12-05); revision 11 (`card_open_terminal`, `Settings.terminalApp`, the `pathMissing` and `openFailed` error codes and two `Dialogs` methods, issue #15, 2026-12-04; revision 10: Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
 
 ## 1. Conventions
 
@@ -362,6 +362,8 @@ interface Settings {
   claudePath: string | null;           // override for the claude program; default null (resolve on PATH)
   defaultClaudeProfileId: ClaudeProfileId; // default 'builtin:default'; the profile of boards whose claudeProfileId is null (§4.14)
   terminalApp: string | null;          // card_open_terminal's application, a name or a bundle ID; default null (Terminal)
+  keepAwake: boolean;                  // default false; true: the computer does not sleep when idle while a session is
+                                       // starting, running or stuck (§5 PowerControl, events.md sy:keep-awake)
 }
 
 interface CostTotal { usd: number; cardCount: number; cardsWithCost: number; incomplete: boolean }
@@ -374,6 +376,7 @@ interface SettingsPatch {             // tri-state per §1 for the nullable fiel
   defaultModel?: string | null; defaultPermissionMode?: PermissionMode | null; claudePath?: string | null;
   defaultClaudeProfileId?: ClaudeProfileId;
   terminalApp?: string | null;
+  keepAwake?: boolean;
 }
 
 type DataEntity = 'board' | 'column' | 'card' | 'tag' | 'view' | 'settings' | 'worktree' | 'claudeProfile';
@@ -414,6 +417,8 @@ interface AppSnapshot {
   claudeProfiles: ClaudeProfile[]; // §4.14, by name; the built-in Default is not listed
   startupCard: CardId | null;  // the card the UI opens once the snapshot is applied. Always null,
                                // except in test mode with a start-up scene that names one (§5)
+  keepAwakeSessions: number;   // sessions keeping the computer awake at `seq` (Settings.keepAwake); 0 while it is off.
+                               // Later changes arrive as sy:keep-awake (events.md §3)
 }
 ```
 
@@ -882,6 +887,19 @@ pub struct AppCoreConfig {
     pub github: Option<Arc<dyn GitHubOps>>, // §4.12. None: the core's own gh runner under AgentPolicy::Production;
                                            // under AgentPolicy::TestOnly, None means every GitHub call fails with
                                            // githubUnavailable/ghNotFound, so a test never runs the real gh. Tests pass a fake.
+    pub power: Option<Arc<dyn PowerControl>>, // Settings.keepAwake (issue #11). None: SystemPower (the platform's idle-sleep
+                                           // assertion) under AgentPolicy::Production; under AgentPolicy::TestOnly, nothing is
+                                           // ever held. Tests pass a recorder.
+}
+
+/// Keeps the computer awake. The live hub counts the sessions in `starting`, `running` or `stuck` while
+/// Settings.keepAwake is on (0 while it is off), at the end of each of its critical sections; when the count
+/// changes it emits sy:keep-awake in that section and, after releasing the lock, calls keep_awake with the
+/// count, in order, never with the lock held. App: `SystemPower` (macOS: IOPMAssertionCreateWithName,
+/// PreventUserIdleSystemSleep, named "Switchyard: N session(s) running"; the display may still sleep).
+pub trait PowerControl: Send + Sync + 'static {
+    /// working_sessions > 0: hold an idle-sleep assertion naming that count (replacing a held one); 0: release it.
+    fn keep_awake(&self, working_sessions: usize);
 }
 
 /// The gh calls of §4.12; blocking, the core runs them on the blocking pool.
@@ -921,7 +939,7 @@ pub trait EventSink: Send + Sync + 'static {
 /// serialises to exactly that event's payload.
 pub enum CoreEvent { CardStatus(CardStatusEvent), CardNotices(CardNoticesEvent), SessionMetadata(SessionMetadataEvent),
     SessionExited(SessionExitedEvent), Notification(NotificationEvent), DataChanged(DataChangedEvent),
-    QuitRequested(QuitRequestedEvent), FocusCard(FocusCardEvent) }
+    QuitRequested(QuitRequestedEvent), FocusCard(FocusCardEvent), KeepAwake(KeepAwakeEvent) }
 
 pub trait FrameSink: Send + 'static {              // terminal_attach; Tauri: wraps Channel<TerminalFrame>
     fn send(&self, frame: TerminalFrame) -> Result<(), FrameSinkClosed>;

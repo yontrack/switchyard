@@ -111,4 +111,5 @@ export const EVENT_NAMES = {
   'sy:focus-card': true,
   'sy:data-changed': true,
   'sy:quit-requested': true,
+  'sy:keep-awake': true,
 } as const satisfies Record<CoreEventName, true>;

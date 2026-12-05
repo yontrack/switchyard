@@ -147,6 +147,7 @@ fn mapping() -> Vec<(&'static str, RoundTrip)> {
         entry!(IssuesImportOptionsRequest),
         entry!(IssuesImportRequest),
         entry!(IssuesImportResult),
+        entry!(KeepAwakeEvent),
         entry!(LaunchRecord),
         entry!(LaunchRecordKind),
         entry!(MachineEventType),
