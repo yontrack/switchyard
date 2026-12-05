@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Board, CardSummary } from '../core/types';
 import { toCoreError } from '../core/api';
-import { userMessage } from '../domain/errors';
+import { spaceWording, userMessage } from '../domain/errors';
 import { STATE_LABEL } from '../domain/format';
 import { useApp, useCore } from '../state/AppProvider';
 import { Dialog } from './Dialog';
@@ -58,8 +58,9 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
         done = await action();
       } catch (error) {
         const err = toCoreError(error);
-        // The core's own sentence says why a restore is refused (for example an archived board).
-        if (err.code === 'invalidState' && err.message.trim() !== '') setRefusal(err.message);
+        // The core's own sentence says why a restore is refused (for example an archived space).
+        if (err.code === 'invalidState' && err.message.trim() !== '')
+          setRefusal(spaceWording(err.message));
         else void actions.guard(Promise.reject(error));
         done = undefined;
       }

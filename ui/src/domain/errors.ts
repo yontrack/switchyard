@@ -42,10 +42,21 @@ export const GITHUB_PROBLEM_TEXT: Record<GitHubProblem, string> = {
   failed: 'The GitHub CLI (gh) reported an error.',
 };
 
+/**
+ * A board is a space to the user (issue #26): the core's own words, and the field and reason
+ * names of a validation error, say "space" wherever they would say "board".
+ */
+export function spaceWording(text: string): string {
+  return text.replace(/boards?/gi, (word) => {
+    const space = word.length > 5 ? 'spaces' : 'space';
+    return word[0] === 'B' ? `S${space.slice(1)}` : space;
+  });
+}
+
 export function userMessage(value: unknown): string {
   const error: CoreError = toCoreError(value);
   if (error.code === 'internal') {
-    return error.message.trim() === '' ? 'Something went wrong.' : error.message;
+    return error.message.trim() === '' ? 'Something went wrong.' : spaceWording(error.message);
   }
   const base = ERROR_TEXT[error.code] ?? 'Something went wrong.';
   const d = error.details;
@@ -65,7 +76,7 @@ export function userMessage(value: unknown): string {
     return 'The instructions are over 256 KB, so the session cannot start. Shorten the global instructions in Settings or the space instructions in Space settings.';
   }
   if (error.code === 'invalidArgument' && d?.kind === 'validation') {
-    return `${base} Check the ${d.field} (${d.reason}).`;
+    return `${base} Check the ${spaceWording(d.field)} (${spaceWording(d.reason)}).`;
   }
   if (error.code === 'gitFailed' && d?.kind === 'git' && d.stderrFirstLine.trim() !== '') {
     return `${base} ${d.stderrFirstLine.trim()}`;

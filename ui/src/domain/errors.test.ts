@@ -100,7 +100,7 @@ describe('userMessage (N8)', () => {
     expect(gh('githubFailed', 'failed', 'HTTP 502: bad gateway')).toContain('HTTP 502');
   });
 
-  it('says why a card cannot move to a board that already has its issue', () => {
+  it('says why a card cannot move to a space that already has its issue', () => {
     expect(
       userMessage(
         makeError('invalidArgument', 'x', {
@@ -126,5 +126,37 @@ describe('the instructions size error at launch (issue #10)', () => {
     expect(message).toContain('cannot start');
     expect(message).toContain('Space settings');
     expect(message).not.toContain('(tooLarge)');
+  });
+});
+
+describe('a board is a space to the user (issue #26)', () => {
+  it("rewords the core's own sentence of an internal error", () => {
+    expect(userMessage(makeError('internal', 'Board not found in the boards table', null))).toBe(
+      'Space not found in the spaces table',
+    );
+  });
+
+  it('rewords the field and the reason of a validation error', () => {
+    const message = userMessage(
+      makeError('invalidArgument', 'x', {
+        kind: 'validation',
+        field: 'viewSpaceFilter',
+        reason: 'unknownBoard',
+      }),
+    );
+    expect(message).toContain('(unknownSpace)');
+    expect(
+      userMessage(
+        makeError('invalidArgument', 'x', {
+          kind: 'validation',
+          field: 'boardIds',
+          reason: 'tooLong',
+        }),
+      ),
+    ).toContain('Check the spaceIds (tooLong)');
+  });
+
+  it('never says board in the fixed sentences', () => {
+    for (const text of Object.values(ERROR_TEXT)) expect(text).not.toMatch(/board/i);
   });
 });

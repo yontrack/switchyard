@@ -945,12 +945,12 @@ export class MockCore implements CoreApi {
   }
   private requireBoard(id: BoardId): Board {
     const board = this.boards.get(id);
-    if (!board) fail('notFound', 'Board not found');
+    if (!board) fail('notFound', 'Space not found');
     return board;
   }
   private requireActiveBoard(id: BoardId): Board {
     const board = this.requireBoard(id);
-    if (board.archivedAt !== null) fail('notFound', 'Board is archived');
+    if (board.archivedAt !== null) fail('notFound', 'Space is archived');
     return board;
   }
   private requireCard(id: CardId): CardDetail {
@@ -1980,7 +1980,7 @@ export class MockCore implements CoreApi {
     const board = this.requireBoard(req.boardId);
     if (req.repositoryId !== null) {
       const repo = this.requireRepository(req.repositoryId);
-      if (repo.boardId !== board.id) fail('notFound', 'The repository is not on the board');
+      if (repo.boardId !== board.id) fail('notFound', 'The repository is not in the space');
     }
     for (const r of this.reposOf(board.id)) r.primary = r.id === req.repositoryId;
     return this.repositoriesChanged(board.id);
@@ -2011,7 +2011,7 @@ export class MockCore implements CoreApi {
     const live = [...this.cards.values()].some(
       (c) => c.boardId === board.id && c.archivedAt === null && isLive(c.status.state),
     );
-    if (live) fail('sessionActive', 'A card on this board has a live process');
+    if (live) fail('sessionActive', 'A card in the space has a live process');
     const now = this.now();
     board.archivedAt = now;
     board.updatedAt = now;
@@ -2052,7 +2052,7 @@ export class MockCore implements CoreApi {
       req.repositoryIds ??
       (boardRepos.find((r) => r.primary) ? [boardRepos.find((r) => r.primary)?.id ?? ''] : []);
     for (const id of repositoryIds) {
-      if (!boardRepos.some((r) => r.id === id)) fail('notFound', 'Repository not on the board');
+      if (!boardRepos.some((r) => r.id === id)) fail('notFound', 'Repository not in the space');
     }
     const directories = req.directories ?? [];
     this.validateDirectories(directories);
@@ -2117,7 +2117,7 @@ export class MockCore implements CoreApi {
     if (card.hasSession) fail('invalidState', 'Directories are locked once the card has a session');
     const boardRepos = this.reposOf(card.boardId);
     for (const id of req.repositoryIds) {
-      if (!boardRepos.some((r) => r.id === id)) fail('notFound', 'Repository not on the board');
+      if (!boardRepos.some((r) => r.id === id)) fail('notFound', 'Repository not in the space');
     }
     card.usesBoardRepositories = true;
     this.storedDirectories.delete(card.id);
@@ -2194,7 +2194,7 @@ export class MockCore implements CoreApi {
   async cardUnarchive(req: CardUnarchiveRequest): Promise<CardSummary> {
     const card = this.requireCard(req.cardId);
     if (this.requireBoard(card.boardId).archivedAt !== null)
-      fail('invalidState', "The card's board is archived; restore the board first");
+      fail('invalidState', "The card's space is archived; restore the space first");
     card.archivedAt = null;
     this.touch(card);
     this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
@@ -3467,7 +3467,7 @@ export class MockCore implements CoreApi {
     const board = this.requireActiveBoard(req.boardId);
     const repository = this.repositories.get(req.repositoryId);
     if (!repository || repository.boardId !== board.id)
-      fail('notFound', 'Repository not on the board');
+      fail('notFound', 'Repository not in the space');
     if (req.issues.length === 0) invalid('issues', 'empty');
     if (req.issues.length > 100) invalid('issues', 'tooMany');
     if (!REPO_RE.test(req.repo)) invalid('repo', 'format');
