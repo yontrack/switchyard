@@ -167,15 +167,21 @@ impl Inner {
             };
         };
         let cache = self.instruction_cache.as_ref().ok();
-        let commit = cache.and_then(|c| c.commit(&source.url, source.r#ref.as_deref()));
+        // The commit is resolved once and the content read by that SHA: they always agree.
+        let (commit, read) = match cache
+            .and_then(|c| c.read_at(&source.url, source.r#ref.as_deref(), &source.path))
+        {
+            Some((commit, read)) => (Some(commit), Some(read)),
+            None => (None, None),
+        };
         let row = self
             .db(|s| s.instruction_fetch_get(&source.url, ref_key(source.r#ref.as_deref())))
             .ok()
             .flatten();
         let mut content = None;
         let mut content_error = None;
-        if let (Some(cache), Some(commit)) = (cache, &commit) {
-            match cache.read(&source.url, source.r#ref.as_deref(), &source.path) {
+        if let (Some(read), Some(commit)) = (read, &commit) {
+            match read {
                 Ok(text) => {
                     content = Some(SourceContent {
                         text,
@@ -322,18 +328,25 @@ impl Inner {
         })
     }
 
-    /// Deletes the cache repositories (and their `instruction_fetches` rows) whose URL no board,
-    /// archived ones included, and not the global level uses. Skipped when the database cannot
-    /// be read: nothing is deleted on a doubt. Blocking.
-    pub(crate) fn gc_instruction_cache(&self) {
+    /// Every source URL in use: the global level and every board, archived ones included.
+    /// `None` when the database cannot be read.
+    pub(crate) fn instruction_urls(&self) -> Option<HashSet<String>> {
         let mut used: HashSet<String> = HashSet::new();
         if let Some(source) = self.settings_now().instructions.source {
             used.insert(source.url);
         }
-        match self.db(|s| s.board_instruction_sources()) {
-            Ok(list) => used.extend(list.into_iter().map(|(url, _)| url)),
-            Err(_) => return,
-        }
+        let list = self.db(|s| s.board_instruction_sources()).ok()?;
+        used.extend(list.into_iter().map(|(url, _)| url));
+        Some(used)
+    }
+
+    /// Deletes the cache repositories (and their `instruction_fetches` rows) whose URL no board,
+    /// archived ones included, and not the global level uses. Skipped when the database cannot
+    /// be read: nothing is deleted on a doubt. Blocking.
+    pub(crate) fn gc_instruction_cache(&self) {
+        let Some(used) = self.instruction_urls() else {
+            return;
+        };
         if let Ok(cache) = &self.instruction_cache {
             cache.remove_unused(&used);
         }

@@ -31,10 +31,11 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 - Issue #11, keep the computer awake (2026-12-05): `Settings.keepAwake` (off by default), an idle-sleep IOKit assertion while a session is starting, running or stuck, `AppSnapshot.keepAwakeSessions` and `sy:keep-awake` for the sidebar's coffee-cup indicator. Contract revisions `commands.md` 13 (`PowerControl`, `AppCoreConfig.power`) and `events.md` 4. Unit, core integration (a recording `PowerControl`) and UI tests; the real assertion checked once by hand with an ignored platform test (`pmset -g assertions` lists it, and it is gone once dropped). Not yet checked in the built app.
 
 - Issue #25, cards wrongly in Waiting for me while background agents work (2026-12-05): the main `Stop` payload's `background_tasks` (subagents and workflows only) gives `turnStopped.backgroundAgents`; while it is above 0 the card stays Running without a notification, and the badge reads "Running · N background agents". Rows T17b, T39b, T39c, T47c, T51f; `SessionStatus.backgroundAgents`; contract revisions `state-machine.md` 4, `commands.md` 14, `fake-cli.md` 6, adapter §5.5, `schema.md` §5 event-log key. Unit, store, fake-CLI end-to-end and UI tests. Not yet checked with the real CLI: a non-empty `background_tasks`, its `status` values, and the `UserPromptSubmit` fired when a background agent reports back are taken from the hooks docs only.
+- Issue #10, global and board instructions (2026-12-05; absorbs #8 and #9): text added to every Claude Code session's system prompt with `--append-system-prompt-file`, set globally and per board, inline or from a git repository (a file, or a folder of `.md` files) fetched with the system git into bare caches under `<data dir>/instruction-sources/`; a per-board "Ignore global instructions" switch, the board preview, the `instructionsStale` notice, and the 32 KB warning and 256 KB limit. The Settings dialog is now in tabs. Contract revisions `commands.md` 15, `adapter.md` 6, `schema.md` 8, `fake-cli.md` 7; migration 0006; new crate `switchyard-instructions`. Unit, integration (real git on `file://` repositories) and fake-CLI end-to-end tests. Not yet checked: in the built app, with the real CLI (that the flag applies on launch and on `--resume`), and against a real remote over https or ssh with the owner's credentials.
 
 ## In progress
 
-- Issue #10, global and board instructions (`--append-system-prompt-file`, inline or from a git repository), and Settings in tabs: contracts revised 2026-12-05 (`commands.md` 13, `adapter.md` 6, `schema.md` 8, `fake-cli.md` 6). Core, adapter, fake CLI, UI and README to do.
+- Nothing.
 
 ## Next
 
@@ -70,6 +71,8 @@ The first GOLD grant is the owner's, and the only proof of the release path. Che
 - Issue #14 with the real `gh`: listing, labels, the 30 s limit, and the issue link opening in the browser.
 - Issue #21 in the built app: Cmd+click on a URL that Claude Code prints, plain or OSC 8, opens the default browser.
 - Issue #20 with the real CLI: a session under a Claude profile directory uses that directory's login, settings and transcripts, and its status line is chained.
+- Issue #10 with the real CLI: `--append-system-prompt-file` applies on a fresh launch and on `--resume` (`adapter.md` §11). Check at the next gate's manual run and record it in `docs/spike-report.md`.
+- Issue #10 against real remotes: a private repository over ssh (agent) and https (credential helper or `gh auth setup-git`), a fetch failure falling back to the cached copy, in the built app.
 - The milestone filter with the real `gh` in the app (the gh commands were checked by hand on a public repository with gh 2.102.0).
 
 ## Open questions

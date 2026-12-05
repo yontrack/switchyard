@@ -321,7 +321,10 @@ impl AppCore {
         // Cache repositories no board or global level uses any more (`commands.md` 4.15).
         {
             let for_gc = Arc::clone(&inner);
-            let _ = tokio::task::spawn_blocking(move || for_gc.gc_instruction_cache()).await;
+            // In the background: a failure only logs and never delays the core.
+            drop(tokio::task::spawn_blocking(move || {
+                for_gc.gc_instruction_cache()
+            }));
         }
 
         #[cfg(feature = "test-clock")]

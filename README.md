@@ -62,13 +62,26 @@ Boards and columns are renamed, reordered and archived from their **⋯** menus.
 
 Some setups keep a separate Claude configuration, for example a work profile with its own settings, login and history, in a folder such as `~/.claude-work`. That folder is what Claude Code calls `CLAUDE_CONFIG_DIR`. Switchyard can run a board's sessions under it:
 
-1. In **Settings**, under **Claude profiles**, add a profile: a name and its folder. The folder must already exist. Switchyard never creates it and never writes in it.
+1. In **Settings**, on the **Claude profiles** tab, add a profile: a name and its folder. The folder must already exist. Switchyard never creates it and never writes in it.
 2. In **Board settings**, pick the board's **Claude profile**. **App default** follows the **Default Claude profile** chosen in Settings. **Default** is your usual `~/.claude`.
 3. A board that uses a profile shows its name in the header. An open card shows the profile its session runs under.
 
 A card keeps the profile it was first started with: resuming it always uses that folder, even after the board's profile changes, because the conversation and the login live there. Restarting a card starts a new conversation under the board's current profile. A profile used by a board, or chosen as the app default, cannot be deleted.
 
 Log a new profile in once, from a terminal: `CLAUDE_CONFIG_DIR=~/.claude-work claude`, then `/login`. A card started under a profile with no login shows Claude Code's own login prompt in its terminal instead. Switchyard never handles credentials.
+
+### Instructions
+
+Instructions are text that Switchyard adds to Claude's system prompt in every session it starts or resumes, for example house rules shared by a team. They come on top of Claude Code's own prompt and of your `CLAUDE.md` files, and nothing is written to the repository.
+
+- **Global instructions** are on the **Instructions** tab of **Settings**. **Board instructions** are in **Board settings**, under **Instructions**.
+- At each level, type the text in the box, point to a git repository, or both. A repository source is a URL (`https://`, `ssh://`, `git@host:owner/repo.git` or `file:///…`), an optional branch or tag (the default branch when empty) and a path: a Markdown file, or a folder whose `.md` files are joined in name order (the repository root when empty).
+- The order is: global repository, global text, board repository, board text. Claude is told that board instructions win where they conflict. Tick **Ignore global instructions** for a board where the global rules do not fit.
+- **Preview effective instructions**, in Board settings, shows exactly what a session on that board receives, with each repository's commit.
+
+Switchyard fetches a repository when you save it, when you press **Refresh**, and each time a card starts or resumes, with your own git and its credentials (SSH agent, credential helper or `gh auth setup-git`). It never asks for or stores a password, and refuses a URL that contains one. A fetch that takes more than 10 seconds or fails falls back to the last copy fetched, and the card says so. With no copy yet, the session starts without that source.
+
+Changes apply to new sessions and to resumes. A running session keeps the instructions it started with. Instructions are sent with every request, so keep them short: the editor warns above 32 KB, and a session does not start above 256 KB. Anyone who can push to the source repository can change what your sessions are told; point to a tag for a fixed version.
 
 ### Cards
 
@@ -151,7 +164,7 @@ This leaves your data in place. To delete it too, remove the data directory belo
 
 ## Where your data lives
 
-In the per-user data directory: `~/Library/Application Support/io.github.yontrack.switchyard`. It holds the SQLite database (boards, cards, prompts, settings), the copies of files attached to prompts, the log files, and the git worktrees the app creates for cards.
+In the per-user data directory: `~/Library/Application Support/io.github.yontrack.switchyard`. It holds the SQLite database (boards, cards, prompts, settings, instructions), the copies of files attached to prompts, the cached copies of instruction repositories, the log files, and the git worktrees the app creates for cards.
 
 Switchyard writes nothing under `~/.claude`, or in the folder of a Claude profile, and never edits your Claude settings. Each session gets its configuration through command-line flags and environment variables at launch. The Claude Code CLI writes its own transcripts and state, as it always does.
 

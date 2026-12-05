@@ -43,9 +43,9 @@ export function noticeText(notice: CardNotice, now: number = Date.now()): string
     case 'instructionsStale': {
       const what = notice.level === 'board' ? 'Board instructions' : 'Global instructions';
       if (notice.fetchedAt !== null) {
-        return `${what}: using the cached copy from ${formatAgo(notice.fetchedAt, now)} (fetch failed: ${notice.error})`;
+        return `${what} from ${notice.url}: ${notice.error}. Last successful fetch ${formatAgo(notice.fetchedAt, now)}.`;
       }
-      return `${what} from ${notice.url} were skipped: no cached copy (${notice.error})`;
+      return `${what} from ${notice.url} were skipped: ${notice.error}.`;
     }
   }
 }

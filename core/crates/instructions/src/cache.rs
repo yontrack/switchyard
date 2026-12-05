@@ -136,9 +136,20 @@ impl GitCache {
         self.git(Some(dir), &args, timeout)
     }
 
+    fn url_lock(&self, url: &str) -> Arc<Mutex<()>> {
+        let mut locks = self.locks.lock().unwrap_or_else(|p| p.into_inner());
+        Arc::clone(locks.entry(url.to_string()).or_default())
+    }
+
     /// Creates the bare repository of `url` if it does not exist.
     pub fn ensure_repo(&self, url: &str) -> Result<PathBuf, String> {
         let dir = self.repo_dir(url);
+        if dir.join("HEAD").is_file() {
+            return Ok(dir);
+        }
+        // Two first fetches of one URL would collide on git's `config.lock`: take the turn.
+        let lock = self.url_lock(url);
+        let _turn = lock.lock().unwrap_or_else(|p| p.into_inner());
         if dir.join("HEAD").is_file() {
             return Ok(dir);
         }
@@ -161,10 +172,7 @@ impl GitCache {
     }
 
     fn fetch_into(&self, dir: &Path, target: &Target) -> FetchOutcome {
-        let lock = {
-            let mut locks = self.locks.lock().unwrap_or_else(|p| p.into_inner());
-            Arc::clone(locks.entry(target.url.clone()).or_default())
-        };
+        let lock = self.url_lock(&target.url);
         let _turn = lock.lock().unwrap_or_else(|p| p.into_inner());
         let refspec = format!(
             "+{}:{}",
@@ -270,18 +278,34 @@ impl GitCache {
     /// Symbolic links and submodules are skipped. `Err` is a content error: no cached copy, a
     /// missing path, an empty folder, a file that is not UTF-8.
     pub fn read(&self, url: &str, r#ref: Option<&str>, path: &str) -> ReadOutcome {
-        let dir = self.repo_dir(url);
-        let commit = self
-            .commit(url, r#ref)
-            .ok_or_else(|| "no cached copy".to_string())?;
-        let entries = self.list(&dir, &commit, path)?;
+        match self.read_at(url, r#ref, path) {
+            Some((_, content)) => content,
+            None => Err("no cached copy".to_string()),
+        }
+    }
+
+    /// Resolves the commit of `(url, ref)` once and reads `path` from that commit, so the
+    /// commit returned is the one the content comes from. `None`: no cached copy.
+    pub fn read_at(
+        &self,
+        url: &str,
+        r#ref: Option<&str>,
+        path: &str,
+    ) -> Option<(String, ReadOutcome)> {
+        let commit = self.commit(url, r#ref)?;
+        let content = self.read_commit(&self.repo_dir(url), &commit, path);
+        Some((commit, content))
+    }
+
+    fn read_commit(&self, dir: &Path, commit: &str, path: &str) -> ReadOutcome {
+        let entries = self.list(dir, commit, path)?;
         match entries.as_slice() {
             // The root tree, or a folder: its Markdown files.
-            _ if path.is_empty() => self.read_folder(&dir, entries),
-            [entry] if entry.kind == "blob" && entry.is_file() => self.read_blob(&dir, entry),
+            _ if path.is_empty() => self.read_folder(dir, entries),
+            [entry] if entry.kind == "blob" && entry.is_file() => self.read_blob(dir, entry),
             [entry] if entry.kind == "tree" => {
-                let inner = self.list(&dir, &entry.oid, "")?;
-                self.read_folder(&dir, inner)
+                let inner = self.list(dir, &entry.oid, "")?;
+                self.read_folder(dir, inner)
             }
             [] => Err("path not found".to_string()),
             _ => Err("path is not a file or a folder".to_string()),

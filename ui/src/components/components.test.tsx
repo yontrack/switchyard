@@ -174,12 +174,12 @@ describe('NoticeList', () => {
           level: 'board',
           url: 'git@github.com:acme/ai-rules.git',
           fetchedAt: now - 2 * 60 * MIN,
-          error: 'fatal: Could not read from remote repository.',
+          error: 'path not found',
         },
         now,
       ),
     ).toBe(
-      'Board instructions: using the cached copy from 2 h ago (fetch failed: fatal: Could not read from remote repository.)',
+      'Board instructions from git@github.com:acme/ai-rules.git: path not found. Last successful fetch 2 h ago.',
     );
     expect(
       noticeText(
@@ -193,7 +193,7 @@ describe('NoticeList', () => {
         now,
       ),
     ).toBe(
-      'Global instructions from https://github.com/acme/rules.git were skipped: no cached copy (timed out after 10 s)',
+      'Global instructions from https://github.com/acme/rules.git were skipped: timed out after 10 s.',
     );
   });
 
@@ -211,7 +211,7 @@ describe('NoticeList', () => {
         ]}
       />,
     );
-    expect(screen.getByRole('listitem')).toHaveTextContent('were skipped: no cached copy');
+    expect(screen.getByRole('listitem')).toHaveTextContent('were skipped: timed out after 10 s.');
   });
 
   it('renders nothing for an empty list', () => {

@@ -7,7 +7,6 @@ import {
   instructionErrorFrom,
   instructionsFromForm,
   sameInstructions,
-  sameSource,
   sourceNeedsFetch,
   validateInstructionsForm,
   type InstructionsForm,
@@ -43,7 +42,10 @@ export function BoardInstructionsSection({
   const typed = instructionsFromForm(form);
   const dirty =
     !sameInstructions(typed, board.instructions) || ignore !== board.ignoreGlobalInstructions;
-  const sourceTyped = sameSource(typed.source, board.instructions.source);
+  const sourceTyped = sameInstructions(
+    { text: '', source: typed.source },
+    { text: '', source: board.instructions.source },
+  );
 
   async function save(event: FormEvent) {
     event.preventDefault();

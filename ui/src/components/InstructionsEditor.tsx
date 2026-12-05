@@ -37,40 +37,42 @@ export function useInstructionsPreview(boardId: BoardId | null): {
       alive.current = false;
     };
   }, []);
+  // Only the latest request's result is applied: a slow earlier answer must not overwrite it.
+  const latest = useRef(0);
   const load = useCallback(
     async (refresh: boolean) => {
+      const mine = ++latest.current;
+      const current = () => alive.current && latest.current === mine;
       if (refresh) setRefreshing(true);
       try {
         const next = await core.instructionsPreview(
           refresh ? { boardId, refresh: true } : { boardId },
         );
-        if (alive.current) {
+        if (current()) {
           setPreview(next);
           setError(null);
         }
         return next;
       } catch (e) {
-        if (alive.current) setError(userMessage(e));
+        if (current()) setError(userMessage(e));
         return null;
       } finally {
-        if (alive.current) setRefreshing(false);
+        if (current()) setRefreshing(false);
       }
     },
     [core, boardId],
   );
   useEffect(() => {
-    let cancelled = false;
+    const mine = ++latest.current;
+    const current = () => alive.current && latest.current === mine;
     core.instructionsPreview({ boardId }).then(
       (first) => {
-        if (!cancelled) setPreview(first);
+        if (current()) setPreview(first);
       },
       (e: unknown) => {
-        if (!cancelled) setError(userMessage(e));
+        if (current()) setError(userMessage(e));
       },
     );
-    return () => {
-      cancelled = true;
-    };
   }, [core, boardId]);
   return { preview, error, refreshing, load };
 }

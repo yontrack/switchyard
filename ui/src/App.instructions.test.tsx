@@ -493,4 +493,52 @@ describe('Board instructions in Board settings', () => {
     );
     expect(within(view).getByRole('list', { name: 'Sources' })).toHaveTextContent('default branch');
   });
+
+  it('treats a path typed with outer slashes as the saved source: not dirty, Refresh enabled', async () => {
+    await renderApp((c, boardId) => {
+      void c.boardSetInstructions({
+        boardId,
+        instructions: { text: '', source: { url: RULES, ref: null, path: 'rules' } },
+        ignoreGlobalInstructions: false,
+      });
+    });
+    const dialog = await openBoardSettings();
+    const section = within(within(dialog).getByRole('form', { name: 'Board instructions' }));
+    const pathField = await section.findByLabelText('Path in the repository (a file or a folder)');
+    fireEvent.change(pathField, { target: { value: '/rules/' } });
+    expect(section.getByRole('button', { name: 'Save instructions' })).toBeDisabled();
+    expect(section.getByRole('button', { name: 'Refresh' })).toBeEnabled();
+  });
+
+  it('keeps the refreshed preview when the initial one resolves after it', async () => {
+    const core = await renderApp((c, boardId) => {
+      void c.boardSetInstructions({
+        boardId,
+        instructions: { text: '', source: { url: RULES, ref: null, path: 'rules/backend.md' } },
+        ignoreGlobalInstructions: false,
+      });
+    });
+    const real = core.instructionsPreview.bind(core);
+    const stale = await real({ boardId: null });
+    let release: (p: typeof stale) => void = () => {};
+    const slow = new Promise<typeof stale>((resolve) => {
+      release = resolve;
+    });
+    let first = true;
+    vi.spyOn(core, 'instructionsPreview').mockImplementation((req) => {
+      if (first) {
+        first = false;
+        return slow;
+      }
+      return real(req);
+    });
+    const dialog = await openBoardSettings();
+    const section = within(within(dialog).getByRole('form', { name: 'Board instructions' }));
+    fireEvent.click(await section.findByRole('button', { name: 'Refresh' }));
+    expect(await section.findByText('3b18e512dba7')).toBeInTheDocument();
+    release({ ...stale, sources: [], text: 'STALE' });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(section.getByText('3b18e512dba7')).toBeInTheDocument();
+  });
 });

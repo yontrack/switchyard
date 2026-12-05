@@ -528,6 +528,13 @@ async fn unused_cache_repositories_are_deleted_at_app_start() {
     std::fs::create_dir_all(&stray).unwrap();
     assert_eq!(cache_dirs(&h).len(), 2);
     h.crash_and_reopen().await;
+    // The start-up collection runs in the background.
+    for _ in 0..100 {
+        if !stray.exists() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     assert_eq!(cache_dirs(&h).len(), 1);
     assert!(!stray.exists());
     h.finish().await;

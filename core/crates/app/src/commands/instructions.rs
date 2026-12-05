@@ -30,6 +30,7 @@ impl AppCore {
     ) -> Result<Board, CoreError> {
         let inner = &self.inner;
         let instructions = validated(&req.instructions)?;
+        let urls_before = inner.instruction_urls();
         let board = inner.db(|s| {
             s.board_set_instructions(
                 &req.board_id,
@@ -43,7 +44,10 @@ impl AppCore {
             &[&req.board_id],
             DataChangeOp::Upsert,
         )]);
-        inner.gc_instruction_cache_async().await;
+        // Only a source added, removed or moved to another URL can leave a repository unused.
+        if inner.instruction_urls() != urls_before {
+            inner.gc_instruction_cache_async().await;
+        }
         Ok(board)
     }
 

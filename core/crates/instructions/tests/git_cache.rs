@@ -350,3 +350,24 @@ fn the_environment_never_prompts_and_carries_only_the_allowlist() {
 
 #[allow(dead_code)]
 fn assert_path(_: &Path) {}
+
+#[test]
+fn concurrent_first_fetches_of_one_new_url_do_not_race_on_init() {
+    let rig = Rig::new();
+    rig.write("a.md", b"x");
+    let head = rig.commit("one");
+    let targets = [rig.target(None), rig.target(Some("main"))];
+    let results: Vec<_> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..4)
+            .map(|_| scope.spawn(|| rig.cache.fetch_all(&targets)))
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for outcomes in results {
+        assert_eq!(outcomes, vec![Ok(head.clone()), Ok(head.clone())]);
+    }
+    assert_eq!(
+        rig.cache.read_at(&rig.url(), None, "a.md"),
+        Some((head, Ok("x".to_string())))
+    );
+}

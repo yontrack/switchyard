@@ -494,3 +494,12 @@ The owner settled the design in a grilling session on issue #10, which absorbs #
 - **Recorded per launch, not per session**, because a resume can carry different instructions: the SHA-256 of the text, its size and each source's commit. The text itself is not stored.
 - **No feature flag**, by the owner's decision: the feature ships enabled.
 - **The Settings dialog moves to tabs** at the same time, by the owner's request, because it had become too long.
+
+Amended after the implementation and its review (2026-12-05):
+
+- **Fetches into one cache repository are serialised.** Two fetches into the same bare repository collide on git's `shallow.lock`. A launch whose two levels use one URL with different refs can therefore wait about 20 s, not 10. That case is rare and the result is correct, so it was accepted.
+- **No `GIT_SSH_COMMAND='ssh -o BatchMode=yes'`.** It would override a `core.sshCommand` the user has set. The packaged app has no controlling terminal, so ssh cannot prompt for a host key or a passphrase: it fails, and the 10 s timeout covers the rest. Only a development build started from a terminal could hang until that timeout.
+- **`https://host:port/` is accepted**, for self-hosted servers. The first contract text left the port out by omission.
+- **scp-style addresses are never refused as `credentialsInUrl`.** Their user part ends at `@` and cannot hold a password, and an `@` in the path is legitimate.
+- **`GIT_ALLOW_PROTOCOL=file:https:ssh`** is set on every fetch, as a second barrier behind URL validation.
+- **The `instructionsStale` notice covers content errors too**, such as a deleted path, with neutral wording, because the notice cannot tell a failed fetch from a missing file.

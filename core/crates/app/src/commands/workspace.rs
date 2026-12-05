@@ -470,6 +470,11 @@ impl AppCore {
                 return Err(invalid("terminalApp", "no such application"));
             }
         }
+        let urls_before = req
+            .patch
+            .instructions
+            .is_some()
+            .then(|| inner.instruction_urls());
         let settings = {
             let mut store = lock(&inner.store);
             // Under the store's lock, so a profile cannot be deleted between the check and the
@@ -504,7 +509,7 @@ impl AppCore {
             &["settings"],
             DataChangeOp::Upsert,
         )]);
-        if req.patch.instructions.is_some() {
+        if urls_before.is_some_and(|before| inner.instruction_urls() != before) {
             inner.gc_instruction_cache_async().await;
         }
         Ok(settings)

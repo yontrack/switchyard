@@ -56,7 +56,7 @@ pub fn validate_url(raw: &str) -> Result<String, Invalid> {
         return Err(unsupported);
     }
     if let Some(rest) = url.strip_prefix("https://") {
-        check_authority_url(rest, false)?;
+        check_authority_url(rest, true)?;
     } else if let Some(rest) = url.strip_prefix("ssh://") {
         check_authority_url(rest, true)?;
     } else if let Some(rest) = url.strip_prefix("file://") {
@@ -109,7 +109,7 @@ fn check_authority_url(rest: &str, allow_port: bool) -> Result<(), Invalid> {
     }
 }
 
-/// `[user@]host:path`: no `://`, the host before the first `:` has no `/`. A second colon
+/// `[user@]host:path`: never a credential (a `:` ends the user part, so no password fits); no `://`, the host before the first `:` has no `/`. A second colon
 /// right after the first (`ext::command`) is a git transport, not a host.
 fn check_scp_style(url: &str) -> Result<(), Invalid> {
     let unsupported = bad(URL, "unsupportedScheme");
@@ -119,18 +119,6 @@ fn check_scp_style(url: &str) -> Result<(), Invalid> {
     let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
     if host.is_empty() || host.contains('/') || path.is_empty() || path.starts_with(':') {
         return Err(unsupported);
-    }
-    // `user:secret@host:path` is not a form git knows: the first colon would split inside the
-    // user. Refuse it as a credential rather than guess.
-    if url
-        .split_once(':')
-        .is_some_and(|(user, _)| !user.contains('@'))
-        && path.contains('@')
-    {
-        let before_at = path.split('@').next().unwrap_or("");
-        if !before_at.contains('/') {
-            return Err(bad(URL, "credentialsInUrl"));
-        }
     }
     Ok(())
 }
@@ -208,6 +196,10 @@ mod tests {
             ),
             ("https://host/x", "https://host/x"),
             ("https://user@host/x", "https://user@host/x"),
+            ("https://host:8443/x", "https://host:8443/x"),
+            ("https://u@host:8443/x.git", "https://u@host:8443/x.git"),
+            ("gitserver:team@2024.git", "gitserver:team@2024.git"),
+            ("host:repo@v2/x", "host:repo@v2/x"),
             (
                 "ssh://git@github.com/acme/r.git",
                 "ssh://git@github.com/acme/r.git",
@@ -247,7 +239,9 @@ mod tests {
             "ssh://host",
             "ssh://host:/r",
             "ssh://host:ab/r",
-            "https://host:443/r",
+            "https://host:/r",
+            "https://host:ab/r",
+            "ssh://host:99x/r",
             "file://host/x",
             "file://",
             "file:///",
@@ -277,6 +271,7 @@ mod tests {
             "ssh://git:secret@host/r",
             "https://user:@host/r",
             "https://:secret@host/r",
+            "https://user:secret@host:8443/r",
         ] {
             assert_eq!(url_reason(url), Some("credentialsInUrl"), "{url}");
         }
