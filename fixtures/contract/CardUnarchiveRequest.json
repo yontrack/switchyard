@@ -1,15 +1,8 @@
 [
   {
-    "name": "default column (absent)",
+    "name": "card",
     "value": {
       "cardId": "0190a0b0-0000-7000-8000-000000000010"
-    }
-  },
-  {
-    "name": "to a column",
-    "value": {
-      "cardId": "0190a0b0-0000-7000-8000-000000000010",
-      "toColumnId": "0190a0b0-0000-7000-8000-000000000002"
     }
   }
 ]

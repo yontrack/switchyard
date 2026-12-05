@@ -1,21 +1,19 @@
 [
   {
-    "name": "history and last import column",
+    "name": "template history, most recent first",
     "value": {
       "templates": [
         "Fix #{{number}} ({{url}})",
         "Work on issue #{{number}}: {{title}}"
-      ],
-      "columnId": "0190a0b0-0000-7000-8000-000000000002"
+      ]
     }
   },
   {
-    "name": "before any import, board without column",
+    "name": "before any import: the default template",
     "value": {
       "templates": [
         "Work on issue #{{number}}: {{title}}"
-      ],
-      "columnId": null
+      ]
     }
   }
 ]

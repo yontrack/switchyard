@@ -1,0 +1,12 @@
+[
+  {
+    "name": "column (removed)",
+    "value": "column",
+    "reason": "issue #26 removed the column entity (events.md revision 5)"
+  },
+  {
+    "name": "view (removed)",
+    "value": "view",
+    "reason": "issue #26 removed the view entity (events.md revision 5)"
+  }
+]

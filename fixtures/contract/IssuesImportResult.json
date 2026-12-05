@@ -6,11 +6,11 @@
         {
           "id": "0190a0b0-0000-7000-8000-000000000030",
           "boardId": "0190a0b0-0000-7000-8000-000000000001",
-          "columnId": "0190a0b0-0000-7000-8000-000000000002",
-          "position": 4,
           "title": "#14 Importing issues as card",
           "color": null,
           "tagIds": [],
+          "flagged": false,
+          "flagMessage": null,
           "agent": "claudeCode",
           "model": null,
           "resolvedModel": null,
@@ -42,6 +42,7 @@
           "restartable": false,
           "liveSeq": 0,
           "archivedAt": null,
+          "createdAt": 1764374400000,
           "updatedAt": 1764374401500
         }
       ],

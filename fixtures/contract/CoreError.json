@@ -212,14 +212,6 @@
     }
   },
   {
-    "name": "columnNotEmpty",
-    "value": {
-      "code": "columnNotEmpty",
-      "message": "the column still holds cards",
-      "details": null
-    }
-  },
-  {
     "name": "promptTooLong with limit details",
     "value": {
       "code": "promptTooLong",

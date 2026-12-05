@@ -1,0 +1,14 @@
+[
+  {
+    "name": "a message",
+    "value": {
+      "message": "Waiting for the API review 🚦"
+    }
+  },
+  {
+    "name": "empty message",
+    "value": {
+      "message": ""
+    }
+  }
+]

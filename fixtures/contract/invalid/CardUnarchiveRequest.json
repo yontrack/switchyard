@@ -1,0 +1,10 @@
+[
+  {
+    "name": "toColumnId is not a field",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "toColumnId": "0190a0b0-0000-7000-8000-000000000002"
+    },
+    "reason": "card_unarchive takes { cardId } only (commands.md section 4.4)"
+  }
+]

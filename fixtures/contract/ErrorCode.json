@@ -64,10 +64,6 @@
     "value": "worktreeInUse"
   },
   {
-    "name": "columnNotEmpty",
-    "value": "columnNotEmpty"
-  },
-  {
     "name": "promptTooLong",
     "value": "promptTooLong"
   },

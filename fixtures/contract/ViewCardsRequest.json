@@ -1,14 +1,25 @@
 [
   {
-    "name": "built-in",
+    "name": "every board (boardIds absent)",
     "value": {
-      "viewId": "builtin:allRunning"
+      "viewId": "builtin:working"
     }
   },
   {
-    "name": "custom",
+    "name": "the space filter",
     "value": {
-      "viewId": "0190a0b0-0000-7000-8000-000000000060"
+      "viewId": "builtin:needsMe",
+      "boardIds": [
+        "0190a0b0-0000-7000-8000-000000000001",
+        "0190a0b0-0000-7000-8000-000000000005"
+      ]
+    }
+  },
+  {
+    "name": "empty space filter: every board",
+    "value": {
+      "viewId": "builtin:flagged",
+      "boardIds": []
     }
   }
 ]

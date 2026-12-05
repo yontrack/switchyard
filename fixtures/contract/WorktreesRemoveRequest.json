@@ -1,20 +1,40 @@
 [
   {
     "name": "card, first call",
-    "value": { "scope": { "kind": "card", "cardId": "0190a0b0-0000-7000-8000-000000000010" } }
+    "value": {
+      "scope": {
+        "kind": "card",
+        "cardId": "0190a0b0-0000-7000-8000-000000000010"
+      }
+    }
   },
   {
-    "name": "column, first token",
+    "name": "cards, first token",
     "value": {
-      "scope": { "kind": "column", "columnId": "0190a0b0-0000-7000-8000-000000000020" },
-      "confirmation": { "kind": "removeWorktrees", "token": "0123456789abcdef0123456789abcdef" }
+      "scope": {
+        "kind": "cards",
+        "cardIds": [
+          "0190a0b0-0000-7000-8000-000000000010",
+          "0190a0b0-0000-7000-8000-000000000011"
+        ]
+      },
+      "confirmation": {
+        "kind": "removeWorktrees",
+        "token": "0123456789abcdef0123456789abcdef"
+      }
     }
   },
   {
     "name": "board, dirty token, keep dirty",
     "value": {
-      "scope": { "kind": "board", "boardId": "0190a0b0-0000-7000-8000-000000000001" },
-      "confirmation": { "kind": "removeDirtyWorktrees", "token": "fedcba9876543210fedcba9876543210" },
+      "scope": {
+        "kind": "board",
+        "boardId": "0190a0b0-0000-7000-8000-000000000001"
+      },
+      "confirmation": {
+        "kind": "removeDirtyWorktrees",
+        "token": "fedcba9876543210fedcba9876543210"
+      },
       "keepDirty": true
     }
   }

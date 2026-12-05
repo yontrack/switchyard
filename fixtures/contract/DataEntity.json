@@ -4,20 +4,12 @@
     "value": "board"
   },
   {
-    "name": "column",
-    "value": "column"
-  },
-  {
     "name": "card",
     "value": "card"
   },
   {
     "name": "tag",
     "value": "tag"
-  },
-  {
-    "name": "view",
-    "value": "view"
   },
   {
     "name": "settings",
@@ -30,5 +22,9 @@
   {
     "name": "claudeProfile",
     "value": "claudeProfile"
+  },
+  {
+    "name": "flagMessages",
+    "value": "flagMessages"
   }
 ]

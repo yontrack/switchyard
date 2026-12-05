@@ -26,6 +26,7 @@
         "0190a0b0-0000-7000-8000-000000000001"
       ],
       "endedWithinMs": 86400000,
+      "flagged": true,
       "includeArchived": true
     }
   },
@@ -54,10 +55,30 @@
     "name": "built-in recentlyEnded filter",
     "value": {
       "states": [
-        "ended",
-        "failed"
+        "ended"
       ],
       "endedWithinMs": 86400000
+    }
+  },
+  {
+    "name": "built-in working filter",
+    "value": {
+      "states": [
+        "starting",
+        "running"
+      ]
+    }
+  },
+  {
+    "name": "built-in flagged filter",
+    "value": {
+      "flagged": true
+    }
+  },
+  {
+    "name": "unflagged cards only",
+    "value": {
+      "flagged": false
     }
   }
 ]

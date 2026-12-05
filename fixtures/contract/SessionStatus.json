@@ -272,9 +272,9 @@
     }
   },
   {
-    "name": "ended after an app quit stop",
+    "name": "stopped by an app quit (T28e)",
     "value": {
-      "state": "ended",
+      "state": "stopped",
       "since": 1764374400000,
       "toolInFlight": null,
       "stuckReason": null,
@@ -286,6 +286,48 @@
         "signal": 1,
         "stopRequestedBy": "appQuit",
         "sessionEndReason": "appExited",
+        "reachedSessionStart": true,
+        "at": 1764374401500
+      },
+      "backgroundTasks": 0
+    }
+  },
+  {
+    "name": "stopped: the process was found gone after a crash (T29)",
+    "value": {
+      "state": "stopped",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": null,
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": null,
+      "exit": {
+        "code": null,
+        "signal": null,
+        "stopRequestedBy": null,
+        "sessionEndReason": "appExited",
+        "reachedSessionStart": true,
+        "at": 1764374401500
+      },
+      "backgroundTasks": 0
+    }
+  },
+  {
+    "name": "ended: the user's stop before an app quit (T27)",
+    "value": {
+      "state": "ended",
+      "since": 1764374400000,
+      "toolInFlight": null,
+      "stuckReason": null,
+      "mode": "hooks",
+      "lastSignalAt": 1764374401500,
+      "stopRequestedBy": "user",
+      "exit": {
+        "code": null,
+        "signal": 15,
+        "stopRequestedBy": "user",
+        "sessionEndReason": "other",
         "reachedSessionStart": true,
         "at": 1764374401500
       },

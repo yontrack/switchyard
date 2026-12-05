@@ -19,12 +19,11 @@
         },
         "ignoreGlobalInstructions": false
       },
-      "columns": [],
       "cards": []
     }
   },
   {
-    "name": "columns and cards",
+    "name": "cards in card order",
     "value": {
       "seq": 9,
       "board": {
@@ -74,33 +73,15 @@
         },
         "ignoreGlobalInstructions": false
       },
-      "columns": [
-        {
-          "id": "0190a0b0-0000-7000-8000-000000000002",
-          "boardId": "0190a0b0-0000-7000-8000-000000000001",
-          "name": "To do",
-          "position": 0,
-          "archivedAt": null,
-          "cardCount": 2
-        },
-        {
-          "id": "0190a0b0-0000-7000-8000-000000000003",
-          "boardId": "0190a0b0-0000-7000-8000-000000000001",
-          "name": "Doing",
-          "position": 1,
-          "archivedAt": null,
-          "cardCount": 1
-        }
-      ],
       "cards": [
         {
           "id": "0190a0b0-0000-7000-8000-000000000010",
           "boardId": "0190a0b0-0000-7000-8000-000000000001",
-          "columnId": "0190a0b0-0000-7000-8000-000000000002",
-          "position": 0,
           "title": "Fix the login bug",
           "color": null,
           "tagIds": [],
+          "flagged": false,
+          "flagMessage": null,
           "agent": "claudeCode",
           "model": null,
           "resolvedModel": null,
@@ -128,19 +109,20 @@
           "restartable": false,
           "liveSeq": 0,
           "archivedAt": null,
+          "createdAt": 1764374400000,
           "updatedAt": 1764374401500
         },
         {
           "id": "0190a0b0-0000-7000-8000-000000000011",
           "boardId": "0190a0b0-0000-7000-8000-000000000001",
-          "columnId": "0190a0b0-0000-7000-8000-000000000002",
-          "position": 1,
           "title": "Refactor 日本語 tests",
           "color": "#3366cc",
           "tagIds": [
             "0190a0b0-0000-7000-8000-000000000020",
             "0190a0b0-0000-7000-8000-000000000021"
           ],
+          "flagged": false,
+          "flagMessage": null,
           "agent": "claudeCode",
           "model": "sonnet",
           "resolvedModel": {
@@ -190,58 +172,10 @@
           "restartable": false,
           "liveSeq": 42,
           "archivedAt": null,
+          "createdAt": 1764374400000,
           "updatedAt": 1764374401500
         }
       ]
-    }
-  },
-  {
-    "name": "with archived columns (includeArchived): active first, archived newest first, no cards",
-    "value": {
-      "seq": 10,
-      "board": {
-        "id": "0190a0b0-0000-7000-8000-000000000001",
-        "name": "Backlog 📋",
-        "position": 0,
-        "archivedAt": null,
-        "createdAt": 1764374400000,
-        "updatedAt": 1764374401500,
-        "cardCount": 0,
-        "repositories": [],
-        "claudeProfileId": "0190a0b0-0000-7000-8000-0000000000c1",
-        "instructions": {
-          "text": "",
-          "source": null
-        },
-        "ignoreGlobalInstructions": false
-      },
-      "columns": [
-        {
-          "id": "0190a0b0-0000-7000-8000-000000000002",
-          "boardId": "0190a0b0-0000-7000-8000-000000000001",
-          "name": "To do",
-          "position": 0,
-          "archivedAt": null,
-          "cardCount": 0
-        },
-        {
-          "id": "0190a0b0-0000-7000-8000-000000000004",
-          "boardId": "0190a0b0-0000-7000-8000-000000000001",
-          "name": "Review",
-          "position": 1,
-          "archivedAt": 1764374401500,
-          "cardCount": 0
-        },
-        {
-          "id": "0190a0b0-0000-7000-8000-000000000003",
-          "boardId": "0190a0b0-0000-7000-8000-000000000001",
-          "name": "Done",
-          "position": 1,
-          "archivedAt": 1764374401000,
-          "cardCount": 0
-        }
-      ],
-      "cards": []
     }
   }
 ]

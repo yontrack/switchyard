@@ -1,16 +1,19 @@
 [
   {
-    "name": "custom view",
-    "value": {
-      "kind": "view",
-      "viewId": "0190a0b0-0000-7000-8000-000000000060"
-    }
-  },
-  {
     "name": "built-in view",
     "value": {
       "kind": "view",
       "viewId": "builtin:needsMe"
+    }
+  },
+  {
+    "name": "built-in view narrowed to spaces",
+    "value": {
+      "kind": "view",
+      "viewId": "builtin:recentlyEnded",
+      "boardIds": [
+        "0190a0b0-0000-7000-8000-000000000001"
+      ]
     }
   }
 ]

@@ -3,7 +3,6 @@
     "name": "issues omitted",
     "value": {
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
       "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
       "repo": "yontrack/switchyard",
       "template": "T"
@@ -14,7 +13,6 @@
     "name": "unknown field",
     "value": {
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
       "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
       "repo": "yontrack/switchyard",
       "issues": [],
@@ -27,7 +25,6 @@
     "name": "unknown field in an issue",
     "value": {
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
       "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
       "repo": "yontrack/switchyard",
       "issues": [
@@ -46,7 +43,6 @@
     "name": "negative issue number",
     "value": {
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
       "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
       "repo": "yontrack/switchyard",
       "issues": [
@@ -64,12 +60,34 @@
     "name": "template null",
     "value": {
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
       "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
       "repo": "yontrack/switchyard",
       "issues": [],
       "template": null
     },
     "reason": "template is a required string"
+  },
+  {
+    "name": "columnId is not a field",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "repositoryId": "0190a0b0-0000-7000-8000-000000000040",
+      "repo": "yontrack/switchyard",
+      "issues": [
+        {
+          "number": 14,
+          "title": "Importing issues as card",
+          "url": "https://github.com/yontrack/switchyard/issues/14"
+        },
+        {
+          "number": 3,
+          "title": "Fix 日本語 tests",
+          "url": "https://github.com/yontrack/switchyard/issues/3"
+        }
+      ],
+      "template": "Work on issue #{{number}}: {{title}}\n\n{{url}}",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002"
+    },
+    "reason": "imported cards go to the Draft column; columnId was removed (commands.md section 4.12)"
   }
 ]

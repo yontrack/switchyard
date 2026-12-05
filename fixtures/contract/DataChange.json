@@ -27,5 +27,13 @@
       "ids": [],
       "op": "upsert"
     }
+  },
+  {
+    "name": "recent flag messages changed: ids always empty",
+    "value": {
+      "entity": "flagMessages",
+      "ids": [],
+      "op": "upsert"
+    }
   }
 ]

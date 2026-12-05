@@ -114,5 +114,38 @@
       },
       "at": 1764374401500
     }
+  },
+  {
+    "name": "app quit to stopped",
+    "value": {
+      "seq": 16,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "sessionId": "0190a0b0-0000-7000-8000-000000000030",
+      "launchId": "0190a0b0-0000-7000-8000-000000000031",
+      "previousState": "running",
+      "status": {
+        "state": "stopped",
+        "since": 1764374400000,
+        "toolInFlight": null,
+        "stuckReason": null,
+        "mode": "hooks",
+        "lastSignalAt": 1764374401500,
+        "stopRequestedBy": "appQuit",
+        "exit": {
+          "code": null,
+          "signal": 1,
+          "stopRequestedBy": "appQuit",
+          "sessionEndReason": "appExited",
+          "reachedSessionStart": true,
+          "at": 1764374401500
+        },
+        "backgroundTasks": 0
+      },
+      "cause": {
+        "event": "processExited",
+        "source": "process"
+      },
+      "at": 1764374401500
+    }
   }
 ]

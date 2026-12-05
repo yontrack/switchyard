@@ -4,11 +4,11 @@
     "value": {
       "id": "0190a0b0-0000-7000-8000-000000000010",
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
-      "position": 0,
       "title": "Fix the login bug",
       "color": null,
       "tagIds": [],
+      "flagged": false,
+      "flagMessage": null,
       "agent": "claudeCode",
       "model": null,
       "resolvedModel": null,
@@ -40,6 +40,7 @@
       "restartable": false,
       "liveSeq": 0,
       "archivedAt": null,
+      "createdAt": 1764374400000,
       "updatedAt": 1764374401500,
       "draftPrompt": "",
       "permissionMode": null,
@@ -47,7 +48,6 @@
       "directories": [],
       "usesBoardRepositories": false,
       "attachments": [],
-      "createdAt": 1764374400000,
       "claudeConfigDir": null
     }
   },
@@ -56,14 +56,14 @@
     "value": {
       "id": "0190a0b0-0000-7000-8000-000000000011",
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
-      "position": 1,
       "title": "Refactor 日本語 tests",
       "color": "#3366cc",
       "tagIds": [
         "0190a0b0-0000-7000-8000-000000000020",
         "0190a0b0-0000-7000-8000-000000000021"
       ],
+      "flagged": false,
+      "flagMessage": null,
       "agent": "claudeCode",
       "model": "sonnet",
       "resolvedModel": {
@@ -113,6 +113,7 @@
       "restartable": false,
       "liveSeq": 42,
       "archivedAt": null,
+      "createdAt": 1764374400000,
       "updatedAt": 1764374401500,
       "draftPrompt": "Fix the bug\nthen run \"tests\" \\ ✓",
       "permissionMode": "acceptEdits",
@@ -155,7 +156,6 @@
       ],
       "usesBoardRepositories": false,
       "attachments": [],
-      "createdAt": 1764374400000,
       "claudeConfigDir": "/Users/dev/.claude-work"
     }
   },
@@ -164,11 +164,11 @@
     "value": {
       "id": "0190a0b0-0000-7000-8000-000000000010",
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
-      "position": 0,
       "title": "Fix the login bug",
       "color": null,
       "tagIds": [],
+      "flagged": false,
+      "flagMessage": null,
       "agent": "generic",
       "model": null,
       "resolvedModel": null,
@@ -196,6 +196,7 @@
       "restartable": false,
       "liveSeq": 0,
       "archivedAt": null,
+      "createdAt": 1764374400000,
       "updatedAt": 1764374401500,
       "draftPrompt": "",
       "permissionMode": null,
@@ -207,7 +208,6 @@
       "directories": [],
       "usesBoardRepositories": false,
       "attachments": [],
-      "createdAt": 1764374400000,
       "claudeConfigDir": null
     }
   },
@@ -216,11 +216,11 @@
     "value": {
       "id": "0190a0b0-0000-7000-8000-000000000012",
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
-      "position": 2,
       "title": "Refactor 日本語 tests",
       "color": "#3366cc",
       "tagIds": [],
+      "flagged": false,
+      "flagMessage": null,
       "agent": "claudeCode",
       "model": "sonnet",
       "resolvedModel": {
@@ -261,6 +261,7 @@
       "restartable": false,
       "liveSeq": 42,
       "archivedAt": null,
+      "createdAt": 1764374400000,
       "updatedAt": 1764374401500,
       "draftPrompt": "again",
       "permissionMode": "bypassPermissions",
@@ -268,7 +269,6 @@
       "directories": [],
       "usesBoardRepositories": false,
       "attachments": [],
-      "createdAt": 1764374400000,
       "claudeConfigDir": null
     }
   },
@@ -277,11 +277,11 @@
     "value": {
       "id": "0190a0b0-0000-7000-8000-000000000012",
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
-      "position": 0,
       "title": "Fix the login bug",
       "color": null,
       "tagIds": [],
+      "flagged": false,
+      "flagMessage": null,
       "agent": "claudeCode",
       "model": null,
       "resolvedModel": null,
@@ -312,6 +312,7 @@
       "restartable": false,
       "liveSeq": 0,
       "archivedAt": null,
+      "createdAt": 1764374400000,
       "updatedAt": 1764374401500,
       "draftPrompt": "",
       "permissionMode": null,
@@ -344,7 +345,6 @@
       ],
       "usesBoardRepositories": true,
       "attachments": [],
-      "createdAt": 1764374400000,
       "claudeConfigDir": null
     }
   },
@@ -353,11 +353,11 @@
     "value": {
       "id": "0190a0b0-0000-7000-8000-000000000013",
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
-      "position": 0,
       "title": "Fix the login bug",
       "color": null,
       "tagIds": [],
+      "flagged": false,
+      "flagMessage": null,
       "agent": "claudeCode",
       "model": null,
       "resolvedModel": null,
@@ -385,6 +385,7 @@
       "restartable": false,
       "liveSeq": 0,
       "archivedAt": null,
+      "createdAt": 1764374400000,
       "updatedAt": 1764374401500,
       "draftPrompt": "",
       "permissionMode": null,
@@ -392,7 +393,6 @@
       "directories": [],
       "usesBoardRepositories": true,
       "attachments": [],
-      "createdAt": 1764374400000,
       "claudeConfigDir": null
     }
   },
@@ -401,11 +401,11 @@
     "value": {
       "id": "0190a0b0-0000-7000-8000-000000000010",
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
-      "position": 0,
       "title": "Fix the login bug",
       "color": null,
       "tagIds": [],
+      "flagged": false,
+      "flagMessage": null,
       "agent": "claudeCode",
       "model": null,
       "resolvedModel": null,
@@ -437,6 +437,7 @@
       "restartable": false,
       "liveSeq": 0,
       "archivedAt": null,
+      "createdAt": 1764374400000,
       "updatedAt": 1764374401500,
       "draftPrompt": "",
       "permissionMode": null,
@@ -463,7 +464,6 @@
           "createdAt": 1764374400600
         }
       ],
-      "createdAt": 1764374400000,
       "claudeConfigDir": null
     }
   }

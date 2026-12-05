@@ -24,4 +24,5 @@ The files are written from the contract text, never from code output. They chang
 - An optional field is shown absent in one case and present in another. A required nullable field is always present, as `null`. Tri-state patches (`CardPatch`, `SettingsPatch`) show absent, `null` and a value.
 - Every `f64` field (`costUsd`, `usd`, percentages) holds a non-integer, so that `serde_json` compares `1.25` with `1.25`, not `1` with `1.0`. Do not add `0`, `1` or `100` for those fields.
 - `null` is not used for a switch of `NotificationSwitchesPatch`: the contract says it is treated as absent, which does not round-trip.
+- `null` is not used for `CardSetFlagRequest.message` either: the contract says absent and `null` mean the same (no message), so `null` does not round-trip.
 - IDs are lowercase UUIDs, colours `#rrggbb` lowercase, worktree tokens 32 lowercase hex digits.

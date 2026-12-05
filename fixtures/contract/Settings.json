@@ -24,7 +24,10 @@
       "instructions": {
         "text": "",
         "source": null
-      }
+      },
+      "cardDetail": "full",
+      "panelCollapsed": false,
+      "viewSpaceFilter": []
     }
   },
   {
@@ -56,7 +59,13 @@
           "ref": "v1.2",
           "path": "global"
         }
-      }
+      },
+      "cardDetail": "reduced",
+      "panelCollapsed": true,
+      "viewSpaceFilter": [
+        "0190a0b0-0000-7000-8000-000000000001",
+        "0190a0b0-0000-7000-8000-000000000005"
+      ]
     }
   }
 ]

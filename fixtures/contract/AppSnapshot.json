@@ -4,7 +4,83 @@
     "value": {
       "seq": 0,
       "boards": [],
-      "views": [],
+      "views": [
+        {
+          "id": "builtin:needsMe",
+          "name": "Needs me",
+          "filter": {
+            "states": [
+              "needsPermission",
+              "waitingForMe",
+              "stuck",
+              "failed"
+            ]
+          },
+          "position": 0,
+          "count": 0,
+          "highlight": false
+        },
+        {
+          "id": "builtin:working",
+          "name": "Working",
+          "filter": {
+            "states": [
+              "starting",
+              "running"
+            ]
+          },
+          "position": 1,
+          "count": 0,
+          "highlight": false
+        },
+        {
+          "id": "builtin:stopped",
+          "name": "Stopped",
+          "filter": {
+            "states": [
+              "stopped"
+            ]
+          },
+          "position": 2,
+          "count": 0,
+          "highlight": false
+        },
+        {
+          "id": "builtin:recentlyEnded",
+          "name": "Recently ended",
+          "filter": {
+            "states": [
+              "ended"
+            ],
+            "endedWithinMs": 86400000
+          },
+          "position": 3,
+          "count": 0,
+          "highlight": false
+        },
+        {
+          "id": "builtin:drafts",
+          "name": "Drafts",
+          "filter": {
+            "states": [
+              "draft"
+            ]
+          },
+          "position": 4,
+          "count": 0,
+          "highlight": false
+        },
+        {
+          "id": "builtin:flagged",
+          "name": "Flagged",
+          "filter": {
+            "flagged": true
+          },
+          "position": 5,
+          "count": 0,
+          "highlight": false
+        }
+      ],
       "tags": [],
       "settings": {
         "stuckSilenceMinutes": 5,
@@ -29,7 +105,10 @@
         "instructions": {
           "text": "",
           "source": null
-        }
+        },
+        "cardDetail": "full",
+        "panelCollapsed": false,
+        "viewSpaceFilter": []
       },
       "agents": [],
       "startupCard": null,
@@ -95,7 +174,6 @@
         {
           "id": "builtin:needsMe",
           "name": "Needs me",
-          "builtIn": true,
           "filter": {
             "states": [
               "needsPermission",
@@ -104,10 +182,69 @@
               "failed"
             ]
           },
-          "display": "list",
           "position": 0,
           "count": 1,
           "highlight": true
+        },
+        {
+          "id": "builtin:working",
+          "name": "Working",
+          "filter": {
+            "states": [
+              "starting",
+              "running"
+            ]
+          },
+          "position": 1,
+          "count": 1,
+          "highlight": false
+        },
+        {
+          "id": "builtin:stopped",
+          "name": "Stopped",
+          "filter": {
+            "states": [
+              "stopped"
+            ]
+          },
+          "position": 2,
+          "count": 0,
+          "highlight": false
+        },
+        {
+          "id": "builtin:recentlyEnded",
+          "name": "Recently ended",
+          "filter": {
+            "states": [
+              "ended"
+            ],
+            "endedWithinMs": 86400000
+          },
+          "position": 3,
+          "count": 0,
+          "highlight": false
+        },
+        {
+          "id": "builtin:drafts",
+          "name": "Drafts",
+          "filter": {
+            "states": [
+              "draft"
+            ]
+          },
+          "position": 4,
+          "count": 1,
+          "highlight": false
+        },
+        {
+          "id": "builtin:flagged",
+          "name": "Flagged",
+          "filter": {
+            "flagged": true
+          },
+          "position": 5,
+          "count": 0,
+          "highlight": false
         }
       ],
       "tags": [
@@ -140,7 +277,10 @@
         "instructions": {
           "text": "",
           "source": null
-        }
+        },
+        "cardDetail": "full",
+        "panelCollapsed": false,
+        "viewSpaceFilter": []
       },
       "agents": [
         {
@@ -235,7 +375,6 @@
         {
           "id": "builtin:needsMe",
           "name": "Needs me",
-          "builtIn": true,
           "filter": {
             "states": [
               "needsPermission",
@@ -244,10 +383,69 @@
               "failed"
             ]
           },
-          "display": "list",
           "position": 0,
           "count": 1,
           "highlight": true
+        },
+        {
+          "id": "builtin:working",
+          "name": "Working",
+          "filter": {
+            "states": [
+              "starting",
+              "running"
+            ]
+          },
+          "position": 1,
+          "count": 1,
+          "highlight": false
+        },
+        {
+          "id": "builtin:stopped",
+          "name": "Stopped",
+          "filter": {
+            "states": [
+              "stopped"
+            ]
+          },
+          "position": 2,
+          "count": 0,
+          "highlight": false
+        },
+        {
+          "id": "builtin:recentlyEnded",
+          "name": "Recently ended",
+          "filter": {
+            "states": [
+              "ended"
+            ],
+            "endedWithinMs": 86400000
+          },
+          "position": 3,
+          "count": 0,
+          "highlight": false
+        },
+        {
+          "id": "builtin:drafts",
+          "name": "Drafts",
+          "filter": {
+            "states": [
+              "draft"
+            ]
+          },
+          "position": 4,
+          "count": 1,
+          "highlight": false
+        },
+        {
+          "id": "builtin:flagged",
+          "name": "Flagged",
+          "filter": {
+            "flagged": true
+          },
+          "position": 5,
+          "count": 0,
+          "highlight": false
         }
       ],
       "tags": [
@@ -280,7 +478,10 @@
         "instructions": {
           "text": "",
           "source": null
-        }
+        },
+        "cardDetail": "full",
+        "panelCollapsed": false,
+        "viewSpaceFilter": []
       },
       "agents": [
         {

@@ -1,0 +1,14 @@
+[
+  {
+    "name": "cardIds omitted",
+    "value": {},
+    "reason": "cardIds is required (commands.md section 4.4)"
+  },
+  {
+    "name": "cardIds is a list",
+    "value": {
+      "cardIds": "0190a0b0-0000-7000-8000-000000000010"
+    },
+    "reason": "cardIds is an array of card IDs"
+  }
+]

@@ -4,6 +4,10 @@
     "value": "ended"
   },
   {
+    "name": "stopped",
+    "value": "stopped"
+  },
+  {
     "name": "failed",
     "value": "failed"
   }

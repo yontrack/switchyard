@@ -3,5 +3,10 @@
     "name": "unknown code",
     "value": "teapot",
     "reason": "not in the list of commands.md section 2"
+  },
+  {
+    "name": "columnNotEmpty (removed)",
+    "value": "columnNotEmpty",
+    "reason": "issue #26 removed the columnNotEmpty code (commands.md revision 19)"
   }
 ]

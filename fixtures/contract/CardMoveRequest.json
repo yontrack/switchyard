@@ -1,20 +1,16 @@
 [
   {
-    "name": "move",
+    "name": "to another board",
     "value": {
       "cardId": "0190a0b0-0000-7000-8000-000000000010",
-      "toBoardId": "0190a0b0-0000-7000-8000-000000000001",
-      "toColumnId": "0190a0b0-0000-7000-8000-000000000003",
-      "toIndex": 0
+      "toBoardId": "0190a0b0-0000-7000-8000-000000000005"
     }
   },
   {
-    "name": "index past the end",
+    "name": "to its own board (changes nothing)",
     "value": {
       "cardId": "0190a0b0-0000-7000-8000-000000000010",
-      "toBoardId": "0190a0b0-0000-7000-8000-000000000001",
-      "toColumnId": "0190a0b0-0000-7000-8000-000000000002",
-      "toIndex": 9999
+      "toBoardId": "0190a0b0-0000-7000-8000-000000000001"
     }
   }
 ]

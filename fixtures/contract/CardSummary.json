@@ -4,11 +4,11 @@
     "value": {
       "id": "0190a0b0-0000-7000-8000-000000000010",
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
-      "position": 0,
       "title": "Fix the login bug",
       "color": null,
       "tagIds": [],
+      "flagged": false,
+      "flagMessage": null,
       "agent": "claudeCode",
       "model": null,
       "resolvedModel": null,
@@ -36,6 +36,7 @@
       "restartable": false,
       "liveSeq": 0,
       "archivedAt": null,
+      "createdAt": 1764374400000,
       "updatedAt": 1764374401500
     }
   },
@@ -44,14 +45,14 @@
     "value": {
       "id": "0190a0b0-0000-7000-8000-000000000011",
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
-      "position": 1,
       "title": "Refactor 日本語 tests",
       "color": "#3366cc",
       "tagIds": [
         "0190a0b0-0000-7000-8000-000000000020",
         "0190a0b0-0000-7000-8000-000000000021"
       ],
+      "flagged": true,
+      "flagMessage": "Check the migration first",
       "agent": "claudeCode",
       "model": "sonnet",
       "resolvedModel": {
@@ -105,6 +106,7 @@
       "restartable": false,
       "liveSeq": 42,
       "archivedAt": null,
+      "createdAt": 1764374400000,
       "updatedAt": 1764374401500
     }
   },
@@ -113,11 +115,11 @@
     "value": {
       "id": "0190a0b0-0000-7000-8000-000000000012",
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
-      "position": 2,
       "title": "Refactor 日本語 tests",
       "color": "#3366cc",
       "tagIds": [],
+      "flagged": false,
+      "flagMessage": null,
       "agent": "claudeCode",
       "model": "sonnet",
       "resolvedModel": {
@@ -158,19 +160,20 @@
       "restartable": false,
       "liveSeq": 42,
       "archivedAt": null,
+      "createdAt": 1764374400000,
       "updatedAt": 1764374401500
     }
   },
   {
-    "name": "failed, restartable only, archived",
+    "name": "failed, restartable only, archived, flagged without a message",
     "value": {
       "id": "0190a0b0-0000-7000-8000-000000000013",
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
-      "position": 3,
       "title": "Refactor 日本語 tests",
       "color": "#3366cc",
       "tagIds": [],
+      "flagged": true,
+      "flagMessage": null,
       "agent": "claudeCode",
       "model": "sonnet",
       "resolvedModel": {
@@ -211,6 +214,61 @@
       "restartable": true,
       "liveSeq": 42,
       "archivedAt": 1764374401500,
+      "createdAt": 1764374400000,
+      "updatedAt": 1764374401500
+    }
+  },
+  {
+    "name": "stopped by an app quit, resumable",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000014",
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "title": "Refactor 日本語 tests",
+      "color": "#3366cc",
+      "tagIds": [],
+      "flagged": false,
+      "flagMessage": null,
+      "agent": "claudeCode",
+      "model": "sonnet",
+      "resolvedModel": {
+        "id": "claude-sonnet-5-5",
+        "displayName": "Claude Sonnet 5.5"
+      },
+      "status": {
+        "state": "stopped",
+        "since": 1764374400000,
+        "toolInFlight": null,
+        "stuckReason": null,
+        "mode": "hooks",
+        "lastSignalAt": 1764374401500,
+        "stopRequestedBy": "appQuit",
+        "exit": {
+          "code": null,
+          "signal": 1,
+          "stopRequestedBy": "appQuit",
+          "sessionEndReason": "appExited",
+          "reachedSessionStart": true,
+          "at": 1764374401500
+        },
+        "backgroundTasks": 0
+      },
+      "notices": [],
+      "sessionStartedAt": 1764374400000,
+      "primaryPath": "/Users/dev/repo",
+      "branchName": null,
+      "issue": null,
+      "attachmentCount": 0,
+      "repositoryPaths": [
+        "/Users/dev/repo",
+        "/Users/dev/other"
+      ],
+      "costUsd": 0.5,
+      "hasSession": true,
+      "resumable": true,
+      "restartable": false,
+      "liveSeq": 42,
+      "archivedAt": null,
+      "createdAt": 1764374400000,
       "updatedAt": 1764374401500
     }
   }

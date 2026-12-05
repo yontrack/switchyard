@@ -1,0 +1,32 @@
+[
+  {
+    "name": "flag with a message",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "flagged": true,
+      "message": "Waiting for the API review 🚦"
+    }
+  },
+  {
+    "name": "flag without a message (absent)",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "flagged": true
+    }
+  },
+  {
+    "name": "flag with an empty message",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "flagged": true,
+      "message": ""
+    }
+  },
+  {
+    "name": "unflag",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "flagged": false
+    }
+  }
+]

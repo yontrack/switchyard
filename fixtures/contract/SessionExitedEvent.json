@@ -38,5 +38,25 @@
       "resumable": false,
       "restartable": true
     }
+  },
+  {
+    "name": "stopped by an app quit, resumable",
+    "value": {
+      "seq": 32,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "sessionId": "0190a0b0-0000-7000-8000-000000000030",
+      "launchId": "0190a0b0-0000-7000-8000-000000000031",
+      "outcome": "stopped",
+      "exit": {
+        "code": null,
+        "signal": 1,
+        "stopRequestedBy": "appQuit",
+        "sessionEndReason": "appExited",
+        "reachedSessionStart": true,
+        "at": 1764374401500
+      },
+      "resumable": true,
+      "restartable": false
+    }
   }
 ]

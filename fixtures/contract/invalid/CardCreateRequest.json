@@ -3,7 +3,6 @@
     "name": "unknown field",
     "value": {
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
       "title": "x",
       "model": null,
       "permissionMode": null,
@@ -15,7 +14,6 @@
     "name": "model omitted",
     "value": {
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
       "title": "x",
       "permissionMode": null
     },
@@ -25,7 +23,6 @@
     "name": "permissionMode omitted",
     "value": {
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
       "title": "x",
       "model": null
     },
@@ -35,12 +32,33 @@
     "name": "repositoryIds is a list of strings",
     "value": {
       "boardId": "0190a0b0-0000-7000-8000-000000000001",
-      "columnId": "0190a0b0-0000-7000-8000-000000000002",
       "title": "x",
       "model": null,
       "permissionMode": null,
       "repositoryIds": "0190a0b0-0000-7000-8000-000000000060"
     },
     "reason": "repositoryIds is an array (commands.md section 4.4)"
+  },
+  {
+    "name": "columnId is not a field",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "title": "x",
+      "model": null,
+      "permissionMode": null
+    },
+    "reason": "columns were removed (commands.md revision 19): columnId is an unknown field"
+  },
+  {
+    "name": "toIndex is not a field",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "title": "x",
+      "model": null,
+      "permissionMode": null,
+      "toIndex": 0
+    },
+    "reason": "cards keep creation order, there is no manual order (commands.md section 3): toIndex is an unknown field"
   }
 ]
