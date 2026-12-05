@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! seed-screenshots --out <empty dir> \
-//!     --shot <space|rail|card|terminal|permission|attachments|settings-instructions|instructions-preview> \
+//!     --shot <space|rail|card|terminal|permission|attachments|remote-control|settings-instructions|instructions-preview> \
 //!     --fake-cli <switchyard-fake-cli> --relay <switchyard-relay> \
 //!     [--snapshot <absolute .png path> [--settle-ms <0..120000>]]
 //! ```
@@ -101,13 +101,14 @@ const DRAFTS: [Job; 3] = [
 ];
 
 /// The shots, in the order `--shot` lists them.
-const SHOTS: [&str; 8] = [
+const SHOTS: [&str; 9] = [
     "space",
     "rail",
     "card",
     "terminal",
     "permission",
     "attachments",
+    "remote-control",
     "settings-instructions",
     "instructions-preview",
 ];
@@ -469,10 +470,12 @@ async fn seed(
     }
     // A space's columns are the fixed state groups (issue #26): every card lands in the
     // column of its state.
+    // Only the running card of the remote-control shot asks for Remote Control (issue #12).
     let make = |board: &Board, job: &Job| {
+        let remote_control =
+            (shot == "remote-control" && job.title == RUNNING.title).then_some(true);
         let repo = board.repositories.iter().map(|r| r.id.clone()).collect();
         CardCreateRequest {
-            remote_control: None,
             board_id: board.id.clone(),
             title: job.title.into(),
             model: None,
@@ -484,6 +487,7 @@ async fn seed(
             tag_ids: job.tag.map(|t| vec![tags[t].clone()]),
             repository_ids: Some(repo),
             directories: None,
+            remote_control,
         }
     };
     let create = |job: &Job| core.card_create(make(&board, job));
@@ -582,7 +586,10 @@ async fn seed(
     .map_err(api("card_set_flag"))?;
     // The terminal-like shots need the card panel at its widest: with the rail collapsed the
     // panel may take 884 px at 1280 px (692 px expanded), about 109 columns.
-    if matches!(shot, "rail" | "terminal" | "permission" | "attachments") {
+    if matches!(
+        shot,
+        "rail" | "terminal" | "permission" | "attachments" | "remote-control"
+    ) {
         core.settings_update(SettingsUpdateRequest {
             patch: SettingsPatch {
                 panel_collapsed: Some(true),
@@ -604,7 +611,7 @@ async fn seed(
     drop(core);
 
     let open_card = match shot {
-        "terminal" => Some(running.id.clone()),
+        "terminal" | "remote-control" => Some(running.id.clone()),
         "permission" => Some(permission.id.clone()),
         // The flagged Waiting-for-me card: the single-column switch and the flag message.
         "card" => Some(waiting.id.clone()),
@@ -639,7 +646,11 @@ async fn seed(
     // 884 px holds about 109 columns, so the longest line may wrap by a few characters. The
     // attachments shot needs the same width, or the attachments under the draft prompt fall below
     // the bottom of the panel.
-    if shot == "terminal" || shot == "permission" || shot == "attachments" {
+    if shot == "terminal"
+        || shot == "permission"
+        || shot == "attachments"
+        || shot == "remote-control"
+    {
         scene["webStorage"] = json!({ "switchyard.drawerWidth": "920" });
     }
     if let Some((path, settle_ms)) = snapshot {

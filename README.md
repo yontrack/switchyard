@@ -169,6 +169,8 @@ A Claude Code card can also be watched and driven from claude.ai or the Claude a
 - **The badge.** A small **Remote** badge shows on the card, in Full and in Reduced, and in the terminal header while Remote Control is connected. It follows what the CLI reports, so it also shows when you typed `/remote-control` yourself, and it updates at the CLI's next hook event or status line, not instantly.
 - **Requested but not active.** If the switch is on and the CLI has still not connected after about half a minute, the card shows "Remote Control requested but not active. See the CLI's message in the terminal."
 
+![An open card whose terminal header shows the Remote badge: its session can also be driven from claude.ai or the Claude app](docs/images/remote-control.png)
+
 ### Views, filters and flags
 
 The left panel lists six **views** that span every space, always the same. Each is a list in creation order, oldest first, with its count. Needs me turns amber while its count is above 0.

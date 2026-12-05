@@ -137,7 +137,11 @@ fn run_kind(name: &str, kind: &Kind) {
     check_bridge_env(&sc, &out, &session_id, launches_with_rc(name));
     if launches_with_rc(name) {
         let want = format!("--remote-control={RC_NAME}");
-        assert!(out.args.contains(&want), "{name}: argv {:?}", out.args);
+        // The argv is never printed: it can hold the prompt (CodeQL rust/cleartext-logging).
+        assert!(
+            out.args.contains(&want),
+            "{name}: the launch argv lacks --remote-control=<name>"
+        );
     }
     if let Kind::SidecarVersion(v) = kind {
         let o = env.command().arg("--version").output_safe().unwrap();
