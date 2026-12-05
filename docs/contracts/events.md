@@ -1,6 +1,6 @@
 # Contract: core-to-UI event protocol
 
-Status: draft for Gate 1, revision 4 (`sy:keep-awake`, issue #11, 2026-12-05). Owner of the code: core-engineer (`core/crates/app` produces `CoreEvent` values through `EventSink`, `commands.md` §5; `core/src/events/` is the Tauri `EventSink`). Consumer: ui-engineer. Types and wire conventions: `commands.md` §1 and §3.
+Status: draft for Gate 1, revision 5 (the `stopped` state in `sy:session-exited`, the `flagMessages` data entity, no column or view entities, view counts over every board, issue #26, 2026-12-05); revision 4 (`sy:keep-awake`, issue #11, 2026-12-05). Owner of the code: core-engineer (`core/crates/app` produces `CoreEvent` values through `EventSink`, `commands.md` §5; `core/src/events/` is the Tauri `EventSink`). Consumer: ui-engineer. Types and wire conventions: `commands.md` §1 and §3.
 
 ## 1. Two transports
 
@@ -15,7 +15,7 @@ Event names are prefixed `sy:`. Every event is emitted to all webviews (`emit`).
 
 - One emitter task in the core serialises every Tauri event. Each payload carries `seq: number`, strictly increasing by 1 per event over the app run, starting at 1. The UI may use gaps for diagnostics only; it must not depend on receiving every seq.
 - `app_snapshot` and `board_get` return the `seq` of the last event assigned before their read (rule 4 below); that event may still be in the emitter queue. Start-up protocol for the UI: (1) register all listeners, (2) call `app_snapshot`, (3) drop any event with `seq ≤ snapshot.seq`, (4) apply the rest in order. The same applies to `board_get` for its board.
-- Per card, the core guarantees this order: `sy:card-status` for a transition, then the `sy:card-notices` it changed, then the `sy:notification` it raised. `sy:session-exited` follows the final `sy:card-status` (`ended` or `failed`) of that launch.
+- Per card, the core guarantees this order: `sy:card-status` for a transition, then the `sy:card-notices` it changed, then the `sy:notification` it raised. `sy:session-exited` follows the final `sy:card-status` (`ended`, `stopped` or `failed`) of that launch.
 - `sy:data-changed` is emitted after the database commit it describes.
 - **One lock for live status and every `seq`.** The core has exactly **one** lock for this, global to the `AppCore`, not one per card (call it the live hub). It guards: the `seq` counter; every card's live record (the last `SessionStatus`, the merged notices, `liveSeq`); and the sending side of the single emitter queue. Rules:
   1. **Every event of §3, of every kind and for every card,** is given its `seq` and pushed onto the emitter queue inside one critical section of this lock. Queue order is therefore `seq` order across all cards.
@@ -77,7 +77,7 @@ The process of a launch exited, after the final `sy:card-status`.
 ```ts
 interface SessionExitedEvent {
   seq: number; cardId: CardId; sessionId: SessionId; launchId: LaunchId;
-  outcome: 'ended' | 'failed';
+  outcome: 'ended' | 'stopped' | 'failed'; // the card's state after the exit (stopped: an app quit, T28e)
   exit: ExitSummary;
   resumable: boolean;    // CardSummary.resumable after this exit (commands.md §4.7)
   restartable: boolean;  // CardSummary.restartable after this exit
@@ -119,7 +119,9 @@ interface DataChangedEvent { seq: number; changes: DataChange[] }
 interface DataChange { entity: DataEntity; ids: string[]; op: 'upsert' | 'delete' }
 ```
 
-Card state changes do not emit `sy:data-changed`: `sy:card-status` is enough. View counts and totals are derived; the UI recomputes them after `sy:card-status`, `sy:session-metadata` or `sy:data-changed` by calling `views_list` or `costs_totals`, throttled on its side.
+`DataEntity` is defined in `commands.md` §3: `board`, `card`, `tag`, `settings`, `worktree`, `claudeProfile`, `flagMessages` (issue #26 removed `column` and `view`). `flagMessages` always has `ids: []`: the recent flag messages changed, and the UI calls `flag_messages_list` (`commands.md` §4.16). A flag change on a card is a `card` upsert.
+
+Card state changes do not emit `sy:data-changed`: `sy:card-status` is enough; the UI moves the card to the column of its new state (`commands.md` §3, state groups). View counts and totals are derived; the UI recomputes them after `sy:card-status`, `sy:session-metadata` or `sy:data-changed` by calling `views_list` or `costs_totals`, throttled on its side. View counts always cover every board, whatever `Settings.viewSpaceFilter` holds.
 
 ### `sy:quit-requested`
 
@@ -133,7 +135,7 @@ The UI shows a confirmation, then calls `app_quit { confirmed: true }`, or does 
 
 ### `sy:keep-awake`
 
-The number of sessions keeping the computer awake changed (`Settings.keepAwake`, `commands.md` §5 `PowerControl`): sessions in `starting`, `running` or `stuck` while the setting is on, `0` while it is off. The hub recounts at the end of each critical section and emits this in the same section as the `sy:card-status` or settings change that moved the count, so it follows that event. The starting value is `AppSnapshot.keepAwakeSessions`.
+The number of sessions keeping the computer awake changed (`Settings.keepAwake`, `commands.md` §5 `PowerControl`): sessions in `starting`, `running` or `stuck` while the setting is on (never `stopped` or any other state), `0` while it is off. The hub recounts at the end of each critical section and emits this in the same section as the `sy:card-status` or settings change that moved the count, so it follows that event. The starting value is `AppSnapshot.keepAwakeSessions`.
 
 ```ts
 interface KeepAwakeEvent { seq: number; sessions: number }

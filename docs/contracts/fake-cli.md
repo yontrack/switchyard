@@ -1,6 +1,6 @@
 # Contract: fake CLI, its scenario format and the end-to-end harness
 
-Status: revision 8 (scenario `background-agents` renamed `background-tasks`, expectation `backgroundTasks`, issue #25, 2026-12-05); revision 7 (`appendSystemPrompt` in the state file, issue #10, 2026-12-05); revision 6 (scenario `background-agents`, expectation `backgroundAgents`, issue #25, 2026-12-05); revision 5 (`claudeConfigDir` in the state file, issue #20, 2026-12-04); revision 4 (sidecar `promptScenarios`, issue #13, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: test-engineer (`core/crates/fake-cli`, `core/crates/e2e`, `fixtures/scenarios/`). Every automated test that needs an agent uses the fake. The real `claude` never runs in tests.
+Status: revision 9 (the `stopped` state: `app-quit` and `app-quit-crash` end in `stopped`, row T28e, issue #26, 2026-12-05); revision 8 (scenario `background-agents` renamed `background-tasks`, expectation `backgroundTasks`, issue #25, 2026-12-05); revision 7 (`appendSystemPrompt` in the state file, issue #10, 2026-12-05); revision 6 (scenario `background-agents`, expectation `backgroundAgents`, issue #25, 2026-12-05); revision 5 (`claudeConfigDir` in the state file, issue #20, 2026-12-04); revision 4 (sidecar `promptScenarios`, issue #13, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: test-engineer (`core/crates/fake-cli`, `core/crates/e2e`, `fixtures/scenarios/`). Every automated test that needs an agent uses the fake. The real `claude` never runs in tests.
 
 ## 1. What the fake is
 
@@ -86,7 +86,7 @@ interface Expectation {
 }
 ```
 
-Order within one expectation: wait for `afterStep` (§7.1); then `advanceTimer`; then check `state`, `stuckReason`, `notices`, `notification`, `toolInFlight`, `backgroundTasks`, `sessionEndReason`, `resumable` and `restartable` within `withinMs`; then perform `appAction`. `restart` calls `session_start` on an ended or failed card; `crash` calls `AppCore::crash_for_test`; `relaunch` opens a new `AppCore` on the same data directory (`commands.md` §5).
+Order within one expectation: wait for `afterStep` (§7.1); then `advanceTimer`; then check `state`, `stuckReason`, `notices`, `notification`, `toolInFlight`, `backgroundTasks`, `sessionEndReason`, `resumable` and `restartable` within `withinMs`; then perform `appAction`. `restart` calls `session_start` on an ended, stopped or failed card; `crash` calls `AppCore::crash_for_test`; `relaunch` opens a new `AppCore` on the same data directory (`commands.md` §5).
 
 Step semantics:
 
@@ -174,8 +174,8 @@ The `readme-*` scenarios (issue #13) script the README screenshots, not state-ma
 | `lost-session-start` | No SessionStart; UserPromptSubmit arrives first | T04 |
 | `bad-resume` | First launch as `happy-path`; then resume: SessionEnd `other`, exit 1, no SessionStart (replays `fixtures/spike/hooks/failed-bad-resume/`). Final: `failed`, `resumable: true`, `restartable: true` | T52, T08, T28c |
 | `killed` | SessionStart, `killSelf SIGKILL` | T28a |
-| `app-stop` | SessionStart, prompt, `hang`; harness calls `session_stop`; default SIGTERM handler: SessionEnd `other` (in running), exit 143 | T27, T26, T28 |
-| `app-quit` | Two cards with `hang`; harness quits with confirmation (`quit`), then `relaunch`; both `ended` and resumable. Variant `app-quit-crash`: `crash` instead of quit, then `relaunch`; both `ended` with `sessionEndReason: 'appExited'` | T27, T28, T29 |
+| `app-stop` | SessionStart, prompt, `hang`; harness calls `session_stop`; default SIGTERM handler: SessionEnd `other` (in running), exit 143. Final: `ended` (a user's stop, T28), never `stopped` | T27, T26, T28 |
+| `app-quit` | Two cards with `hang`; harness quits with confirmation (`quit`), then `relaunch`; both `stopped` (T28e) and resumable, no notification. Variant `app-quit-crash`: `crash` instead of quit, then `relaunch`; both `stopped` (T29) with `sessionEndReason: 'appExited'`, resumable, no notification | T27, T28e, T29 |
 | `resume` | First run of `happy-path`, then resume: SessionStart `resume` without `model`, status line with model, prompt, Stop. Checks `--resume`, `--add-dir` re-passed, `--model` only when the card has one, `--permission-mode` per adapter.md §6 | T52, T03, T45 |
 | `clear` (docs only) | SessionEnd `clear`, SessionStart `clear` with a new `session_id` | T32 |
 | `cost` | Status line costs 0.01, 0.02; costState twice with 0.025; assistant records sharing a `message.id`. Checks card cost 0.025 final, tokens deduplicated | metadata, not a row |
