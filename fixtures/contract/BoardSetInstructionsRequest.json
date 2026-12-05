@@ -1,0 +1,28 @@
+[
+  {
+    "name": "repository and inline, global kept",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "instructions": {
+        "text": "Board tweak.",
+        "source": {
+          "url": "git@github.com:acme/ai-rules.git",
+          "ref": "main",
+          "path": "switchyard/backend.md"
+        }
+      },
+      "ignoreGlobalInstructions": false
+    }
+  },
+  {
+    "name": "cleared, global ignored",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "instructions": {
+        "text": "",
+        "source": null
+      },
+      "ignoreGlobalInstructions": true
+    }
+  }
+]

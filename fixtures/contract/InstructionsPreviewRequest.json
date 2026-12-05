@@ -1,0 +1,15 @@
+[
+  {
+    "name": "a board, refreshing",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "refresh": true
+    }
+  },
+  {
+    "name": "the global level, cached only",
+    "value": {
+      "boardId": null
+    }
+  }
+]

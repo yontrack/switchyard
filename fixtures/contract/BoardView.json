@@ -12,7 +12,12 @@
         "updatedAt": 1764374401500,
         "cardCount": 0,
         "repositories": [],
-        "claudeProfileId": null
+        "claudeProfileId": null,
+        "instructions": {
+          "text": "",
+          "source": null
+        },
+        "ignoreGlobalInstructions": false
       },
       "columns": [],
       "cards": []
@@ -62,7 +67,12 @@
             "primary": false
           }
         ],
-        "claudeProfileId": "builtin:default"
+        "claudeProfileId": "builtin:default",
+        "instructions": {
+          "text": "",
+          "source": null
+        },
+        "ignoreGlobalInstructions": false
       },
       "columns": [
         {
@@ -198,7 +208,12 @@
         "updatedAt": 1764374401500,
         "cardCount": 0,
         "repositories": [],
-        "claudeProfileId": "0190a0b0-0000-7000-8000-0000000000c1"
+        "claudeProfileId": "0190a0b0-0000-7000-8000-0000000000c1",
+        "instructions": {
+          "text": "",
+          "source": null
+        },
+        "ignoreGlobalInstructions": false
       },
       "columns": [
         {

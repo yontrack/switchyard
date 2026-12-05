@@ -64,5 +64,27 @@
     "value": {
       "keepAwake": true
     }
+  },
+  {
+    "name": "global instructions replaced whole",
+    "value": {
+      "instructions": {
+        "text": "Keep commits small.",
+        "source": {
+          "url": "git@github.com:acme/ai-rules.git",
+          "ref": "main",
+          "path": "switchyard/backend.md"
+        }
+      }
+    }
+  },
+  {
+    "name": "global instructions cleared",
+    "value": {
+      "instructions": {
+        "text": "",
+        "source": null
+      }
+    }
   }
 ]

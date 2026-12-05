@@ -9,7 +9,8 @@
       "exitedAt": null,
       "exit": null,
       "degraded": false,
-      "cliVersion": "2.1.326"
+      "cliVersion": "2.1.326",
+      "instructions": null
     }
   },
   {
@@ -29,7 +30,41 @@
         "at": 1764374401500
       },
       "degraded": true,
-      "cliVersion": null
+      "cliVersion": null,
+      "instructions": null
+    }
+  },
+  {
+    "name": "a launch with instructions from two sources",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-000000000031",
+      "kind": "fresh",
+      "spawnedAt": 1764374400000,
+      "sessionStartAt": 1764374401500,
+      "exitedAt": null,
+      "exit": null,
+      "degraded": false,
+      "cliVersion": "2.1.326",
+      "instructions": {
+        "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "bytes": 2048,
+        "sources": [
+          {
+            "level": "global",
+            "url": "file:///Users/dev/rules",
+            "ref": "v1.2",
+            "path": "global",
+            "commit": "3b18e512dba79e4c8300dd08aeb37f8e728b8dad"
+          },
+          {
+            "level": "board",
+            "url": "git@github.com:acme/ai-rules.git",
+            "ref": null,
+            "path": "",
+            "commit": null
+          }
+        ]
+      }
     }
   }
 ]

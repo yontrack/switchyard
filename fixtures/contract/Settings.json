@@ -20,7 +20,11 @@
       "claudePath": null,
       "defaultClaudeProfileId": "builtin:default",
       "terminalApp": null,
-      "keepAwake": false
+      "keepAwake": false,
+      "instructions": {
+        "text": "",
+        "source": null
+      }
     }
   },
   {
@@ -44,7 +48,15 @@
       "claudePath": "/opt/claude/bin/claude",
       "defaultClaudeProfileId": "0190a0b0-0000-7000-8000-0000000000c1",
       "terminalApp": "iTerm",
-      "keepAwake": true
+      "keepAwake": true,
+      "instructions": {
+        "text": "Answer in British English.",
+        "source": {
+          "url": "file:///Users/dev/rules",
+          "ref": "v1.2",
+          "path": "global"
+        }
+      }
     }
   }
 ]

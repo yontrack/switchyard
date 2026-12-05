@@ -41,7 +41,16 @@
           "primary": false
         }
       ],
-      "claudeProfileId": null
+      "claudeProfileId": null,
+      "instructions": {
+        "text": "Run `make check` before you finish.\n",
+        "source": {
+          "url": "git@github.com:acme/ai-rules.git",
+          "ref": "main",
+          "path": "switchyard/backend.md"
+        }
+      },
+      "ignoreGlobalInstructions": false
     }
   },
   {
@@ -55,7 +64,12 @@
       "updatedAt": 1764374401500,
       "cardCount": 0,
       "repositories": [],
-      "claudeProfileId": "builtin:default"
+      "claudeProfileId": "builtin:default",
+      "instructions": {
+        "text": "",
+        "source": null
+      },
+      "ignoreGlobalInstructions": false
     }
   },
   {
@@ -80,7 +94,16 @@
           "primary": false
         }
       ],
-      "claudeProfileId": "0190a0b0-0000-7000-8000-0000000000c1"
+      "claudeProfileId": "0190a0b0-0000-7000-8000-0000000000c1",
+      "instructions": {
+        "text": "",
+        "source": {
+          "url": "https://github.com/acme/rules.git",
+          "ref": null,
+          "path": ""
+        }
+      },
+      "ignoreGlobalInstructions": true
     }
   }
 ]

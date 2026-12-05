@@ -1,0 +1,52 @@
+[
+  {
+    "name": "global inline and a board repository",
+    "value": {
+      "text": "Board instructions override global instructions where they conflict.\n\n## Global instructions\n\nAnswer in British English.\n\n## Board instructions — Backlog 📋\n\nSource: git@github.com:acme/ai-rules.git @ main (3b18e512dba7), switchyard/backend.md\n\nUse the repository's Makefile.\n",
+      "bytes": 280,
+      "overWarning": false,
+      "overLimit": false,
+      "sources": [
+        {
+          "level": "board",
+          "url": "git@github.com:acme/ai-rules.git",
+          "ref": "main",
+          "path": "switchyard/backend.md",
+          "commit": "3b18e512dba79e4c8300dd08aeb37f8e728b8dad",
+          "fetchedAt": 1764374400000,
+          "error": null
+        }
+      ]
+    }
+  },
+  {
+    "name": "empty, a source never fetched",
+    "value": {
+      "text": "",
+      "bytes": 0,
+      "overWarning": false,
+      "overLimit": false,
+      "sources": [
+        {
+          "level": "global",
+          "url": "https://github.com/acme/rules.git",
+          "ref": null,
+          "path": "",
+          "commit": null,
+          "fetchedAt": null,
+          "error": "fatal: repository 'https://github.com/acme/rules.git/' not found"
+        }
+      ]
+    }
+  },
+  {
+    "name": "over the limit",
+    "value": {
+      "text": "## Global instructions\n\n…\n",
+      "bytes": 300000,
+      "overWarning": true,
+      "overLimit": true,
+      "sources": []
+    }
+  }
+]

@@ -25,7 +25,11 @@
         "claudePath": null,
         "defaultClaudeProfileId": "builtin:default",
         "terminalApp": null,
-        "keepAwake": false
+        "keepAwake": false,
+        "instructions": {
+          "text": "",
+          "source": null
+        }
       },
       "agents": [],
       "startupCard": null,
@@ -78,7 +82,12 @@
               "primary": false
             }
           ],
-          "claudeProfileId": null
+          "claudeProfileId": null,
+          "instructions": {
+            "text": "",
+            "source": null
+          },
+          "ignoreGlobalInstructions": false
         }
       ],
       "views": [
@@ -126,7 +135,11 @@
         "claudePath": null,
         "defaultClaudeProfileId": "builtin:default",
         "terminalApp": null,
-        "keepAwake": false
+        "keepAwake": false,
+        "instructions": {
+          "text": "",
+          "source": null
+        }
       },
       "agents": [
         {

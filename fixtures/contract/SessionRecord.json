@@ -18,7 +18,8 @@
           "exitedAt": null,
           "exit": null,
           "degraded": false,
-          "cliVersion": "2.1.326"
+          "cliVersion": "2.1.326",
+          "instructions": null
         }
       ],
       "claudeConfigDir": null
@@ -50,7 +51,8 @@
             "at": 1764374401500
           },
           "degraded": false,
-          "cliVersion": "2.1.326"
+          "cliVersion": "2.1.326",
+          "instructions": null
         },
         {
           "id": "0190a0b0-0000-7000-8000-000000000032",
@@ -60,7 +62,8 @@
           "exitedAt": null,
           "exit": null,
           "degraded": false,
-          "cliVersion": "2.1.326"
+          "cliVersion": "2.1.326",
+          "instructions": null
         }
       ],
       "claudeConfigDir": "/Users/dev/.claude-work"

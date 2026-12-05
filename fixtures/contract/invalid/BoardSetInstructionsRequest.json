@@ -1,0 +1,41 @@
+[
+  {
+    "name": "ignoreGlobalInstructions omitted",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "instructions": {
+        "text": "",
+        "source": null
+      }
+    },
+    "reason": "ignoreGlobalInstructions is required (commands.md section 4.15)"
+  },
+  {
+    "name": "source without path",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "instructions": {
+        "text": "",
+        "source": {
+          "url": "https://x/y.git",
+          "ref": null
+        }
+      },
+      "ignoreGlobalInstructions": false
+    },
+    "reason": "InstructionSource.path is required; '' is the root (commands.md section 4.15)"
+  },
+  {
+    "name": "unknown field",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "instructions": {
+        "text": "",
+        "source": null
+      },
+      "ignoreGlobalInstructions": false,
+      "bogus": 1
+    },
+    "reason": "requests reject unknown fields (commands.md section 1)"
+  }
+]

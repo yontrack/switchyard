@@ -1,0 +1,22 @@
+[
+  {
+    "name": "fetch failed, cached copy used",
+    "value": {
+      "kind": "instructionsStale",
+      "level": "board",
+      "url": "git@github.com:acme/ai-rules.git",
+      "fetchedAt": 1764374400000,
+      "error": "fatal: Could not read from remote repository."
+    }
+  },
+  {
+    "name": "no cached copy, source skipped",
+    "value": {
+      "kind": "instructionsStale",
+      "level": "global",
+      "url": "https://github.com/acme/rules.git",
+      "fetchedAt": null,
+      "error": "timed out after 10 s"
+    }
+  }
+]

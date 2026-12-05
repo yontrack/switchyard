@@ -1,0 +1,26 @@
+[
+  {
+    "name": "scp-style, a branch, a file",
+    "value": {
+      "url": "git@github.com:acme/ai-rules.git",
+      "ref": "main",
+      "path": "switchyard/backend.md"
+    }
+  },
+  {
+    "name": "https, default branch, the root folder",
+    "value": {
+      "url": "https://github.com/acme/rules.git",
+      "ref": null,
+      "path": ""
+    }
+  },
+  {
+    "name": "file URL, a tag, a folder",
+    "value": {
+      "url": "file:///Users/dev/rules",
+      "ref": "v1.2",
+      "path": "global"
+    }
+  }
+]
