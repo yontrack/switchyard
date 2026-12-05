@@ -43,7 +43,7 @@ afterEach(cleanup);
 
 const inPlace = [{ role: 'primary' as const, path: '/repo', mode: 'inPlace' as const }];
 
-type Seed = Omit<Parameters<MockCore['seedCard']>[0], 'boardId' | 'columnId' | 'title'> & {
+type Seed = Omit<Parameters<MockCore['seedCard']>[0], 'boardId' | 'title'> & {
   title?: string;
 };
 
