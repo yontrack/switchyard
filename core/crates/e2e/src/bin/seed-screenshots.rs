@@ -478,22 +478,12 @@ async fn seed(
         .await
         .map_err(api("card_attachments_add"))?;
     }
-    let running = create(&RUNNING)
-        .await
-        .map_err(api("card_create"))?;
-    let permission = create(&PERMISSION)
-        .await
-        .map_err(api("card_create"))?;
-    let waiting = create(&WAITING)
-        .await
-        .map_err(api("card_create"))?;
+    let running = create(&RUNNING).await.map_err(api("card_create"))?;
+    let permission = create(&PERMISSION).await.map_err(api("card_create"))?;
+    let waiting = create(&WAITING).await.map_err(api("card_create"))?;
     let ended = [
-        create(&ENDED_1)
-            .await
-            .map_err(api("card_create"))?,
-        create(&ENDED_2)
-            .await
-            .map_err(api("card_create"))?,
+        create(&ENDED_1).await.map_err(api("card_create"))?,
+        create(&ENDED_2).await.map_err(api("card_create"))?,
     ];
     core.card_create(make(
         &docs_board,

@@ -504,7 +504,10 @@ mod tests {
             .unwrap();
         assert_eq!(next.card_detail, CardDetailMode::Reduced);
         assert!(next.panel_collapsed);
-        assert_eq!(next.view_space_filter, vec!["b".to_string(), "a".to_string()]);
+        assert_eq!(
+            next.view_space_filter,
+            vec!["b".to_string(), "a".to_string()]
+        );
         let too_many = SettingsPatch {
             view_space_filter: Some((0..=VIEW_SPACE_FILTER_MAX).map(|i| i.to_string()).collect()),
             ..Default::default()

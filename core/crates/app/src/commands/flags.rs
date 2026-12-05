@@ -34,9 +34,8 @@ impl AppCore {
         let inner = &self.inner;
         let message = checked_message(req.message.as_deref())?;
         let ctx = inner.read_ctx_warm().await;
-        let (row, list_changed) = inner.db(|s| {
-            s.card_set_flag(&req.card_id, req.flagged, message.as_deref(), inner.now())
-        })?;
+        let (row, list_changed) = inner
+            .db(|s| s.card_set_flag(&req.card_id, req.flagged, message.as_deref(), inner.now()))?;
         let mut changes = vec![change(DataEntity::Card, &[&row.id], DataChangeOp::Upsert)];
         if list_changed {
             changes.push(change(DataEntity::FlagMessages, &[], DataChangeOp::Upsert));

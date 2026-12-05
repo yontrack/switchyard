@@ -538,8 +538,7 @@ fn every_request_round_trips_and_rejects_unknown_fields() {
     request::<FlagMessageRemoveRequest>(json!({"message": "m"}));
     // `message: null` is accepted and means no message.
     let flag: CardSetFlagRequest =
-        serde_json::from_value(json!({"cardId": "c", "flagged": false, "message": null}))
-            .unwrap();
+        serde_json::from_value(json!({"cardId": "c", "flagged": false, "message": null})).unwrap();
     assert_eq!(flag.message, None);
     request::<GithubRepositoriesListRequest>(json!({"boardId": "b"}));
     request::<GithubLabelsListRequest>(json!({"repositoryId": "r"}));

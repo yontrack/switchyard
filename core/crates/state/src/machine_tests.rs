@@ -207,6 +207,20 @@ fn failed() -> SessionMachine {
     assert_eq!(m.status().state, S::Failed);
     m
 }
+/// Stopped by an app quit (T28e) at 500.
+fn quit_stopped() -> SessionMachine {
+    let mut m = running();
+    step(
+        &mut m,
+        490,
+        E::StopRequested {
+            by: StopRequester::AppQuit,
+        },
+    );
+    step(&mut m, 500, exited(Some(143), None));
+    assert_eq!(m.status().state, S::Stopped);
+    m
+}
 
 fn live_status(state: S, mode: SignalMode) -> SessionStatus {
     SessionStatus {
@@ -242,7 +256,7 @@ fn expect_row(o: &StepOutput, state: S, row: &str, via: Option<&str>) {
 // ----- 5.3.1 global rows -----
 
 #[test]
-fn t29_process_lost_after_restore_ends_the_card() {
+fn t29_process_lost_after_restore_stops_the_card() {
     for state in [
         S::Starting,
         S::Running,
@@ -252,7 +266,7 @@ fn t29_process_lost_after_restore_ends_the_card() {
     ] {
         let mut m = SessionMachine::restore(&live_status(state, SignalMode::Hooks), cfg());
         let o = step(&mut m, 900, E::ProcessLost);
-        expect_row(&o, S::Ended, "T29", None);
+        expect_row(&o, S::Stopped, "T29", None);
         assert_eq!(o.disposition, Disposition::Applied);
         assert!(o.effects.is_empty());
         let exit = o.status.exit.expect("exit");
@@ -273,7 +287,7 @@ fn t29_process_lost_keeps_a_session_end_reason_already_set() {
         },
     );
     let o = step(&mut m, 40, E::ProcessLost);
-    expect_row(&o, S::Ended, "T29", None);
+    expect_row(&o, S::Stopped, "T29", None);
     assert_eq!(
         o.status.exit.unwrap().session_end_reason.as_deref(),
         Some("other")
@@ -320,7 +334,12 @@ fn t54_stale_timer_fire_changes_nothing() {
 
 #[test]
 fn t53_inactive_states_ignore_late_events() {
-    for mut m in [SessionMachine::new_draft(0, cfg()), ended(), failed()] {
+    for mut m in [
+        SessionMachine::new_draft(0, cfg()),
+        ended(),
+        failed(),
+        quit_stopped(),
+    ] {
         let state = m.status().state;
         let o = step(&mut m, 700, tool_started("a", "Bash", false));
         expect_row(&o, state, "T53", None);
@@ -353,6 +372,46 @@ fn t27_stop_request_is_recorded() {
     assert_eq!(o.status.stop_requested_by, Some(StopRequester::AppQuit));
     assert_eq!(o.disposition, Disposition::Applied);
     assert!(o.changed);
+}
+
+#[test]
+fn t27_a_user_stop_is_not_replaced_by_an_app_quit() {
+    let mut m = running();
+    step(
+        &mut m,
+        30,
+        E::StopRequested {
+            by: StopRequester::User,
+        },
+    );
+    let o = step(
+        &mut m,
+        31,
+        E::StopRequested {
+            by: StopRequester::AppQuit,
+        },
+    );
+    expect_row(&o, S::Running, "T27", None);
+    assert_eq!(o.status.stop_requested_by, Some(StopRequester::User));
+    assert!(!o.changed);
+    // In the other order the user's Stop does replace the app quit.
+    let mut m = running();
+    step(
+        &mut m,
+        30,
+        E::StopRequested {
+            by: StopRequester::AppQuit,
+        },
+    );
+    let o = step(
+        &mut m,
+        31,
+        E::StopRequested {
+            by: StopRequester::User,
+        },
+    );
+    expect_row(&o, S::Running, "T27", None);
+    assert_eq!(o.status.stop_requested_by, Some(StopRequester::User));
 }
 
 #[test]
@@ -399,6 +458,58 @@ fn t28_clears_context_and_start_notices() {
     assert!(o.notices_changed);
     // The Degraded timer is still armed and TM cancels it.
     assert_eq!(o.effects, vec![cancel_t(K::Degraded, 2)]);
+}
+
+#[test]
+fn t28e_exit_after_an_app_quit_stops_whatever_the_code() {
+    for (code, signal) in [
+        (Some(143), None),
+        (Some(0), None),
+        (Some(1), None),
+        (None, Some(15)),
+        (None, Some(1)),
+        (None, None),
+    ] {
+        let mut m = running();
+        step(
+            &mut m,
+            30,
+            E::StopRequested {
+                by: StopRequester::AppQuit,
+            },
+        );
+        let o = step(&mut m, 40, exited(code, signal));
+        expect_row(&o, S::Stopped, "T28e", None);
+        assert_eq!(o.disposition, Disposition::Applied);
+        assert!(notified(&o).is_empty(), "stopped never notifies");
+        assert_eq!(o.effects, vec![cancel_t(K::Silence, 2)]);
+        let exit = o.status.exit.unwrap();
+        assert_eq!((exit.code, exit.signal), (code, signal));
+        assert_eq!(exit.stop_requested_by, Some(StopRequester::AppQuit));
+        assert_eq!(exit.at, 40);
+        assert!(o.status.tool_in_flight.is_none());
+    }
+}
+
+#[test]
+fn t28e_clears_context_and_start_notices() {
+    let mut m = starting(true);
+    step(&mut m, 10_000, fired(K::StartupNotice, 1));
+    assert_eq!(m.notices(), vec![CardNotice::AnswerPromptInTerminal]);
+    step(
+        &mut m,
+        10_001,
+        E::StopRequested {
+            by: StopRequester::AppQuit,
+        },
+    );
+    let o = step(&mut m, 10_002, exited(Some(143), None));
+    expect_row(&o, S::Stopped, "T28e", None);
+    assert!(m.notices().is_empty());
+    assert!(o.notices_changed);
+    assert_eq!(o.effects, vec![cancel_t(K::Degraded, 2)]);
+    // Still starting with no signal and hooks expected: never started.
+    assert!(!o.status.exit.unwrap().reached_session_start);
 }
 
 #[test]
@@ -622,6 +733,16 @@ fn t52_relaunch_resets_everything_but_config_and_timer_generations() {
         ]
     );
     assert!(m.timers[2].generation >= before[2].generation);
+}
+
+#[test]
+fn t52_relaunch_from_stopped_starts_afresh() {
+    let mut m = quit_stopped();
+    let o = step(&mut m, 1_000, launched(false, true));
+    expect_row(&o, S::Starting, "T52", None);
+    assert!(o.status.exit.is_none());
+    assert!(o.status.stop_requested_by.is_none());
+    assert!(m.notices().is_empty());
 }
 
 #[test]
@@ -1581,7 +1702,7 @@ fn a_cancelled_timer_is_stale_even_with_its_old_generation() {
 
 #[test]
 fn restore_of_an_inactive_status_behaves_like_the_machine_that_reached_it() {
-    for mut original in [failed(), ended()] {
+    for mut original in [failed(), ended(), quit_stopped()] {
         let status = original.status();
         let mut restored = SessionMachine::restore(&status, cfg());
         assert_eq!(restored.status(), status);
@@ -1606,11 +1727,11 @@ fn restore_of_a_live_status_waits_for_process_lost() {
     let o = step(&mut m, 50, E::StatusLine);
     expect_row(&o, S::Stuck, "T29b", None);
     let o = step(&mut m, 60, E::ProcessLost);
-    expect_row(&o, S::Ended, "T29", None);
+    expect_row(&o, S::Stopped, "T29", None);
     let exit = o.status.exit.unwrap();
     assert_eq!(exit.stop_requested_by, Some(StopRequester::User));
     assert!(o.status.stuck_reason.is_none());
-    // And an ended machine accepts a relaunch.
+    // And a stopped machine accepts a relaunch.
     let o = step(&mut m, 70, launched(true, true));
     expect_row(&o, S::Starting, "T52", None);
 }
@@ -1850,7 +1971,7 @@ fn contract_row_ids() -> Vec<String> {
 #[test]
 fn every_contract_row_is_implemented_and_tested() {
     let ids = contract_row_ids();
-    assert_eq!(ids.len(), 84, "the contract defines 84 rows: {ids:?}");
+    assert_eq!(ids.len(), 85, "the contract defines 85 rows: {ids:?}");
     let implemented = implemented_row_ids();
     let source = include_str!("machine_tests.rs");
     let mut problems = Vec::new();

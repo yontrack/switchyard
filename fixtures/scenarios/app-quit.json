@@ -1,7 +1,7 @@
 {
   "name": "app-quit",
-  "description": "Two cards run this scenario (SessionStart, prompt, hang). The harness quits the app with confirmation (every session gets SIGTERM), then relaunches it on the same data directory: both cards are ended and resumable.",
-  "rows": ["T27", "T28"],
+  "description": "Two cards run this scenario (SessionStart, prompt, hang). The harness quits the app with confirmation (every session gets SIGTERM), then relaunches it on the same data directory: both cards are stopped (T28e, Switchyard caused the end) and resumable, with no notification.",
+  "rows": ["T27", "T28e"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
     {"id": "prompted", "do": "hook", "afterMs": 30, "event": "UserPromptSubmit", "fields": {"prompt": "fake prompt"}},
@@ -9,7 +9,7 @@
   ],
   "expect": [
     {"afterStep": "prompted", "state": "running", "appAction": "quit"},
-    {"state": "ended", "resumable": true, "restartable": false, "appAction": "relaunch"},
-    {"state": "ended", "resumable": true, "restartable": false}
+    {"state": "stopped", "notification": null, "resumable": true, "restartable": false, "appAction": "relaunch"},
+    {"state": "stopped", "resumable": true, "restartable": false}
   ]
 }

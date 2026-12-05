@@ -132,7 +132,6 @@ fn archiving_a_board_hides_its_cards_without_touching_their_own_archived_at() {
     assert_eq!(store.board_active_card_ids("b1").unwrap(), ["k1"]);
 }
 
-
 #[test]
 fn cards_are_in_creation_order_through_move_archive_unarchive_and_delete() {
     let (_dir, mut store) = open_temp();
@@ -350,7 +349,12 @@ fn recent_flag_messages_keep_the_ten_most_recent_distinct_ones() {
     let (_, changed) = store.flag_message_remove("absent").unwrap();
     assert!(!changed);
     assert_eq!(
-        store.card_get("k1").unwrap().unwrap().flag_message.as_deref(),
+        store
+            .card_get("k1")
+            .unwrap()
+            .unwrap()
+            .flag_message
+            .as_deref(),
         Some("new")
     );
 }

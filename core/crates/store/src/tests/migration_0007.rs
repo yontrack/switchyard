@@ -124,7 +124,13 @@ const KEPT: &[(&str, &[&str])] = &[
     ),
     (
         "session_directories",
-        &["session_id", "role", "position", "effective_path", "worktree_id"],
+        &[
+            "session_id",
+            "role",
+            "position",
+            "effective_path",
+            "worktree_id",
+        ],
     ),
     (
         "worktrees",
@@ -264,7 +270,11 @@ fn a_version_6_database_migrates_to_7_after_a_backup_and_keeps_every_card_and_se
         let mode = std::fs::metadata(&backup).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
     }
-    assert!(!dir.path().join("switchyard.sqlite3.pre-0007.bak.tmp").exists());
+    assert!(
+        !dir.path()
+            .join("switchyard.sqlite3.pre-0007.bak.tmp")
+            .exists()
+    );
     {
         let copy = Connection::open(&backup).unwrap();
         assert_eq!(user_version(&copy), 6);
@@ -277,7 +287,11 @@ fn a_version_6_database_migrates_to_7_after_a_backup_and_keeps_every_card_and_se
     // The migrated database.
     assert_eq!(store.schema_version().unwrap(), 7);
     assert_eq!(LATEST_VERSION, 7);
-    assert_eq!(snapshot(&store.conn), before, "every kept column is unchanged");
+    assert_eq!(
+        snapshot(&store.conn),
+        before,
+        "every kept column is unchanged"
+    );
     let now_tables = tables(&store.conn);
     assert!(!now_tables.contains(&"columns".to_string()));
     assert!(!now_tables.contains(&"views".to_string()));
@@ -351,7 +365,11 @@ fn a_version_6_database_migrates_to_7_after_a_backup_and_keeps_every_card_and_se
         })
         .unwrap();
     let ids: Vec<&str> = cards.iter().map(|c| c.id.as_str()).collect();
-    assert_eq!(ids, ["k1", "k2", "k3", "k4", "k5"], "card order: created_at");
+    assert_eq!(
+        ids,
+        ["k1", "k2", "k3", "k4", "k5"],
+        "card order: created_at"
+    );
     assert_eq!(cards[1].status.state, SessionState::Ended);
     assert_eq!(cards[2].status.state, SessionState::Failed);
     assert_eq!(cards[3].archived_at, Some(45));

@@ -1149,13 +1149,13 @@ async fn the_quit_flow() {
         }
         other => panic!("{other:?}"),
     }
-    // Confirmed: both are stopped as `appQuit`, and end as `ended`, restartable.
+    // Confirmed: both are stopped as `appQuit`, and end as `stopped` (T28e), restartable.
     core.app_quit(AppQuitRequest { confirmed: true })
         .await
         .unwrap();
     for id in [&a.id, &b.id] {
         let end = detail(&h, id).await;
-        assert_eq!(end.status.state, SessionState::Ended);
+        assert_eq!(end.status.state, SessionState::Stopped);
         assert_eq!(
             end.status.exit.as_ref().unwrap().stop_requested_by,
             Some(switchyard_state::StopRequester::AppQuit)

@@ -21,11 +21,7 @@ async fn fx() -> Fx {
     let repo = h.tmp.path().join("repo");
     init_repo(&repo);
     let board = h.board().await;
-    Fx {
-        h,
-        repo,
-        board,
-    }
+    Fx { h, repo, board }
 }
 
 /// A card with a `newWorktree` directory whose worktree is created now (no session).

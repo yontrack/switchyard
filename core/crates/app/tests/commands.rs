@@ -162,7 +162,9 @@ async fn boards_crud_reorder_archive() {
     assert_eq!(all.len(), 4);
     assert_eq!(
         code(
-            core.board_get(BoardGetRequest { board_id: a.id.clone() })
+            core.board_get(BoardGetRequest {
+                board_id: a.id.clone()
+            })
             .await
         ),
         ErrorCode::NotFound
@@ -467,10 +469,7 @@ async fn card_directories_rules() {
     let h = Harness::new().await;
     let core = h.core();
     let board = h.board().await;
-    let card = core
-        .card_create(card_req(&board, "t"))
-        .await
-        .unwrap();
+    let card = core.card_create(card_req(&board, "t")).await.unwrap();
     let extra = h.tmp.path().join("extra");
     std::fs::create_dir_all(&extra).unwrap();
     let input = |role, path: &std::path::Path| CardDirectoryInput {
@@ -548,7 +547,8 @@ async fn move_and_archive_invariants_through_the_api() {
     for n in 0..4 {
         ids.push(h.card(&board, &format!("c{n}")).await.id.clone());
     }
-    let order = |view: &BoardView| -> Vec<String> { view.cards.iter().map(|c| c.id.clone()).collect() };
+    let order =
+        |view: &BoardView| -> Vec<String> { view.cards.iter().map(|c| c.id.clone()).collect() };
     // To the same board: nothing changes.
     core.card_move(CardMoveRequest {
         card_id: ids[3].clone(),
@@ -1283,10 +1283,7 @@ async fn test_mode_never_resolves_or_runs_claude_from_the_path() {
         })
         .await
         .unwrap();
-    let card = core
-        .card_create(card_req(&board, "guard"))
-        .await
-        .unwrap();
+    let card = core.card_create(card_req(&board, "guard")).await.unwrap();
     core.card_set_directories(CardSetDirectoriesRequest {
         card_id: card.id.clone(),
         directories: vec![CardDirectoryInput {

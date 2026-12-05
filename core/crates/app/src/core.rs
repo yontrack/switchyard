@@ -16,9 +16,7 @@ use switchyard_model::{
     QuitRequestedEvent, SessionExitedEvent, StatusCause,
 };
 use switchyard_platform::paths::{DataDir, ensure_private_file};
-use switchyard_state::{
-    EpochMs, MachineEvent, MachineEventType, MachineInput, SessionMachine,
-};
+use switchyard_state::{EpochMs, MachineEvent, MachineEventType, MachineInput, SessionMachine};
 use switchyard_store::{NewSessionEvent, Store};
 use switchyard_worktree::{GitWorktreeOps, WorktreeOps};
 
@@ -194,8 +192,8 @@ impl AppCore {
                     })
                 })
             })
-                .await
-                .map_err(|_| internal("opening the database failed"))??
+            .await
+            .map_err(|_| internal("opening the database failed"))??
         };
         let _ = data.remove_stale_runtime_dirs();
         // Attachment folders of deleted cards, and files no row names (section 4.13).

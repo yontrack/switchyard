@@ -100,7 +100,7 @@ fn every_quit_path_asks_while_a_session_is_live_and_a_second_request_cannot_bypa
     h.drain();
     assert_eq!(asked(&h), before);
     h.assert_no_exit();
-    h.wait_state(&card, "ended");
+    h.wait_state(&card, "stopped");
 }
 
 #[test]
@@ -135,12 +135,12 @@ fn the_final_exit_stops_a_session_the_flow_never_saw() {
     let (card, _) = h.card_with_draft("@scenario app-quit");
     start(&mut h, &card);
     on_exit(&h.handle);
-    h.wait_state(&card, "ended");
+    h.wait_state(&card, "stopped");
     h.wait_for("the exit event", WAIT, |log, _| {
         log.iter().any(|(n, _)| n == "sy:session-exited")
     });
     let exited = h.events("sy:session-exited")[0].clone();
-    assert_eq!(exited["outcome"], "ended");
+    assert_eq!(exited["outcome"], "stopped");
     let detail = h.ok("card_get", json!({ "cardId": card }));
     assert_eq!(detail["resumable"], true);
     // This path asks nobody and does not call the app's exit itself (the framework does).

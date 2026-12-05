@@ -576,7 +576,9 @@ async fn the_summary_counts_the_attachments() {
     .unwrap();
     let list = h
         .core()
-        .board_get(BoardGetRequest { board_id: board.id.clone() })
+        .board_get(BoardGetRequest {
+            board_id: board.id.clone(),
+        })
         .await
         .unwrap();
     let found = list.cards.iter().find(|c| c.id == card.id).unwrap();

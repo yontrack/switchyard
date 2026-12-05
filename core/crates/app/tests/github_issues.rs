@@ -852,7 +852,9 @@ async fn import_creates_draft_cards_after_the_others_in_request_order() {
     // The board view shows them after the existing card.
     let view = s
         .core()
-        .board_get(BoardGetRequest { board_id: s.board.id.clone() })
+        .board_get(BoardGetRequest {
+            board_id: s.board.id.clone(),
+        })
         .await
         .unwrap();
     let order: Vec<&str> = view.cards.iter().map(|c| c.title.as_str()).collect();
@@ -1034,7 +1036,9 @@ async fn invalid_imports_are_refused_and_write_nothing() {
     // Nothing was written: no card, no history.
     let view = s
         .core()
-        .board_get(BoardGetRequest { board_id: s.board.id.clone() })
+        .board_get(BoardGetRequest {
+            board_id: s.board.id.clone(),
+        })
         .await
         .unwrap();
     assert!(view.cards.is_empty());

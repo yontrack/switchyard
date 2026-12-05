@@ -127,7 +127,7 @@ fn random_event(r: &mut Rng) -> E {
 
 fn random_input(r: &mut Rng, rig: &Rig) -> In {
     let st = rig.status().state;
-    let live = !matches!(st, S::Draft | S::Ended | S::Failed);
+    let live = st.is_live();
     if !live && r.chance(60) {
         return In::Ev(launched(r.chance(30), r.chance(70), r.chance(80)));
     }
@@ -279,6 +279,7 @@ fn totality_every_state_mode_restored_and_event() {
         ("stuck-rateLimit", stuck_rate_limit),
         ("ended", ended_by_stop),
         ("failed", failed_code1),
+        ("stopped", stopped_by_quit),
     ];
     let activity: &[Setup] = &[
         ("a-starting", starting_activity),
@@ -296,6 +297,16 @@ fn totality_every_state_mode_restored_and_event() {
             concat(&[
                 starting_activity(),
                 vec![ev(10, busy()), ev(20, exited(Some(1), None))],
+            ])
+        }),
+        ("a-stopped", || {
+            concat(&[
+                starting_activity(),
+                vec![
+                    ev(10, busy()),
+                    ev(15, stop_req(StopRequester::AppQuit)),
+                    ev(20, exited(None, Some(1))),
+                ],
             ])
         }),
     ];
@@ -338,13 +349,21 @@ fn totality_every_state_mode_restored_and_event() {
         "Stuck",
         "Ended",
         "Failed",
+        "Stopped",
     ] {
         assert!(
             modes.contains(&(st.to_string(), "Hooks".to_string())),
             "no hooks-mode setup reached {st}"
         );
     }
-    for st in ["Starting", "Running", "WaitingForMe", "Ended", "Failed"] {
+    for st in [
+        "Starting",
+        "Running",
+        "WaitingForMe",
+        "Ended",
+        "Failed",
+        "Stopped",
+    ] {
         assert!(
             modes.contains(&(st.to_string(), "Activity".to_string())),
             "no activity-mode setup reached {st}"
@@ -421,7 +440,7 @@ fn representative_events() -> Vec<(String, E)> {
 /// inactive statuses behave like the machine that reached them; a live status gives a
 /// machine that ignores everything but `processLost` (T29b) and ends the card on it (T29).
 #[test]
-fn restore_of_any_reachable_status_then_process_lost_ends_the_card() {
+fn restore_of_any_reachable_status_then_process_lost_stops_the_card() {
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut live_checked = 0usize;
     let mut inactive_checked = 0usize;
@@ -432,7 +451,7 @@ fn restore_of_any_reachable_status_then_process_lost_ends_the_card() {
             if !seen.insert(key) {
                 continue;
             }
-            let live = !matches!(st.state, S::Draft | S::Ended | S::Failed);
+            let live = st.state.is_live();
             let m = SessionMachine::restore(&st, cfg());
             let got = m.status();
             assert_eq!(got.state, st.state, "restore changed the state");
@@ -444,7 +463,7 @@ fn restore_of_any_reachable_status_then_process_lost_ends_the_card() {
             assert_eq!(got.exit, st.exit);
             if live {
                 live_checked += 1;
-                // Every event but processLost is ignored; then processLost ends the card.
+                // Every event but processLost is ignored; then processLost stops the card (T29).
                 let mut rig = Rig::restored(&st, cfg());
                 let restored_status = rig.status();
                 for (n, (_, e)) in representative_events().iter().enumerate() {
@@ -465,8 +484,8 @@ fn restore_of_any_reachable_status_then_process_lost_ends_the_card() {
                 assert_eq!(out.row, Some("T29"));
                 assert_eq!(
                     out.status.state,
-                    S::Ended,
-                    "processLost must end {:?}",
+                    S::Stopped,
+                    "processLost must stop {:?}",
                     st.state
                 );
                 assert_eq!(out.status.since, 99_999);

@@ -23,5 +23,6 @@ pub use session::{
 };
 pub use wire::{
     CardNotice, EpochMs, ExitSummary, MachineEvent, MachineEventType, NotificationKind,
-    SessionState, SessionStatus, SignalMode, StopRequester, StuckReason, TimerKind, ToolInFlight,
+    SessionState, SessionStatus, SignalMode, StateGroup, StopRequester, StuckReason, TimerKind,
+    ToolInFlight,
 };

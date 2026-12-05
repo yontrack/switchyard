@@ -14,7 +14,7 @@ use switchyard_state::{SessionMachine, SessionState};
 use switchyard_store::{CardRow, NewCard, NewDirectory};
 use switchyard_worktree::WorktreeError;
 
-use super::common::{check_color, clean_name, ended_like, valid_branch_name};
+use super::common::{check_color, clean_name, valid_branch_name};
 use crate::core::AppCore;
 use crate::error::{err, from_worktree, invalid, not_found};
 use crate::hub::Live;
@@ -211,7 +211,7 @@ impl AppCore {
         }
         if patch.draft_prompt.is_some() {
             let editable = state == SessionState::Draft
-                || (ended_like(state) && inner.flags_for(&card.id, state).1);
+                || (state.is_exited() && inner.flags_for(&card.id, state).1);
             if !editable {
                 return Err(err(
                     ErrorCode::InvalidState,

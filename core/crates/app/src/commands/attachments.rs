@@ -47,8 +47,7 @@ impl Inner {
             .map_or(card.status.state, |l| l.status.state);
         let editable = !self.is_live(&card.id)
             && (state == SessionState::Draft
-                || (crate::commands::common::ended_like(state)
-                    && self.flags_for(&card.id, state).1));
+                || (state.is_exited() && self.flags_for(&card.id, state).1));
         if editable {
             Ok(())
         } else {

@@ -1,21 +1,11 @@
 //! Validation shared by the commands, and the card filter.
 
 use switchyard_model::{CardFilter, CardSummary, CoreError, TagMode};
-use switchyard_state::SessionState;
 use switchyard_store::CardQuery;
 
 use crate::assemble::{ReadCtx, sort_card_order};
 use crate::error::invalid;
 use crate::inner::Inner;
-
-/// `ended`, `stopped` or `failed`: a card whose launch is over. `stopped` is treated exactly
-/// like `ended` by every rule that accepts an ended card (`commands.md` section 4.7).
-pub(crate) fn ended_like(state: SessionState) -> bool {
-    matches!(
-        state,
-        SessionState::Ended | SessionState::Stopped | SessionState::Failed
-    )
-}
 
 /// A name: trimmed with Rust's `trim`, 1 to `max` characters, any Unicode (`commands.md`
 /// section 4.2; the store never trims, errata 19).
@@ -170,7 +160,7 @@ impl Inner {
                     return false;
                 }
                 if let Some(window) = filter.ended_within_ms {
-                    let ended = ended_like(state);
+                    let ended = state.is_exited();
                     let window = i64::try_from(window).unwrap_or(i64::MAX);
                     if !ended || now.saturating_sub(since) > window {
                         return false;

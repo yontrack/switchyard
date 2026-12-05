@@ -648,7 +648,11 @@ fn card_columns_are_checked() {
         &insert_sql(
             "cards",
             CARD,
-            &[("id", "'f1'"), ("flagged", "1"), ("flag_message", long.as_str())],
+            &[
+                ("id", "'f1'"),
+                ("flagged", "1"),
+                ("flag_message", long.as_str()),
+            ],
         ),
     );
     accepts(
@@ -667,8 +671,14 @@ fn card_columns_are_checked() {
         &store,
         &insert_sql("cards", CARD, &[("id", "'f2'"), ("flagged", "1")]),
     );
-    rejects(&store, "INSERT INTO flag_messages (message, last_used_at) VALUES ('', 0)");
-    accepts(&store, "INSERT INTO flag_messages (message, last_used_at) VALUES ('m', 0)");
+    rejects(
+        &store,
+        "INSERT INTO flag_messages (message, last_used_at) VALUES ('', 0)",
+    );
+    accepts(
+        &store,
+        "INSERT INTO flag_messages (message, last_used_at) VALUES ('m', 0)",
+    );
 }
 
 #[test]
@@ -859,10 +869,18 @@ fn session_launch_snapshot_and_event_enums_are_checked() {
         &store,
         &insert_sql("session_launches", LAUNCH, &[("outcome", "'crashed'")]),
     );
-    for (id, outcome) in [("'o1'", "'ended'"), ("'o2'", "'stopped'"), ("'o3'", "'failed'")] {
+    for (id, outcome) in [
+        ("'o1'", "'ended'"),
+        ("'o2'", "'stopped'"),
+        ("'o3'", "'failed'"),
+    ] {
         accepts(
             &store,
-            &insert_sql("session_launches", LAUNCH, &[("id", id), ("outcome", outcome)]),
+            &insert_sql(
+                "session_launches",
+                LAUNCH,
+                &[("id", id), ("outcome", outcome)],
+            ),
         );
     }
     rejects(

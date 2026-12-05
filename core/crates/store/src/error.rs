@@ -72,9 +72,7 @@ impl From<StoreError> for CoreError {
             StoreError::SchemaTooNew { .. }
             | StoreError::Backup { .. }
             | StoreError::Corrupt(_)
-            | StoreError::Sqlite(_) => {
-                CoreError::new(ErrorCode::Storage, e.to_string())
-            }
+            | StoreError::Sqlite(_) => CoreError::new(ErrorCode::Storage, e.to_string()),
         }
     }
 }

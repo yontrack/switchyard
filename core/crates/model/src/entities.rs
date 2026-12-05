@@ -693,10 +693,16 @@ impl std::fmt::Debug for WorktreesRemoveConfirmation {
     deny_unknown_fields
 )]
 pub enum WorktreesScope {
-    Card { card_id: CardId },
+    Card {
+        card_id: CardId,
+    },
     /// 1 to 1,000 IDs, archived or not (issue #26; replaced the `column` scope).
-    Cards { card_ids: Vec<CardId> },
-    Board { board_id: BoardId },
+    Cards {
+        card_ids: Vec<CardId>,
+    },
+    Board {
+        board_id: BoardId,
+    },
 }
 
 /// One worktree `worktrees_remove` lists or removes. The path is never logged.

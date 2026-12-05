@@ -23,8 +23,7 @@ use switchyard_platform::process::{ExitInfo, terminate};
 use switchyard_platform::pty::{PtySession, PtySize};
 use switchyard_state::{
     CardNotice, Disposition, Effect, EpochMs, MachineEvent, MachineEventType, MachineInput,
-    NotificationKind, SessionMachine, SessionStatus, StepOutput, StopRequester,
-    StuckReason,
+    NotificationKind, SessionMachine, SessionStatus, StepOutput, StopRequester, StuckReason,
 };
 use switchyard_store::{NewCostSnapshot, NewSessionEvent};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
@@ -676,7 +675,7 @@ impl Task {
         let exited = matches!(
             event_type,
             MachineEventType::ProcessExited | MachineEventType::ProcessLost
-        ) && crate::commands::common::ended_like(out.status.state);
+        ) && out.status.state.is_exited();
         let outcome = ExitOutcome::of_state(out.status.state);
         let pending = if exited {
             self.pending_statusline_cost.take()

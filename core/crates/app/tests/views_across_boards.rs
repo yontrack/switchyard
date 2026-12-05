@@ -58,7 +58,6 @@ async fn board_named(h: &Harness, name: &str) -> Board {
         .unwrap()
 }
 
-
 async fn to_running(h: &Harness, id: &str) {
     assert_eq!(h.machine(id, started()), 204);
     assert_eq!(h.machine(id, prompt()), 204);
@@ -120,7 +119,6 @@ async fn stop_and_wait_ended(h: &Harness, id: &str) {
         .unwrap();
     h.events.wait_state(id, SessionState::Ended).await;
 }
-
 
 async fn totals_in(h: &Harness, view_id: &str, board_ids: Vec<String>) -> CostTotal {
     h.core()
@@ -272,7 +270,12 @@ async fn built_in_views_find_live_cards_from_both_boards_in_creation_order() {
         ["perm", "failed"]
     );
     assert_eq!(
-        names_in(&h, "builtin:needsMe", Some(vec![b.id.clone(), a.id.clone()])).await,
+        names_in(
+            &h,
+            "builtin:needsMe",
+            Some(vec![b.id.clone(), a.id.clone()])
+        )
+        .await,
         ["perm", "stuck", "failed", "waiting"]
     );
     assert_eq!(

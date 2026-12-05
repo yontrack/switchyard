@@ -1,6 +1,6 @@
 {
   "name": "app-stop",
-  "description": "SessionStart, prompt, hang. The harness calls session_stop; the default SIGTERM handler sends SessionEnd other (the card stays Running) and exits 143. Needs a POSIX signal.",
+  "description": "SessionStart, prompt, hang. The harness calls session_stop; the default SIGTERM handler sends SessionEnd other (the card stays Running) and exits 143. A user's stop ends the card as ended (T28), never stopped. Needs a POSIX signal.",
   "rows": ["T27", "T26", "T28"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},

@@ -19,6 +19,7 @@ pub const SESSION_STATES: &[&str] = &[
     "stuck",
     "failed",
     "ended",
+    "stopped",
 ];
 pub const STUCK_KINDS: &[&str] = &[
     "silence",

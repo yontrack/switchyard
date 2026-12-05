@@ -462,7 +462,7 @@ impl Inner {
         let size = check_size(req.cols, req.rows)?;
         let card = self.load_card(&req.card_id)?;
         let state = self.live_state(&card);
-        if self.is_live(&card.id) || !crate::commands::common::ended_like(state) {
+        if self.is_live(&card.id) || !state.is_exited() {
             return Err(err(
                 ErrorCode::InvalidState,
                 "the card is not ended, stopped or failed",

@@ -135,9 +135,11 @@ async fn card_move_changes_the_board_only_and_keeps_the_creation_time_place() {
         c.iter()
             .any(|c| c.entity == DataEntity::Card && c.ids == [old.id.clone()])
     );
-    assert!(c.iter().any(|c| c.entity == DataEntity::Board
-        && c.ids.contains(&a.id)
-        && c.ids.contains(&b.id)));
+    assert!(
+        c.iter().any(|c| c.entity == DataEntity::Board
+            && c.ids.contains(&a.id)
+            && c.ids.contains(&b.id))
+    );
     // The same board: nothing changes.
     let same = h
         .core()
@@ -197,7 +199,10 @@ async fn card_unarchive_restores_the_place_and_refuses_while_the_board_is_archiv
     })
     .await
     .unwrap();
-    assert_eq!(board_cards(&h, &board).await, std::slice::from_ref(&second.id));
+    assert_eq!(
+        board_cards(&h, &board).await,
+        std::slice::from_ref(&second.id)
+    );
     core.board_archive(BoardArchiveRequest {
         board_id: board.id.clone(),
     })
@@ -304,19 +309,18 @@ async fn cards_archive_is_all_or_nothing() {
         c.iter()
             .any(|c| c.entity == DataEntity::Card && c.ids.len() == 3)
     );
-    assert!(c.iter().any(|c| c.entity == DataEntity::Board
-        && c.ids.contains(&a.id)
-        && c.ids.contains(&b.id)));
+    assert!(
+        c.iter().any(|c| c.entity == DataEntity::Board
+            && c.ids.contains(&a.id)
+            && c.ids.contains(&b.id))
+    );
     let boards = core
         .boards_list(BoardsListRequest {
             include_archived: None,
         })
         .await
         .unwrap();
-    assert_eq!(
-        boards.iter().find(|x| x.id == a.id).unwrap().card_count,
-        1
-    );
+    assert_eq!(boards.iter().find(|x| x.id == a.id).unwrap().card_count, 1);
     h.finish().await;
 }
 

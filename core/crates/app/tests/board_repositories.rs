@@ -148,7 +148,9 @@ async fn repositories_are_added_updated_reordered_flagged_and_removed() {
     }
     let board = h
         .core()
-        .board_get(BoardGetRequest { board_id: board.id.clone() })
+        .board_get(BoardGetRequest {
+            board_id: board.id.clone(),
+        })
         .await
         .unwrap()
         .board;
@@ -601,7 +603,9 @@ async fn the_branch_follows_the_title_until_the_first_start() {
     // The board's summary shows it too.
     let view = h
         .core()
-        .board_get(BoardGetRequest { board_id: board.id.clone() })
+        .board_get(BoardGetRequest {
+            board_id: board.id.clone(),
+        })
         .await
         .unwrap();
     assert_eq!(view.cards[0].branch_name, blank.branch_name);

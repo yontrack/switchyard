@@ -92,7 +92,10 @@ fn builtin_views() -> Vec<(&'static str, &'static str, CardFilter)> {
 
 /// The view's filter narrowed to `board_ids` (`commands.md` section 4.6): absent or empty is
 /// every board; an unknown or archived board matches nothing.
-fn narrowed(mut filter: CardFilter, board_ids: Option<&Vec<String>>) -> Result<CardFilter, CoreError> {
+fn narrowed(
+    mut filter: CardFilter,
+    board_ids: Option<&Vec<String>>,
+) -> Result<CardFilter, CoreError> {
     if let Some(ids) = board_ids {
         if ids.len() > VIEW_BOARD_IDS_MAX {
             return Err(invalid("boardIds", "at most 1000 board IDs"));

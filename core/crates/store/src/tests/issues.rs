@@ -80,7 +80,8 @@ fn import_appends_cards_in_order_with_their_issue_and_only_the_source_repository
     let (_dir, mut store) = setup();
     store.card_create(&new_card("k0", "b")).unwrap();
     let outcome = store
-        .issues_import(&import(vec![item("k1", "o/r", 7), item("k2", "o/r", 3)],
+        .issues_import(&import(
+            vec![item("k1", "o/r", 7), item("k2", "o/r", 3)],
             "T",
         ))
         .unwrap();
@@ -119,7 +120,8 @@ fn issues_already_on_the_board_are_skipped_archived_included_case_insensitively(
         .unwrap();
     store.card_archive("k2", 60).unwrap();
     let outcome = store
-        .issues_import(&import(vec![
+        .issues_import(&import(
+            vec![
                 item("k3", "OWNER/REPO", 1),  // on the board
                 item("k4", "owner/repo", 2),  // on the board, archived
                 item("k5", "owner/repo", 9),  // new
@@ -244,9 +246,7 @@ fn template_history_is_distinct_most_recent_first_and_capped_at_20() {
     let mut use_template = |store: &mut Store, t: &str| {
         number += 1;
         store
-            .issues_import(&import(vec![item(&format!("k{number}"), "o/r", number)],
-                t,
-            ))
+            .issues_import(&import(vec![item(&format!("k{number}"), "o/r", number)], t))
             .unwrap();
     };
     use_template(&mut store, "A");

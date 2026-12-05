@@ -47,7 +47,7 @@ async fn wait_processed(h: &Harness, card_id: &str, n: u64) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_crash_leaves_live_cards_ended_by_process_lost_on_the_next_open() {
+async fn a_crash_leaves_live_cards_stopped_by_process_lost_on_the_next_open() {
     let mut h = Harness::new().await;
     let board = h.board().await;
     let live = h.card(&board, "live").await;
@@ -72,7 +72,7 @@ async fn a_crash_leaves_live_cards_ended_by_process_lost_on_the_next_open() {
         })
         .await
         .unwrap();
-    assert_eq!(after.status.state, SessionState::Ended);
+    assert_eq!(after.status.state, SessionState::Stopped);
     let exit = after
         .status
         .exit
@@ -89,7 +89,7 @@ async fn a_crash_leaves_live_cards_ended_by_process_lost_on_the_next_open() {
         })
         .await
         .unwrap();
-    assert_eq!(resumable.status.state, SessionState::Ended);
+    assert_eq!(resumable.status.state, SessionState::Stopped);
     assert!(resumable.resumable);
     // A draft stays a draft.
     let d = h
@@ -104,7 +104,7 @@ async fn a_crash_leaves_live_cards_ended_by_process_lost_on_the_next_open() {
     // The relaunch emitted the status change and the exit, with seq starting at 1.
     let events = h.events.all();
     assert_eq!(seq_of(&events[0]), 1);
-    assert!(events.iter().any(|e| matches!(e, CoreEvent::SessionExited(x) if x.launch_id == first.launch_id && x.outcome == ExitOutcome::Ended)));
+    assert!(events.iter().any(|e| matches!(e, CoreEvent::SessionExited(x) if x.launch_id == first.launch_id && x.outcome == ExitOutcome::Stopped)));
     assert!(events.iter().any(|e| matches!(e, CoreEvent::SessionExited(x) if x.launch_id == second.launch_id && x.resumable)));
     // The launch rows are finished in the database.
     let history = h
@@ -130,7 +130,7 @@ async fn a_crash_leaves_live_cards_ended_by_process_lost_on_the_next_open() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_clean_quit_then_relaunch_keeps_the_ended_status_and_the_settings() {
+async fn a_clean_quit_then_relaunch_keeps_the_stopped_status_and_the_settings() {
     let mut h = Harness::new().await;
     let board = h.board().await;
     let card = h.card(&board, "quit").await;
@@ -149,7 +149,7 @@ async fn a_clean_quit_then_relaunch_keeps_the_ended_status_and_the_settings() {
         })
         .await
         .unwrap();
-    assert_eq!(after.status.state, SessionState::Ended);
+    assert_eq!(after.status.state, SessionState::Stopped);
     assert_eq!(
         after.status.exit.as_ref().unwrap().stop_requested_by,
         Some(StopRequester::AppQuit)
@@ -273,7 +273,10 @@ trait StateExt {
 }
 impl StateExt for SessionState {
     fn is_inactive_for_test(&self) -> bool {
-        matches!(self, SessionState::Ended | SessionState::Failed)
+        matches!(
+            self,
+            SessionState::Ended | SessionState::Stopped | SessionState::Failed
+        )
     }
 }
 
@@ -318,7 +321,9 @@ async fn seq_is_strictly_increasing_and_reads_are_never_older_than_applied_event
             }));
         }
         let view = core
-            .board_get(BoardGetRequest { board_id: board.id.clone() })
+            .board_get(BoardGetRequest {
+                board_id: board.id.clone(),
+            })
             .await
             .unwrap();
         reads.push((view.seq, view.cards));
@@ -329,7 +334,9 @@ async fn seq_is_strictly_increasing_and_reads_are_never_older_than_applied_event
     for id in &ids {
         wait_processed(&h, id, 61).await;
         let view = core
-            .board_get(BoardGetRequest { board_id: board.id.clone() })
+            .board_get(BoardGetRequest {
+                board_id: board.id.clone(),
+            })
             .await
             .unwrap();
         reads.push((view.seq, view.cards));

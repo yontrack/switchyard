@@ -758,17 +758,21 @@ impl Rig {
             Some("T27")
         } else if live_before {
             match &event {
-                E::ProcessExited { code, signal } => Some(if self.stop_requested.is_some() {
-                    "T28"
-                } else if signal.is_some() {
-                    "T28a"
-                } else if *code == Some(0) {
-                    "T28b"
-                } else if code.is_some() {
-                    "T28c"
-                } else {
-                    "T28d"
-                }),
+                E::ProcessExited { code, signal } => {
+                    Some(if self.stop_requested == Some(StopRequester::User) {
+                        "T28"
+                    } else if self.stop_requested == Some(StopRequester::AppQuit) {
+                        "T28e"
+                    } else if signal.is_some() {
+                        "T28a"
+                    } else if *code == Some(0) {
+                        "T28b"
+                    } else if code.is_some() {
+                        "T28c"
+                    } else {
+                        "T28d"
+                    })
+                }
                 E::SessionEnded { .. } => Some(if before.state == S::Starting {
                     "T08"
                 } else {
@@ -809,9 +813,14 @@ impl Rig {
                     ));
                 }
             }
-            Some("T29") | Some("T28") | Some("T28b") => {
+            Some("T28") | Some("T28b") => {
                 if after.state != S::Ended {
                     bad("expected ended".into());
+                }
+            }
+            Some("T29") | Some("T28e") => {
+                if after.state != S::Stopped {
+                    bad("expected stopped".into());
                 }
             }
             Some("T28a") | Some("T28c") | Some("T28d") => {
@@ -871,7 +880,10 @@ impl Rig {
         // Exit summary of the global exit rows.
         if let (Some(r), Some(exit)) = (expected_row, after.exit.as_ref()) {
             match (r, &event) {
-                ("T28" | "T28a" | "T28b" | "T28c" | "T28d", E::ProcessExited { code, signal }) => {
+                (
+                    "T28" | "T28a" | "T28b" | "T28c" | "T28d" | "T28e",
+                    E::ProcessExited { code, signal },
+                ) => {
                     let want = ExitSummary {
                         code: *code,
                         signal: *signal,
@@ -910,7 +922,7 @@ impl Rig {
         }
         if matches!(
             expected_row,
-            Some("T28" | "T28a" | "T28b" | "T28c" | "T28d" | "T29")
+            Some("T28" | "T28a" | "T28b" | "T28c" | "T28d" | "T28e" | "T29")
         ) {
             if !notices_after.iter().all(|n| {
                 !matches!(
@@ -979,7 +991,7 @@ impl Rig {
         if matches!(after.state, S::NeedsPermission | S::Stuck) && after.mode != SignalMode::Hooks {
             bad("needsPermission and stuck occur only in hooks mode".into());
         }
-        let exit_expected = matches!(after.state, S::Ended | S::Failed);
+        let exit_expected = matches!(after.state, S::Ended | S::Stopped | S::Failed);
         if after.exit.is_some() != exit_expected {
             bad(format!(
                 "exit {:?} in state {:?} (errata 12)",
@@ -1018,7 +1030,10 @@ impl Rig {
         }
         match expected_row {
             Some("T27") => {
-                if let E::StopRequested { by } = &event {
+                // A user's Stop is never replaced by an app quit.
+                if let E::StopRequested { by } = &event
+                    && self.stop_requested != Some(StopRequester::User)
+                {
                     self.stop_requested = Some(*by);
                 }
             }
@@ -1125,6 +1140,16 @@ pub fn ended_by_stop() -> Vec<Step> {
         vec![
             ev(500, stop_req(StopRequester::User)),
             ev(600, exited(Some(0), None)),
+        ],
+    ])
+}
+/// Hooks launch ended by an app quit: `Stopped` (T28e), exit code 143.
+pub fn stopped_by_quit() -> Vec<Step> {
+    concat(&[
+        running(),
+        vec![
+            ev(500, stop_req(StopRequester::AppQuit)),
+            ev(600, exited(Some(143), None)),
         ],
     ])
 }

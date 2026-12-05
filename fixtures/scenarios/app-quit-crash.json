@@ -1,6 +1,6 @@
 {
   "name": "app-quit-crash",
-  "description": "As app-quit, but the harness crashes the app instead of quitting (children get SIGHUP when the PTYs drop), then relaunches: both cards end as ended with sessionEndReason appExited (T29, processLost), resumable.",
+  "description": "As app-quit, but the harness crashes the app instead of quitting (children get SIGHUP when the PTYs drop), then relaunches: both cards end as stopped with sessionEndReason appExited (T29, processLost), resumable, with no notification.",
   "rows": ["T29"],
   "steps": [
     {"do": "hook", "afterMs": 40, "event": "SessionStart"},
@@ -10,6 +10,6 @@
   "expect": [
     {"afterStep": "prompted", "state": "running", "appAction": "crash"},
     {"appAction": "relaunch"},
-    {"state": "ended", "resumable": true, "restartable": false, "sessionEndReason": "appExited"}
+    {"state": "stopped", "notification": null, "resumable": true, "restartable": false, "sessionEndReason": "appExited"}
   ]
 }

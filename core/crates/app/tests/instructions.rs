@@ -273,7 +273,9 @@ async fn values_are_stored_normalised_and_events_are_emitted() {
         .await;
     let after = h
         .core()
-        .board_get(BoardGetRequest { board_id: board.id.clone() })
+        .board_get(BoardGetRequest {
+            board_id: board.id.clone(),
+        })
         .await
         .unwrap();
     assert_eq!(after.board.instructions, saved.instructions);
