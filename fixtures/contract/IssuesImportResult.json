@@ -42,7 +42,12 @@
           "restartable": false,
           "liveSeq": 0,
           "archivedAt": null,
-          "updatedAt": 1764374401500
+          "updatedAt": 1764374401500,
+          "remoteControl": {
+            "requested": false,
+            "active": false,
+            "pending": null
+          }
         }
       ],
       "skipped": [

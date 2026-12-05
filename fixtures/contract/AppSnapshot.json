@@ -29,7 +29,8 @@
         "instructions": {
           "text": "",
           "source": null
-        }
+        },
+        "defaultRemoteControl": false
       },
       "agents": [],
       "startupCard": null,
@@ -140,7 +141,8 @@
         "instructions": {
           "text": "",
           "source": null
-        }
+        },
+        "defaultRemoteControl": false
       },
       "agents": [
         {
@@ -160,7 +162,8 @@
             "initialPrompt": true,
             "cost": true,
             "transcript": true,
-            "attachments": true
+            "attachments": true,
+            "remoteControl": true
           }
         }
       ],
@@ -280,7 +283,8 @@
         "instructions": {
           "text": "",
           "source": null
-        }
+        },
+        "defaultRemoteControl": false
       },
       "agents": [
         {
@@ -300,7 +304,8 @@
             "initialPrompt": true,
             "cost": true,
             "transcript": true,
-            "attachments": true
+            "attachments": true,
+            "remoteControl": true
           }
         }
       ],

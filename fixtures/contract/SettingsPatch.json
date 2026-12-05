@@ -86,5 +86,11 @@
         "source": null
       }
     }
+  },
+  {
+    "name": "default Remote Control",
+    "value": {
+      "defaultRemoteControl": true
+    }
   }
 ]

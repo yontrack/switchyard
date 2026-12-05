@@ -1,0 +1,28 @@
+[
+  {
+    "name": "connect pending",
+    "value": {
+      "seq": 30,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "remoteControl": {
+        "requested": true,
+        "active": false,
+        "pending": "connect"
+      },
+      "at": 1764374401500
+    }
+  },
+  {
+    "name": "connected",
+    "value": {
+      "seq": 31,
+      "cardId": "0190a0b0-0000-7000-8000-000000000011",
+      "remoteControl": {
+        "requested": true,
+        "active": true,
+        "pending": null
+      },
+      "at": 1764374402500
+    }
+  }
+]

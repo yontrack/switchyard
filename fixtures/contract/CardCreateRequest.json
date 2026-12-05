@@ -92,5 +92,16 @@
       "permissionMode": null,
       "directories": []
     }
+  },
+  {
+    "name": "Remote Control switched on",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "columnId": "0190a0b0-0000-7000-8000-000000000002",
+      "title": "Remote Control card",
+      "model": null,
+      "permissionMode": null,
+      "remoteControl": true
+    }
   }
 ]

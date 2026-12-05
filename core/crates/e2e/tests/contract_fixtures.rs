@@ -94,6 +94,8 @@ fn mapping() -> Vec<(&'static str, RoundTrip)> {
         entry!(CardMoveRequest),
         entry!(CardNotice),
         entry!(CardNoticesEvent),
+        entry!(CardRemoteControlEvent),
+        entry!(RemoteControlStatus),
         entry!(CardPatch),
         entry!(CardSetColorRequest),
         entry!(CardSetDirectoriesRequest),
