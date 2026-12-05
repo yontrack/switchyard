@@ -27,6 +27,8 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 - Issue #20, Claude profiles (2026-12-04): a `CLAUDE_CONFIG_DIR` per board, an app-wide default, the directory recorded on each session and reused on resume, status line chaining from the profile's `settings.json`. Contract revisions `adapter.md` 5, `schema.md` 7, `commands.md` 10, `fake-cli.md` 5; migration 0005; core, adapter, fake CLI and UI, with unit, integration and fake-CLI tests. Not yet checked in the built app, nor with the real CLI under a profile directory (login, transcript path, status line chaining).
 
+- Issue #23, app-taken screenshots (2026-12-05): in test mode the app renders its own web view with WKWebView `takeSnapshot` (no Screen Recording permission, window transparent and off screen), the scene's `webStorage`, and a non-persistent web data store in test mode (it had been reading the installed app's `localStorage`). README images retaken. Not checked: the shots with the display asleep.
+
 ## In progress
 
 - Nothing.
