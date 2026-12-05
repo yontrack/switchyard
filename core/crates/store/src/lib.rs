@@ -31,7 +31,6 @@ mod board_repositories;
 mod boards;
 mod cards;
 mod claude_profiles;
-mod columns;
 mod costs;
 mod directories;
 mod error;
@@ -44,7 +43,6 @@ mod sessions;
 mod settings;
 mod tags;
 mod util;
-mod views;
 mod worktrees;
 
 #[cfg(test)]
@@ -65,10 +63,9 @@ pub use error::{Result, StoreError};
 pub use events::{NewSessionEvent, SessionEventRow};
 pub use instruction_fetches::InstructionFetchRow;
 pub use issues::{ImportedIssue, IssueImport, IssueImportOutcome};
-pub use migrate::{LATEST_VERSION, MIGRATIONS, Migration};
+pub use migrate::{FOREIGN_KEYS_OFF_MARKER, LATEST_VERSION, MIGRATIONS, Migration};
 pub use sessions::*;
 pub use settings::SettingsError;
-pub use views::*;
 pub use worktrees::*;
 
 /// An open database at the latest schema version.
@@ -83,17 +80,41 @@ impl std::fmt::Debug for Store {
 }
 
 impl Store {
-    /// Opens (creating if absent) the database file, refuses a newer schema, sets the
-    /// connection pragmas of `schema.md` section 1 and applies pending migrations.
-    ///
-    /// The caller creates the file with mode 0600 first (see the crate documentation).
+    /// [`Store::open_with`] with no file-mode step for the backup: for tests and tools on
+    /// databases they made themselves. The app uses [`Store::open_with`].
     pub fn open(path: &Path) -> Result<Store> {
+        Store::open_with(path, &|_| Ok(()))
+    }
+
+    /// Opens (creating if absent) the database file, refuses a newer schema, sets the
+    /// connection pragmas of `schema.md` section 1, backs the database up when a migration is
+    /// pending (below) and applies pending migrations.
+    ///
+    /// **Backup before migrating** (`schema.md` section 1): when `user_version` is 1 or more
+    /// and a migration is pending, the database is first copied to
+    /// `<file>.pre-<NNNN>.bak` next to it (`NNNN`: the first pending migration; `-2`, `-3`,
+    /// ... before `.bak` when the name is taken). `make_private` creates an empty file with
+    /// mode 0600, or tightens an existing one to 0600: the app passes the platform module's
+    /// `ensure_private_file` (this crate does not depend on the platform crate). If the
+    /// backup fails, no migration runs and [`StoreError::Backup`] is returned.
+    ///
+    /// The caller creates the database file with mode 0600 first (see the crate
+    /// documentation).
+    pub fn open_with(
+        path: &Path,
+        make_private: &dyn Fn(&Path) -> std::io::Result<()>,
+    ) -> Result<Store> {
         let conn = Connection::open(path)?;
         conn.busy_timeout(Duration::from_millis(5000))?;
         // Before anything is written: a newer app's database is left exactly as it was.
         migrate::refuse_newer_schema(&conn)?;
         // `journal_mode` answers with a row, so it cannot go through `execute`.
         conn.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))?;
+        if migrate::user_version(&conn)? >= 1
+            && let Some(first) = migrate::first_pending(&conn)?
+        {
+            migrate::backup(&conn, path, first, make_private)?;
+        }
         Store::finish_open(conn)
     }
 

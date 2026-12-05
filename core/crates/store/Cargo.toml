@@ -21,3 +21,6 @@ rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"
 
 [dev-dependencies]
 tempfile = "3.27.0"
+# `ensure_private_file`, the file-mode step the app passes to `Store::open_with`, in the
+# migration tests only: the library itself does not depend on the platform crate.
+switchyard-platform.workspace = true

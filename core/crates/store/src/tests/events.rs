@@ -10,7 +10,7 @@ use crate::{NewSessionEvent, StoreError};
 
 fn seeded() -> (TempDir, Store) {
     let (dir, mut store) = open_temp();
-    board_with_column(&mut store, "b1", "c1");
+    one_board(&mut store, "b1");
     card_with_session(&mut store, "k1", "s1");
     (dir, store)
 }

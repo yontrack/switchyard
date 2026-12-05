@@ -9,9 +9,9 @@ use crate::{NewAttachment, StoreError};
 
 fn seeded() -> (TempDir, Store) {
     let (dir, mut store) = open_temp();
-    board_with_column(&mut store, "b1", "c1");
-    store.card_create(&new_card("k1", "b1", "c1")).unwrap();
-    store.card_create(&new_card("k2", "b1", "c1")).unwrap();
+    one_board(&mut store, "b1");
+    store.card_create(&new_card("k1", "b1")).unwrap();
+    store.card_create(&new_card("k2", "b1")).unwrap();
     (dir, store)
 }
 

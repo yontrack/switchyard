@@ -1,9 +1,10 @@
 //! Dense positions (`schema.md` section 4).
 //!
-//! `position` is a dense integer from 0 among the non-archived siblings: boards globally,
-//! columns per board, cards per column, views globally. Every function here works inside the
-//! caller's transaction and leaves the scope dense and tie-free. Archived rows keep their
-//! last position and are not numbered.
+//! Only two kinds of rows are positioned (issue #26): boards globally, and board repositories
+//! per board. `position` is a dense integer from 0 among the non-archived siblings. Every
+//! function here works inside the caller's transaction and leaves the scope dense and
+//! tie-free. Archived boards keep their last position and are not numbered. Cards are not
+//! positioned: they are ordered by `created_at`, then `id`.
 
 use rusqlite::{Connection, params};
 
@@ -13,9 +14,6 @@ use crate::error::Result;
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Scope<'a> {
     Boards,
-    Columns { board_id: &'a str },
-    Cards { column_id: &'a str },
-    Views,
     BoardRepositories { board_id: &'a str },
 }
 
@@ -25,15 +23,6 @@ impl Scope<'_> {
             Scope::Boards => {
                 "SELECT id FROM boards WHERE archived_at IS NULL ORDER BY position, id"
             }
-            Scope::Columns { .. } => {
-                "SELECT id FROM columns WHERE board_id = ?1 AND archived_at IS NULL \
-                 ORDER BY position, id"
-            }
-            Scope::Cards { .. } => {
-                "SELECT id FROM cards WHERE column_id = ?1 AND archived_at IS NULL \
-                 ORDER BY position, id"
-            }
-            Scope::Views => "SELECT id FROM views ORDER BY position, id",
             Scope::BoardRepositories { .. } => {
                 "SELECT id FROM board_repositories WHERE board_id = ?1 ORDER BY position, id"
             }
@@ -43,13 +32,6 @@ impl Scope<'_> {
     fn update_sql(&self) -> &'static str {
         match self {
             Scope::Boards => "UPDATE boards SET position = ?1 WHERE id = ?2 AND position <> ?1",
-            Scope::Columns { .. } => {
-                "UPDATE columns SET position = ?1 WHERE id = ?2 AND position <> ?1"
-            }
-            Scope::Cards { .. } => {
-                "UPDATE cards SET position = ?1 WHERE id = ?2 AND position <> ?1"
-            }
-            Scope::Views => "UPDATE views SET position = ?1 WHERE id = ?2 AND position <> ?1",
             Scope::BoardRepositories { .. } => {
                 "UPDATE board_repositories SET position = ?1 WHERE id = ?2 AND position <> ?1"
             }
@@ -58,9 +40,7 @@ impl Scope<'_> {
 
     fn key(&self) -> Option<&str> {
         match self {
-            Scope::Boards | Scope::Views => None,
-            Scope::Columns { board_id } => Some(board_id),
-            Scope::Cards { column_id } => Some(column_id),
+            Scope::Boards => None,
             Scope::BoardRepositories { board_id } => Some(board_id),
         }
     }
@@ -89,7 +69,7 @@ pub(crate) fn write_order(conn: &Connection, scope: Scope<'_>, ids: &[String]) -
     Ok(())
 }
 
-/// Closes the gaps after a row left the scope (archived, moved away, deleted).
+/// Closes the gaps after a row left the scope (archived, deleted).
 pub(crate) fn renumber(conn: &Connection, scope: Scope<'_>) -> Result<()> {
     let ids = sibling_ids(conn, scope)?;
     write_order(conn, scope, &ids)
@@ -97,8 +77,8 @@ pub(crate) fn renumber(conn: &Connection, scope: Scope<'_>) -> Result<()> {
 
 /// Puts `id` at `to_index` among its (non-archived) siblings; `None` or a value above the
 /// count means last. `id` may already be in the scope (a reorder) or just have joined it (an
-/// unarchive, a move): it is taken out of the order first and inserted at the index.
-/// Returns the final index.
+/// unarchive): it is taken out of the order first and inserted at the index. Returns the
+/// final index.
 pub(crate) fn place(
     conn: &Connection,
     scope: Scope<'_>,

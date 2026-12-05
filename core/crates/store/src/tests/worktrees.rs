@@ -23,8 +23,8 @@ fn wt(id: &str, path: &str, card: Option<&str>) -> NewWorktree {
 /// snapshot points at it, plus an in-place additional directory.
 fn card_using_worktree() -> (TempDir, Store) {
     let (dir, mut store) = open_temp();
-    board_with_column(&mut store, "b1", "c1");
-    store.card_create(&new_card("k1", "b1", "c1")).unwrap();
+    one_board(&mut store, "b1");
+    store.card_create(&new_card("k1", "b1")).unwrap();
     store
         .worktree_insert(&wt("w1", "/data/worktrees/repo-1/fix", Some("k1")))
         .unwrap();
@@ -242,7 +242,7 @@ fn users_of_a_worktree_are_cards_with_it_as_a_directory_or_current_session_direc
     assert!(store.worktree_users("unknown").unwrap().is_empty());
 
     // A second card that only has the worktree in its current session's snapshot.
-    store.card_create(&new_card("k2", "b1", "c1")).unwrap();
+    store.card_create(&new_card("k2", "b1")).unwrap();
     store
         .session_create(&NewSession {
             id: "s2".into(),

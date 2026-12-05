@@ -15,6 +15,7 @@ mod costs;
 mod events;
 mod instructions;
 mod issues;
+mod migration_0007;
 mod ordering;
 mod repositories;
 mod schema;
@@ -44,12 +45,10 @@ pub(crate) fn status(state: SessionState, since: EpochMs) -> SessionStatus {
     }
 }
 
-pub(crate) fn new_card(id: &str, board: &str, column: &str) -> NewCard {
+pub(crate) fn new_card(id: &str, board: &str) -> NewCard {
     NewCard {
         id: id.into(),
         board_id: board.into(),
-        column_id: column.into(),
-        to_index: None,
         title: format!("card {id}"),
         draft_prompt: String::new(),
         color: None,
@@ -62,19 +61,16 @@ pub(crate) fn new_card(id: &str, board: &str, column: &str) -> NewCard {
     }
 }
 
-/// One board with one column.
-pub(crate) fn board_with_column(store: &mut Store, board: &str, column: &str) {
+/// One board.
+pub(crate) fn one_board(store: &mut Store, board: &str) {
     store.board_create(board, "Board", 1).unwrap();
-    store
-        .column_create(board, column, "Column", None, 2)
-        .unwrap();
 }
 
 /// A card with a session, a launch and (optionally) nothing else.
 pub(crate) fn card_with_session(store: &mut Store, card: &str, session: &str) {
     use crate::{NewLaunch, NewSession};
     use switchyard_model::LaunchRecordKind;
-    store.card_create(&new_card(card, "b1", "c1")).unwrap();
+    store.card_create(&new_card(card, "b1")).unwrap();
     store
         .session_create(&NewSession {
             id: session.into(),
@@ -102,20 +98,15 @@ pub(crate) fn card_with_session(store: &mut Store, card: &str, session: &str) {
 
 /// Every scope is dense (0, 1, 2, ... among the non-archived rows) and tie-free.
 pub(crate) fn assert_dense(store: &Store) {
-    let groups: [(&str, &str); 4] = [
+    let groups: [(&str, &str); 2] = [
         (
             "boards",
             "SELECT 'all', position FROM boards WHERE archived_at IS NULL ORDER BY 1, 2",
         ),
         (
-            "columns",
-            "SELECT board_id, position FROM columns WHERE archived_at IS NULL ORDER BY 1, 2",
+            "board_repositories",
+            "SELECT board_id, position FROM board_repositories ORDER BY 1, 2",
         ),
-        (
-            "cards",
-            "SELECT column_id, position FROM cards WHERE archived_at IS NULL ORDER BY 1, 2",
-        ),
-        ("views", "SELECT 'all', position FROM views ORDER BY 1, 2"),
     ];
     for (name, sql) in groups {
         let mut stmt = store.conn.prepare(sql).unwrap();

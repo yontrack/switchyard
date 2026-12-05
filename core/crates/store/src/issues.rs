@@ -1,6 +1,5 @@
 //! GitHub issues imported as cards (`commands.md` section 4.12, `schema.md` section 3b): the
-//! batch import, the "already on the board" query, the board's last import column and the
-//! template history.
+//! batch import, the "already on the board" query and the template history.
 //!
 //! The issue columns of `cards` are written only here, by [`Store::issues_import`], all three
 //! together, and never changed afterwards.
@@ -24,7 +23,7 @@ pub const ISSUE_TEMPLATES_MAX: usize = 20;
 /// One card to create for one issue.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImportedIssue {
-    /// Appended to the bottom of the import column (`to_index` is ignored).
+    /// A draft; its `board_id` is replaced by the import's.
     pub card: NewCard,
     pub issue: CardIssue,
 }
@@ -33,7 +32,6 @@ pub struct ImportedIssue {
 #[derive(Debug, Clone, PartialEq)]
 pub struct IssueImport {
     pub board_id: String,
-    pub column_id: String,
     /// The board repository the issues come from: the only one each card checks.
     pub repository_id: String,
     /// In the order the cards are created.
@@ -103,16 +101,24 @@ fn record_template(tx: &Transaction<'_>, template: &str, now: EpochMs) -> Result
 }
 
 impl Store {
-    /// Creates one draft card per issue that is not already on the board, appended to the
-    /// bottom of `column_id` in order, each checking only `repository_id` (the card follows
-    /// its board) and carrying its issue. Records the template in the history and the column
-    /// as the board's last import column, even when every issue is skipped. One transaction:
-    /// all of it or nothing.
+    /// Creates one draft card per issue that is not already on the board, in order (so they
+    /// follow each other in card order), each checking only `repository_id` (the card follows
+    /// its board) and carrying its issue. Records the template in the history, even when every
+    /// issue is skipped. One transaction: all of it or nothing.
     ///
-    /// The column must be on the board (`Invalid`) and the repository too
-    /// (`NotFound("repository")`); the unique index `cards_issue` backs the duplicate check.
+    /// The board must exist and not be archived (`NotFound("board")`) and the repository must
+    /// be on it (`NotFound("repository")`); the unique index `cards_issue` backs the
+    /// duplicate check.
     pub fn issues_import(&mut self, import: &IssueImport) -> Result<IssueImportOutcome> {
         let tx = self.conn.transaction()?;
+        let board_active: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM boards WHERE id = ?1 AND archived_at IS NULL)",
+            params![import.board_id],
+            |r| r.get(0),
+        )?;
+        if !board_active {
+            return Err(crate::error::StoreError::NotFound("board"));
+        }
         let mut created_ids: Vec<String> = Vec::new();
         let mut skipped = Vec::new();
         for item in &import.cards {
@@ -122,8 +128,6 @@ impl Store {
             }
             let mut card = item.card.clone();
             card.board_id.clone_from(&import.board_id);
-            card.column_id.clone_from(&import.column_id);
-            card.to_index = None;
             insert_card(&tx, &card)?;
             tx.execute(
                 "UPDATE cards SET issue_repo = ?2, issue_number = ?3, issue_url = ?4, \
@@ -153,13 +157,6 @@ impl Store {
             return Err(crate::error::StoreError::NotFound("repository"));
         }
         record_template(&tx, &import.template, import.now)?;
-        let changed = tx.execute(
-            "UPDATE boards SET import_column_id = ?2 WHERE id = ?1",
-            params![import.board_id, import.column_id],
-        )?;
-        if changed == 0 {
-            return Err(crate::error::StoreError::NotFound("board"));
-        }
         let created = created_ids
             .iter()
             .map(|id| require_card(&tx, id))
@@ -194,23 +191,5 @@ impl Store {
     /// The template history, most recent first; empty before the first import.
     pub fn issue_templates(&self) -> Result<Vec<String>> {
         read_templates(&self.conn)
-    }
-
-    /// The board's last import column if it is still active and on the board, else the
-    /// board's first active column; `None` with no active column.
-    pub fn import_column(&self, board_id: &str) -> Result<Option<String>> {
-        let last: Option<String> = self
-            .conn
-            .query_row(
-                "SELECT c.id FROM boards b JOIN columns c ON c.id = b.import_column_id \
-                 WHERE b.id = ?1 AND c.board_id = b.id AND c.archived_at IS NULL",
-                params![board_id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        match last {
-            Some(id) => Ok(Some(id)),
-            None => Ok(self.first_active_column(board_id)?.map(|c| c.id)),
-        }
     }
 }
