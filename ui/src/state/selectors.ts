@@ -53,9 +53,10 @@ export function tagsById(tags: readonly Tag[]): Map<string, Tag> {
   return new Map(tags.map((t) => [t.id, t]));
 }
 
-/** The column a space shows while a card is open, or null while none is open. */
+/**
+ * The column a space shows while a card is open, or null while none is open or the open card's
+ * summary is not loaded yet (the reducer fixes the column when it arrives, never a default).
+ */
 export function focusedGroup(state: AppState): StateGroup | null {
-  if (state.openCardId === null) return null;
-  const open = state.cards[state.openCardId];
-  return state.columnFocus ?? (open ? groupOf(open.status.state) : 'draft');
+  return state.openCardId === null ? null : state.columnFocus;
 }

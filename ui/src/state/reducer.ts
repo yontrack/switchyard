@@ -71,7 +71,8 @@ export interface AppState {
   openCardId: CardId | null;
   /**
    * The one column a space shows while a card is open: the open card's column when it opened,
-   * and it does not follow the card afterwards (issue #26). Null while no card is open.
+   * and it does not follow the card afterwards (issue #26). Null while no card is open, and
+   * while the open card's summary is not loaded yet: it is fixed when the summary arrives.
    */
   columnFocus: StateGroup | null;
   /** The recent flag messages, most recent first (commands.md 4.16). */
@@ -213,7 +214,17 @@ function remember(state: AppState, cardId: CardId, part: UnseenLive): AppState {
 }
 
 export function reducer(state: AppState, action: Action): AppState {
-  return reduceMain(state, action);
+  return fixColumnFocus(reduceMain(state, action));
+}
+
+/**
+ * A card opened before its summary was known (a notification, the start-up card, a read still
+ * on its way) gets its column as soon as the summary is there; afterwards the column stays.
+ */
+function fixColumnFocus(state: AppState): AppState {
+  if (state.openCardId === null || state.columnFocus !== null) return state;
+  const open = state.cards[state.openCardId];
+  return open ? { ...state, columnFocus: groupOf(open.status.state) } : state;
 }
 
 function reduceMain(state: AppState, action: Action): AppState {
@@ -257,12 +268,11 @@ function reduceMain(state: AppState, action: Action): AppState {
       return { ...state, flagMessages: action.messages };
     case 'setColumnFocus':
       return state.openCardId === null ? state : { ...state, columnFocus: action.group };
-    case 'switchColumn': {
-      if (state.openCardId === null) return state;
-      const open = state.cards[state.openCardId];
-      const from = state.columnFocus ?? (open ? groupOf(open.status.state) : 'draft');
-      return { ...state, columnFocus: neighbourGroup(from, action.delta) };
-    }
+    case 'switchColumn':
+      // Nothing to switch before the open card's column is known.
+      return state.openCardId === null || state.columnFocus === null
+        ? state
+        : { ...state, columnFocus: neighbourGroup(state.columnFocus, action.delta) };
     case 'claudeProfilesLoaded':
       return { ...state, claudeProfiles: action.profiles };
     case 'boardLoaded': {

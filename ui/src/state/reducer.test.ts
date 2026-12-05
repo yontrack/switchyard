@@ -386,6 +386,36 @@ describe('board state and selectors', () => {
     expect(focusedGroup(s)).toBeNull();
   });
 
+  it('opens on the card column when the summary arrives after the card was opened', () => {
+    // A notification or the start-up card: opened first, read afterwards.
+    let s = withBoard([]);
+    s = run(s, { type: 'openCard', cardId: 'late' });
+    expect(focusedGroup(s)).toBeNull(); // no default column, Draft least of all
+    s = run(s, { type: 'switchColumn', delta: 1 });
+    expect(s.columnFocus).toBeNull();
+    s = run(s, {
+      type: 'cardRead',
+      card: makeCard({ id: 'late', status: makeStatus('needsPermission') }),
+    });
+    expect(focusedGroup(s)).toBe('needsMe');
+    // Fixed from then on.
+    s = run(s, { type: 'cardStatus', event: statusEvent(9, 'late', 'running') });
+    expect(focusedGroup(s)).toBe('needsMe');
+  });
+
+  it('opens on the card column when the summary comes with the space read', () => {
+    let s = run({ ...initialState, boards: [board] }, { type: 'openCard', cardId: 'a' });
+    s = run(
+      s,
+      { type: 'select', selection: { kind: 'board', boardId: board.id } },
+      {
+        type: 'boardLoaded',
+        view: { seq: 5, board, cards: [makeCard({ id: 'a', status: makeStatus('stopped') })] },
+      },
+    );
+    expect(focusedGroup(s)).toBe('stopped');
+  });
+
   it('switches the column one step, stopping at the first and the last', () => {
     let s = withBoard([makeCard({ id: 'a', status: makeStatus('draft') })]);
     s = run(s, { type: 'openCard', cardId: 'a' });

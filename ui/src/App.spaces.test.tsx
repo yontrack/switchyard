@@ -346,6 +346,46 @@ describe('one column at a time while a card is open', () => {
     expect(seen).not.toHaveBeenCalled();
   });
 
+  it('opens the start-up card on its own column', async () => {
+    const core = new MockCore({ stepMs: 1_000_000 });
+    const { board } = core.seedBoard('Work');
+    core.seedCard({ boardId: board.id, title: 'Draft one', directories: inPlace });
+    const stuck = core.seedCard({
+      boardId: board.id,
+      title: 'Stuck one',
+      state: 'needsPermission',
+      directories: inPlace,
+    });
+    core.startupCard = stuck.id;
+    render(<App core={core} />);
+    await screen.findByRole('complementary', { name: 'Card Stuck one' });
+    await waitFor(() => expect(columnNames()).toEqual(['Column Needs me']));
+    expect(
+      within(screen.getByRole('navigation', { name: 'Columns' })).getByRole('button', {
+        name: 'Needs me 1',
+      }),
+    ).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('opens a card focused from a notification on its own column, in another space', async () => {
+    const core = new MockCore({ stepMs: 1_000_000 });
+    const { board: work } = core.seedBoard('Work');
+    const { board: docs } = core.seedBoard('Docs');
+    core.seedCard({ boardId: work.id, title: 'Draft one', directories: inPlace });
+    const ended = core.seedCard({
+      boardId: docs.id,
+      title: 'Ended one',
+      state: 'ended',
+      directories: inPlace,
+    });
+    render(<App core={core} />);
+    await screen.findByRole('main', { name: 'Space Work' });
+    act(() => core.focusCard(ended.id));
+    await screen.findByRole('complementary', { name: 'Card Ended one' });
+    expect(screen.getByRole('main', { name: 'Space Docs' })).toBeInTheDocument();
+    await waitFor(() => expect(columnNames()).toEqual(['Column Ended']));
+  });
+
   it('ignores Cmd+Backslash and Option+Cmd+Left/Right while a modal dialog is open', async () => {
     const { drawer } = await openMigrate();
     fireEvent.click(within(drawer).getByRole('button', { name: /Rename/ }));
