@@ -94,12 +94,17 @@ describe('CardFace: flags and the reduced face (issue #26)', () => {
         tags={[{ id: 't', name: 'backend', color: '#6366f1' }]}
         now={0}
         detail="reduced"
-        boardName="Platform"
+        space={{ id: 'b-platform', name: 'Platform' }}
       />,
     );
     expect(screen.getByRole('heading', { name: 'Check billing' })).toBeInTheDocument();
     expect(screen.getByText('Needs permission')).toBeInTheDocument();
     expect(screen.getByText('Platform')).toBeInTheDocument();
+    // The space's icon comes first: its letter on its colour, like the sidebar's.
+    const icon = screen.getByText('Platform').previousElementSibling as HTMLElement;
+    expect(icon).toHaveClass('monogram');
+    expect(icon).toHaveTextContent('P');
+    expect(icon.style.background).not.toBe('');
     expect(screen.getByRole('img', { name: 'Flagged: Ask finance first' })).toBeInTheDocument();
     // Everything else is left out, the message line included (the icon carries it in a tooltip).
     expect(screen.queryByText('Claude Code · opus')).toBeNull();

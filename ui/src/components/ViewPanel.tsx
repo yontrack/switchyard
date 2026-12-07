@@ -48,7 +48,6 @@ export function ViewPanel() {
 
   if (!view) return <main className="board board--empty">Select a view.</main>;
   const detail = state.settings?.cardDetail ?? 'full';
-  const boardName = (id: string) => state.boards.find((b) => b.id === id)?.name;
 
   return (
     <main className="board" aria-label={`View ${view.name}`} tabIndex={-1}>
@@ -81,14 +80,14 @@ export function ViewPanel() {
       <ul className="view-list">
         {cards.map((card) => (
           <li key={card.id}>
-            <CardCell card={card} detail={detail} {...optional(boardName(card.boardId))} />
+            <CardCell
+              card={card}
+              detail={detail}
+              space={state.boards.find((b) => b.id === card.boardId)}
+            />
           </li>
         ))}
       </ul>
     </main>
   );
-}
-
-function optional(boardName: string | undefined): { boardName?: string } {
-  return boardName === undefined ? {} : { boardName };
 }

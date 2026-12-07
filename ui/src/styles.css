@@ -1849,6 +1849,20 @@ div.toast__main {
   font-size: 12px;
   font-weight: 700;
 }
+.monogram--small {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-size: 10px;
+}
+.card__space {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.card__space > span:last-child {
+  min-width: 0;
+}
 .nav-item--rail {
   position: relative;
   justify-content: center;

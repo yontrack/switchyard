@@ -7,10 +7,11 @@ import {
   modelLabel,
   silentFor,
 } from '../domain/format';
-import type { CardDetailMode, CardNotice, CardSummary, Tag } from '../core/types';
+import type { Board, CardDetailMode, CardNotice, CardSummary, Tag } from '../core/types';
 import { Icon } from './icons';
 import { IssueChip } from './IssueChip';
 import { RemoteBadge } from './RemoteBadge';
+import { SpaceMonogram } from './SpaceMonogram';
 import { StateBadge } from './StateBadge';
 
 export function TagChip({ tag }: { tag: Tag }) {
@@ -37,8 +38,8 @@ interface CardFaceProps {
   tags: readonly Tag[];
   now: number;
   selected?: boolean;
-  /** Space name, for cards shown outside their space (views). */
-  boardName?: string;
+  /** The card's space, for cards shown outside it (views): its icon and name. */
+  space?: Pick<Board, 'id' | 'name'>;
   /**
    * 'full' (the default) is the whole face; 'reduced' keeps the title, the space name in views,
    * the state badge, the Remote Control badge while connected, and the flag icon
@@ -68,7 +69,7 @@ export function CardFace({
   tags,
   now,
   selected,
-  boardName,
+  space,
   detail = 'full',
   issueSlot,
 }: CardFaceProps) {
@@ -89,6 +90,12 @@ export function CardFace({
   const classes = ['card'];
   if (selected) classes.push('card--selected');
   if (card.color) classes.push('card--colored');
+  const spaceLine = space && (
+    <p className="card__meta card__space">
+      <SpaceMonogram space={space} small />
+      <span>{space.name}</span>
+    </p>
+  );
   const heading = (
     <div className="card__heading">
       <h3 className="card__title">{card.title}</h3>
@@ -106,7 +113,7 @@ export function CardFace({
     return (
       <article className={classes.join(' ')} style={style} data-state={card.status.state}>
         {heading}
-        {boardName && <p className="card__meta">{boardName}</p>}
+        {spaceLine}
         {status}
       </article>
     );
@@ -132,7 +139,7 @@ export function CardFace({
         <p className="card__meta">Prompt in progress</p>
       )}
       {meta.length > 0 && <p className="card__meta">{meta.join(' · ')}</p>}
-      {boardName && <p className="card__meta">{boardName}</p>}
+      {spaceLine}
       {card.attachmentCount > 0 && (
         <p
           className="card__attachments"

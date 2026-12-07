@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import type { Board, View } from '../core/types';
-import { monogram, spaceColor } from '../domain/spaces';
 import type { SettingsTabId } from '../domain/settingsTabs';
 import { useApp } from '../state/AppProvider';
 import { ArchivedDialog } from './ArchivedDialog';
 import { NewBoardDialog } from './BoardRepositories';
 import { Icon, type IconName } from './icons';
 import { SettingsDialog } from './SettingsDialog';
+import { SpaceMonogram } from './SpaceMonogram';
 
 /** The icon of each built-in view. */
 const VIEW_ICON: Record<string, IconName> = {
@@ -28,14 +28,6 @@ function RowCount({ count, hot = false }: { count: number; hot?: boolean }) {
       aria-hidden="true"
     >
       {count}
-    </span>
-  );
-}
-
-function Monogram({ board }: { board: Board }) {
-  return (
-    <span className="monogram" style={{ background: spaceColor(board.id) }} aria-hidden="true">
-      {monogram(board.name)}
     </span>
   );
 }
@@ -113,7 +105,7 @@ function SpaceItem({
         {...(collapsed ? { title: label } : {})}
         onClick={onSelect}
       >
-        <Monogram board={board} />
+        <SpaceMonogram space={board} />
         {!collapsed && (
           <>
             <span className="nav-item__name">{board.name}</span>

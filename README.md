@@ -173,7 +173,7 @@ A Claude Code card can also be watched and driven from claude.ai or the Claude a
 
 ### Views, filters and flags
 
-The left panel lists six **views** that span every space, always the same. Each is a list in creation order, oldest first, with its count. Needs me turns amber while its count is above 0.
+The left panel lists six **views** that span every space, always the same. Each is a list in creation order, oldest first, with its count. Needs me turns amber while its count is above 0. Each card in a view shows its space's name after the space's icon, the same coloured letter as in the left panel.
 
 | View | Cards |
 | --- | --- |
@@ -188,7 +188,7 @@ Each view has a **Spaces** filter to list the cards of some spaces only. One fil
 
 The filter bar, in spaces and in views, searches the cards and filters them by state, model, repository and tag, and has a **Flagged** toggle that keeps the flagged cards. Tags are created with the space's **Tags** button and set on a card in its panel.
 
-The **Full / Reduced** switch in the header of spaces and views picks the card face: Full is the whole card, Reduced only the title (with the space's name, in views), the state badge and, while Remote Control is connected, the Remote badge. It applies to every space and view, with or without an open card, and is remembered. Full is the default.
+The **Full / Reduced** switch in the header of spaces and views picks the card face: Full is the whole card, Reduced only the title (with the space's icon and name, in views), the state badge and, while Remote Control is connected, the Remote badge. It applies to every space and view, with or without an open card, and is remembered. Full is the default.
 
 **Flags** mark a card you want to find again. Flag a card with the **Flag** button in its panel, or **Flag…** in its **⋯** menu. The popover takes an optional message of up to 200 characters, and lists the 10 messages you used last, shared by all cards: pick one to fill the field, edit it if you like, then press **Flag**. **Clear flag** removes it. A flagged card shows a flag icon by its title, with the message under it in Full (see Test the coupon rules in the first screenshot). A flag never moves the card, and stays through state changes, archiving and moving to another space. It sends no notification and is never sent to the session.
 

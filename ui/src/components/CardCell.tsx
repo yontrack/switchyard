@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from 'react';
-import type { CardDetailMode, CardSummary } from '../core/types';
+import type { Board, CardDetailMode, CardSummary } from '../core/types';
 import { STATE_LABEL } from '../domain/format';
 import { useApp, useCore, useNow } from '../state/AppProvider';
 import { CardFace } from './CardFace';
@@ -15,12 +15,12 @@ import { Menu } from './Menu';
 export function CardCell({
   card,
   detail,
-  boardName,
+  space,
 }: {
   card: CardSummary;
   detail: CardDetailMode;
-  /** The space's name, for cards shown outside their space (views). */
-  boardName?: string;
+  /** The card's space, for cards shown outside it (views). */
+  space?: Board | undefined;
 }) {
   const { state, actions } = useApp();
   const core = useCore();
@@ -53,7 +53,7 @@ export function CardCell({
           selected={state.openCardId === card.id}
           detail={detail}
           issueSlot={showIssue}
-          {...(boardName !== undefined ? { boardName } : {})}
+          {...(space !== undefined ? { space } : {})}
         />
       </div>
       {showIssue && (
