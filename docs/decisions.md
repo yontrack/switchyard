@@ -608,3 +608,7 @@ Issue #12 reached `main` while issue #26 was on its branch. Choices made in the 
 - **Contract revisions in landing order:** #12's revisions stay as `main` shipped them, and #26's follow: `commands.md` 20, `schema.md` 10, `events.md` 6, `fake-cli.md` 10, `adapter.md` 9.
 - **The Remote badge shows in Reduced as well as Full.** Issue #12 asks for the badge on the card with no exception, and like the state badge it is live state that the user acts on. It sits in the status row beside the state badge in both faces.
 - **The generic-card rule on `remote_control` stays in the store,** not as a `CHECK` in the rebuilt table, so the 0008 rebuild only drops and adds what issue #26 decided.
+
+## 2026-12-07: `origin/main` as the default "start from" of a new repository
+
+- **Adding a repository to a space pre-fills its base ref with `origin/main`,** in Space settings and in the New space dialog. The UI sends it explicitly with `board_repository_add` / `board_create`, so the contract's own default (none, the repository `HEAD`, `commands.md` §4) is unchanged and other callers are unaffected. Clearing the field still means `HEAD`. A repository with no `origin/main` fails at worktree creation with `gitFailed` until the field is edited.

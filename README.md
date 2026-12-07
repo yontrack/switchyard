@@ -53,7 +53,7 @@ Because the signature is ad hoc, it changes with every release. macOS may ask ag
 A **space** groups the cards of one project. The left panel lists your spaces, then the views across spaces, with **New space**, **Archived** and **Settings** at the bottom.
 
 1. Press **New space**, name it, and add one or more git repositories with **+ Add repository**. One of them is the default, preselected on new cards.
-2. **Space settings** edits the repositories: display name, the branch prefix (`sy/` by default) and where new branches start (the repository's `HEAD` by default, or for example `origin/main`).
+2. **Space settings** edits the repositories: display name, the branch prefix (`sy/` by default) and where new branches start (`origin/main` for a newly added repository; clear the field to start from the repository's `HEAD`).
 
 Every space has the same five columns, in this order: **Draft**, **Working** (starting, running), **Needs me** (needs permission, waiting for me, stuck, failed), **Stopped** and **Ended**. They cannot be added, renamed or reordered. A card sits in the column of its session state, and the badge on it still shows the exact state. Only a change of state moves a card. There is no dragging, and inside a column, and in every view, cards are in creation order, oldest first, so they never jump around. A new card lands at the bottom of Draft.
 

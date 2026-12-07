@@ -102,9 +102,11 @@ describe('Space settings', () => {
     const item = await within(dialog).findByRole('listitem', { name: 'Repository shop-web' });
     expect(within(item).getByText(WEB)).toBeInTheDocument();
     expect(item).toHaveTextContent('Branches sy/…');
-    expect(item).toHaveTextContent('From HEAD');
+    expect(item).toHaveTextContent('From origin/main');
     expect(item).not.toHaveTextContent('Default');
-    expect((await workBoard(core)).repositories.map((r) => r.path)).toEqual([WEB]);
+    expect((await workBoard(core)).repositories.map((r) => [r.path, r.baseRef])).toEqual([
+      [WEB, 'origin/main'],
+    ]);
   });
 
   it('says in words that a folder is not a git repository', async () => {
@@ -228,9 +230,9 @@ describe('board creation dialog', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create space' }));
     await screen.findByRole('main', { name: 'Space Shop' });
     const shop = (await core.boardsList({})).find((b) => b.name === 'Shop');
-    expect(shop?.repositories.map((r) => [r.path, r.primary, r.branchPrefix])).toEqual([
-      [WEB, true, 'feat/'],
-      [API, false, 'sy/'],
+    expect(shop?.repositories.map((r) => [r.path, r.primary, r.branchPrefix, r.baseRef])).toEqual([
+      [WEB, true, 'feat/', 'origin/main'],
+      [API, false, 'sy/', 'origin/main'],
     ]);
   });
 

@@ -49,6 +49,9 @@ export interface RepositoryController {
   setPrimary(id: RepositoryId | null): Promise<string | null>;
 }
 
+/** Where a newly added repository's branches start, until the user edits it. */
+export const DEFAULT_BASE_REF = 'origin/main';
+
 const REPOSITORIES_HINT =
   'Each card picks some of these, and works in a new worktree of each on its own branch. The default is preselected on new cards.';
 
@@ -312,7 +315,8 @@ export function BoardSettingsDialog({
     }
   }
   const controller: RepositoryController = {
-    add: (path) => apply(core.boardRepositoryAdd({ boardId, repository: { path } })),
+    add: (path) =>
+      apply(core.boardRepositoryAdd({ boardId, repository: { path, baseRef: DEFAULT_BASE_REF } })),
     update: (repositoryId, patch) => apply(core.boardRepositoryUpdate({ repositoryId, patch })),
     remove: (repositoryId) => apply(core.boardRepositoryRemove({ repositoryId })),
     reorder: (repositoryId, toIndex) =>
@@ -383,7 +387,7 @@ export function useDraftRepositories(): {
           id: `draft-${localCounter}`,
           path,
           displayName: null,
-          baseRef: null,
+          baseRef: DEFAULT_BASE_REF,
           branchPrefix: 'sy/',
           primary: false,
         },
