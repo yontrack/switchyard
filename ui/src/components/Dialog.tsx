@@ -23,7 +23,8 @@ interface DialogProps {
 
 /**
  * Modal dialog: labelled, Escape closes, Tab stays inside, focus moves in on open and returns
- * to the opener on close. An element marked `data-autofocus` takes the initial focus.
+ * to the opener on close. An element marked `data-autofocus` takes the initial focus, without
+ * scrolling: a long dialog opens at its top even when that element is its last button.
  */
 export function Dialog({ title, onClose, children, size }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
@@ -40,7 +41,7 @@ export function Dialog({ title, onClose, children, size }: DialogProps) {
       root?.querySelector<HTMLElement>('[data-autofocus]') ??
       root?.querySelector<HTMLElement>(FOCUSABLE) ??
       root;
-    target?.focus();
+    target?.focus({ preventScroll: true });
     return () => opener?.focus();
   }, []);
 
