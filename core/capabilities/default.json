@@ -25,6 +25,7 @@
     "allow-board-repository-reorder",
     "allow-board-repository-set-primary",
     "allow-board-set-claude-profile",
+    "allow-board-set-icon",
     "allow-board-set-instructions",
     "allow-card-get",
     "allow-card-create",

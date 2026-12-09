@@ -286,9 +286,9 @@ fn a_version_7_database_migrates_to_8_after_a_backup_and_keeps_every_card_and_se
         assert!(old_tables.contains(&"views".to_string()));
     }
 
-    // The migrated database.
-    assert_eq!(store.schema_version().unwrap(), 8);
-    assert_eq!(LATEST_VERSION, 8);
+    // The migrated database (0008, then the later migrations, which keep these columns).
+    assert_eq!(store.schema_version().unwrap(), LATEST_VERSION);
+    assert_eq!(LATEST_VERSION, 9);
     assert_eq!(
         snapshot(&store.conn),
         before,
@@ -392,7 +392,7 @@ fn a_version_7_database_migrates_to_8_after_a_backup_and_keeps_every_card_and_se
 
     // Reopening: nothing pending, no second backup.
     let again = open(&path).unwrap();
-    assert_eq!(again.schema_version().unwrap(), 8);
+    assert_eq!(again.schema_version().unwrap(), LATEST_VERSION);
     let backups = std::fs::read_dir(dir.path())
         .unwrap()
         .filter(|e| {

@@ -7,11 +7,12 @@ import {
   modelLabel,
   silentFor,
 } from '../domain/format';
-import type { Board, CardDetailMode, CardNotice, CardSummary, Tag } from '../core/types';
+import type { CardDetailMode, CardNotice, CardSummary, Tag } from '../core/types';
 import { Icon } from './icons';
 import { IssueChip } from './IssueChip';
 import { RemoteBadge } from './RemoteBadge';
 import { SpaceMonogram } from './SpaceMonogram';
+import type { SpaceIconSource } from '../domain/spaces';
 import { StateBadge } from './StateBadge';
 
 export function TagChip({ tag }: { tag: Tag }) {
@@ -39,7 +40,7 @@ interface CardFaceProps {
   now: number;
   selected?: boolean;
   /** The card's space, for cards shown outside it (views): its icon and name. */
-  space?: Pick<Board, 'id' | 'name'>;
+  space?: SpaceIconSource;
   /**
    * 'full' (the default) is the whole face; 'reduced' keeps the title, the space name in views,
    * the state badge, the Remote Control badge while connected, and the flag icon

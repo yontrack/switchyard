@@ -55,6 +55,8 @@ A **space** groups the cards of one project. The left panel lists your spaces, t
 1. Press **New space**, name it, and add one or more git repositories with **+ Add repository**. One of them is the default, preselected on new cards.
 2. **Space settings** edits the repositories: display name, the branch prefix (`sy/` by default) and where new branches start (`origin/main` for a newly added repository; clear the field to start from the repository's `HEAD`).
 
+Each space has an **icon**: two characters on a colour, in the left panel and on its cards in views. By default the characters are the initials of the space's first two words (`Mobile app` gives **MA**, `yontrack-switchyard` gives **YS**) or the first two letters of a one-word name (`Switchyard` gives **Sw**), and the colour is picked from the space. To tell apart spaces that still look alike, set the **Letters** (one or two) and the **colour** under **Icon** in Space settings. **Reset** returns to the defaults.
+
 Every space has the same five columns, in this order: **Draft**, **Working** (starting, running), **Needs me** (needs permission, waiting for me, stuck, failed), **Stopped** and **Ended**. They cannot be added, renamed or reordered. A card sits in the column of its session state, and the badge on it still shows the exact state. Only a change of state moves a card. There is no dragging, and inside a column, and in every view, cards are in creation order, oldest first, so they never jump around. A new card lands at the bottom of Draft.
 
 **Stopped** and **Ended** both mean the session is over, for different reasons:
@@ -173,7 +175,7 @@ A Claude Code card can also be watched and driven from claude.ai or the Claude a
 
 ### Views, filters and flags
 
-The left panel lists six **views** that span every space, always the same. Each is a list in creation order, oldest first, with its count. Needs me turns amber while its count is above 0. Each card in a view shows its space's name after the space's icon, the same coloured letter as in the left panel.
+The left panel lists six **views** that span every space, always the same. Each is a list in creation order, oldest first, with its count. Needs me turns amber while its count is above 0. Each card in a view shows its space's name after the space's icon, the same as in the left panel.
 
 | View | Cards |
 | --- | --- |

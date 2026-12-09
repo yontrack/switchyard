@@ -36,6 +36,7 @@ export function createTauriCore(): CoreApi {
     boardRepositoryReorder: (req) => call('board_repository_reorder', req),
     boardRepositorySetPrimary: (req) => call('board_repository_set_primary', req),
     boardSetClaudeProfile: (req) => call('board_set_claude_profile', req),
+    boardSetIcon: (req) => call('board_set_icon', req),
     boardSetInstructions: (req) => call('board_set_instructions', req),
     cardGet: (req) => call('card_get', req),
     cardCreate: (req) => call('card_create', req),

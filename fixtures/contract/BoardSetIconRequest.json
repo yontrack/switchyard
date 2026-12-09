@@ -1,0 +1,26 @@
+[
+  {
+    "name": "custom text and colour",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "text": "Bk",
+      "color": "#1f6feb"
+    }
+  },
+  {
+    "name": "one character, derived colour",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "text": "é",
+      "color": null
+    }
+  },
+  {
+    "name": "null returns both to the derived values",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "text": null,
+      "color": null
+    }
+  }
+]

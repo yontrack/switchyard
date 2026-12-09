@@ -181,6 +181,10 @@ export interface Board {
   instructions: Instructions;
   /** true: Settings.instructions is not used for this board's sessions (4.15). */
   ignoreGlobalInstructions: boolean;
+  /** One or two characters on the icon; null: derived from the name (4.2, "Space icon"). */
+  iconText: string | null;
+  /** The icon's colour, lowercase #rrggbb; null: derived from the ID. */
+  iconColor: Color | null;
 }
 
 export interface BoardRepository {
@@ -1119,6 +1123,13 @@ export interface ClaudeProfileUpdateRequest {
 }
 export interface ClaudeProfileDeleteRequest {
   profileId: ClaudeProfileId;
+}
+export interface BoardSetIconRequest {
+  boardId: BoardId;
+  /** null or blank: derived from the name. */
+  text: string | null;
+  /** null: derived from the ID. */
+  color: Color | null;
 }
 export interface BoardSetClaudeProfileRequest {
   boardId: BoardId;

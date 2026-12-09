@@ -579,6 +579,8 @@ const board = obj<T.Board>({
   claudeProfileId: nullable(str),
   instructions,
   ignoreGlobalInstructions: bool,
+  iconText: nullable(str),
+  iconColor: nullable(color),
 });
 const tag = obj<T.Tag>({ id, name: str, color });
 const cardIssue = obj<T.CardIssue>({ repo: str, number: int, url: str });
@@ -1023,6 +1025,11 @@ const requests = {
   BoardRepositorySetPrimaryRequest: obj<T.BoardRepositorySetPrimaryRequest>({
     boardId: id,
     repositoryId: nullable(id),
+  }),
+  BoardSetIconRequest: obj<T.BoardSetIconRequest>({
+    boardId: id,
+    text: nullable(str),
+    color: nullable(color),
   }),
   BoardSetClaudeProfileRequest: obj<T.BoardSetClaudeProfileRequest>({
     boardId: id,

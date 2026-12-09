@@ -1855,6 +1855,34 @@ div.toast__main {
   border-radius: 4px;
   font-size: 10px;
 }
+.space-icon-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.space-icon-settings__preview .monogram {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 15px;
+}
+.space-icon-settings__text {
+  width: 4.5em;
+  text-align: center;
+}
+.space-icon-settings__error {
+  flex-basis: 100%;
+}
+/* Two characters: a size smaller, tight, so that "WM" fits the square. */
+.monogram--two {
+  font-size: 10px;
+  letter-spacing: -0.02em;
+}
+.monogram--small.monogram--two {
+  font-size: 8px;
+  letter-spacing: -0.03em;
+}
 .card__space {
   display: flex;
   align-items: center;

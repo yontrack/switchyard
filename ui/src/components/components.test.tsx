@@ -103,7 +103,7 @@ describe('CardFace: flags and the reduced face (issue #26)', () => {
     // The space's icon comes first: its letter on its colour, like the sidebar's.
     const icon = screen.getByText('Platform').previousElementSibling as HTMLElement;
     expect(icon).toHaveClass('monogram');
-    expect(icon).toHaveTextContent('P');
+    expect(icon).toHaveTextContent('Pl');
     expect(icon.style.background).not.toBe('');
     expect(screen.getByRole('img', { name: 'Flagged: Ask finance first' })).toBeInTheDocument();
     // Everything else is left out, the message line included (the icon carries it in a tooltip).

@@ -9,7 +9,7 @@ use crate::{LATEST_VERSION, MIGRATIONS, StoreError};
 fn migration_from_empty_reaches_the_latest_version_with_no_dangling_foreign_keys() {
     let (_dir, store) = open_temp();
     assert_eq!(store.schema_version().unwrap(), LATEST_VERSION);
-    assert_eq!(LATEST_VERSION, 8);
+    assert_eq!(LATEST_VERSION, 9);
     assert_eq!(store.foreign_key_violations().unwrap(), 0);
     let mut stmt = store
         .conn
@@ -935,6 +935,18 @@ fn migration_0007_is_the_ddl_of_the_contract() {
         + "```sql\n".len();
     let end = start + contract[start..].find("```").expect("end of DDL block");
     assert_eq!(MIGRATIONS[6].sql, &contract[start..end]);
+}
+
+/// Migration 0009 is the contract's DDL, byte for byte.
+#[test]
+fn migration_0009_is_the_ddl_of_the_contract() {
+    let contract = include_str!("../../../../../docs/contracts/schema.md");
+    let start = contract
+        .find("```sql\n-- 0009_board_icon.sql")
+        .expect("contract DDL")
+        + "```sql\n".len();
+    let end = start + contract[start..].find("```").expect("end of DDL block");
+    assert_eq!(MIGRATIONS[8].sql, &contract[start..end]);
 }
 
 /// A database at version 6 with a card migrates: the card has the switch off.

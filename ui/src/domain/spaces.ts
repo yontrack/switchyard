@@ -1,4 +1,4 @@
-import type { BoardId } from '../core/types';
+import type { Board, BoardId } from '../core/types';
 
 /** Saturation and starting lightness of the monogram colours, in percent. */
 const SATURATION = 52;
@@ -59,8 +59,74 @@ export function spaceColor(id: BoardId): string {
   return hueColor(spaceHue(id));
 }
 
-/** The first letter of a space's name, in upper case. */
+const isAlphanumeric = (ch: string) => /^[\p{L}\p{N}]$/u.test(ch);
+
+/** The words of a name: split on whitespace, `-`, `_`, `.` and `/`. */
+function words(name: string): string[] {
+  const parts = name.split(/[\s\-_./]+/u).filter((w) => w.length > 0);
+  if (parts.length !== 1) return parts;
+  // One word: split camel case ("YontrackSwitchyard"), but only from a capital start, so that
+  // "iOS" stays one word.
+  const only = parts[0] ?? '';
+  if (!/^\p{Lu}/u.test(only)) return parts;
+  return only.split(/(?<=[\p{Ll}\p{N}])(?=\p{Lu})/u);
+}
+
+/**
+ * The derived icon text of a space (commands.md 4.2, "Space icon"): the initials of its first
+ * two words ("Mobile app" gives "MA"), or the first two letters of a one-word name ("Sw"). A
+ * name that starts with a symbol, such as an emoji, gives that symbol alone; a blank name, "?".
+ */
 export function monogram(name: string): string {
-  const first = [...name.trim()][0];
-  return first ? first.toUpperCase() : '?';
+  const trimmed = name.trim();
+  const first = [...trimmed][0];
+  if (first === undefined) return '?';
+  if (!isAlphanumeric(first)) return first;
+  const [one, two] = words(trimmed);
+  const second = two !== undefined ? [...two][0] : undefined;
+  if (second !== undefined && isAlphanumeric(second)) {
+    return first.toUpperCase() + second.toUpperCase();
+  }
+  const next = [...(one ?? '')][1];
+  if (next !== undefined && isAlphanumeric(next)) return first.toUpperCase() + next.toLowerCase();
+  return first.toUpperCase();
+}
+
+/** What draws a space's icon; the custom fields are absent where only the name is known. */
+export type SpaceIconSource = Pick<Board, 'id' | 'name'> &
+  Partial<Pick<Board, 'iconText' | 'iconColor'>>;
+
+/** Near-black text, for a custom colour too light for white. */
+const DARK_TEXT = '#1a1a1a';
+
+function parseHex(color: string): [number, number, number] | null {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+  if (!m) return null;
+  return [parseInt(m[1] ?? '0', 16), parseInt(m[2] ?? '0', 16), parseInt(m[3] ?? '0', 16)];
+}
+
+/** The text colour on a background: white, or near-black when white is below 4.5:1. */
+export function iconTextColor(background: string): string {
+  const rgb = parseHex(background);
+  if (rgb === null) return '#ffffff';
+  return contrastWithWhite(rgb) >= 4.5 ? '#ffffff' : DARK_TEXT;
+}
+
+/** The icon of a space as drawn: the custom text and colour, else the derived ones. */
+export function spaceIcon(space: SpaceIconSource): {
+  text: string;
+  background: string;
+  color: string;
+} {
+  const text = space.iconText ?? monogram(space.name);
+  const background = space.iconColor ?? spaceColor(space.id);
+  return { text, background, color: iconTextColor(background) };
+}
+
+/** Checks a custom icon text as the core does: trimmed, at most 2 characters, no space. */
+export function iconTextProblem(raw: string): string | null {
+  const text = raw.trim();
+  if ([...text].length > 2) return 'At most 2 characters.';
+  if (/[\s\p{Cc}]/u.test(text)) return 'No spaces.';
+  return null;
 }

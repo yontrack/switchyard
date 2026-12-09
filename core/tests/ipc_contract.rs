@@ -88,6 +88,7 @@ fn check_result(cmd: &str, value: &Value) {
         | "board_repository_reorder"
         | "board_repository_set_primary"
         | "board_set_claude_profile"
+        | "board_set_icon"
         | "board_set_instructions" => roundtrips::<Board>(cmd, value),
         "card_get"
         | "card_create"

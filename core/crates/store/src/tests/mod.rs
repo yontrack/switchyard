@@ -13,6 +13,7 @@ mod cards;
 mod claude_profiles;
 mod costs;
 mod events;
+mod icon;
 mod instructions;
 mod issues;
 mod migration_0008;

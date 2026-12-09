@@ -612,3 +612,10 @@ Issue #12 reached `main` while issue #26 was on its branch. Choices made in the 
 ## 2026-12-07: `origin/main` as the default "start from" of a new repository
 
 - **Adding a repository to a space pre-fills its base ref with `origin/main`,** in Space settings and in the New space dialog. The UI sends it explicitly with `board_repository_add` / `board_create`, so the contract's own default (none, the repository `HEAD`, `commands.md` §4) is unchanged and other callers are unaffected. Clearing the field still means `HEAD`. A repository with no `origin/main` fails at worktree creation with `gitFailed` until the field is edited.
+
+## 2026-12-09: two-letter space icons, with a custom text and colour
+
+- **The default icon shows two characters,** so spaces that share a first letter differ: the initials of the first two words of the name, else the first two letters of a one-word name ("Sw"). Words split on spaces, `-`, `_`, `.`, `/` and camel case, so `yontrack-switchyard` and `YontrackSwitchyard` both give "YS". The single-word form keeps the second letter lower case so it reads as a name, not as initials.
+- **Text and colour can be set per space** in Space settings (`board_set_icon`, migration 0009). Null in either keeps the derived value, so existing spaces look as before apart from the second letter. One command sets both, since the dialog edits them together and a reset clears both.
+- **The custom text is limited to 2 Unicode scalar values,** checked the same way in the core and in SQLite's `length`. An emoji made of several code points (a flag, a family) is refused rather than measured in graphemes, which neither side can count consistently.
+- **The text colour follows the background:** white, or near-black `#1a1a1a` when white would not reach 4.5:1 on a custom colour. Derived colours are always dark enough for white.

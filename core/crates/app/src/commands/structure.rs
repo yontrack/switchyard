@@ -3,14 +3,14 @@
 
 use switchyard_model::{
     Board, BoardArchiveRequest, BoardCreateRequest, BoardGetRequest, BoardRenameRequest,
-    BoardReorderRequest, BoardUnarchiveRequest, BoardView, BoardsListRequest, CoreError,
-    DataChangeOp, DataEntity, ErrorCode,
+    BoardReorderRequest, BoardSetIconRequest, BoardUnarchiveRequest, BoardView, BoardsListRequest,
+    CoreError, DataChangeOp, DataEntity, ErrorCode,
 };
 use switchyard_store::CardQuery;
 
-use super::common::clean_name;
+use super::common::{check_color, clean_name};
 use crate::core::AppCore;
-use crate::error::{err, not_found};
+use crate::error::{err, invalid, not_found};
 use crate::inner::{change, new_id};
 
 const NAME_MAX: usize = 200;
@@ -80,6 +80,29 @@ impl AppCore {
         Ok(board)
     }
 
+    /// `board_set_icon`: the icon's text and colour; `null` (or blank text) returns to the
+    /// derived value (`commands.md` section 4.2, "Space icon").
+    pub async fn board_set_icon(&self, req: BoardSetIconRequest) -> Result<Board, CoreError> {
+        let text = icon_text(req.text.as_deref())?;
+        if let Some(color) = &req.color {
+            check_color(color, "color")?;
+        }
+        let board = self.inner.db(|s| {
+            s.board_set_icon(
+                &req.board_id,
+                text.as_deref(),
+                req.color.as_deref(),
+                self.inner.now(),
+            )
+        })?;
+        self.inner.data_changed(vec![change(
+            DataEntity::Board,
+            &[&req.board_id],
+            DataChangeOp::Upsert,
+        )]);
+        Ok(board)
+    }
+
     /// `board_reorder`: all active boards, in the new order.
     pub async fn board_reorder(&self, req: BoardReorderRequest) -> Result<Vec<Board>, CoreError> {
         let boards = self
@@ -126,5 +149,39 @@ impl AppCore {
             DataChangeOp::Upsert,
         )]);
         Ok(board)
+    }
+}
+
+/// The icon text of `board_set_icon`: trimmed; blank is `None`; else 1 or 2 characters, none
+/// of them whitespace or a control character. Case is kept as given.
+fn icon_text(raw: Option<&str>) -> Result<Option<String>, CoreError> {
+    let Some(text) = raw.map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
+    if text.chars().count() > 2 {
+        return Err(invalid("text", "must be at most 2 characters"));
+    }
+    if text.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(invalid(
+            "text",
+            "must not contain spaces or control characters",
+        ));
+    }
+    Ok(Some(text.to_string()))
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use super::icon_text;
+
+    #[test]
+    fn icon_text_is_trimmed_blank_is_none_and_at_most_two_characters() {
+        assert_eq!(icon_text(None).unwrap(), None);
+        assert_eq!(icon_text(Some("  ")).unwrap(), None);
+        assert_eq!(icon_text(Some(" Sy ")).unwrap().as_deref(), Some("Sy"));
+        assert_eq!(icon_text(Some("É")).unwrap().as_deref(), Some("É"));
+        assert!(icon_text(Some("abc")).is_err());
+        assert!(icon_text(Some("a b")).is_err());
+        assert!(icon_text(Some("a\u{7}")).is_err());
     }
 }

@@ -16,6 +16,8 @@ const board: Board = {
   claudeProfileId: null,
   instructions: { text: '', source: null },
   ignoreGlobalInstructions: false,
+  iconText: null,
+  iconColor: null,
 };
 
 function run(state: AppState, ...actions: Action[]): AppState {

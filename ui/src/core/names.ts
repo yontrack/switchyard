@@ -28,6 +28,7 @@ export const COMMAND_NAMES = {
   boardRepositoryReorder: 'board_repository_reorder',
   boardRepositorySetPrimary: 'board_repository_set_primary',
   boardSetClaudeProfile: 'board_set_claude_profile',
+  boardSetIcon: 'board_set_icon',
   boardSetInstructions: 'board_set_instructions',
   cardGet: 'card_get',
   cardCreate: 'card_create',

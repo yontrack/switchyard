@@ -66,6 +66,7 @@ import type {
   ClaudeProfileDeleteRequest,
   ClaudeProfileUpdateRequest,
   BoardSetClaudeProfileRequest,
+  BoardSetIconRequest,
   BoardSetInstructionsRequest,
   InstructionsPreview,
   InstructionsPreviewRequest,
@@ -133,6 +134,7 @@ export interface CoreApi {
   boardRepositoryReorder(req: BoardRepositoryReorderRequest): Promise<Board>;
   boardRepositorySetPrimary(req: BoardRepositorySetPrimaryRequest): Promise<Board>;
   boardSetClaudeProfile(req: BoardSetClaudeProfileRequest): Promise<Board>;
+  boardSetIcon(req: BoardSetIconRequest): Promise<Board>;
   boardSetInstructions(req: BoardSetInstructionsRequest): Promise<Board>;
   // 4.4 Cards
   cardGet(req: CardGetRequest): Promise<CardDetail>;

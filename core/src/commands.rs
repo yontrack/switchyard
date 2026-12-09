@@ -35,6 +35,7 @@ pub const COMMANDS: &[&str] = &[
     "board_repository_reorder",
     "board_repository_set_primary",
     "board_set_claude_profile",
+    "board_set_icon",
     "board_set_instructions",
     "card_get",
     "card_create",
@@ -248,6 +249,7 @@ command!(card_issue_open, CardIssueOpenRequest => ());
 command!(issues_import, IssuesImportRequest => IssuesImportResult);
 // 4.13 Attachments
 command!(board_set_claude_profile, BoardSetClaudeProfileRequest => Board);
+command!(board_set_icon, BoardSetIconRequest => Board);
 command!(board_set_instructions, BoardSetInstructionsRequest => Board);
 command!(card_attachments_add, CardAttachmentsAddRequest => Vec<CardAttachment>);
 command!(card_attachment_remove, CardAttachmentRemoveRequest => Vec<CardAttachment>);
@@ -310,7 +312,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), COMMANDS.len());
-        assert_eq!(COMMANDS.len(), 77);
+        assert_eq!(COMMANDS.len(), 78);
     }
 
     /// The same names are in the build script (which generates `allow-<command>` permissions)

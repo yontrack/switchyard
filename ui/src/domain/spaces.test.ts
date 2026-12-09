@@ -3,7 +3,7 @@ import { makeCard, makeStatus } from '../test/factories';
 import type { SessionState } from '../core/types';
 import { GROUP_LABEL, STATE_GROUPS, byCreation, groupOf, neighbourGroup } from './columns';
 import { columnSwitchDirection, isAppShortcut, isPanelToggle } from './shortcuts';
-import { monogram, spaceColor } from './spaces';
+import { iconTextColor, iconTextProblem, monogram, spaceColor, spaceIcon } from './spaces';
 
 describe('state groups (commands.md section 3)', () => {
   it('has the five columns in order, with the labels of the contract', () => {
@@ -56,12 +56,48 @@ describe('state groups (commands.md section 3)', () => {
 });
 
 describe('space monograms', () => {
-  it('takes the first letter of the name, in capitals', () => {
-    expect(monogram('platform')).toBe('P');
-    expect(monogram('  Mobile app')).toBe('M');
-    expect(monogram('édition')).toBe('É');
+  it('takes the initials of two words, else the first two letters of one word', () => {
+    expect(monogram('platform')).toBe('Pl');
+    expect(monogram('  Mobile app')).toBe('MA');
+    expect(monogram('yontrack-switchyard')).toBe('YS');
+    expect(monogram('ontrack_ui')).toBe('OU');
+    expect(monogram('docs/site')).toBe('DS');
+    expect(monogram('YontrackSwitchyard')).toBe('YS');
+    expect(monogram('iOS')).toBe('Io');
+    expect(monogram('édition')).toBe('Éd');
+    expect(monogram('X')).toBe('X');
+    expect(monogram('A (beta)')).toBe('A');
     expect(monogram('📋 Backlog')).toBe('📋');
     expect(monogram('   ')).toBe('?');
+  });
+
+  it('uses the custom text and colour over the derived ones', () => {
+    const space = { id: '0190a0b0-0000-7000-8000-000000000003', name: 'Switchyard' };
+    expect(spaceIcon(space)).toEqual({
+      text: 'Sw',
+      background: spaceColor(space.id),
+      color: '#ffffff',
+    });
+    expect(spaceIcon({ ...space, iconText: 'sy', iconColor: '#1f6feb' })).toEqual({
+      text: 'sy',
+      background: '#1f6feb',
+      color: '#ffffff',
+    });
+    expect(spaceIcon({ ...space, iconText: null, iconColor: null }).text).toBe('Sw');
+  });
+
+  it('writes in near-black on a colour too light for white', () => {
+    expect(iconTextColor('#ffd33d')).toBe('#1a1a1a');
+    expect(iconTextColor('#ffffff')).toBe('#1a1a1a');
+    expect(iconTextColor('#24292f')).toBe('#ffffff');
+  });
+
+  it('checks a custom text as the core does', () => {
+    expect(iconTextProblem('')).toBeNull();
+    expect(iconTextProblem(' Sy ')).toBeNull();
+    expect(iconTextProblem('🚀')).toBeNull();
+    expect(iconTextProblem('abc')).not.toBeNull();
+    expect(iconTextProblem('a b')).not.toBeNull();
   });
 
   it('derives a stable colour from the ID, and different IDs usually differ', () => {

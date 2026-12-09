@@ -62,6 +62,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "spaces_stopped_flags",
         sql: include_str!("../migrations/0008_spaces_stopped_flags.sql"),
     },
+    Migration {
+        version: 9,
+        name: "board_icon",
+        sql: include_str!("../migrations/0009_board_icon.sql"),
+    },
 ];
 
 /// The highest version this build knows.

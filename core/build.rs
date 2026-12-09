@@ -21,6 +21,7 @@ const COMMANDS: &[&str] = &[
     "board_repository_reorder",
     "board_repository_set_primary",
     "board_set_claude_profile",
+    "board_set_icon",
     "board_set_instructions",
     "card_get",
     "card_create",

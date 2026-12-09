@@ -135,13 +135,13 @@ fn error_details_variants() {
 fn board_column_tag() {
     rt::<Board>(json!({
         "id": "b1", "name": "Main", "position": 2, "archivedAt": null,
-        "createdAt": 1, "updatedAt": 2, "cardCount": 5, "claudeProfileId": null, "instructions": {"text": "", "source": null}, "ignoreGlobalInstructions": false,
+        "createdAt": 1, "updatedAt": 2, "cardCount": 5, "claudeProfileId": null, "instructions": {"text": "", "source": null}, "ignoreGlobalInstructions": false, "iconText": null, "iconColor": null,
         "repositories": [{"id": "r1", "boardId": "b1", "position": 0, "path": "/work/repo",
             "displayName": null, "baseRef": "develop", "branchPrefix": "sy/", "primary": true}]
     }));
     rt::<Board>(json!({
         "id": "b1", "name": "Old", "position": 0, "archivedAt": 99,
-        "createdAt": 1, "updatedAt": 2, "cardCount": 0, "repositories": [], "claudeProfileId": "builtin:default", "instructions": {"text": "", "source": null}, "ignoreGlobalInstructions": false
+        "createdAt": 1, "updatedAt": 2, "cardCount": 0, "repositories": [], "claudeProfileId": "builtin:default", "instructions": {"text": "", "source": null}, "ignoreGlobalInstructions": false, "iconText": "Sy", "iconColor": "#1f6feb"
     }));
     rt::<Tag>(json!({"id": "t1", "name": "bug", "color": "#ff0000"}));
 }
@@ -153,7 +153,7 @@ fn card_summary_and_board_view() {
     rt::<BoardView>(json!({
         "seq": 41,
         "board": {"id": "b1", "name": "Main", "position": 0, "archivedAt": null,
-                  "createdAt": 1, "updatedAt": 2, "cardCount": 1, "repositories": [], "claudeProfileId": null, "instructions": {"text": "", "source": null}, "ignoreGlobalInstructions": false},
+                  "createdAt": 1, "updatedAt": 2, "cardCount": 1, "repositories": [], "claudeProfileId": null, "instructions": {"text": "", "source": null}, "ignoreGlobalInstructions": false, "iconText": null, "iconColor": null},
         "cards": [summary_json()]
     }));
 }
@@ -830,6 +830,12 @@ fn claude_profiles_wire_forms() {
     rt::<ClaudeProfileUpdateRequest>(json!({"profileId": "p1", "patch": {"name": "x"}}));
     rt::<ClaudeProfileDeleteRequest>(json!({"profileId": "p1"}));
     rt::<BoardSetClaudeProfileRequest>(json!({"boardId": "b1", "profileId": null}));
+    rt::<BoardSetIconRequest>(json!({"boardId": "b1", "text": "Sy", "color": "#1f6feb"}));
+    rt::<BoardSetIconRequest>(json!({"boardId": "b1", "text": null, "color": null}));
+    assert!(
+        serde_json::from_value::<BoardSetIconRequest>(json!({"boardId": "b1", "text": null}))
+            .is_err()
+    );
     rt::<BoardSetClaudeProfileRequest>(json!({"boardId": "b1", "profileId": "builtin:default"}));
     // `profileId` is required, null meaningful.
     assert!(

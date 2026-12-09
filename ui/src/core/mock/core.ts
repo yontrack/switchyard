@@ -103,6 +103,7 @@ import type {
   ClaudeProfileUpdateRequest,
   ClaudeProfileId,
   BoardSetClaudeProfileRequest,
+  BoardSetIconRequest,
   BoardSetInstructionsRequest,
   InstructionLevel,
   LaunchInstructions,
@@ -739,6 +740,8 @@ export class MockCore implements CoreApi {
       claudeProfileId: null,
       instructions: emptyInstructions(),
       ignoreGlobalInstructions: false,
+      iconText: null,
+      iconColor: null,
     };
     this.boards.set(board.id, board);
     return { board: this.boardOut(board) };
@@ -1987,6 +1990,8 @@ export class MockCore implements CoreApi {
       claudeProfileId: null,
       instructions: emptyInstructions(),
       ignoreGlobalInstructions: false,
+      iconText: null,
+      iconColor: null,
     };
     this.boards.set(board.id, board);
     for (const fields of checked) this.insertRepository(board.id, fields);
@@ -3271,6 +3276,19 @@ export class MockCore implements CoreApi {
       fail('notFound', 'Profile not found');
     }
     board.claudeProfileId = req.profileId;
+    board.updatedAt = this.now();
+    this.changed([{ entity: 'board', ids: [board.id], op: 'upsert' }]);
+    return this.boardOut(board);
+  }
+
+  async boardSetIcon(req: BoardSetIconRequest): Promise<Board> {
+    const board = this.requireBoard(req.boardId);
+    const text = req.text?.trim() ?? '';
+    if ([...text].length > 2) invalid('text', 'must be at most 2 characters');
+    if (/[\s\p{Cc}]/u.test(text)) invalid('text', 'must not contain spaces or control characters');
+    if (req.color !== null && !COLOR_RE.test(req.color)) invalid('color', 'format');
+    board.iconText = text === '' ? null : text;
+    board.iconColor = req.color;
     board.updatedAt = this.now();
     this.changed([{ entity: 'board', ids: [board.id], op: 'upsert' }]);
     return this.boardOut(board);

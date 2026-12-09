@@ -1552,3 +1552,57 @@ async fn url_open_hands_web_urls_to_the_opener_and_refuses_the_rest() {
     );
     h.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn board_set_icon_sets_clears_and_validates() {
+    let h = Harness::new().await;
+    let core = h.core();
+    let b = h.board().await;
+    let req = |text: Option<&str>, color: Option<&str>| BoardSetIconRequest {
+        board_id: b.id.clone(),
+        text: text.map(str::to_string),
+        color: color.map(str::to_string),
+    };
+
+    let set = core
+        .board_set_icon(req(Some(" yt "), Some("#1f6feb")))
+        .await
+        .unwrap();
+    assert_eq!(set.icon_text.as_deref(), Some("yt"));
+    assert_eq!(set.icon_color.as_deref(), Some("#1f6feb"));
+    h.events
+        .wait_for(|e| matches!(e, CoreEvent::DataChanged(d) if d.changes.iter().any(|c| c.entity == DataEntity::Board)))
+        .await;
+    let listed = core
+        .boards_list(BoardsListRequest {
+            include_archived: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(listed[0].icon_text.as_deref(), Some("yt"));
+
+    let cleared = core.board_set_icon(req(Some("  "), None)).await.unwrap();
+    assert_eq!((cleared.icon_text, cleared.icon_color), (None, None));
+
+    for bad in [
+        req(Some("abc"), None),
+        req(Some("a b"), None),
+        req(None, Some("#ABCDEF")),
+    ] {
+        assert_eq!(
+            code(core.board_set_icon(bad).await),
+            ErrorCode::InvalidArgument
+        );
+    }
+    assert_eq!(
+        code(
+            core.board_set_icon(BoardSetIconRequest {
+                board_id: "nope".into(),
+                text: None,
+                color: None,
+            })
+            .await
+        ),
+        ErrorCode::NotFound
+    );
+}

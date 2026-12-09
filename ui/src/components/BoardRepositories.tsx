@@ -30,6 +30,7 @@ import { BoardInstructionsSection } from './BoardInstructions';
 import { Dialog } from './Dialog';
 import { BoardProfileSelect } from './ClaudeProfiles';
 import { Menu } from './Menu';
+import { SpaceIconSettings } from './SpaceIconSettings';
 
 /** What the repository list shows for one entry. */
 export type RepositoryRow = Pick<
@@ -331,6 +332,13 @@ export function BoardSettingsDialog({
       size="wide"
     >
       <div className="dialog__body form">
+        <h3 className="dialog__subtitle">Icon</h3>
+        {board && (
+          <SpaceIconSettings
+            board={board}
+            onSet={(text, color) => apply(core.boardSetIcon({ boardId, text, color }))}
+          />
+        )}
         <h3 className="dialog__subtitle">Repositories</h3>
         <p className="dialog__hint muted">{REPOSITORIES_HINT}</p>
         <RepositoryList repositories={board?.repositories ?? []} controller={controller} />

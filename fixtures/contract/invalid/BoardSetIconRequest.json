@@ -1,0 +1,20 @@
+[
+  {
+    "name": "color omitted",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "text": "Bk"
+    },
+    "reason": "text and color are required, null meaningful (commands.md section 4.2, Space icon)"
+  },
+  {
+    "name": "unknown field",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "text": null,
+      "color": null,
+      "bogus": 1
+    },
+    "reason": "requests reject unknown fields (commands.md section 1)"
+  }
+]

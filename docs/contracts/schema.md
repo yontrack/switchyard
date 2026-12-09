@@ -1,6 +1,6 @@
 # Contract: SQLite schema
 
-Status: revision 10 (migration 0008, spaces with fixed state columns, the `stopped` state and flags, with a backup before migrating, issue #26, 2026-12-05: columns, card positions, the import column and custom views dropped; `cards.flagged`, `cards.flag_message`, `flag_messages`; card order by creation); revision 9 (migration 0007, Remote Control per card, issue #12, 2026-12-05); revision 8 (instructions, issue #10, 2026-12-05; revision 7: Claude profiles, issue #20, 2026-12-04; revision 6: attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
+Status: revision 11 (migration 0009, the space icon, 2026-12-09: `boards.icon_text`, `boards.icon_color`); revision 10 (migration 0008, spaces with fixed state columns, the `stopped` state and flags, with a backup before migrating, issue #26, 2026-12-05: columns, card positions, the import column and custom views dropped; `cards.flagged`, `cards.flag_message`, `flag_messages`; card order by creation); revision 9 (migration 0007, Remote Control per card, issue #12, 2026-12-05); revision 8 (instructions, issue #10, 2026-12-05; revision 7: Claude profiles, issue #20, 2026-12-04; revision 6: attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
 
 ## 1. Location, connection and migrations
 
@@ -483,6 +483,20 @@ CREATE TABLE flag_messages (                    -- the recent flag messages, com
 - `flag_messages` holds at most 10 rows: the store inserts or updates the row (`last_used_at` = the command's time) and deletes the rows beyond the 10 most recent in the same transaction as the card update (`commands.md` §4.16). `flag_messages_list` reads them by `last_used_at` descending, then `message` ascending.
 - `cards.flag_message` is null when `flagged` is 0. Its length is in characters (SQLite `length` of `TEXT`), as `commands.md` §4.16 counts them.
 - The new `Settings` fields `cardDetail`, `panelCollapsed` and `viewSpaceFilter` are `settings` rows with their field names as keys, like the others; an absent row is the default (`commands.md` §3), so no schema change is needed.
+
+## 3h. Migration 0009: the space icon
+
+`commands.md` §4.2 "Space icon". Schema only: existing boards get null in both columns, so their icon stays derived from the name and ID as before.
+
+```sql
+-- 0009_board_icon.sql
+ALTER TABLE boards ADD COLUMN icon_text TEXT
+  CHECK (icon_text IS NULL OR length(icon_text) BETWEEN 1 AND 2);
+ALTER TABLE boards ADD COLUMN icon_color TEXT
+  CHECK (icon_color IS NULL OR icon_color GLOB '#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]');
+```
+
+- `length` of `TEXT` counts characters, as the core does (`chars().count()`). The core also refuses whitespace and control characters, which a `CHECK` does not cover.
 
 ## 4. Ordering, archive and delete semantics
 

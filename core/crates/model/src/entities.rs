@@ -39,6 +39,11 @@ pub struct Board {
     pub instructions: Instructions,
     /// `true`: `Settings.instructions` is not used for this board's sessions.
     pub ignore_global_instructions: bool,
+    /// One or two characters shown on the space's icon; `None`: derived from the name
+    /// (`commands.md` section 4.2, "Space icon").
+    pub icon_text: Option<String>,
+    /// The icon's background, lowercase `#rrggbb`; `None`: derived from the ID.
+    pub icon_color: Option<Color>,
 }
 
 /// Instructions of one level (`commands.md` section 4.15): inline text, a git repository

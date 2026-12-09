@@ -50,7 +50,9 @@
           "path": "switchyard/backend.md"
         }
       },
-      "ignoreGlobalInstructions": false
+      "ignoreGlobalInstructions": false,
+      "iconText": "Bk",
+      "iconColor": "#1f6feb"
     }
   },
   {
@@ -69,7 +71,9 @@
         "text": "",
         "source": null
       },
-      "ignoreGlobalInstructions": false
+      "ignoreGlobalInstructions": false,
+      "iconText": null,
+      "iconColor": null
     }
   },
   {
@@ -103,7 +107,9 @@
           "path": ""
         }
       },
-      "ignoreGlobalInstructions": true
+      "ignoreGlobalInstructions": true,
+      "iconText": null,
+      "iconColor": null
     }
   }
 ]

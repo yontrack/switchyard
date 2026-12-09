@@ -13,7 +13,7 @@ const BOARD_SELECT: &str = "SELECT b.id, b.name, b.position, b.archived_at, b.cr
      b.updated_at, \
      (SELECT COUNT(*) FROM cards c WHERE c.board_id = b.id AND c.archived_at IS NULL), \
      b.claude_profile_id, b.instructions_text, b.instructions_source, \
-     b.ignore_global_instructions \
+     b.ignore_global_instructions, b.icon_text, b.icon_color \
      FROM boards b";
 
 fn board_from_row(row: &Row<'_>) -> rusqlite::Result<Result<Board>> {
@@ -36,6 +36,8 @@ fn board_from_row(row: &Row<'_>) -> rusqlite::Result<Result<Board>> {
                 source: source.map(|j| serde_json::from_str(&j)).transpose()?,
             },
             ignore_global_instructions: row.get::<_, i64>(10)? != 0,
+            icon_text: row.get(11)?,
+            icon_color: row.get(12)?,
         })
     };
     Ok(build())
@@ -196,6 +198,25 @@ impl Store {
         let changed = self.conn.execute(
             "UPDATE boards SET claude_profile_id = ?2, updated_at = ?3 WHERE id = ?1",
             params![id, profile_id, now],
+        )?;
+        if changed == 0 {
+            return Err(StoreError::NotFound("board"));
+        }
+        require_board(&self.conn, id)
+    }
+
+    /// Sets the text and colour of the board's icon; `None` returns to the derived value. The
+    /// core has validated them (`commands.md` section 4.2, "Space icon").
+    pub fn board_set_icon(
+        &mut self,
+        id: &str,
+        text: Option<&str>,
+        color: Option<&str>,
+        now: EpochMs,
+    ) -> Result<Board> {
+        let changed = self.conn.execute(
+            "UPDATE boards SET icon_text = ?2, icon_color = ?3, updated_at = ?4 WHERE id = ?1",
+            params![id, text, color, now],
         )?;
         if changed == 0 {
             return Err(StoreError::NotFound("board"));

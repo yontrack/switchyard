@@ -168,7 +168,9 @@
             "text": "",
             "source": null
           },
-          "ignoreGlobalInstructions": false
+          "ignoreGlobalInstructions": false,
+          "iconText": null,
+          "iconColor": null
         }
       ],
       "views": [
@@ -371,7 +373,9 @@
             "text": "",
             "source": null
           },
-          "ignoreGlobalInstructions": false
+          "ignoreGlobalInstructions": false,
+          "iconText": null,
+          "iconColor": null
         }
       ],
       "views": [

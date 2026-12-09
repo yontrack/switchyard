@@ -126,6 +126,18 @@ pub struct BoardSetClaudeProfileRequest {
     pub profile_id: Option<ClaudeProfileId>,
 }
 
+/// `text` and `color` are required and nullable: `null` returns to the derived value
+/// (`commands.md` section 4.2, "Space icon").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoardSetIconRequest {
+    pub board_id: BoardId,
+    #[serde(deserialize_with = "crate::serde_helpers::required_option::deserialize")]
+    pub text: Option<String>,
+    #[serde(deserialize_with = "crate::serde_helpers::required_option::deserialize")]
+    pub color: Option<Color>,
+}
+
 /// `ignore_global_instructions` is required.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

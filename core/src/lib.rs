@@ -641,6 +641,7 @@ pub fn build_app<R: Runtime>(
             commands::board_repository_reorder,
             commands::board_repository_set_primary,
             commands::board_set_claude_profile,
+            commands::board_set_icon,
             commands::board_set_instructions,
             commands::card_get,
             commands::card_create,

@@ -58,6 +58,7 @@ fn mapping() -> Vec<(&'static str, RoundTrip)> {
         entry!(BoardRepositoryReorderRequest),
         entry!(BoardRepositorySetPrimaryRequest),
         entry!(BoardSetClaudeProfileRequest),
+        entry!(BoardSetIconRequest),
         entry!(BoardSetInstructionsRequest),
         entry!(InstructionSource),
         entry!(Instructions),
