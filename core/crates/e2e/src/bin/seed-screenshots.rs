@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! seed-screenshots --out <empty dir> \
-//!     --shot <space|rail|card|terminal|permission|attachments|remote-control|settings-instructions|instructions-preview> \
+//!     --shot <space|rail|card|terminal|permission|attachments|remote-control|settings-instructions|instructions-preview|space-icon> \
 //!     --fake-cli <switchyard-fake-cli> --relay <switchyard-relay> \
 //!     [--snapshot <absolute .png path> [--settle-ms <0..120000>]]
 //! ```
@@ -101,7 +101,7 @@ const DRAFTS: [Job; 3] = [
 ];
 
 /// The shots, in the order `--shot` lists them.
-const SHOTS: [&str; 9] = [
+const SHOTS: [&str; 10] = [
     "space",
     "rail",
     "card",
@@ -111,6 +111,7 @@ const SHOTS: [&str; 9] = [
     "remote-control",
     "settings-instructions",
     "instructions-preview",
+    "space-icon",
 ];
 
 /// The team handbook repository the instructions shots point at (issue #10).
@@ -599,6 +600,16 @@ async fn seed(
         .await
         .map_err(api("settings_update"))?;
     }
+    if shot == "space-icon" {
+        // A custom icon: letters of its own and a light colour, so the letters turn dark.
+        core.board_set_icon(BoardSetIconRequest {
+            board_id: board.id.clone(),
+            text: Some("SF".into()),
+            color: Some("#f2b84b".into()),
+        })
+        .await
+        .map_err(api("board_set_icon"))?;
+    }
     let instructions_shot = shot == "settings-instructions" || shot == "instructions-preview";
     if instructions_shot {
         // At the root of `--out`, so the `file://` URL on screen stays short.
@@ -620,7 +631,7 @@ async fn seed(
     };
     // The attachments and instructions shots start only the running card: the notifications of
     // the others would cover the strip or the dialog.
-    let start = if shot == "attachments" || instructions_shot {
+    let start = if shot == "attachments" || instructions_shot || shot == "space-icon" {
         json!([running.id])
     } else {
         json!([running.id, permission.id, waiting.id])
@@ -635,6 +646,9 @@ async fn seed(
         }
         "instructions-preview" => {
             scene["openDialog"] = json!({ "kind": "instructionsPreview", "boardId": board.id });
+        }
+        "space-icon" => {
+            scene["openDialog"] = json!({ "kind": "boardSettings", "boardId": board.id });
         }
         _ => {}
     }

@@ -57,6 +57,8 @@ A **space** groups the cards of one project. The left panel lists your spaces, t
 
 Each space has an **icon**: two characters on a colour, in the left panel and on its cards in views. By default the characters are the initials of the space's first two words (`Mobile app` gives **MA**, `yontrack-switchyard` gives **YS**) or the first two letters of a one-word name (`Switchyard` gives **Sw**), and the colour is picked from the space. To tell apart spaces that still look alike, set the **Letters** (one or two) and the **colour** under **Icon** in Space settings. **Reset** returns to the defaults.
 
+![Space settings with the Icon section at the top: the preview, the Letters field set to SF and the colour, here a light amber with dark letters, above the repositories](docs/images/space-icon.png)
+
 Every space has the same five columns, in this order: **Draft**, **Working** (starting, running), **Needs me** (needs permission, waiting for me, stuck, failed), **Stopped** and **Ended**. They cannot be added, renamed or reordered. A card sits in the column of its session state, and the badge on it still shows the exact state. Only a change of state moves a card. There is no dragging, and inside a column, and in every view, cards are in creation order, oldest first, so they never jump around. A new card lands at the bottom of Draft.
 
 **Stopped** and **Ended** both mean the session is over, for different reasons:
