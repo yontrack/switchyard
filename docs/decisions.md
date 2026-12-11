@@ -619,3 +619,15 @@ Issue #12 reached `main` while issue #26 was on its branch. Choices made in the 
 - **Text and colour can be set per space** in Space settings (`board_set_icon`, migration 0009). Null in either keeps the derived value, so existing spaces look as before apart from the second letter. One command sets both, since the dialog edits them together and a reset clears both.
 - **The custom text is limited to 2 Unicode scalar values,** checked the same way in the core and in SQLite's `length`. An emoji made of several code points (a flag, a family) is refused rather than measured in graphemes, which neither side can count consistently.
 - **The text colour follows the background:** white, or near-black `#1a1a1a` when white would not reach 4.5:1 on a custom colour. Derived colours are always dark enough for white.
+
+## 2026-12-11: notes on a card (issue #32)
+
+Decided with the owner in a grilling session; contracts `commands.md` 22, `schema.md` 12, `events.md` 7.
+
+- **A Notes pane in the drawer, toggled like Details** (of three proposals: a pane, a side column, a floating sheet). It keeps the terminal and the notes visible together without reflowing the PTY's width, and matches an existing pattern.
+- **Plain text, saved as you type** (debounced about 400 ms, flushed on blur and close), not Markdown: rendering would break the "click and type" feel.
+- **No empty notes are stored.** The core refuses a body that is empty after trim, and the UI deletes a note emptied by the user instead of saving it.
+- **64 KB per note, in UTF-8 bytes,** enforced by the core and by a `CHECK`: far above any real note, low enough to keep `card_notes_list` cheap.
+- **Writes are refused on an archived card** (`notFound`, the existing convention for "archived when the command needs it active"); archived cards cannot be opened, so the Archived list only shows the count.
+- **An edit does not bump the card's `updatedAt`, nor emit a `card` upsert**: only create and delete change `noteCount`. This avoids re-rendering the board on every keystroke save.
+- **The pane's open state (per card) and height (global) live in `localStorage`,** as viewer conveniences like the drawer width.

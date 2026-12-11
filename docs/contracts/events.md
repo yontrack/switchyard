@@ -1,6 +1,6 @@
 # Contract: core-to-UI event protocol
 
-Status: draft for Gate 1, revision 6 (the `stopped` state in `sy:session-exited`, the `flagMessages` data entity, no column or view entities, view counts over every board, issue #26, 2026-12-05); revision 5 (`sy:card-remote-control`, issue #12, 2026-12-05); revision 4 (`sy:keep-awake`, issue #11, 2026-12-05). Owner of the code: core-engineer (`core/crates/app` produces `CoreEvent` values through `EventSink`, `commands.md` §5; `core/src/events/` is the Tauri `EventSink`). Consumer: ui-engineer. Types and wire conventions: `commands.md` §1 and §3.
+Status: draft for Gate 1, revision 7 (the `cardNotes` data entity, issue #32, 2026-12-11); revision 6 (the `stopped` state in `sy:session-exited`, the `flagMessages` data entity, no column or view entities, view counts over every board, issue #26, 2026-12-05); revision 5 (`sy:card-remote-control`, issue #12, 2026-12-05); revision 4 (`sy:keep-awake`, issue #11, 2026-12-05). Owner of the code: core-engineer (`core/crates/app` produces `CoreEvent` values through `EventSink`, `commands.md` §5; `core/src/events/` is the Tauri `EventSink`). Consumer: ui-engineer. Types and wire conventions: `commands.md` §1 and §3.
 
 ## 1. Two transports
 
@@ -127,7 +127,7 @@ interface DataChangedEvent { seq: number; changes: DataChange[] }
 interface DataChange { entity: DataEntity; ids: string[]; op: 'upsert' | 'delete' }
 ```
 
-`DataEntity` is defined in `commands.md` §3: `board`, `card`, `tag`, `settings`, `worktree`, `claudeProfile`, `flagMessages` (issue #26 removed `column` and `view`). `flagMessages` always has `ids: []`: the recent flag messages changed, and the UI calls `flag_messages_list` (`commands.md` §4.16). A flag change on a card is a `card` upsert.
+`DataEntity` is defined in `commands.md` §3: `board`, `card`, `tag`, `settings`, `worktree`, `claudeProfile`, `flagMessages`, `cardNotes` (issue #26 removed `column` and `view`). `cardNotes` has `ids: [cardId]`: that card's notes changed (`commands.md` §4.17). `flagMessages` always has `ids: []`: the recent flag messages changed, and the UI calls `flag_messages_list` (`commands.md` §4.16). A flag change on a card is a `card` upsert.
 
 Card state changes do not emit `sy:data-changed`: `sy:card-status` is enough; the UI moves the card to the column of its new state (`commands.md` §3, state groups). View counts and totals are derived; the UI recomputes them after `sy:card-status`, `sy:session-metadata` or `sy:data-changed` by calling `views_list` or `costs_totals`, throttled on its side. View counts always cover every board, whatever `Settings.viewSpaceFilter` holds.
 

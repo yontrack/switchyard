@@ -1,6 +1,6 @@
 # Contract: SQLite schema
 
-Status: revision 11 (migration 0009, the space icon, 2026-12-09: `boards.icon_text`, `boards.icon_color`); revision 10 (migration 0008, spaces with fixed state columns, the `stopped` state and flags, with a backup before migrating, issue #26, 2026-12-05: columns, card positions, the import column and custom views dropped; `cards.flagged`, `cards.flag_message`, `flag_messages`; card order by creation); revision 9 (migration 0007, Remote Control per card, issue #12, 2026-12-05); revision 8 (instructions, issue #10, 2026-12-05; revision 7: Claude profiles, issue #20, 2026-12-04; revision 6: attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
+Status: revision 12 (migration 0010, notes on a card, issue #32, 2026-12-11: `card_notes`); revision 11 (migration 0009, the space icon, 2026-12-09: `boards.icon_text`, `boards.icon_color`); revision 10 (migration 0008, spaces with fixed state columns, the `stopped` state and flags, with a backup before migrating, issue #26, 2026-12-05: columns, card positions, the import column and custom views dropped; `cards.flagged`, `cards.flag_message`, `flag_messages`; card order by creation); revision 9 (migration 0007, Remote Control per card, issue #12, 2026-12-05); revision 8 (instructions, issue #10, 2026-12-05; revision 7: Claude profiles, issue #20, 2026-12-04; revision 6: attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
 
 ## 1. Location, connection and migrations
 
@@ -498,9 +498,30 @@ ALTER TABLE boards ADD COLUMN icon_color TEXT
 
 - `length` of `TEXT` counts characters, as the core does (`chars().count()`). The core also refuses whitespace and control characters, which a `CHECK` does not cover.
 
+## 3i. Migration 0010: notes on a card
+
+Issue #32 (`commands.md` §4.17). Schema only, no data migration.
+
+```sql
+-- 0010_card_notes.sql
+CREATE TABLE card_notes (
+  id          TEXT PRIMARY KEY,
+  card_id     TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  body        TEXT NOT NULL CHECK (length(body) > 0 AND length(CAST(body AS BLOB)) <= 65536),
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  CHECK (updated_at >= created_at)
+) STRICT;
+CREATE INDEX card_notes_card ON card_notes(card_id, created_at);
+```
+
+- `body` is stored exactly as typed (not trimmed). The core refuses a body that is empty after trim, or over 65,536 bytes in UTF-8, before the `CHECK` would.
+- Archive, unarchive and `card_move` never touch a card's notes. Deleting the card deletes them (cascade).
+
 ## 4. Ordering, archive and delete semantics
 
 - **Ordering.** Two kinds of rows are positioned, and only these (issue #26): boards globally, and board repositories per board. Their `position` is a dense integer from 0 among the non-archived siblings. A reorder renumbers the affected siblings in one transaction. Archived boards keep their last position and are excluded from numbering. On unarchive, the board is appended last. Ties never exist after a committed transaction; a unit test checks it. Dense renumbering is chosen over fractional keys because the lists are short and it keeps the state easy to assert. (`card_directories.position` and `card_attachments.position` are the order within one card, not user-ordered siblings.)
+- **Notes** (issue #32) are not positioned: newest first, by `created_at` descending, then `id` descending. Editing a note never moves it.
 - **Cards are not positioned.** They are ordered by `created_at` ascending, then `id` ascending (`commands.md` §3), in every list; nothing reorders them, and archive, unarchive and move keep `created_at`.
 - **Archive** sets `archived_at`. It hides the row from lists, views, counts and totals (`includeArchived` shows it). Archiving a board hides its cards with it, without touching their own `archived_at`. Archiving is refused for any card with a live process and for a board holding one (`sessionActive`).
 - **Delete** exists for cards (`card_delete`) and tags only. Boards are archived, never deleted, in version 1.
@@ -523,4 +544,5 @@ ALTER TABLE boards ADD COLUMN icon_color TEXT
 
 - `session_events`: one row per machine input fed while the card has a current session, whatever its disposition (needed for replay, including the `terminal_busy` level and the timer generations). Bounded by the sources: terminal events are edges (at most one per 2 s while busy), status line payloads are debounced by the CLI at 300 ms, `transcriptActivity` is at most one per second.
 - `cost_snapshots`: every `costState` value; `statusLine` values at most one per session per 10 s, plus the last one before exit.
-- Retention: none in version 1. Deleting a card deletes its rows.
+- `card_notes`: one write per debounced save from the UI (about one every 400 ms at most while typing).
+- Retention: none in version 1. Deleting a card deletes its rows, notes included.
