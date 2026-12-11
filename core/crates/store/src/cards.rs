@@ -58,6 +58,8 @@ pub struct CardRow {
     pub flagged: bool,
     /// `None` when not flagged or flagged without a message. User text: never logged.
     pub flag_message: Option<String>,
+    /// How many notes the card has (`schema.md` section 3i), archived cards included.
+    pub note_count: u32,
 }
 
 // Written by hand: the title, the draft prompt, the generic command and the flag message are
@@ -126,7 +128,8 @@ const CARD_SELECT: &str = "SELECT k.id, k.board_id, k.flagged, k.flag_message, k
      (SELECT MIN(l.spawned_at) FROM session_launches l WHERE l.session_id = k.current_session_id), \
      k.uses_board_repositories, k.issue_repo, k.issue_number, k.issue_url, \
      (SELECT COUNT(*) FROM card_attachments a WHERE a.card_id = k.id), \
-     k.remote_control \
+     k.remote_control, \
+     (SELECT COUNT(*) FROM card_notes n WHERE n.card_id = k.id) \
      FROM cards k";
 
 fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
@@ -140,6 +143,7 @@ fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
     let issue_number: Option<i64> = row.get(22)?;
     let issue_url: Option<String> = row.get(23)?;
     let attachment_count: i64 = row.get(24)?;
+    let note_count: i64 = row.get(26)?;
     let build = || -> Result<CardRow> {
         Ok(CardRow {
             id: row.get(0)?,
@@ -180,6 +184,7 @@ fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
             },
             attachment_count: to_u32(attachment_count)?,
             remote_control: row.get(25)?,
+            note_count: to_u32(note_count)?,
         })
     };
     Ok(build())
@@ -252,7 +257,7 @@ pub(crate) fn insert_card(tx: &rusqlite::Transaction<'_>, new: &NewCard) -> Resu
     require_card(tx, &new.id)
 }
 
-fn board_is_active(conn: &Connection, board_id: &str) -> Result<bool> {
+pub(crate) fn board_is_active(conn: &Connection, board_id: &str) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM boards WHERE id = ?1 AND archived_at IS NULL)",
         params![board_id],

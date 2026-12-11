@@ -1,0 +1,17 @@
+[
+  {
+    "name": "body omitted",
+    "value": {
+      "noteId": "0190a0b0-0000-7000-8000-0000000000a0"
+    },
+    "reason": "body is a required string (commands.md section 4.17)"
+  },
+  {
+    "name": "body null",
+    "value": {
+      "noteId": "0190a0b0-0000-7000-8000-0000000000a0",
+      "body": null
+    },
+    "reason": "body is a required string (commands.md section 4.17)"
+  }
+]

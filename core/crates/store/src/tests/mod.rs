@@ -17,6 +17,7 @@ mod icon;
 mod instructions;
 mod issues;
 mod migration_0008;
+mod notes;
 mod ordering;
 mod repositories;
 mod schema;

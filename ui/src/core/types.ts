@@ -238,6 +238,8 @@ export interface CardSummary {
   issue: CardIssue | null;
   /** Attachments on the draft prompt (commands.md 4.13). */
   attachmentCount: number;
+  /** Private notes on the card, archived cards included (commands.md 4.17). */
+  noteCount: number;
   /** Remote Control (commands.md 4.7); always requested false for a Generic card. */
   remoteControl: RemoteControlStatus;
   repositoryPaths: string[];
@@ -545,7 +547,9 @@ export type DataEntity =
   | 'worktree'
   | 'claudeProfile'
   /** The recent flag messages changed; ids is [] (events.md 3). */
-  | 'flagMessages';
+  | 'flagMessages'
+  /** That card's notes changed; ids is [cardId] (commands.md 4.17). */
+  | 'cardNotes';
 
 // ---- Commands (commands.md section 4) ----
 
@@ -793,6 +797,31 @@ export interface CardSetFlagRequest {
   flagged: boolean;
   /** Trimmed, at most 200 characters; absent and null mean no message. */
   message?: string | null;
+}
+export type NoteId = string;
+
+/** A private note on a card (commands.md 4.17). The body is as typed, not trimmed. */
+export interface CardNote {
+  id: NoteId;
+  cardId: CardId;
+  body: string;
+  createdAt: EpochMs;
+  /** Equal to createdAt until the body changes. */
+  updatedAt: EpochMs;
+}
+export interface CardNotesListRequest {
+  cardId: CardId;
+}
+export interface CardNoteCreateRequest {
+  cardId: CardId;
+  body: string;
+}
+export interface CardNoteUpdateRequest {
+  noteId: NoteId;
+  body: string;
+}
+export interface CardNoteDeleteRequest {
+  noteId: NoteId;
 }
 export interface FlagMessageRemoveRequest {
   message: string;

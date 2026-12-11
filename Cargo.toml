@@ -29,6 +29,7 @@ uuid = { version = "1.29.3", features = ["v4", "v7", "serde"] }
 tokio = "1.54.1"
 tracing = "0.1.44"
 base64 = "0.23.1"
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "cache"] }
 
 [profile.release]
 codegen-units = 1

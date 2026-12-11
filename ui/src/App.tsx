@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
-import { columnSwitchDirection, isModalOpen, isPanelToggle } from './domain/shortcuts';
+import {
+  columnSwitchDirection,
+  isModalOpen,
+  isNotesToggle,
+  isPanelToggle,
+  NOTES_TOGGLE_EVENT,
+} from './domain/shortcuts';
 import { createCore, type CoreApi } from './core/api';
 import { BoardView } from './components/BoardView';
 import { Drawer } from './components/Drawer';
@@ -12,12 +18,13 @@ import './styles.css';
 /**
  * App-wide keys, taken in the capture phase so that they work wherever the focus is, the terminal
  * included: Cmd+Backslash toggles the left panel, Option+Cmd+Left/Right switch the column of a
- * space while a card is open. They do nothing while a modal dialog is open.
+ * space while a card is open, Option+Cmd+N toggles the Notes pane of the open card. They do nothing while a modal dialog is open.
  */
 function useShortcuts() {
   const { state, dispatch, actions } = useApp();
   const collapsed = state.settings?.panelCollapsed ?? false;
   const cardOpen = state.openCardId !== null && state.selection?.kind === 'board';
+  const openCard = state.openCardId !== null;
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (isModalOpen()) return;
@@ -25,6 +32,12 @@ function useShortcuts() {
         event.preventDefault();
         event.stopPropagation();
         void actions.updateSettings({ panelCollapsed: !collapsed });
+        return;
+      }
+      if (isNotesToggle(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (openCard) window.dispatchEvent(new Event(NOTES_TOGGLE_EVENT));
         return;
       }
       const direction = columnSwitchDirection(event);
@@ -36,7 +49,7 @@ function useShortcuts() {
     }
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [actions, dispatch, collapsed, cardOpen]);
+  }, [actions, dispatch, collapsed, cardOpen, openCard]);
 }
 
 function Shell() {

@@ -116,3 +116,42 @@ fn the_seeder_prepares_the_instructions_shots_with_a_fetched_source() {
         serde_json::json!({ "kind": "settings", "tab": "instructions" })
     );
 }
+
+#[test]
+fn the_seeder_prepares_the_card_notes_shot_with_three_notes_and_the_pane_open() {
+    let Some((tmp, stdout)) = run_seeder("card-notes") else {
+        return;
+    };
+    let out = tmp.path().join("shot").canonicalize().unwrap();
+    let scene: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(value(&stdout, "SWITCHYARD_SCENE")).unwrap())
+            .unwrap();
+    let card = scene["openCard"].as_str().unwrap();
+    // The open-state key holds a JSON array of card IDs, as a string.
+    let open: Vec<String> = serde_json::from_str(
+        scene["webStorage"]["switchyard.notesOpen"]
+            .as_str()
+            .expect("a string"),
+    )
+    .unwrap();
+    assert_eq!(open, [card]);
+    assert_eq!(scene["webStorage"]["switchyard.notesHeight"], "340");
+    // Three notes on that card, newest first, one edited later.
+    let store = switchyard_store::Store::open(&out.join("data/switchyard.sqlite3")).unwrap();
+    let notes = store.card_notes_list(card).unwrap();
+    assert_eq!(notes.len(), 3);
+    assert!(notes.windows(2).all(|w| w[0].created_at > w[1].created_at));
+    assert_eq!(
+        notes.iter().filter(|n| n.updated_at > n.created_at).count(),
+        1
+    );
+    // The other shots have no notes.
+    let Some((tmp, stdout)) = run_seeder("terminal") else {
+        return;
+    };
+    let scene: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(value(&stdout, "SWITCHYARD_SCENE")).unwrap())
+            .unwrap();
+    assert!(scene["webStorage"].get("switchyard.notesOpen").is_none());
+    drop(tmp);
+}

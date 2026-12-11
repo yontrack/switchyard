@@ -42,6 +42,11 @@ import type {
   DialogPickFilesRequest,
   UrlOpenRequest,
   CardAttachment,
+  CardNote,
+  CardNotesListRequest,
+  CardNoteCreateRequest,
+  CardNoteUpdateRequest,
+  CardNoteDeleteRequest,
   CardAttachmentsAddRequest,
   CardAttachmentRemoveRequest,
   CardAttachmentPreviewRequest,
@@ -199,6 +204,11 @@ export interface CoreApi {
   // 4.16 Flags
   flagMessagesList(): Promise<string[]>;
   flagMessageRemove(req: FlagMessageRemoveRequest): Promise<string[]>;
+  // 4.17 Notes on a card
+  cardNotesList(req: CardNotesListRequest): Promise<CardNote[]>;
+  cardNoteCreate(req: CardNoteCreateRequest): Promise<CardNote>;
+  cardNoteUpdate(req: CardNoteUpdateRequest): Promise<CardNote>;
+  cardNoteDelete(req: CardNoteDeleteRequest): Promise<void>;
   // 4.12 GitHub issues imported as cards
   githubRepositoriesList(req: GithubRepositoriesListRequest): Promise<GitHubRepository[]>;
   githubLabelsList(req: GithubLabelsListRequest): Promise<string[]>;

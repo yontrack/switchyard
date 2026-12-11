@@ -101,7 +101,7 @@ describe('command and event names against the contract', () => {
       commandsDoc.indexOf('## 5. '),
     );
     const fromContract = [...section4.matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]).sort();
-    expect(fromContract.length).toBe(78);
+    expect(fromContract.length).toBe(82);
     expect(Object.values(COMMAND_NAMES).sort()).toEqual(fromContract);
   });
 

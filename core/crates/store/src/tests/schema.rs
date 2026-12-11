@@ -9,7 +9,7 @@ use crate::{LATEST_VERSION, MIGRATIONS, StoreError};
 fn migration_from_empty_reaches_the_latest_version_with_no_dangling_foreign_keys() {
     let (_dir, store) = open_temp();
     assert_eq!(store.schema_version().unwrap(), LATEST_VERSION);
-    assert_eq!(LATEST_VERSION, 9);
+    assert_eq!(LATEST_VERSION, 10);
     assert_eq!(store.foreign_key_violations().unwrap(), 0);
     let mut stmt = store
         .conn
@@ -27,6 +27,7 @@ fn migration_from_empty_reaches_the_latest_version_with_no_dangling_foreign_keys
             "boards",
             "card_attachments",
             "card_directories",
+            "card_notes",
             "card_repositories",
             "card_tags",
             "cards",
@@ -60,7 +61,7 @@ fn every_table_is_strict() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 18);
+    assert_eq!(checked, 19);
 }
 
 #[test]
@@ -947,6 +948,18 @@ fn migration_0009_is_the_ddl_of_the_contract() {
         + "```sql\n".len();
     let end = start + contract[start..].find("```").expect("end of DDL block");
     assert_eq!(MIGRATIONS[8].sql, &contract[start..end]);
+}
+
+/// Migration 0010 is the contract's DDL, byte for byte.
+#[test]
+fn migration_0010_is_the_ddl_of_the_contract() {
+    let contract = include_str!("../../../../../docs/contracts/schema.md");
+    let start = contract
+        .find("```sql\n-- 0010_card_notes.sql")
+        .expect("contract DDL")
+        + "```sql\n".len();
+    let end = start + contract[start..].find("```").expect("end of DDL block");
+    assert_eq!(MIGRATIONS[9].sql, &contract[start..end]);
 }
 
 /// A database at version 6 with a card migrates: the card has the switch off.

@@ -8,6 +8,7 @@ import {
   silentFor,
 } from '../domain/format';
 import type { CardDetailMode, CardNotice, CardSummary, Tag } from '../core/types';
+import { notesLabel } from '../domain/notes';
 import { Icon } from './icons';
 import { IssueChip } from './IssueChip';
 import { RemoteBadge } from './RemoteBadge';
@@ -149,6 +150,13 @@ export function CardFace({
           <Icon name="paperclip" />
           <span className="visually-hidden">Attachments: </span>
           {card.attachmentCount}
+        </p>
+      )}
+      {card.noteCount > 0 && (
+        <p className="card__notes" title={notesLabel(card.noteCount)}>
+          <Icon name="note" />
+          <span className="visually-hidden">Notes: </span>
+          {card.noteCount}
         </p>
       )}
       {cardTags.length > 0 && (

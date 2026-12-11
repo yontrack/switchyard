@@ -260,6 +260,7 @@ impl Inner {
             branch_name,
             issue: row.issue,
             attachment_count: row.attachment_count,
+            note_count: row.note_count,
             repository_paths,
             cost_usd: g.costs.get(&row.id).map(|c| c.usd),
             has_session: row.has_session,

@@ -21,6 +21,12 @@ import type {
   AttachmentSource,
   AttachmentWarning,
   CardAttachment,
+  CardNote,
+  CardNotesListRequest,
+  CardNoteCreateRequest,
+  CardNoteUpdateRequest,
+  CardNoteDeleteRequest,
+  NoteId,
   CardAttachmentPreviewRequest,
   CardAttachmentRemoveRequest,
   CardAttachmentsAddRequest,
@@ -402,6 +408,8 @@ const DEFAULT_SETTINGS: Settings = {
 
 const clone = <T>(value: T): T => structuredClone(value);
 
+/** A note's body is capped at 64 KiB of UTF-8 (commands.md 4.17). */
+const NOTE_MAX_BYTES = 65_536;
 function fail(code: ErrorCode, message: string, details: ErrorDetails | null = null): never {
   throw makeError(code, message, details);
 }
@@ -523,6 +531,8 @@ export class MockCore implements CoreApi {
   private readonly tags = new Map<string, Tag>();
   /** The recent flag messages, most recent first (commands.md 4.16). */
   private flagMessages: string[] = [];
+  /** Private notes by id (commands.md 4.17). */
+  private readonly notes = new Map<NoteId, CardNote>();
   private settings: Settings = clone(DEFAULT_SETTINGS);
   private readonly claudeProfiles = new Map<ClaudeProfileId, ClaudeProfile>();
   /** What the mock "remote" holds per URL (it cannot run git): see `seedInstructionRepository`. */
@@ -995,6 +1005,7 @@ export class MockCore implements CoreApi {
       branchName: card.branchName,
       issue: card.issue ? { ...card.issue } : null,
       attachmentCount: card.attachments.length,
+      noteCount: this.noteCountOf(card.id),
       remoteControl: { ...card.remoteControl },
       repositoryPaths: [...card.repositoryPaths],
       costUsd: card.costUsd,
@@ -1073,6 +1084,7 @@ export class MockCore implements CoreApi {
       branchName: null,
       issue: init.issue ?? null,
       attachmentCount: 0,
+      noteCount: 0,
       remoteControl: { requested: init.remoteControl ?? false, active: false, pending: null },
       repositoryPaths: [],
       costUsd: null,
@@ -1763,6 +1775,101 @@ export class MockCore implements CoreApi {
     this.openedUrls.push(req.url);
   }
 
+  // ---------------------------------------------------------------- 4.17 notes
+
+  private noteCountOf(cardId: CardId): number {
+    let count = 0;
+    for (const note of this.notes.values()) if (note.cardId === cardId) count += 1;
+    return count;
+  }
+
+  /** A write needs the card active and its space too; a list accepts archived cards. */
+  private writableNoteCard(cardId: CardId): CardDetail {
+    const card = this.requireCard(cardId);
+    if (card.archivedAt !== null || this.requireBoard(card.boardId).archivedAt !== null) {
+      fail('notFound', 'Card not found');
+    }
+    return card;
+  }
+
+  private requireNote(noteId: NoteId): CardNote {
+    const note = this.notes.get(noteId);
+    if (!note) fail('notFound', 'Note not found');
+    return note;
+  }
+
+  /** Empty after trim, or over 65,536 UTF-8 bytes (commands.md 4.17 "Body"). */
+  private checkNoteBody(body: string): void {
+    if (body.trim() === '') invalid('body', 'empty');
+    if (new TextEncoder().encode(body).length > NOTE_MAX_BYTES) invalid('body', 'tooLong');
+  }
+
+  /** Direct insertion for seeds: bypasses validation, emits nothing. */
+  seedNote(cardId: CardId, body: string, createdAt?: number, updatedAt?: number): CardNote {
+    this.requireCard(cardId);
+    const created = createdAt ?? this.now();
+    const note: CardNote = {
+      id: this.newId(),
+      cardId,
+      body,
+      createdAt: created,
+      updatedAt: updatedAt ?? created,
+    };
+    this.notes.set(note.id, note);
+    return clone(note);
+  }
+
+  async cardNotesList(req: CardNotesListRequest): Promise<CardNote[]> {
+    this.requireCard(req.cardId);
+    return clone(
+      [...this.notes.values()]
+        .filter((n) => n.cardId === req.cardId)
+        .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)),
+    );
+  }
+
+  async cardNoteCreate(req: CardNoteCreateRequest): Promise<CardNote> {
+    this.requireCard(req.cardId);
+    this.checkNoteBody(req.body);
+    const card = this.writableNoteCard(req.cardId);
+    const now = this.now();
+    const note: CardNote = {
+      id: this.newId(),
+      cardId: card.id,
+      body: req.body,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.notes.set(note.id, note);
+    this.changed([
+      { entity: 'card', ids: [card.id], op: 'upsert' },
+      { entity: 'cardNotes', ids: [card.id], op: 'upsert' },
+    ]);
+    return clone(note);
+  }
+
+  async cardNoteUpdate(req: CardNoteUpdateRequest): Promise<CardNote> {
+    const note = this.requireNote(req.noteId);
+    this.checkNoteBody(req.body);
+    this.writableNoteCard(note.cardId);
+    if (req.body !== note.body) {
+      note.body = req.body;
+      note.updatedAt = Math.max(this.now(), note.createdAt);
+      this.changed([{ entity: 'cardNotes', ids: [note.cardId], op: 'upsert' }]);
+    }
+    return clone(note);
+  }
+
+  async cardNoteDelete(req: CardNoteDeleteRequest): Promise<void> {
+    const note = this.requireNote(req.noteId);
+    this.writableNoteCard(note.cardId);
+    this.notes.delete(note.id);
+    this.changed([
+      { entity: 'card', ids: [note.cardId], op: 'upsert' },
+      { entity: 'cardNotes', ids: [note.cardId], op: 'upsert' },
+    ]);
+  }
+
   // ---------------------------------------------------------------- 4.13 attachments
 
   private attachmentsEditable(card: CardDetail): boolean {
@@ -2310,6 +2417,9 @@ export class MockCore implements CoreApi {
     if (card.hasSession && !req.confirmed)
       confirmation('deleteCardWithSession', { cardIds: [card.id] });
     for (const a of card.attachments) this.previews.delete(a.id);
+    for (const note of [...this.notes.values()]) {
+      if (note.cardId === card.id) this.notes.delete(note.id);
+    }
     this.cards.delete(card.id);
     this.selections.delete(card.id);
     this.storedDirectories.delete(card.id);

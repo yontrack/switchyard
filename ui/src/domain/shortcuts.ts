@@ -19,9 +19,24 @@ export function columnSwitchDirection(event: KeyLike): -1 | 1 | null {
   return null;
 }
 
+/** ⌥⌘N toggles the Notes pane of the open card (issue #32). */
+export function isNotesToggle(event: KeyLike): boolean {
+  return (
+    event.metaKey &&
+    event.altKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    // With Option held the key's text is a symbol on a Mac, so the physical key counts.
+    (event.code === 'KeyN' || event.key === 'n' || event.key === 'N')
+  );
+}
+
+/** The window event the shortcut raises: the drawer of the open card toggles its Notes pane. */
+export const NOTES_TOGGLE_EVENT = 'switchyard:toggle-notes';
+
 /** The keys the app takes even when the terminal has the focus: xterm must not handle them. */
 export function isAppShortcut(event: KeyLike): boolean {
-  return isPanelToggle(event) || columnSwitchDirection(event) !== null;
+  return isPanelToggle(event) || columnSwitchDirection(event) !== null || isNotesToggle(event);
 }
 
 /**

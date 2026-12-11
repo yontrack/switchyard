@@ -3379,6 +3379,7 @@ name = "switchyard-e2e"
 version = "0.0.0-dev"
 dependencies = [
  "base64 0.23.1",
+ "rusqlite",
  "serde",
  "serde_json",
  "switchyard-agent",

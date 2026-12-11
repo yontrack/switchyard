@@ -148,6 +148,8 @@ pub enum DataEntity {
     ClaudeProfile,
     /// The recent flag messages changed; always `ids: []` (`commands.md` section 4.16).
     FlagMessages,
+    /// A card's notes changed; `ids` is `[cardId]` (`commands.md` section 4.17).
+    CardNotes,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

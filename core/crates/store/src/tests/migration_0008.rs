@@ -288,7 +288,7 @@ fn a_version_7_database_migrates_to_8_after_a_backup_and_keeps_every_card_and_se
 
     // The migrated database (0008, then the later migrations, which keep these columns).
     assert_eq!(store.schema_version().unwrap(), LATEST_VERSION);
-    assert_eq!(LATEST_VERSION, 9);
+    assert_eq!(LATEST_VERSION, 10);
     assert_eq!(
         snapshot(&store.conn),
         before,

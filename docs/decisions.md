@@ -631,3 +631,11 @@ Decided with the owner in a grilling session; contracts `commands.md` 22, `schem
 - **Writes are refused on an archived card** (`notFound`, the existing convention for "archived when the command needs it active"); archived cards cannot be opened, so the Archived list only shows the count.
 - **An edit does not bump the card's `updatedAt`, nor emit a `card` upsert**: only create and delete change `noteCount`. This avoids re-rendering the board on every keystroke save.
 - **The pane's open state (per card) and height (global) live in `localStorage`,** as viewer conveniences like the drawer width.
+- **Implementation choices** (after the independent review):
+  - ⌘-click on a URL opens the URL under the caret in the plain textarea through `url_open`. There is no separate linkified layer, so click-and-type stays seamless.
+  - Opening the pane focuses the single empty field, or **+ New note** when notes exist, so a keystroke cannot edit the newest note. A pane restored open from storage takes no focus.
+  - Without a terminal, the pane sits above the Details region, so above *Prompt and setup* on a draft.
+  - The pane does not list again after its own writes (§4.17). Each successful write expects one `cardNotes` event, which expires after 2 s, and a write generation discards stale list responses. An external event is merged and never overwrites unsaved text. If an external change and one of the pane's own writes land in the same instant, the external one can be missed until the next change, because the two cannot be told apart on the wire.
+  - Writes still in flight when the pane unmounts keep updating its item state, so a close during a create cannot create the note twice. A failure after unmount shows a toast.
+  - The screenshot seeder backdates note times by writing to the closed database with `rusqlite`, now a workspace dependency shared with the store. The store has no API to backdate, and adding one only for screenshots was not worth it.
+  - At most 200 card IDs are remembered in `switchyard.notesOpen`.

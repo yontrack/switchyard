@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! seed-screenshots --out <empty dir> \
-//!     --shot <space|rail|card|terminal|permission|attachments|remote-control|settings-instructions|instructions-preview|space-icon> \
+//!     --shot <space|rail|card|terminal|permission|attachments|remote-control|settings-instructions|instructions-preview|space-icon|card-notes> \
 //!     --fake-cli <switchyard-fake-cli> --relay <switchyard-relay> \
 //!     [--snapshot <absolute .png path> [--settle-ms <0..120000>]]
 //! ```
@@ -101,7 +101,7 @@ const DRAFTS: [Job; 3] = [
 ];
 
 /// The shots, in the order `--shot` lists them.
-const SHOTS: [&str; 10] = [
+const SHOTS: [&str; 11] = [
     "space",
     "rail",
     "card",
@@ -112,6 +112,7 @@ const SHOTS: [&str; 10] = [
     "settings-instructions",
     "instructions-preview",
     "space-icon",
+    "card-notes",
 ];
 
 /// The team handbook repository the instructions shots point at (issue #10).
@@ -141,6 +142,30 @@ const HANDBOOK: [(&str, &str); 4] = [
 const GLOBAL_INSTRUCTIONS: &str =
     "Answer in British English. Keep commits small, one logical change each.\n";
 const BOARD_INSTRUCTIONS: &str = "The shop runs on Node 22. Ask before adding a dependency.\n";
+
+/// The notes of the `card-notes` shot (issue #32): body, then how long ago it was created and
+/// how long ago it was last edited (the same value when never edited), in minutes. The seeder
+/// writes the times straight into the database after the core is closed, since the core always
+/// stamps "now".
+const NOTES: [(&str, i64, i64); 3] = [
+    (
+        "Customer says the total is a penny off on orders with a 20% coupon.\n\
+         Repro and discussion: https://github.com/acme/storefront/issues/412",
+        2 * 24 * 60 + 90,
+        2 * 24 * 60 + 90,
+    ),
+    (
+        "Rounding happens per line today. Round once, on the order total, in pence.\n\
+         Ask Sam whether refunds need the same change.",
+        5 * 60,
+        40,
+    ),
+    (
+        "See https://github.com/acme/storefront/issues/412 for the refund case.",
+        12,
+        12,
+    ),
+];
 
 /// A one-page PDF with no content, for the spec attachment.
 const MINIMAL_PDF: &[u8] = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n\
@@ -589,7 +614,7 @@ async fn seed(
     // panel may take 884 px at 1280 px (692 px expanded), about 109 columns.
     if matches!(
         shot,
-        "rail" | "terminal" | "permission" | "attachments" | "remote-control"
+        "rail" | "terminal" | "permission" | "attachments" | "remote-control" | "card-notes"
     ) {
         core.settings_update(SettingsUpdateRequest {
             patch: SettingsPatch {
@@ -610,6 +635,35 @@ async fn seed(
         .await
         .map_err(api("board_set_icon"))?;
     }
+    let mut seeded_notes: Vec<(String, i64, i64)> = Vec::new();
+    if shot == "card-notes" {
+        // Three notes on the running card, the middle one edited later.
+        for (body, created_ago, edited_ago) in &NOTES {
+            let text = if created_ago == edited_ago {
+                (*body).to_string()
+            } else {
+                format!("{} (draft)", body.lines().next().unwrap_or_default())
+            };
+            let mut note = core
+                .card_note_create(CardNoteCreateRequest {
+                    card_id: running.id.clone(),
+                    body: text,
+                })
+                .await
+                .map_err(api("card_note_create"))?;
+            if created_ago != edited_ago {
+                note = core
+                    .card_note_update(CardNoteUpdateRequest {
+                        note_id: note.id.clone(),
+                        body: (*body).to_string(),
+                    })
+                    .await
+                    .map_err(api("card_note_update"))?;
+            }
+            // The times are rewritten once the core is closed.
+            seeded_notes.push((note.id, *created_ago, *edited_ago));
+        }
+    }
     let instructions_shot = shot == "settings-instructions" || shot == "instructions-preview";
     if instructions_shot {
         // At the root of `--out`, so the `file://` URL on screen stays short.
@@ -620,9 +674,12 @@ async fn seed(
         .map_err(api("app_quit"))?;
     wait_state(&core, &stopped.id, "stopped").await?;
     drop(core);
+    if !seeded_notes.is_empty() {
+        backdate_notes(&data, &seeded_notes)?;
+    }
 
     let open_card = match shot {
-        "terminal" | "remote-control" => Some(running.id.clone()),
+        "terminal" | "remote-control" | "card-notes" => Some(running.id.clone()),
         "permission" => Some(permission.id.clone()),
         // The flagged Waiting-for-me card: the single-column switch and the flag message.
         "card" => Some(waiting.id.clone()),
@@ -664,8 +721,15 @@ async fn seed(
         || shot == "permission"
         || shot == "attachments"
         || shot == "remote-control"
+        || shot == "card-notes"
     {
         scene["webStorage"] = json!({ "switchyard.drawerWidth": "920" });
+    }
+    if shot == "card-notes" {
+        // The Notes pane is open for the running card (`ui/src/domain/notes.ts`): the open cards
+        // are a JSON array of card IDs, the pane height is one value for every card.
+        scene["webStorage"]["switchyard.notesOpen"] = json!(json!([running.id]).to_string());
+        scene["webStorage"]["switchyard.notesHeight"] = json!("340");
     }
     if let Some((path, settle_ms)) = snapshot {
         scene["snapshot"] = json!({ "path": path });
@@ -685,6 +749,27 @@ async fn seed(
     ];
     lines.extend(ids);
     Ok(lines)
+}
+
+/// Rewrites the times of the seeded notes to "minutes ago" from now, in the closed database.
+/// The core stamps notes with the clock, so a README shot with a note from two days ago has to
+/// edit the file; the schema's `updated_at >= created_at` still holds.
+fn backdate_notes(data: &Path, notes: &[(String, i64, i64)]) -> Result<(), String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_millis();
+    let now = i64::try_from(now).map_err(|e| e.to_string())?;
+    let conn = rusqlite::Connection::open(data.join("switchyard.sqlite3"))
+        .map_err(|e| format!("open the database: {e}"))?;
+    for (id, created_ago, edited_ago) in notes {
+        conn.execute(
+            "UPDATE card_notes SET created_at = ?2, updated_at = ?3 WHERE id = ?1",
+            rusqlite::params![id, now - created_ago * 60_000, now - edited_ago * 60_000],
+        )
+        .map_err(|e| format!("backdate a note: {e}"))?;
+    }
+    Ok(())
 }
 
 /// The instructions shots (issue #10): the global level takes the handbook's `team-rules` folder

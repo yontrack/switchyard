@@ -23,8 +23,8 @@ use crate::entities::{
     WorktreesRemoveConfirmation, WorktreesScope,
 };
 use crate::ids::{
-    AttachmentId, BoardId, CardId, ClaudeProfileId, Color, DirectoryId, RepositoryId, TagId,
-    ViewId, WorktreeId,
+    AttachmentId, BoardId, CardId, ClaudeProfileId, Color, DirectoryId, NoteId, RepositoryId,
+    TagId, ViewId, WorktreeId,
 };
 use crate::settings::SettingsPatch;
 use crate::types::{AgentKind, PermissionMode};
@@ -614,6 +614,54 @@ impl fmt::Debug for FlagMessageRemoveRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("FlagMessageRemoveRequest")
             .field("message_len", &self.message.len())
+            .finish()
+    }
+}
+
+/// `card_notes_list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardNotesListRequest {
+    pub card_id: CardId,
+}
+
+/// `card_note_delete`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardNoteDeleteRequest {
+    pub note_id: NoteId,
+}
+
+/// `card_note_create`. The body is user text: `Debug` prints its length only.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardNoteCreateRequest {
+    pub card_id: CardId,
+    pub body: String,
+}
+
+impl fmt::Debug for CardNoteCreateRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CardNoteCreateRequest")
+            .field("card_id", &self.card_id)
+            .field("body_len", &self.body.len())
+            .finish()
+    }
+}
+
+/// `card_note_update`. The body is user text: `Debug` prints its length only.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardNoteUpdateRequest {
+    pub note_id: NoteId,
+    pub body: String,
+}
+
+impl fmt::Debug for CardNoteUpdateRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CardNoteUpdateRequest")
+            .field("note_id", &self.note_id)
+            .field("body_len", &self.body.len())
             .finish()
     }
 }

@@ -26,5 +26,9 @@
   {
     "name": "flagMessages",
     "value": "flagMessages"
+  },
+  {
+    "name": "cardNotes",
+    "value": "cardNotes"
   }
 ]

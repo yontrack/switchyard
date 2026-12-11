@@ -32,7 +32,7 @@ pub use events::{
 };
 pub use ids::{
     AttachmentId, BUILTIN_DEFAULT_PROFILE, BoardId, CardId, ClaudeProfileId, Color, DirectoryId,
-    LaunchId, RepositoryId, SessionId, TagId, ViewId, WorktreeId,
+    LaunchId, NoteId, RepositoryId, SessionId, TagId, ViewId, WorktreeId,
 };
 pub use types::{
     AdapterCapabilities, AgentKind, ContextUsage, CostEstimate, CostSource, ModelInfo,

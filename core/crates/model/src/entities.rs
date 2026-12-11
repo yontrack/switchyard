@@ -13,8 +13,8 @@ use switchyard_state::{CardNotice, EpochMs, ExitSummary, SessionStatus};
 
 use crate::error::GitHubProblem;
 use crate::ids::{
-    AttachmentId, BoardId, CardId, ClaudeProfileId, Color, DirectoryId, LaunchId, RepositoryId,
-    SessionId, TagId, ViewId, WorktreeId,
+    AttachmentId, BoardId, CardId, ClaudeProfileId, Color, DirectoryId, LaunchId, NoteId,
+    RepositoryId, SessionId, TagId, ViewId, WorktreeId,
 };
 use crate::settings::Settings;
 use crate::types::{AdapterCapabilities, AgentKind, ModelInfo, PermissionMode, WorktreeInfo};
@@ -286,6 +286,8 @@ pub struct CardSummary {
     pub issue: Option<CardIssue>,
     /// How many files are attached to the draft prompt (`commands.md` section 4.13).
     pub attachment_count: u32,
+    /// How many notes the card has, archived cards included (`commands.md` section 4.17).
+    pub note_count: u32,
     /// Repository roots or directories of all card directories.
     pub repository_paths: Vec<String>,
     /// An API-equivalent estimate (`commands.md` section 4.10 rule), never a bill.
@@ -868,6 +870,32 @@ pub enum AttachmentWarning {
     UnreadableFormat,
     /// A text file over 256 KiB.
     TextTooLarge,
+}
+
+/// A private note on a card (`commands.md` section 4.17). The body is user text: `Debug` prints
+/// its length only.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CardNote {
+    pub id: NoteId,
+    pub card_id: CardId,
+    /// As typed, not trimmed.
+    pub body: String,
+    pub created_at: EpochMs,
+    /// Equal to `created_at` until the body changes.
+    pub updated_at: EpochMs,
+}
+
+impl std::fmt::Debug for CardNote {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CardNote")
+            .field("id", &self.id)
+            .field("card_id", &self.card_id)
+            .field("body_len", &self.body.len())
+            .field("created_at", &self.created_at)
+            .field("updated_at", &self.updated_at)
+            .finish()
+    }
 }
 
 /// One file attached to a card's draft prompt.

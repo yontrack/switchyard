@@ -57,6 +57,16 @@ import {
   remoteControlHint,
 } from '../domain/remoteControl';
 import { TerminalView } from './TerminalView';
+import { NotesPane } from './NotesPane';
+import {
+  clampNotesHeight,
+  isNotesOpen,
+  loadNotesHeight,
+  noteCountWarning,
+  saveNotesHeight,
+  saveNotesOpen,
+} from '../domain/notes';
+import { NOTES_TOGGLE_EVENT } from '../domain/shortcuts';
 import { estimateTerminalSize, FALLBACK_SIZE, type TerminalSize } from '../terminal/size';
 
 /** The tooltip of a button disabled while another action of the drawer runs. */
@@ -399,6 +409,31 @@ export function Drawer() {
   const [detailsOverride, setDetailsOverride] = useState({ key: '', shown: false });
   const detailsShown = detailsOverride.key === detailsKey ? detailsOverride.shown : !showTerminal;
   const detailsId = useId();
+  const notesId = useId();
+  // The Notes pane (issue #32): open or not is remembered per card, its height for every card.
+  const openCardId = state.openCardId;
+  const [notesOpen, setNotesOpen] = useState(() => openCardId !== null && isNotesOpen(openCardId));
+  const [notesFocus, setNotesFocus] = useState(false);
+  const [notesHeight, setNotesHeight] = useState(loadNotesHeight);
+  const notesButton = useRef<HTMLButtonElement>(null);
+  const toggleNotes = useCallback(() => {
+    if (openCardId === null) return;
+    if (notesOpen) {
+      const pane = drawerRef.current?.querySelector('.notes');
+      if (pane?.contains(document.activeElement)) notesButton.current?.focus();
+    }
+    saveNotesOpen(openCardId, !notesOpen);
+    setNotesOpen(!notesOpen);
+    setNotesFocus(true);
+  }, [openCardId, notesOpen]);
+  useEffect(() => {
+    window.addEventListener(NOTES_TOGGLE_EVENT, toggleNotes);
+    return () => window.removeEventListener(NOTES_TOGGLE_EVENT, toggleNotes);
+  }, [toggleNotes]);
+  const maxNotesHeight = useCallback(
+    () => clampNotesHeight(Infinity, drawerRef.current?.clientHeight ?? 0),
+    [],
+  );
   const remoteId = useId();
 
   if (!summary || !card) return null;
@@ -578,6 +613,31 @@ export function Drawer() {
     </button>
   );
 
+  // Above the details when there is no terminal (so above Prompt and setup on a draft), else
+  // between the details and the terminal.
+  const notesPane = (
+    <div
+      id={notesId}
+      className="drawer__notes"
+      hidden={!notesOpen}
+      style={notesOpen ? { height: notesHeight } : undefined}
+    >
+      {notesOpen && (
+        <NotesPane
+          key={id}
+          cardId={id}
+          height={notesHeight}
+          focusOnOpen={notesFocus}
+          maxHeight={maxNotesHeight}
+          onResize={(h, final) => {
+            setNotesHeight(h);
+            if (final) saveNotesHeight(h);
+          }}
+        />
+      )}
+    </div>
+  );
+
   return (
     <aside
       ref={drawerRef}
@@ -682,6 +742,19 @@ export function Drawer() {
             <Icon name="info" />
             Details
           </button>
+          <button
+            ref={notesButton}
+            type="button"
+            className="btn btn--ghost"
+            aria-pressed={notesOpen}
+            aria-controls={notesId}
+            title={notesOpen ? 'Hide the notes (⌥⌘N)' : 'Show the notes (⌥⌘N)'}
+            onClick={toggleNotes}
+          >
+            <Icon name="note" />
+            Notes
+            {card.noteCount > 0 && <span className="drawer__count"> {card.noteCount}</span>}
+          </button>
           <span ref={flagAnchor} className="drawer__flag-anchor">
             <button
               type="button"
@@ -753,6 +826,7 @@ export function Drawer() {
         </div>
       )}
 
+      {!showTerminal && notesPane}
       <div
         id={detailsId}
         role="region"
@@ -868,6 +942,7 @@ export function Drawer() {
         </details>
       </div>
 
+      {showTerminal && notesPane}
       {showTerminal ? (
         <TerminalView
           key={`${id}:${track.n}`}
@@ -926,7 +1001,8 @@ export function Drawer() {
               : 'Delete this card? This cannot be undone.') +
             (card.attachmentCount > 0
               ? ` Its ${card.attachmentCount} attached ${card.attachmentCount === 1 ? 'file' : 'files'} will be deleted too.`
-              : '')
+              : '') +
+            (card.noteCount > 0 ? ` ${noteCountWarning(card.noteCount)}` : '')
           }
           confirmLabel="Delete card"
           showCheckbox={hasWorktree}

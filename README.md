@@ -128,6 +128,19 @@ The panel never takes more width than leaves the column strip 300 px. A card's f
 
 You type in the terminal exactly as in your own: Switchyard does not answer anything for you. Shift+Enter adds a new line to the prompt instead of sending it. Cmd+click a link in the terminal to open it in your default browser; only `https://` and `http://` links open. The panel can be widened by dragging its left edge, or expanded to the full window with **Expand**.
 
+### Notes on a card
+
+A card can hold any number of private notes, at any moment of its life: in Draft, while it works, once it ended. Press **Notes** in the card panel's header (it shows the count, `Notes 3`) or **⌥⌘N**, which also works in the terminal. The pane opens under the header, above the terminal, and ⌥⌘N puts the cursor in it. The pane remembers, card by card, whether it was open, and you can drag its bottom edge to resize it, up to 40% of the panel, for every card.
+
+![An open card whose Notes button, showing 3, is pressed: the Notes pane lists three notes, newest first, each with its time, one marked edited and one containing a link, and the card's face in the space shows a note icon with the count 3](docs/images/card-notes.png)
+
+- **+ New note**, or **⌘↩** in the pane, adds a field at the top and puts the cursor in it. A card with no notes shows one empty field: just type. A note is only stored once it has text.
+- Notes are plain text and saved as you type, and when you leave the field or close the pane. Each note shows Saving… then Saved, and a failed save shows its error under the note and keeps your text. A note is capped at 64 KB.
+- Each note shows when it was written, and "edited" with its time when you changed it afterwards. Notes are listed newest first, and an edit does not move a note. **⌘-click** a link in a note to open it in your default browser.
+- Clear a note's text and leave the field to delete it. The trash icon deletes it too, after an inline **Delete note? Delete / Cancel**.
+- A card in Full shows a note icon with its count. The Archived list shows the count of each archived card, and the notes come back editable when you restore it. Moving a card to another space keeps its notes. Deleting a card deletes its notes, and its confirmation says how many.
+- Notes are private. They are never sent to Claude, never put in the prompt or the session, and never written to the logs.
+
 ### What the badge says
 
 The badge comes from the CLI's own hook events, not from reading the terminal.
@@ -228,7 +241,7 @@ Switchyard writes nothing under `~/.claude`, or in the folder of a Claude profil
 ## Privacy
 
 - The app listens for the CLI's hook events on the loopback interface only, and each launch uses a new token. Other machines cannot reach it.
-- Prompts and terminal content stay in the local database and out of the logs.
+- Prompts, notes and terminal content stay in the local database and out of the logs. Notes are never sent to Claude.
 - Switchyard does not read, store or send your Claude credentials or tokens.
 
 ## Cost figures

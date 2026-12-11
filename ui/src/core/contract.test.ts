@@ -279,6 +279,7 @@ const dataEntity = enumOf<T.DataEntity>({
   worktree: true,
   claudeProfile: true,
   flagMessages: true,
+  cardNotes: true,
 });
 const machineEventType = enumOf<T.MachineEventType>({
   launched: true,
@@ -604,6 +605,7 @@ const cardSummaryShape = {
   branchName: nullable(str),
   issue: nullable(cardIssue),
   attachmentCount: uint,
+  noteCount: uint,
   remoteControl: remoteControlStatus,
   repositoryPaths: arr(str),
   costUsd: nullable(num),
@@ -628,6 +630,13 @@ const cardAttachment = obj<T.CardAttachment>({
   kind: attachmentKind,
   warning: nullable(attachmentWarning),
   createdAt: int,
+});
+const cardNote = obj<T.CardNote>({
+  id,
+  cardId: id,
+  body: str,
+  createdAt: int,
+  updatedAt: int,
 });
 const cardSummary = obj<T.CardSummary>(cardSummaryShape);
 const attachmentSource = union<T.AttachmentSource>({
@@ -1088,6 +1097,10 @@ const requests = {
     message: opt(nullable(str)),
   }),
   FlagMessageRemoveRequest: obj<T.FlagMessageRemoveRequest>({ message: str }),
+  CardNotesListRequest: obj<T.CardNotesListRequest>({ cardId: id }),
+  CardNoteCreateRequest: obj<T.CardNoteCreateRequest>({ cardId: id, body: str }),
+  CardNoteUpdateRequest: obj<T.CardNoteUpdateRequest>({ noteId: id, body: str }),
+  CardNoteDeleteRequest: obj<T.CardNoteDeleteRequest>({ noteId: id }),
   CardDeleteRequest: obj<T.CardDeleteRequest>({ cardId: id, confirmed: bool }),
   CardSetTagsRequest: obj<T.CardSetTagsRequest>({ cardId: id, tagIds: arr(id) }),
   CardSetColorRequest: obj<T.CardSetColorRequest>({ cardId: id, color: nullable(color) }),
@@ -1242,6 +1255,7 @@ const unionSchemas: Record<string, UnionInfo> = {
 const structSchemas: Record<string, Checker> = {
   CoreError: coreError,
   CardAttachment: cardAttachment,
+  CardNote: cardNote,
   AttachmentPreview: attachmentPreview,
   ToolInFlight: toolInFlight,
   ExitSummary: exitSummary,

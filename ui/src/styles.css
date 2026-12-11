@@ -2192,3 +2192,157 @@ div.toast__main {
     white-space: nowrap;
   }
 }
+
+/* Notes on a card (issue #32) */
+.drawer__count {
+  margin-left: 2px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+.drawer__notes {
+  position: relative;
+  flex: 0 0 auto;
+  max-height: 40%;
+  min-height: 0;
+}
+.drawer__notes[hidden] {
+  display: none;
+}
+.notes {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg-card, rgba(255, 255, 255, 0.02));
+  overflow: hidden;
+}
+.notes__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.notes__bar .btn {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+.notes__hint {
+  font-size: 11px;
+}
+.notes__loaderror {
+  margin: 0;
+}
+.notes__list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.notes__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 4px;
+  row-gap: 1px;
+  align-items: start;
+}
+.notes__item > .form__error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.notes__field {
+  grid-column: 1;
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  overflow: hidden;
+  min-height: 0;
+  padding: 3px 6px;
+  font: inherit;
+  line-height: 1.35;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.notes__field:focus-visible {
+  outline: 2px solid var(--accent-soft);
+  outline-offset: 0;
+}
+.notes__trash {
+  grid-column: 2;
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: var(--text-dim);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.notes__trash:hover,
+.notes__trash:focus-visible {
+  color: inherit;
+  background: var(--line);
+}
+/* Quiet until the note is hovered or has the focus; it stays in the tab order. */
+.notes__item:not(:hover):not(:focus-within) .notes__trash {
+  opacity: 0;
+}
+.notes__meta {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 16px;
+  font-size: 11px;
+  line-height: 16px;
+}
+.notes__marker {
+  color: var(--text-dim);
+  font-style: italic;
+}
+.notes__confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.notes__confirm .btn {
+  padding-top: 0;
+  padding-bottom: 0;
+  font-size: 11px;
+}
+.notes__handle {
+  flex: 0 0 6px;
+  margin: 0 -8px;
+  cursor: row-resize;
+  touch-action: none;
+  background: var(--line);
+  opacity: 0.6;
+}
+.notes__handle:hover,
+.notes__handle:focus-visible {
+  opacity: 1;
+  background: var(--accent-soft);
+}
+.card__notes {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--text-dim);
+}

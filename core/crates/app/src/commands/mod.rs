@@ -8,6 +8,7 @@ pub(crate) mod common;
 mod flags;
 mod github;
 mod instructions;
+mod notes;
 mod repositories;
 mod sessions;
 mod structure;

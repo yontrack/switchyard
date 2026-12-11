@@ -35,7 +35,7 @@ fn summary_json() -> Value {
         "notices": [{"kind": "degradedMode"}],
         "remoteControl": {"requested": true, "active": false, "pending": "connect"},
         "sessionStartedAt": 1700000000500i64,
-        "primaryPath": "/work/repo", "branchName": "sy/fix-the-build", "issue": null, "attachmentCount": 0, "repositoryPaths": ["/work/repo", "/work/other"],
+        "primaryPath": "/work/repo", "branchName": "sy/fix-the-build", "issue": null, "attachmentCount": 0, "noteCount": 2, "repositoryPaths": ["/work/repo", "/work/other"],
         "costUsd": 0.0105, "hasSession": true, "resumable": false, "restartable": false,
         "liveSeq": 12, "archivedAt": null, "createdAt": 1699999999000i64,
         "updatedAt": 1700000002000i64
@@ -889,5 +889,37 @@ fn instructions_wire_forms() {
     rt::<CardNotice>(
         json!({"kind": "instructionsStale", "level": "board", "url": "u",
                             "fetchedAt": null, "error": "e"}),
+    );
+}
+
+#[test]
+fn card_notes_and_their_requests_use_camel_case_and_never_debug_print_the_body() {
+    let note: CardNote = serde_json::from_value(json!({
+        "id": "n1", "cardId": "c1", "body": "  private words\n", "createdAt": 1, "updatedAt": 2
+    }))
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&note).unwrap(),
+        json!({ "id": "n1", "cardId": "c1", "body": "  private words\n", "createdAt": 1, "updatedAt": 2 })
+    );
+    assert!(!format!("{note:?}").contains("private"));
+    let create: CardNoteCreateRequest =
+        serde_json::from_value(json!({ "cardId": "c1", "body": "private words" })).unwrap();
+    let update: CardNoteUpdateRequest =
+        serde_json::from_value(json!({ "noteId": "n1", "body": "private words" })).unwrap();
+    assert!(!format!("{create:?} {update:?}").contains("private"));
+    assert!(
+        serde_json::from_value::<CardNoteCreateRequest>(json!({ "cardId": "c1" })).is_err(),
+        "the body is required"
+    );
+    assert!(
+        serde_json::from_value::<CardNoteUpdateRequest>(
+            json!({ "noteId": "n1", "body": "x", "extra": 1 })
+        )
+        .is_err()
+    );
+    assert_eq!(
+        serde_json::to_value(DataEntity::CardNotes).unwrap(),
+        json!("cardNotes")
     );
 }

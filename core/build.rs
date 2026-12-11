@@ -81,6 +81,10 @@ const COMMANDS: &[&str] = &[
     "card_set_flag",
     "flag_messages_list",
     "flag_message_remove",
+    "card_notes_list",
+    "card_note_create",
+    "card_note_update",
+    "card_note_delete",
 ];
 
 fn main() {

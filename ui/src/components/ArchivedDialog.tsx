@@ -3,6 +3,7 @@ import type { Board, CardSummary } from '../core/types';
 import { toCoreError } from '../core/api';
 import { spaceWording, userMessage } from '../domain/errors';
 import { STATE_LABEL } from '../domain/format';
+import { notesLabel } from '../domain/notes';
 import { useApp, useCore } from '../state/AppProvider';
 import { Dialog } from './Dialog';
 
@@ -129,6 +130,7 @@ export function ArchivedDialog({ onClose }: { onClose: () => void }) {
                       <span className="archived__name">{card.title}</span>
                       <span className="muted archived__meta">
                         {boardName(card.boardId)} · {STATE_LABEL[card.status.state]}
+                        {card.noteCount > 0 && ` · ${notesLabel(card.noteCount)}`}
                       </span>
                       <button
                         type="button"

@@ -17,7 +17,7 @@ thiserror.workspace = true
 # SQLite with the library compiled in (`bundled`), so Linux and Windows CI need no system
 # libraries and the SQLite version is the same on every platform (schema.md section 1).
 # MIT licence, accepted by deny.toml.
-rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "cache"] }
+rusqlite.workspace = true
 
 [dev-dependencies]
 tempfile = "3.27.0"

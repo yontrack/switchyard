@@ -1,0 +1,22 @@
+[
+  {
+    "name": "never edited",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-0000000000a0",
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "body": "Ask about token expiry before merging",
+      "createdAt": 1765450920000,
+      "updatedAt": 1765450920000
+    }
+  },
+  {
+    "name": "edited, multi-line",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-0000000000a1",
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "body": "Repro only on Safari\nsee https://example.com/bug",
+      "createdAt": 1765350000000,
+      "updatedAt": 1765440000000
+    }
+  }
+]

@@ -37,6 +37,7 @@ export function makeCard(overrides: Partial<CardSummary> = {}): CardSummary {
     branchName: null,
     issue: null,
     attachmentCount: 0,
+    noteCount: 0,
     remoteControl: { requested: false, active: false, pending: null },
     repositoryPaths: [],
     costUsd: null,

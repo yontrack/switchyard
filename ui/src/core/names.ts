@@ -88,6 +88,10 @@ export const COMMAND_NAMES = {
   cardSetFlag: 'card_set_flag',
   flagMessagesList: 'flag_messages_list',
   flagMessageRemove: 'flag_message_remove',
+  cardNotesList: 'card_notes_list',
+  cardNoteCreate: 'card_note_create',
+  cardNoteUpdate: 'card_note_update',
+  cardNoteDelete: 'card_note_delete',
 } as const satisfies Record<CommandMethod, string>;
 
 /** Commands that take no request: `invoke` is called without arguments. */
