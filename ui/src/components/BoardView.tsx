@@ -238,7 +238,21 @@ export function BoardView() {
       <header className="board__top">
         <div className="board__row">
           <h1 className="board__title" title={board.name}>
-            {board.name}
+            {state.openCardId !== null ? (
+              <button
+                type="button"
+                className="board__title-button"
+                title={`Close the card and show all of ${board.name}`}
+                onClick={() => {
+                  actions.openCard(null);
+                  setTimeout(() => document.querySelector<HTMLElement>('main.board')?.focus(), 0);
+                }}
+              >
+                {board.name}
+              </button>
+            ) : (
+              board.name
+            )}
           </h1>
           {profileChip !== null && (
             <span

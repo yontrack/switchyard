@@ -32,6 +32,7 @@ import {
   NOTICE_TEXT,
 } from '../domain/format';
 import { useApp, useCore, useNow } from '../state/AppProvider';
+import { groupOf, GROUP_LABEL } from '../domain/columns';
 import { openCard as selectOpenCard } from '../state/selectors';
 import { FlagIcon, TagChip } from './CardFace';
 import { FlagPopover } from './FlagPopover';
@@ -355,7 +356,7 @@ function SessionDetails({ cardId, stateKey }: { cardId: string; stateKey: string
 /** The card drawer: resizable, expandable to the full window, terminal taking most of the height. */
 export function Drawer() {
   const core = useCore();
-  const { state, actions } = useApp();
+  const { state, dispatch, actions } = useApp();
   const now = useNow();
   const summary = selectOpenCard(state);
   const { detail, reload } = useCardDetail(summary);
@@ -665,7 +666,21 @@ export function Drawer() {
       <header className="drawer__header">
         <div>
           <h2 className="drawer__title">{title}</h2>
-          <StateBadge state={cardState} backgroundTasks={card.status.backgroundTasks} />
+          {state.selection?.kind === 'board' ? (
+            <button
+              type="button"
+              className="drawer__state"
+              title={`Show the ${GROUP_LABEL[groupOf(cardState)]} column`}
+              onClick={() => {
+                setExpanded(false);
+                dispatch({ type: 'setColumnFocus', group: groupOf(cardState) });
+              }}
+            >
+              <StateBadge state={cardState} backgroundTasks={card.status.backgroundTasks} />
+            </button>
+          ) : (
+            <StateBadge state={cardState} backgroundTasks={card.status.backgroundTasks} />
+          )}
           {card.flagged && (
             <p className="drawer__flag" data-testid="drawer-flag">
               <FlagIcon message={card.flagMessage} />

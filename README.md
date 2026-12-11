@@ -120,7 +120,7 @@ Creating a card does not start it. Press **Start** in the header of the card's p
 
 ![An open card: its live Claude Code terminal fills the panel](docs/images/card-terminal.png)
 
-Click a card, or press Enter on it, to open its panel on the right. In a space, the other columns then give way: the space shows one column at a time, with a switch above it (`Draft 2 · Needs me 3 · Working 2 · Stopped 1 · Ended 2`) that starts on the card's column. Click a name in the switch, or press **⌥⌘←** and **⌥⌘→**, which work in the terminal too. The column does not follow the card if its state changes, so the screen stays still. Closing the panel brings the five columns back.
+Click a card, or press Enter on it, to open its panel on the right. In a space, the other columns then give way: the space shows one column at a time, with a switch above it (`Draft 2 · Needs me 3 · Working 2 · Stopped 1 · Ended 2`) that starts on the card's column. Click a name in the switch, or press **⌥⌘←** and **⌥⌘→**, which work in the terminal too. The column does not follow the card if its state changes, so the screen stays still; click the state under the card's title in the panel to go to the column it is in now. Closing the panel, or clicking the space's name above the columns, brings the five columns back.
 
 ![A card opened from a space: the space is a single column, Needs me, under its switch, and the card's panel shows the flag message under the title](docs/images/card-open.png)
 

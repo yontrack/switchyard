@@ -194,6 +194,26 @@ textarea {
   font-weight: 600;
   margin-right: 6px;
 }
+.board__title-button,
+.drawer__state {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  text-align: left;
+}
+.board__title-button:hover,
+.drawer__state:hover {
+  text-decoration: underline;
+}
+.drawer__state {
+  display: block;
+  width: fit-content;
+}
 .board__tags {
   display: flex;
   gap: 4px;

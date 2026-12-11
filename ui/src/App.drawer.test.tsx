@@ -159,11 +159,19 @@ describe('card drawer: what stays on screen with the details hidden', () => {
 });
 
 describe('card drawer: every button has an icon and a tooltip', () => {
-  /** Every drawer button, the hidden details included; tag chips and the issue chip are chips. */
+  /**
+   * Every drawer button, the hidden details included; tag chips and the issue chip are chips, and
+   * the state badge that shows its column is a badge.
+   */
   function auditedButtons(drawer: HTMLElement) {
     return within(drawer)
       .getAllByRole('button', { hidden: true })
-      .filter((b) => !b.classList.contains('tag-filter') && !b.classList.contains('chip'));
+      .filter(
+        (b) =>
+          !b.classList.contains('tag-filter') &&
+          !b.classList.contains('chip') &&
+          !b.classList.contains('drawer__state'),
+      );
   }
 
   function expectIconAndTooltip(buttons: HTMLElement[]) {

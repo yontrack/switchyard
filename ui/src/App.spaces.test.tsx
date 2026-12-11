@@ -440,13 +440,35 @@ describe('one column at a time while a card is open', () => {
     expect(columnNames()).toEqual(['Column Needs me']);
   });
 
+  it("goes to the card's column when its state is clicked in the card panel", async () => {
+    const { drawer } = await openMigrate();
+    const switcher = within(screen.getByRole('navigation', { name: 'Columns' }));
+    fireEvent.click(switcher.getByRole('button', { name: 'Draft 3' }));
+    expect(columnNames()).toEqual(['Column Draft']);
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Running' }));
+    expect(columnNames()).toEqual(['Column Working']);
+    expect(screen.getByRole('complementary', { name: 'Card Migrate auth to OAuth2' })).toBe(drawer);
+  });
+
+  it('closes the card and shows the whole space when the space name is clicked', async () => {
+    await openMigrate();
+    expect(screen.getByRole('heading', { level: 1, name: 'Platform' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Platform' }));
+    await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
+    expect(columnNames()).toHaveLength(5);
+    expect(screen.queryByRole('button', { name: 'Platform' })).toBeNull();
+  });
+
   it('leaves a view as it is', async () => {
     await renderDemo();
     fireEvent.click(nav().getByRole('button', { name: /Needs me/ }));
     await screen.findByRole('main', { name: 'View Needs me' });
     fireEvent.click(await screen.findByRole('button', { name: /^Upgrade build pipeline,/ }));
-    await screen.findByRole('complementary', { name: 'Card Upgrade build pipeline' });
+    const viewDrawer = await screen.findByRole('complementary', {
+      name: 'Card Upgrade build pipeline',
+    });
     expect(screen.queryByRole('navigation', { name: 'Columns' })).toBeNull();
+    expect(within(viewDrawer).queryByRole('button', { name: /^Needs/ })).toBeNull();
     expect(
       screen.getAllByRole('button', { name: /,/ }).filter((b) => b.dataset.cardId !== undefined),
     ).toHaveLength(4);
