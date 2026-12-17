@@ -42,6 +42,8 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## In progress
 
+- Notes on a space (2026-12-17): the owner chose proposal A of three UI mock-ups; contracts `commands.md` 24 (§4.19), `schema.md` 14 (migration 0012), `events.md` 8, `adapter.md` 10 (§5.10, the one-shot Haiku title run, print mode for titles only), `fake-cli.md` 11 (print mode). Next: adapter and fake CLI, the UI against the mock core, then the core commands; review; README section and screenshot. Not yet checked: the title run with the real CLI (adapter.md §11).
+
 - Issue #12, Remote Control per card (2026-12-05): contracts (`adapter.md` 8, `commands.md` 19, `events.md` 5, `schema.md` 9 with migration 0007, `fake-cli.md` 9), relay, adapter, core, UI, README section, fake CLI and four end-to-end scenarios done and green. Not done: the README screenshot of the badge (needs a seeded live card with the switch on), and the gate's manual check with the real CLI (adapter.md §5.9: hooks for prompts sent from the phone or web, the bridge variable seen by hooks, the `=` form of the flag, Enter after the typed commands, the flag on resume). If hooks do not fire for remote prompts, stop and report before release.
 
 ## Next

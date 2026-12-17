@@ -1,6 +1,6 @@
 # Contract: agent adapters, hook relay, worktrees and the session rules
 
-Status: revision 9 (a Generic relaunch also from `stopped`, issue #26, 2026-12-05); revision 8 (`RemoteControl` emitted on every accepted body, repeats included, issue #12, 2026-12-05); revision 7 (Remote Control, issue #12, 2026-12-05: `LaunchRequest.remote_control_name`, `DeliveryContext`, `AdapterOutput::RemoteControl`, the relay header, §5.9); revision 6 (instructions, issue #10, 2026-12-05: `LaunchRequest.instructions`, the per-launch instructions file, §5.3, §6, §10); revision 5 (Claude profiles, issue #20, 2026-12-04: `LaunchRequest.claude_config_dir`, §5.4, §5.7, §6, §9); revision 4 (attachments, issue #6, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: adapter-engineer (`core/crates/agent`, `core/crates/relay`, `core/crates/worktree`). The core engineer calls these interfaces from `switchyard-app` and implements the platform module (§9). Evidence: `docs/spike-report.md` (cited as "spike §n") and `fixtures/spike/**`. Tested CLI points: **2.1.273 and 2.1.326**, macOS arm64 only.
+Status: revision 10 (the one-shot title run for notes on a space, 2026-12-17: `TitleRequest`, `OneShotSpec`, `AgentAdapter::build_title_run` and `parse_title`, §5.10; tested on 2.1.332 by `--help` only); revision 9 (a Generic relaunch also from `stopped`, issue #26, 2026-12-05); revision 8 (`RemoteControl` emitted on every accepted body, repeats included, issue #12, 2026-12-05); revision 7 (Remote Control, issue #12, 2026-12-05: `LaunchRequest.remote_control_name`, `DeliveryContext`, `AdapterOutput::RemoteControl`, the relay header, §5.9); revision 6 (instructions, issue #10, 2026-12-05: `LaunchRequest.instructions`, the per-launch instructions file, §5.3, §6, §10); revision 5 (Claude profiles, issue #20, 2026-12-04: `LaunchRequest.claude_config_dir`, §5.4, §5.7, §6, §9); revision 4 (attachments, issue #6, 2026-11-30); revision 3 was the Gate 1 draft. Owner of the code: adapter-engineer (`core/crates/agent`, `core/crates/relay`, `core/crates/worktree`). The core engineer calls these interfaces from `switchyard-app` and implements the platform module (§9). Evidence: `docs/spike-report.md` (cited as "spike §n") and `fixtures/spike/**`. Tested CLI points: **2.1.273 and 2.1.326**, macOS arm64 only.
 
 Marking: **O** observed in the spike, **D** docs only, **U** unverified (a design assumption to check in the Phase 3 manual run).
 
@@ -131,6 +131,22 @@ pub enum AdapterOutput {
 #[derive(Serialize)] #[serde(rename_all = "camelCase")]
 pub enum AdapterNotice { TranscriptUnavailable, TranscriptAvailable }  // internal; the core maps it to CardNotice `transcriptUnavailable`
 
+pub struct TitleRequest {                // §5.10; commands.md §4.19
+    pub text: String,                    // the note's body; goes to standard input, never into argv; never logged
+    pub cwd: PathBuf,                    // <data dir>/title-run, an empty folder the core creates (0700)
+    pub base_env: Vec<(OsString, OsString)>, // allowlisted env from platform::env (§9)
+    pub claude_config_dir: Option<PathBuf>,  // the board's Claude profile directory, as for a launch (§5.4)
+}
+
+pub struct OneShotSpec {                 // a plain child process, no PTY, no relay, no runtime dir
+    pub program: PathBuf,
+    pub args: Vec<OsString>,             // never logged
+    pub env: Vec<(OsString, OsString)>,  // complete child env; the platform clears the rest
+    pub cwd: PathBuf,
+    pub stdin: Vec<u8>,
+    pub timeout: Duration,               // 30 s for a title
+}
+
 pub enum AdapterError {
     NotFound,
     NotAllowed,                         // program refused by AgentPolicy::TestOnly
@@ -160,6 +176,11 @@ pub trait AgentAdapter: Send + Sync + 'static {
     fn open_session(&self, req: &LaunchRequest, spec: &LaunchSpec) -> Box<dyn AgentSession>;
     /// Remove files_written and runtime_dir. Idempotent. Called after exit and at app start for leftovers.
     fn cleanup(&self, spec: &LaunchSpec) -> Result<(), AdapterError>;
+    /// A one-shot run that writes a short card title for `req.text` (§5.10). None: this adapter cannot.
+    /// No process is started. Default: None.
+    fn build_title_run(&self, req: &TitleRequest, probe: &AgentProbe) -> Option<Result<OneShotSpec, AdapterError>> { None }
+    /// The title from the run's standard output, cleaned (§5.10). None: nothing usable. Default: None.
+    fn parse_title(&self, stdout: &[u8]) -> Option<String> { None }
 }
 
 pub trait AgentSession: Send {
@@ -383,6 +404,38 @@ Issue #12. Remote Control lets the user watch and drive the card's local session
 - **Unavailable.** The CLI starts with Remote Control off, and says why in the terminal, under an API key or long-lived token, Bedrock, Vertex or Foundry, a non-Anthropic `ANTHROPIC_BASE_URL`, `disableRemoteControl`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, ZDR or HIPAA, or a Team or Enterprise organisation that has not enabled it (D). Switchyard does not try to detect the cause; the core raises `remoteControlInactive` (`commands.md` §4.7).
 - **Not known (U, gate manual run):** whether hooks fire for a prompt sent from the phone or the web (if not, card state drifts while driven remotely; stop and report); what passing `--remote-control` on a resume of a session that already had it does.
 
+### 5.10 One-shot title run (notes on a space)
+
+`commands.md` §4.19. A separate, short, non-interactive run of the CLI, never a session: it is not tagged with a card ID, has no hooks of Switchyard's, no relay, no PTY, no state machine, and its output is never a state signal. This is the only use of print mode in Switchyard, decided with the owner on 2026-12-17 (`docs/decisions.md`); every session stays interactive.
+
+Argv (each flag checked against `claude --help` on **2.1.332**, D for the help text; the run itself: U until the gate's manual check):
+
+```
+<claude> -p
+  --model haiku
+  --output-format text
+  --tools ""
+  --strict-mcp-config
+  --disable-slash-commands
+  --no-session-persistence
+  --system-prompt <TITLE_PROMPT>
+```
+
+- `-p` (`--print`): print the answer and exit. The note's text arrives on **standard input**, so it never shows in `ps`; no positional prompt.
+- `--model haiku`: the alias, so the CLI picks its current Haiku.
+- `--tools ""`: no built-in tool at all; `--strict-mcp-config` with no `--mcp-config`: no MCP server; `--disable-slash-commands`: no skills or commands. The run can only answer in text.
+- `--no-session-persistence`: the CLI saves no transcript for it, so it never shows in `--resume` lists.
+- `--system-prompt` replaces the CLI's default prompt with `TITLE_PROMPT`, a constant of the adapter: *"You write titles for task cards. Reply with one title for the task described in the user's message: at most 8 words, in the language of the message, plain text, no quotes, no trailing full stop, nothing else."* It is a fixed text, so its place in argv leaks nothing.
+- Not used: `--bare`, because it never reads OAuth or the keychain and so would not work with a subscription login; `--settings`, so Switchyard injects nothing; `--max-budget-usd` (not needed for one Haiku turn; may be revisited).
+- The user's own settings still apply (user hooks may run, as with any `claude -p`). `settings*.json` stay untouched.
+- Env: `base_env` + `CLAUDE_CONFIG_DIR` when `claude_config_dir` is `Some` (§5.4). No `SWITCHYARD_CARD_ID`, no `TERM`.
+- `cwd`: `req.cwd`, an empty folder in the data directory, so no project `CLAUDE.md` or project settings are picked up from a repository.
+- Program: the probed Claude program (§5.2); `None` from `build_title_run` when `probe.program` is `None`.
+
+`parse_title(stdout)`: decode UTF-8 lossily; take the first line that is not blank; trim; strip one pair of surrounding quotes (`"…"`, `'…'`, `“…”`, `«…»`, backticks), a leading `#`s-and-spaces Markdown heading marker and a leading `Title:` (any case); trim again; drop one trailing `.`; cut to 80 Unicode scalar values (with `…` replacing the last one when cut). Empty: `None`. Control characters are removed first.
+
+The Generic adapter returns `None` from `build_title_run`. The core always asks the **Claude Code** adapter, whatever the space's default agent (`commands.md` §4.19).
+
 ## 6. Resume and restart
 
 The core builds the resume `LaunchRequest` from the session record, not from the card's current editable fields, except model and permission mode:
@@ -525,5 +578,7 @@ Additional session rules: the reader runs on its own thread and never blocks on 
 - Never removes worktrees, transcripts, anything under `~/.claude` or anything inside a Claude profile directory.
 
 ## 11. Unverified, to check in the Phase 3 manual run
+
+- §5.10, the one-shot title run on the real CLI (2.1.332 or later): it exits 0 and prints one line with a subscription login; with a Claude profile directory; that `--tools ""` with `-p` leaves no tool; that `--no-session-persistence` writes no transcript; the time it takes (the timeout is 30 s).
 
 Exec-form hooks for the eleven events other than `SessionStart`, and the relay timing budget (§4); `PermissionDenied` and `StopFailure` payloads; `agent_id` on hooks fired inside a subagent, including `PermissionRequest`; `--add-dir` with two directories; `--` before a prompt starting with `-`; trust of a worktree under `<app data>/worktrees/`; the bundle location of `switchyard-relay`; Esc while text streams; `/clear` changing the session ID; the project settings lookup for chaining (§5.7) and status lines set by MDM, registry or server-managed settings; the proxy and certificate env pass-through; `--append-system-prompt-file` with the real CLI on a fresh launch and on `--resume` (issue #10); a session under a Claude profile directory with the real CLI (its status line chaining, its transcript path and its login, issue #20); `--resume` from a worktree recreated at the same path (§6; expected to work); Remote Control (§5.9, issue #12): hooks for remote prompts, `CLAUDE_CODE_BRIDGE_SESSION_ID` seen by hook and status line commands, the `--remote-control=<name>` form, Enter after the typed slash commands, and the flag on resume; everything on Linux and Windows. No longer open: a status line payload can arrive before `SessionStart` (O: `sequences/failed-sighup.jsonl` with `statusline/failed-sighup.json`, status line at 525 ms, `SessionStart` at 527 ms).

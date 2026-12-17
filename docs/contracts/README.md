@@ -102,7 +102,7 @@ Rules:
 ## 6. Logging
 
 - `tracing` in Rust, to a file in `<data dir>/logs` (`platform::paths`), rotated at 5 MB, 5 files kept. The UI logs through a core command only if needed (none in version 1).
-- **Never logged:** prompts and draft prompts, card titles, flag messages, note bodies, terminal bytes, hook bodies, status line bodies, transcript records or any field of them, tool inputs and outputs, `last_assistant_message`, permission denial reasons, launch argv, environment values, tokens (hook tokens and worktree confirmation tokens), settings file contents, the user's status line command.
+- **Never logged:** prompts and draft prompts, card titles, flag messages, note bodies (card and space notes), generated note titles and one-shot run output, terminal bytes, hook bodies, status line bodies, transcript records or any field of them, tool inputs and outputs, `last_assistant_message`, permission denial reasons, launch argv, environment values, tokens (hook tokens and worktree confirmation tokens), settings file contents, the user's status line command.
 - Allowed: IDs (card, session, launch), event and state names, row IDs, timer kinds, exit codes and signals, durations, byte counts, error codes, CLI version, git exit codes and the first stderr line of git (it names paths and branches, not content).
 - `CoreError.message` follows the same rules.
 
@@ -116,6 +116,7 @@ Rules:
 | Archive all ended cards of a space (issue #26) | `cards_archive` (commands §4.4) |
 | Flags with an optional message and recent messages (issue #26) | `CardSummary.flagged`, `flagMessage`, `card_set_flag`, `flag_messages_list`, `flag_message_remove` (commands §4.16); schema §3g |
 | Favourite cards, with a star on the card and a Favourites view | `CardSummary.favourite`, `CardFilter.favourite`, `card_set_favourite` (commands §4.18), `builtin:favourites`; schema §3j |
+| Notes on a space, ordered by dragging, turned into a Draft card titled by a one-shot Haiku run; a card note can move to its space (2026-12-17) | `BoardNote`, `board_notes_list`, `board_note_create`, `board_note_update`, `board_note_delete`, `board_note_move`, `board_note_start`, `card_note_move_to_board` (commands §4.19, §4.17); schema §3k; adapter §5.10 |
 | Notes on a card, editable at any time, never sent to the agent (issue #32) | `CardNote`, `CardSummary.noteCount`, `card_notes_list`, `card_note_create`, `card_note_update`, `card_note_delete` (commands §4.17); schema §3i |
 | Tags with name and colour; several tags and one colour per card | commands §4.5, `card_set_tags`, `card_set_color`; schema `tags`, `card_tags`, `cards.color` |
 | Card face: title, badge, agent, model, tags, elapsed time | `CardSummary` (`title`, `status`, `agent`, `model`, `resolvedModel`, `tagIds`, `status.since`, `sessionStartedAt`, `status.lastSignalAt`, `status.toolInFlight`) |

@@ -650,3 +650,19 @@ Asked by the owner: a star on a card, like the flag, and a view of the favourite
 - **It behaves like a flag everywhere else:** it survives every state change, archive, unarchive and move; it can be set on an archived or live card; an archived card leaves the view and comes back on unarchive.
 - **The UI mirrors the flag:** an item in the card's **⋯** menu (Add to / Remove from favourites) and a **Favourite** toggle in the card panel's header, a filled gold star by the title on the face (Full and Reduced), and a **Favourites** toggle in the filter bar. A star button laid over the card face was not added: the face is a single button and cannot hold another control, and the hover-only ⋯ menu already holds the card's actions.
 - **British spelling** ("favourite"), as in the rest of the app ("colour") and the owner's request.
+
+## 2026-12-17: notes on a space
+
+Decided with the owner from three clickable UI proposals; contracts `commands.md` 24, `schema.md` 14, `events.md` 8, `adapter.md` 10, `fake-cli.md` 11.
+
+- **Proposal A, "sticky notes"** (of A sticky notes, B a folding rail with a review dialog, C an inbox with drag to Draft): a Notes column in a warm tint to the left of Draft, edited in place and saved as you type, with Start task and Delete on hover, each with Undo.
+- **The Notes column shows on a space's board only** (owner): not in the cross-space views, and not one of the columns ⌥⌘←/→ steps through when a card is open.
+- **Plain text, ordered by dragging, no mention when a space is archived** (owner). Hence a `position` per note, dense from 0, like board repositories; new notes go to the top.
+- **Print mode, for the title only** (owner, 2026-12-17). The architecture invariant "no print mode" is about sessions. The one-shot title run (`claude -p --model haiku`, `adapter.md` §5.10) is not a session: no PTY, no hooks of ours, no card tag, never a state signal. It has no tools, no MCP and no slash commands, saves no transcript, gets the note on standard input, and runs in an empty folder of the data directory. `--bare` was rejected because it never reads the OAuth login.
+- **The click on Start is the consent to send the note to Claude** (owner); no extra warning. Card notes stay never sent.
+- **The note's text becomes the draft prompt verbatim, and the note is deleted** (owner). No "keep the note" option.
+- **If the run fails, times out (30 s), or Claude Code is unavailable, the title falls back to the note's first line** (80 characters), and the UI says so. A failure never loses the note or blocks the card.
+- **The card is always a Claude Code card**, whatever the default agent: a Generic card would need a command, and Haiku titled it for Claude. Model, permission mode, Remote Control and repositories follow the New card defaults.
+- **The run uses the space's Claude profile**, so it bills and logs in the same account as the space's sessions.
+- **A card note can move to its space's notes** (owner's extra requirement), in one transaction, keeping its body and times; the card note is deleted. It lands at the top. Undo is offered for Start and Delete of a space note; the move offers none, since nothing is lost (the note is in the space's notes).
+- **While a note is starting it cannot be edited or deleted** (`invalidState`); the mark lives in memory, so a quit leaves the note as it was.

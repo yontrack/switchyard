@@ -1,6 +1,6 @@
 # Contract: UI-to-core command API
 
-Status: revision 23 (favourite cards, 2026-12-17: §4.18, `CardSummary.favourite`, `CardFilter.favourite`, `card_set_favourite`, the view `builtin:favourites`); revision 22 (notes on a card, issue #32, 2026-12-11: §4.17, `CardNote`, `NoteId`, `CardSummary.noteCount`, `card_notes_list`, `card_note_create`, `card_note_update`, `card_note_delete`, the `cardNotes` data entity); revision 21 (space icon, 2026-12-09: `Board.iconText`, `Board.iconColor`, `board_set_icon`, §4.2 "Space icon"); revision 20 (spaces with fixed state columns, issue #26, 2026-12-05: the `stopped` state, `StateGroup`, creation order for cards; removed: §4.3 Columns, `Column`, `BoardView.columns`, `columnId`, `position` and `toIndex` on cards, the issue import column, custom views, `ViewDisplay`, `builtin:allRunning`, the `columnNotEmpty` error, `BoardGetRequest.includeArchived`; added: `cards_archive`, the `cards` scope of `worktrees_remove` (replacing `column`), `view_cards.boardIds`, the views `working`, `stopped`, `drafts` and `flagged`, `Settings.cardDetail`, `panelCollapsed` and `viewSpaceFilter`, flags: `CardSummary.flagged` and `flagMessage`, `CardSummary.createdAt`, `CardFilter.flagged`, `card_set_flag`, `flag_messages_list`, `flag_message_remove`, §4.16); revision 19 (Remote Control per card, issue #12, 2026-12-05: `RemoteControlStatus`, `CardSummary.remoteControl`, `remoteControl` on card create and patch, `AdapterCapabilities.remoteControl`, `Settings.defaultRemoteControl`, the `remoteControlInactive` notice, §4.7 "Remote Control"); revision 18 (`AppSnapshot.startupDialog` and the scene's `openDialog`, for the instructions screenshots, issue #10, 2026-12-05); revision 17 (`SessionStatus.backgroundAgents` renamed `backgroundTasks`, background shells count, issue #25, 2026-12-05); revision 16 (`worktrees_remove`, bulk removal of the worktrees of a card, a column or a board, the `removeWorktrees` and `removeDirtyWorktrees` confirmations and `ErrorDetails.worktrees`, issue #17, 2026-12-05); revision 15 (instructions, issue #10, 2026-12-05, amended after review: https ports, the per-URL fetch lock; §4.15, `board_set_instructions`, `instructions_preview`, `Board.instructions`, `Board.ignoreGlobalInstructions`, `Settings.instructions`, `LaunchRecord.instructions`, the `instructionsStale` notice); revision 14 (`SessionStatus.backgroundAgents`, issue #25, 2026-12-05); revision 13 (`Settings.keepAwake`, `AppSnapshot.keepAwakeSessions`, `AppCoreConfig.power` and the `PowerControl` trait, issue #11, 2026-12-05); revision 12 (the scene's `snapshot` and `webStorage`, and the non-persistent web storage in test mode, issue #23, 2026-12-05); revision 11 (`card_open_terminal`, `Settings.terminalApp`, the `pathMissing` and `openFailed` error codes and two `Dialogs` methods, issue #15, 2026-12-04; revision 10: Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
+Status: revision 24 (notes on a space, 2026-12-17: §4.19, `BoardNote`, `BoardNoteId`, `board_notes_list`, `board_note_create`, `board_note_update`, `board_note_delete`, `board_note_move`, `board_note_start`, `BoardNoteStartResult`, `card_note_move_to_board`, the `boardNotes` data entity); revision 23 (favourite cards, 2026-12-17: §4.18, `CardSummary.favourite`, `CardFilter.favourite`, `card_set_favourite`, the view `builtin:favourites`); revision 22 (notes on a card, issue #32, 2026-12-11: §4.17, `CardNote`, `NoteId`, `CardSummary.noteCount`, `card_notes_list`, `card_note_create`, `card_note_update`, `card_note_delete`, the `cardNotes` data entity); revision 21 (space icon, 2026-12-09: `Board.iconText`, `Board.iconColor`, `board_set_icon`, §4.2 "Space icon"); revision 20 (spaces with fixed state columns, issue #26, 2026-12-05: the `stopped` state, `StateGroup`, creation order for cards; removed: §4.3 Columns, `Column`, `BoardView.columns`, `columnId`, `position` and `toIndex` on cards, the issue import column, custom views, `ViewDisplay`, `builtin:allRunning`, the `columnNotEmpty` error, `BoardGetRequest.includeArchived`; added: `cards_archive`, the `cards` scope of `worktrees_remove` (replacing `column`), `view_cards.boardIds`, the views `working`, `stopped`, `drafts` and `flagged`, `Settings.cardDetail`, `panelCollapsed` and `viewSpaceFilter`, flags: `CardSummary.flagged` and `flagMessage`, `CardSummary.createdAt`, `CardFilter.flagged`, `card_set_flag`, `flag_messages_list`, `flag_message_remove`, §4.16); revision 19 (Remote Control per card, issue #12, 2026-12-05: `RemoteControlStatus`, `CardSummary.remoteControl`, `remoteControl` on card create and patch, `AdapterCapabilities.remoteControl`, `Settings.defaultRemoteControl`, the `remoteControlInactive` notice, §4.7 "Remote Control"); revision 18 (`AppSnapshot.startupDialog` and the scene's `openDialog`, for the instructions screenshots, issue #10, 2026-12-05); revision 17 (`SessionStatus.backgroundAgents` renamed `backgroundTasks`, background shells count, issue #25, 2026-12-05); revision 16 (`worktrees_remove`, bulk removal of the worktrees of a card, a column or a board, the `removeWorktrees` and `removeDirtyWorktrees` confirmations and `ErrorDetails.worktrees`, issue #17, 2026-12-05); revision 15 (instructions, issue #10, 2026-12-05, amended after review: https ports, the per-URL fetch lock; §4.15, `board_set_instructions`, `instructions_preview`, `Board.instructions`, `Board.ignoreGlobalInstructions`, `Settings.instructions`, `LaunchRecord.instructions`, the `instructionsStale` notice); revision 14 (`SessionStatus.backgroundAgents`, issue #25, 2026-12-05); revision 13 (`Settings.keepAwake`, `AppSnapshot.keepAwakeSessions`, `AppCoreConfig.power` and the `PowerControl` trait, issue #11, 2026-12-05); revision 12 (the scene's `snapshot` and `webStorage`, and the non-persistent web storage in test mode, issue #23, 2026-12-05); revision 11 (`card_open_terminal`, `Settings.terminalApp`, the `pathMissing` and `openFailed` error codes and two `Dialogs` methods, issue #15, 2026-12-04; revision 10: Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
 
 ## 1. Conventions
 
@@ -125,6 +125,7 @@ type RepositoryId = string; // a board repository (§4.2)
 type DirectoryId = string;
 type AttachmentId = string;
 type NoteId = string;                                  // §4.17
+type BoardNoteId = string;                             // §4.19
 type ClaudeProfileId = string; // a UUID, or the built-in 'builtin:default' (§4.14)
 type Color = string;      // '#rrggbb', lowercase hex
 
@@ -414,7 +415,7 @@ interface SettingsPatch {             // tri-state per §1 for the nullable fiel
   viewSpaceFilter?: BoardId[];         // replaces the whole list; [] = every board
 }
 
-type DataEntity = 'board' | 'card' | 'tag' | 'settings' | 'worktree' | 'claudeProfile' | 'flagMessages' | 'cardNotes';
+type DataEntity = 'board' | 'card' | 'tag' | 'settings' | 'worktree' | 'claudeProfile' | 'flagMessages' | 'cardNotes' | 'boardNotes';
 ```
 
 `settings_update` validates `viewSpaceFilter`: at most 1,000 entries, each the ID of an existing non-archived board (`invalidArgument`, `field: 'viewSpaceFilter'`, `reason: 'unknownBoard'`); duplicates are dropped, the first occurrence kept. A board archived later stays in the stored list but is left out of every read; unarchiving it brings it back. Because reads leave archived boards out, a write keeps the stored IDs of archived boards: the new list is the request's list followed by the previously stored archived IDs, so a filter changed while a space is archived never loses it.
@@ -1058,6 +1059,7 @@ Issue #32, decided in a grilling session on 2026-12-11. A card holds any number 
 | `card_note_create` | `{ cardId, body: string }` | `CardNote` | `notFound` (also: the card is archived), `invalidArgument` (`field: 'body'`, `reason: 'empty'` or `'tooLong'`) |
 | `card_note_update` | `{ noteId, body: string }` | `CardNote` | `notFound` (also: its card is archived), `invalidArgument` (as for create) |
 | `card_note_delete` | `{ noteId }` | `void` | `notFound` (also: its card is archived) |
+| `card_note_move_to_board` | `{ noteId }` | `BoardNote` | `notFound` (also: its card or its board is archived) |
 
 ```ts
 interface CardNote {
@@ -1069,7 +1071,9 @@ interface CardNote {
 }
 ```
 
-Rust: `CardNotesListRequest { card_id }`, `CardNoteCreateRequest { card_id, body }`, `CardNoteUpdateRequest { note_id, body }`, `CardNoteDeleteRequest { note_id }`.
+Rust: `CardNotesListRequest { card_id }`, `CardNoteCreateRequest { card_id, body }`, `CardNoteUpdateRequest { note_id, body }`, `CardNoteDeleteRequest { note_id }`, `CardNoteMoveToBoardRequest { note_id }`.
+
+- **`card_note_move_to_board`** (2026-12-17) moves a card note to its card's space as a space note (§4.19): in one transaction it deletes the card note and inserts a `BoardNote` with the same body, `createdAt` and `updatedAt`, at index 0 of the space's notes. It returns the new space note, which has a new ID. It emits one `sy:data-changed` with a `card` upsert (for `noteCount`), a `cardNotes` upsert with `ids: [cardId]` and a `boardNotes` upsert with `ids: [boardId]`.
 
 - **Body.** Stored as typed. Empty after trim (Rust `trim`): `invalidArgument` with `reason: 'empty'` (the UI deletes a note that was emptied instead of saving it). Over 65,536 bytes in UTF-8: `invalidArgument` with `reason: 'tooLong'`. Nothing changes on either error.
 - **Times.** `card_note_create` sets `createdAt` and `updatedAt` to now. `card_note_update` sets `updatedAt` to now only when the body differs from the stored one; an identical body changes nothing and returns the note as it is.
@@ -1092,6 +1096,55 @@ Rust: `CardSetFavouriteRequest { card_id, favourite: bool }`.
 - **`card_set_favourite`** sets `favourite`. It accepts any existing card, archived or not, in any state, live included. Setting the value the card already has is not an error. It updates the card's `updatedAt` and nothing else on the card.
 - **What a favourite never touches.** The state machine, the card's state, `status`, notifications, keep-awake, the session and the session event log. It survives every state change, archive, unarchive and `card_move`, until `card_set_favourite` clears it. Deleting the card deletes it. It is independent of the flag (§4.16).
 - **Events.** `card_set_favourite` emits one `sy:data-changed` with the `card` upsert.
+
+### 4.19 Notes on a space
+
+2026-12-17, decided with the owner from three UI proposals (proposal A, "sticky notes"). A space holds an ordered list of free-text notes, shown in a Notes column to the left of the five state columns on the space's board only (not in the views). A note can be turned into a Draft card: a small one-shot Claude Code run on Haiku writes the card's title from the note (`adapter.md` §5.10), the note's text becomes the draft prompt, and the note is deleted.
+
+| Command | Request | Result | Errors |
+| --- | --- | --- | --- |
+| `board_notes_list` | `{ boardId }` | `BoardNote[]` (by `position`) | `notFound` |
+| `board_note_create` | `{ boardId, body: string, toIndex?: number }` | `BoardNote` | `notFound` (also: the board is archived), `invalidArgument` (`field: 'body'`, `reason: 'empty'` or `'tooLong'`) |
+| `board_note_update` | `{ noteId, body: string }` | `BoardNote` | `notFound` (also: its board is archived), `invalidArgument` (as for create), `invalidState` (the note is starting) |
+| `board_note_delete` | `{ noteId }` | `void` | `notFound` (also: its board is archived), `invalidState` (the note is starting) |
+| `board_note_move` | `{ noteId, toIndex: number }` | `BoardNote[]` (the space's notes, by `position`) | `notFound` (also: its board is archived) |
+| `board_note_start` | `{ noteId }` | `BoardNoteStartResult` | `notFound` (also: its board is archived, or the note was deleted while the title was being written), `invalidState` (the note is already starting) |
+
+```ts
+interface BoardNote {
+  id: BoardNoteId;
+  boardId: BoardId;
+  body: string;                                      // as typed, not trimmed
+  position: number;                                  // dense from 0 within the space
+  createdAt: EpochMs;
+  updatedAt: EpochMs;                                // equal to createdAt until the body changes
+}
+
+interface BoardNoteStartResult {
+  card: CardSummary;                                 // the new card, in `draft`
+  titleSource: 'agent' | 'firstLine';                // 'firstLine': the one-shot run failed, timed out, was unavailable or answered nothing usable
+}
+```
+
+Rust: `BoardNotesListRequest { board_id }`, `BoardNoteCreateRequest { board_id, body, to_index: Option<u32> }`, `BoardNoteUpdateRequest { note_id, body }`, `BoardNoteDeleteRequest { note_id }`, `BoardNoteMoveRequest { note_id, to_index: u32 }`, `BoardNoteStartRequest { note_id }`, `BoardNoteStartResult { card, title_source: TitleSource }`, `enum TitleSource { Agent, FirstLine }` (wire `'agent'`, `'firstLine'`).
+
+- **Body.** As for card notes (§4.17): stored as typed; empty after trim is `invalidArgument` `reason: 'empty'`; over 65,536 bytes in UTF-8 is `reason: 'tooLong'`. Plain text only. The UI never stores an empty note: a new note exists only in the UI until its first non-empty save, and a note emptied by the user is deleted.
+- **Order.** Positions are dense from 0 within the space; there is no sort by time. `board_note_create` inserts at `toIndex` (default 0, the top; above the count = last) and renumbers. `board_note_move` moves one note to `toIndex` (above the count = last) and renumbers. `board_note_delete` and a start renumber the rest. Editing a note never moves it.
+- **Times.** `board_note_create` sets `createdAt` and `updatedAt` to now. `board_note_update` sets `updatedAt` to now only when the body differs; an identical body changes nothing and returns the note as it is.
+- **Archived spaces.** Writes are refused with `notFound` on a note of an archived board; `board_notes_list` accepts an archived board, so the notes come back unchanged when the space is unarchived. Archiving a space keeps its notes; nothing asks about them or counts them.
+- **What a space note never touches.** The state machine, any card, sessions, notifications, the instructions and the agent. A note's text reaches Claude only through `board_note_start`, which the user triggers explicitly (the owner accepted the click on Start as the consent, 2026-12-17).
+
+**Starting a task from a note** (`board_note_start`). The command is asynchronous and may take up to about 35 s:
+
+1. The core marks the note as *starting* (in memory, not stored). While it is starting, `board_note_update`, `board_note_delete` and a second `board_note_start` on it are `invalidState`; `board_note_move` is allowed. A quit or crash forgets the mark; the note stays.
+2. It asks the Claude Code adapter for a one-shot title run (`adapter.md` §5.10) and runs it through the platform module, with the note's body on standard input, the space's Claude profile (§4.14: `claude_config_dir` as for a launch on that board), the allowlisted environment, and a **30 s** timeout. The run is skipped, and the title falls back, when: the Claude Code agent is unavailable (`agentUnavailable` from the probe), the policy refuses the program (`AgentPolicy::TestOnly` runs only the fake), or the adapter returns no run.
+3. **Title.** From the run's standard output, the adapter's `parse_title` (`adapter.md` §5.10). If the run failed (spawn error, non-zero exit, timeout) or `parse_title` returns nothing, the **first-line fallback**: the note's first line that is not blank, trimmed, cut to 80 characters (Unicode scalar values) with `…` replacing the last one when cut; `titleSource: 'firstLine'`. Otherwise `titleSource: 'agent'`.
+4. In one transaction, the core re-reads the note (deleted meanwhile: `notFound`, no card, nothing changed), creates a card on the note's board exactly as `card_create` would with: `title` from step 3; `draftPrompt` = the note's body **as stored at this moment**, unchanged; `agent: 'claudeCode'` (whatever `settings.defaultAgent` says: a Generic card would need a command, and the note is meant for Claude); `model` = `settings.defaultModel`; `permissionMode` = `settings.defaultPermissionMode`; `remoteControl` = `settings.defaultRemoteControl`; `repositoryIds` absent (the board's primary repository, §4.4); no tag, colour or flag. Then it deletes the note and renumbers the rest. The starting mark is cleared in every outcome.
+5. Events: one `sy:data-changed` with the `card` upsert, the `board` upsert (`cardCount`) and a `boardNotes` upsert with `ids: [boardId]`.
+- **Undo** is the UI's: it deletes the new card (`card_delete`, allowed without confirmation since it has no session) and recreates the note with `board_note_create` at its former index. The recreated note has a new ID and new times.
+- **Privacy.** Note bodies, generated titles and the run's output are never logged and never in a `CoreError.message` (`README.md` §6). The log may record the note ID, the outcome (`agent`, `firstLine` and why: `unavailable`, `timeout`, `exit <code>`, `empty`), the exit code and the duration.
+- **Cost.** The one-shot run is billed to the user's Claude account like any CLI use. Switchyard does not track or show its cost.
+- **Events.** `board_note_create`, `board_note_update`, `board_note_delete` and `board_note_move` each emit one `sy:data-changed` with a `boardNotes` upsert whose `ids` is `[boardId]`. A UI showing that space's notes calls `board_notes_list` again unless it made the change itself.
 
 ## 5. The core API without Tauri (`switchyard-app`)
 
