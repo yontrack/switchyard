@@ -321,6 +321,7 @@ impl AppCore {
             busy: Mutex::new(HashSet::new()),
             probe_cache: Mutex::new(HashMap::new()),
             starting_notes: Mutex::new(HashSet::new()),
+            title_runs: Arc::default(),
             title_timeout_override: Mutex::new(None),
             #[cfg(feature = "test-clock")]
             faults: Mutex::new(HashMap::new()),

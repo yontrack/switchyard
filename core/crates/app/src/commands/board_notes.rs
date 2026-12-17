@@ -46,9 +46,16 @@ fn check_body(body: &str) -> Result<(), CoreError> {
 /// the last one when cut. A body is never blank (the core refuses that), so there is always
 /// one.
 pub(crate) fn first_line_title(body: &str) -> String {
-    let line = body
-        .lines()
-        .map(str::trim)
+    // `\r\n`, `\r` and `\n` all end a line; control characters go, as in `parse_title`.
+    let line: String = body
+        .split(['\r', '\n'])
+        .map(|l| {
+            l.chars()
+                .filter(|c| !c.is_control())
+                .collect::<String>()
+                .trim()
+                .to_string()
+        })
         .find(|l| !l.is_empty())
         .unwrap_or_default();
     if line.chars().count() <= FALLBACK_TITLE_CHARS {
@@ -114,11 +121,22 @@ impl Inner {
             .ok_or_else(|| not_found("note"))
     }
 
-    fn refuse_if_starting(&self, id: &str) -> Result<(), CoreError> {
-        if lock(&self.starting_notes).contains(id) {
+    /// Runs `f` (a check and a write, no `await`) while the note is not starting, with the
+    /// starting marks locked throughout: a start cannot set its mark between the check and the
+    /// write. The starting check comes first, so the result never depends on the request's
+    /// other fields.
+    fn unless_starting<T>(
+        &self,
+        id: &str,
+        f: impl FnOnce() -> Result<T, CoreError>,
+    ) -> Result<T, CoreError> {
+        let marks = lock(&self.starting_notes);
+        if marks.contains(id) {
             return Err(err(ErrorCode::InvalidState, "the note is being started"));
         }
-        Ok(())
+        let out = f();
+        drop(marks);
+        out
     }
 
     fn board_notes_changed(&self, board_id: &str) {
@@ -170,6 +188,7 @@ impl Inner {
             spec.timeout = timeout;
         }
         let claude = Arc::clone(&self.claude);
+        let running = Arc::clone(&self.title_runs);
         let ran = tokio::task::spawn_blocking(move || {
             let out = switchyard_platform::process::run_capture_with_stdin(
                 &spec.program,
@@ -178,6 +197,7 @@ impl Inner {
                 Some(&spec.cwd),
                 &spec.stdin,
                 spec.timeout,
+                Some(&running),
             );
             match out {
                 Ok(out) if out.exit.success() => match claude.parse_title(&out.stdout) {
@@ -232,10 +252,10 @@ impl AppCore {
         req: BoardNoteUpdateRequest,
     ) -> Result<BoardNote, CoreError> {
         let inner = &self.inner;
-        check_body(&req.body)?;
-        inner.refuse_if_starting(&req.note_id)?;
-        let (row, changed) =
-            inner.db(|s| s.board_note_update(&req.note_id, &req.body, inner.now()))?;
+        let (row, changed) = inner.unless_starting(&req.note_id, || {
+            check_body(&req.body)?;
+            inner.db(|s| s.board_note_update(&req.note_id, &req.body, inner.now()))
+        })?;
         if changed {
             inner.board_notes_changed(&row.board_id);
         }
@@ -245,8 +265,9 @@ impl AppCore {
     /// `board_note_delete`: renumbers the rest. `invalidState` while the note is starting.
     pub async fn board_note_delete(&self, req: BoardNoteDeleteRequest) -> Result<(), CoreError> {
         let inner = &self.inner;
-        inner.refuse_if_starting(&req.note_id)?;
-        let board_id = inner.db(|s| s.board_note_delete(&req.note_id))?;
+        let board_id = inner.unless_starting(&req.note_id, || {
+            inner.db(|s| s.board_note_delete(&req.note_id))
+        })?;
         inner.board_notes_changed(&board_id);
         Ok(())
     }
@@ -369,6 +390,14 @@ mod tests {
             "Fix the bug"
         );
         assert_eq!(first_line_title("single"), "single");
+    }
+
+    #[test]
+    fn the_fallback_title_splits_on_every_line_ending_and_drops_control_characters() {
+        assert_eq!(first_line_title("\r\n\r\nFirst\r\nSecond"), "First");
+        assert_eq!(first_line_title("\r\rFirst\rSecond"), "First");
+        assert_eq!(first_line_title("\n\u{1b}[0m\n Fi\trst\u{7} \nx"), "[0m");
+        assert_eq!(first_line_title("\u{1}\u{2}\nreal"), "real");
     }
 
     #[test]

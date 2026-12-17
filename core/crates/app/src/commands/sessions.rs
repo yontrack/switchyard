@@ -45,6 +45,8 @@ impl AppCore {
                 })),
             });
         }
+        // A space note's title run is in its own process group: nothing else would end it.
+        self.inner.title_runs.kill_all();
         self.inner.stop_all(StopRequester::AppQuit).await;
         Ok(())
     }

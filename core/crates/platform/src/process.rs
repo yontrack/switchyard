@@ -1,11 +1,12 @@
 //! Process helpers: exit classification, captured runs, process-group termination and the
 //! command-line limit (`adapter.md` section 9, `process`).
 
+use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use crate::pty::PtySession;
@@ -19,6 +20,61 @@ pub const WINDOWS_COMMAND_LINE_LIMIT: usize = 30_000;
 const KILL_WAIT: Duration = Duration::from_secs(5);
 #[cfg(unix)]
 const POLL: Duration = Duration::from_millis(10);
+
+/// The process groups of in-flight one-shot runs, so the app can kill them when it quits
+/// (each run is in its own group, which nothing else would signal). Registered by
+/// [`run_capture_with_stdin`], removed when the run ends.
+#[derive(Debug, Default)]
+pub struct RunningGroups(Mutex<HashSet<u32>>);
+
+impl RunningGroups {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// How many runs are in flight.
+    pub fn len(&self) -> usize {
+        self.pids().len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Kills the whole process group of every run in flight.
+    pub fn kill_all(&self) {
+        for pid in self.pids() {
+            kill_group(pid);
+        }
+    }
+
+    fn pids(&self) -> Vec<u32> {
+        let set = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        set.iter().copied().collect()
+    }
+
+    fn add(&self, pid: u32) {
+        self.0.lock().unwrap_or_else(|p| p.into_inner()).insert(pid);
+    }
+
+    fn remove(&self, pid: u32) {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&pid);
+    }
+}
+
+/// Removes a run from its [`RunningGroups`] however [`run_child`] returns.
+struct Registered<'a>(Option<&'a RunningGroups>, u32);
+
+impl Drop for Registered<'_> {
+    fn drop(&mut self) {
+        if let Some(groups) = self.0 {
+            groups.remove(self.1);
+        }
+    }
+}
 
 /// How a process ended. A signal takes precedence over a code (PTY rule 5). Both `None`
 /// means neither could be read (state-machine T28d).
@@ -97,7 +153,7 @@ pub fn run_capture(
         }
         cmd.current_dir(cwd);
     }
-    run_child(cmd, None, true, timeout)
+    run_child(cmd, None, true, timeout, None)
 }
 
 /// [`run_capture`] with `stdin` written to the child's standard input (and then closed). Used
@@ -111,6 +167,7 @@ pub fn run_capture_with_stdin(
     cwd: Option<&Path>,
     stdin: &[u8],
     timeout: Duration,
+    running: Option<&RunningGroups>,
 ) -> Result<CapturedOutput> {
     let mut cmd = Command::new(program);
     cmd.args(args).env_clear().envs(env.iter().cloned());
@@ -120,7 +177,7 @@ pub fn run_capture_with_stdin(
         }
         cmd.current_dir(cwd);
     }
-    run_child(cmd, Some(stdin.to_vec()), true, timeout)
+    run_child(cmd, Some(stdin.to_vec()), true, timeout, running)
 }
 
 /// Runs `program` with the inherited environment and stderr, the given stdin, and captured
@@ -134,7 +191,7 @@ pub fn run_inherit(
 ) -> Result<(ExitInfo, Vec<u8>)> {
     let mut cmd = Command::new(program);
     cmd.args(args);
-    let out = run_child(cmd, Some(stdin.to_vec()), false, timeout)?;
+    let out = run_child(cmd, Some(stdin.to_vec()), false, timeout, None)?;
     Ok((out.exit, out.stdout))
 }
 
@@ -143,6 +200,7 @@ fn run_child(
     stdin: Option<Vec<u8>>,
     capture_stderr: bool,
     timeout: Duration,
+    running: Option<&RunningGroups>,
 ) -> Result<CapturedOutput> {
     cmd.stderr(if capture_stderr {
         Stdio::piped()
@@ -164,6 +222,10 @@ fn run_child(
     let started = Instant::now();
     let mut child = spawn_with_retry(&mut cmd)?;
     let pid = child.id();
+    if let Some(groups) = running {
+        groups.add(pid);
+    }
+    let _registered = Registered(running, pid);
 
     let stdout_rx = child.stdout.take().map(drain_thread);
     let stderr_rx = if capture_stderr {
@@ -655,6 +717,7 @@ mod tests {
             Some(&std::env::temp_dir()),
             b"hello\n",
             Duration::from_secs(10),
+            None,
         )
         .unwrap();
         assert!(out.exit.success());
@@ -668,6 +731,7 @@ mod tests {
             None,
             &big,
             Duration::from_secs(10),
+            None,
         )
         .unwrap();
         assert_eq!(out.exit.code, Some(3));
@@ -684,10 +748,41 @@ mod tests {
             None,
             b"",
             Duration::from_millis(200),
+            None,
         )
         .unwrap_err();
         assert!(matches!(err, PlatformError::Timeout(_)));
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn kill_all_ends_the_runs_in_flight_and_forgets_them() {
+        let groups = std::sync::Arc::new(RunningGroups::new());
+        let g = std::sync::Arc::clone(&groups);
+        let started = Instant::now();
+        let run = std::thread::spawn(move || {
+            // A grandchild too: the whole group must go.
+            run_capture_with_stdin(
+                Path::new("/bin/sh"),
+                &["-c".into(), "sleep 30 & sleep 30".into()],
+                &[("PATH".into(), "/bin:/usr/bin".into())],
+                None,
+                b"",
+                Duration::from_secs(60),
+                Some(&g),
+            )
+        });
+        while groups.is_empty() {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        groups.kill_all();
+        let out = run.join().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(20));
+        // Killed by a signal, or its pipes were cut: never a success.
+        assert!(!matches!(out, Ok(ref o) if o.exit.success()));
+        assert!(groups.is_empty());
     }
 
     #[test]

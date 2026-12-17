@@ -797,6 +797,165 @@ async fn the_mark_is_cleared_when_a_start_fails() {
     h.finish().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_starting_note_refuses_before_it_validates_the_body() {
+    let h = Harness::new().await;
+    let board = h.board().await;
+    let gate = h.tmp.path().join("gate");
+    set_title_script(
+        &h,
+        &format!(
+            "cat >/dev/null; while [ ! -f '{}' ]; do sleep 0.02; done; echo Done",
+            gate.display()
+        ),
+    );
+    let core = h.core();
+    let note = core
+        .board_note_create(create(&board.id, "the task", None))
+        .await
+        .unwrap();
+    let running = core.board_note_start(start(&note.id));
+    let probes = async {
+        for body in ["", "   ", "changed"] {
+            assert_eq!(
+                core.board_note_update(update(&note.id, body))
+                    .await
+                    .unwrap_err()
+                    .code,
+                ErrorCode::InvalidState,
+                "body {body:?}"
+            );
+        }
+        std::fs::write(&gate, "go").unwrap();
+    };
+    let (result, ()) = tokio::join!(running, probes);
+    result.unwrap();
+    h.finish().await;
+}
+
+fn process_is_alive(pid: &str) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", pid])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quitting_kills_a_title_run_still_in_progress() {
+    let h = Harness::new().await;
+    let board = h.board().await;
+    let pids = h.tmp.path().join("pids");
+    // The shell and a child of it, both of which must go with the group.
+    set_title_script(
+        &h,
+        &format!(
+            "cat >/dev/null; sleep 60 & echo \"$$ $!\" > '{}.tmp'; mv '{}.tmp' '{}'; wait",
+            pids.display(),
+            pids.display(),
+            pids.display()
+        ),
+    );
+    let core = h.core();
+    let note = core
+        .board_note_create(create(&board.id, "the task", None))
+        .await
+        .unwrap();
+    let began = std::time::Instant::now();
+    let running = core.board_note_start(start(&note.id));
+    let quitting = async {
+        let ids = loop {
+            if let Ok(text) = std::fs::read_to_string(&pids) {
+                break text;
+            }
+            assert!(began.elapsed() < Duration::from_secs(20), "the run began");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        let ids: Vec<String> = ids.split_whitespace().map(String::from).collect();
+        assert_eq!(ids.len(), 2);
+        assert!(ids.iter().all(|p| process_is_alive(p)));
+        core.app_quit(AppQuitRequest { confirmed: true })
+            .await
+            .unwrap();
+        ids
+    };
+    let (result, ids) = tokio::join!(running, quitting);
+    // The start ends well before the 30 s timeout, with the first-line title.
+    assert!(began.elapsed() < Duration::from_secs(20));
+    assert_eq!(result.unwrap().title_source, TitleSource::FirstLine);
+    for pid in &ids {
+        assert!(!process_is_alive(pid), "process {pid} outlived the quit");
+    }
+    h.finish().await;
+}
+
+#[derive(Clone, Default)]
+struct LogBuffer(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogBuffer {
+    type Writer = LogBuffer;
+    fn make_writer(&'a self) -> LogBuffer {
+        self.clone()
+    }
+}
+
+// A global subscriber: a per-thread one is ignored once another test of this binary has made
+// the callsite uninteresting. The other tests' lines land in the buffer too, which only makes
+// the check stricter (the strings below are unique to this test).
+#[tokio::test(flavor = "multi_thread")]
+async fn the_log_never_holds_the_note_the_title_or_the_run_output() {
+    let log = LogBuffer::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(log.clone())
+        .with_max_level(tracing::Level::TRACE)
+        .with_ansi(false)
+        .finish();
+    tracing::subscriber::set_global_default(subscriber).expect("the only test that logs");
+    let body = "zq-secret-note-body-7731 and more\nsecond line";
+
+    // Success: the agent's title.
+    let h = Harness::new().await;
+    set_title_script(&h, "cat >/dev/null; echo zq-generated-title-5512");
+    let (_, r) = start_with_fallback(&h, body).await;
+    assert_eq!(r.title_source, TitleSource::Agent);
+    assert_eq!(r.card.title, "zq-generated-title-5512");
+    h.finish().await;
+
+    // Fallback: a failing run that printed text to both streams.
+    let h = Harness::new().await;
+    set_title_script(
+        &h,
+        "cat >/dev/null; echo zq-run-output-9904; echo zq-run-error-3318 >&2; exit 2",
+    );
+    let (_, r) = start_with_fallback(&h, body).await;
+    assert_eq!(r.title_source, TitleSource::FirstLine);
+    h.finish().await;
+
+    let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert!(
+        text.contains("note title run finished"),
+        "the run was logged: {text}"
+    );
+    for secret in [
+        "zq-secret-note-body",
+        "zq-generated-title",
+        "zq-run-output",
+        "zq-run-error",
+    ] {
+        assert!(!text.contains(secret), "the log holds {secret}");
+    }
+}
+
 // ---- a card note moves to its space ---------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread")]

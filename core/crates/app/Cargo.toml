@@ -36,6 +36,7 @@ getrandom = "0.4.3"
 # The worktree folder name hash (adapter.md section 8), until the worktree crate provides it.
 
 [dev-dependencies]
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
 tempfile = "3.27.0"
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
 # Enables the test clock for this crate's own integration tests (a package may name itself).
