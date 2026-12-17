@@ -52,8 +52,8 @@ pub use relay_server::{
 pub use traits::{AgentAdapter, AgentSession};
 pub use types::{
     AdapterError, AdapterNotice, AdapterOutput, AgentProbe, DeliveryContext, LaunchKind,
-    LaunchRequest, LaunchSpec, MetadataSource, MetadataUpdate, ProbeContext, PtySize,
-    RelayRegistration, SessionEvidence, SettingsLookup,
+    LaunchRequest, LaunchSpec, MetadataSource, MetadataUpdate, OneShotSpec, ProbeContext, PtySize,
+    RelayRegistration, SessionEvidence, SettingsLookup, TitleRequest,
 };
 
 /// The complete child environment: `base_env` plus `TERM`, `COLORTERM` and

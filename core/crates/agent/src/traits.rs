@@ -5,7 +5,7 @@ use switchyard_state::EpochMs;
 
 use crate::types::{
     AdapterError, AdapterOutput, AgentProbe, DeliveryContext, LaunchRequest, LaunchSpec,
-    ProbeContext, RelayRegistration,
+    OneShotSpec, ProbeContext, RelayRegistration, TitleRequest,
 };
 
 pub trait AgentAdapter: Send + Sync + 'static {
@@ -26,6 +26,19 @@ pub trait AgentAdapter: Send + Sync + 'static {
     fn open_session(&self, req: &LaunchRequest, spec: &LaunchSpec) -> Box<dyn AgentSession>;
     /// Remove `files_written` and the runtime dir. Idempotent.
     fn cleanup(&self, spec: &LaunchSpec) -> Result<(), AdapterError>;
+    /// A one-shot run that writes a short card title for `req.text` (`adapter.md` section 5.10).
+    /// `None`: this adapter cannot. No process is started. Default: `None`.
+    fn build_title_run(
+        &self,
+        _req: &TitleRequest,
+        _probe: &AgentProbe,
+    ) -> Option<Result<OneShotSpec, AdapterError>> {
+        None
+    }
+    /// The title from the run's standard output, cleaned. `None`: nothing usable.
+    fn parse_title(&self, _stdout: &[u8]) -> Option<String> {
+        None
+    }
 }
 
 pub trait AgentSession: Send {

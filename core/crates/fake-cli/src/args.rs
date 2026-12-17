@@ -29,6 +29,53 @@ pub struct Launch {
     pub prompt: Option<String>,
 }
 
+/// Flags of the one-shot title run (`adapter.md` section 5.10) that take a value.
+const PRINT_VALUE_FLAGS: &[&str] = &["--model", "--output-format", "--tools", "--system-prompt"];
+/// Flags of the title run that take no value.
+const PRINT_BOOL_FLAGS: &[&str] = &[
+    "--strict-mcp-config",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+];
+
+/// Is this a print-mode run (`-p` as a flag, not as the value of another flag)?
+pub fn is_print(args: &[String]) -> bool {
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "-p" {
+            return true;
+        }
+        if PRINT_VALUE_FLAGS.contains(&a) {
+            i += 1;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Strict parsing of a print-mode argv: exactly the flags of `adapter.md` section 5.10.
+pub fn parse_print(args: &[String]) -> Result<(), String> {
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if a == "-p" || PRINT_BOOL_FLAGS.contains(&a) {
+            // no value
+        } else if PRINT_VALUE_FLAGS.contains(&a) {
+            i += 1;
+            if i >= args.len() {
+                return Err(format!("option {a} needs a value"));
+            }
+        } else if a.starts_with('-') {
+            return Err(format!("unknown option `{a}` in print mode"));
+        } else {
+            return Err("print mode takes its input on standard input, not as an argument".into());
+        }
+        i += 1;
+    }
+    Ok(())
+}
+
 pub fn parse(args: &[String]) -> Result<Launch, String> {
     let mut l = Launch::default();
     let mut i = 0;
@@ -168,6 +215,33 @@ mod tests {
         assert!(p(&["--remote-control"]).is_err());
         assert!(p(&["--remote-control", "name"]).is_err());
         assert!(p(&["--remote-control="]).is_err());
+    }
+
+    #[test]
+    fn print_mode_argv() {
+        let a = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let ok = a(&[
+            "-p",
+            "--model",
+            "haiku",
+            "--output-format",
+            "text",
+            "--tools",
+            "",
+            "--strict-mcp-config",
+            "--disable-slash-commands",
+            "--no-session-persistence",
+            "--system-prompt",
+            "-p",
+        ]);
+        assert!(is_print(&ok));
+        assert!(parse_print(&ok).is_ok());
+        // `-p` as a value does not make a print run.
+        assert!(!is_print(&a(&["--model", "-p"])));
+        assert!(parse_print(&a(&["-p", "--bogus"])).is_err());
+        assert!(parse_print(&a(&["-p", "--session-id", "x"])).is_err());
+        assert!(parse_print(&a(&["-p", "hello"])).is_err());
+        assert!(parse_print(&a(&["-p", "--model"])).is_err());
     }
 
     #[test]

@@ -10,6 +10,7 @@ mod remote_control;
 mod session;
 mod settings;
 mod statusline;
+mod title;
 mod transcript;
 
 use std::ffi::OsString;
@@ -21,8 +22,8 @@ use switchyard_model::{AdapterCapabilities, AgentKind};
 use crate::platform_ops::{PlatformOps, SystemPlatform};
 use crate::traits::{AgentAdapter, AgentSession};
 use crate::types::{
-    AdapterError, AgentProbe, LaunchKind, LaunchRequest, LaunchSpec, ProbeContext,
-    RelayRegistration,
+    AdapterError, AgentProbe, LaunchKind, LaunchRequest, LaunchSpec, OneShotSpec, ProbeContext,
+    RelayRegistration, TitleRequest,
 };
 
 pub use argv::{ArgvInput, NAME_TITLE_CHARS, build_args, session_name};
@@ -34,6 +35,7 @@ pub use settings::{
     SettingsParams, StatusLineSource, TOKEN_FILE, UserStatusLine, chain_file_text,
     find_user_status_line, hook_url, settings_text, settings_value, statusline_url,
 };
+pub use title::{TITLE_MAX_CHARS, TITLE_PROMPT, TITLE_TIMEOUT};
 pub use transcript::{
     ACTIVITY_MIN_GAP_MS, MAX_LINE_BYTES, UNAVAILABLE_AFTER_MS, parse_transcript_line,
 };
@@ -276,6 +278,18 @@ impl AgentAdapter for ClaudeCodeAdapter {
 
     fn cleanup(&self, spec: &LaunchSpec) -> Result<(), AdapterError> {
         crate::remove_launch_files(spec)
+    }
+
+    fn build_title_run(
+        &self,
+        req: &TitleRequest,
+        probe: &AgentProbe,
+    ) -> Option<Result<OneShotSpec, AdapterError>> {
+        title::build(req, probe)
+    }
+
+    fn parse_title(&self, stdout: &[u8]) -> Option<String> {
+        title::parse(stdout)
     }
 }
 

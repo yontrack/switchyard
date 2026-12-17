@@ -186,3 +186,28 @@ impl AgentSession for GenericSession {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::TitleRequest;
+
+    #[test]
+    fn generic_has_no_title_run() {
+        let g = GenericAdapter::new();
+        let req = TitleRequest {
+            text: "x".into(),
+            cwd: PathBuf::from("/t"),
+            base_env: Vec::new(),
+            claude_config_dir: None,
+        };
+        let probe = AgentProbe {
+            program: Some(PathBuf::from("/bin/sh")),
+            version: None,
+            version_tested: false,
+            tested_range: None,
+        };
+        assert!(g.build_title_run(&req, &probe).is_none());
+        assert!(g.parse_title(b"A title").is_none());
+    }
+}

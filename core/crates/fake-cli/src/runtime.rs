@@ -137,6 +137,17 @@ pub struct Config {
     /// Extension: exact positional prompt to scenario name (fake-cli.md section 2, rule 1b).
     #[serde(default)]
     pub prompt_scenarios: std::collections::HashMap<String, String>,
+    /// What a print-mode (title) run does (fake-cli.md section 1, "Print mode").
+    #[serde(default)]
+    pub title_run: TitleRun,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TitleRun {
+    pub stdout: Option<String>,
+    pub exit_code: Option<i32>,
+    pub delay_ms: Option<u64>,
 }
 
 impl Config {
@@ -1041,12 +1052,71 @@ fn parse_scenario_prompt(prompt: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_string())
 }
 
+/// Print mode: the one-shot title run (`adapter.md` section 5.10). No scenario, no hook, no
+/// transcript. Records `{argv, cwd, claudeConfigDir, stdinBytes, cardId}` (never the text),
+/// then behaves as the sidecar's `titleRun` says.
+fn run_print(argv: &[String]) -> i32 {
+    if let Err(e) = args::parse_print(argv) {
+        eprintln!("fake-cli: {e}");
+        return EXIT_BAD_ARGV;
+    }
+    let cfg = match Config::load() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("fake-cli: bad config: {e}");
+            return EXIT_BAD_ARGV;
+        }
+    };
+    let mut input = Vec::new();
+    if let Err(e) = std::io::stdin().read_to_end(&mut input) {
+        eprintln!("fake-cli: cannot read standard input: {e}");
+        return 1;
+    }
+    let dir = work_dir();
+    let record = json!({
+        "argv": argv,
+        "cwd": std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+        "claudeConfigDir": std::env::var("CLAUDE_CONFIG_DIR").ok(),
+        "stdinBytes": input.len(),
+        "cardId": std::env::var("SWITCHYARD_CARD_ID").ok(),
+    });
+    let written = std::fs::create_dir_all(&dir).and_then(|()| {
+        std::fs::write(
+            dir.join(format!("print-{}.json", random_uuid())),
+            record.to_string(),
+        )
+    });
+    if let Err(e) = written {
+        eprintln!("fake-cli: cannot write the print state file: {e}");
+        return EXIT_SCENARIO_ERROR;
+    }
+    if let Some(ms) = cfg.title_run.delay_ms.filter(|m| *m > 0) {
+        thread::sleep(Duration::from_millis(ms));
+    }
+    let out = match &cfg.title_run.stdout {
+        Some(s) => s.clone(),
+        None => {
+            let text = String::from_utf8_lossy(&input);
+            let first = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("");
+            let words: Vec<&str> = first.split_whitespace().take(6).collect();
+            format!("Fake: {}\n", words.join(" "))
+        }
+    };
+    let mut stdout = std::io::stdout();
+    let _ = stdout.write_all(out.as_bytes());
+    let _ = stdout.flush();
+    cfg.title_run.exit_code.unwrap_or(0)
+}
+
 /// Run the fake CLI with the process arguments (without argv[0]); returns the exit code.
 pub fn run(argv: Vec<String>) -> i32 {
     // First thing: the real CLI never dies of the default SIGTERM disposition, so neither may
     // the fake while it parses arguments or loads a scenario. A signal that arrives early is
     // held in PENDING_SIGNAL and handled at the first step.
     install_signal_handlers();
+    if args::is_print(&argv) {
+        return run_print(&argv);
+    }
     let launch = match args::parse(&argv) {
         Ok(l) => l,
         Err(e) => {

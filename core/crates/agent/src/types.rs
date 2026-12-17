@@ -170,6 +170,51 @@ impl std::fmt::Debug for LaunchSpec {
     }
 }
 
+/// Input of a one-shot title run (`adapter.md` section 5.10). The text is never logged.
+#[derive(Clone)]
+pub struct TitleRequest {
+    pub text: String,
+    pub cwd: PathBuf,
+    pub base_env: Vec<(OsString, OsString)>,
+    pub claude_config_dir: Option<PathBuf>,
+}
+
+// Debug is written by hand so the note's text can never reach a log.
+impl std::fmt::Debug for TitleRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TitleRequest")
+            .field("text", &self.text.len())
+            .field("cwd", &self.cwd)
+            .field("env", &self.base_env.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// A plain child process: no PTY, no relay, no runtime dir. `args`, `env` and `stdin` are
+/// never logged.
+#[derive(Clone)]
+pub struct OneShotSpec {
+    pub program: PathBuf,
+    pub args: Vec<OsString>,
+    pub env: Vec<(OsString, OsString)>,
+    pub cwd: PathBuf,
+    pub stdin: Vec<u8>,
+    pub timeout: std::time::Duration,
+}
+
+impl std::fmt::Debug for OneShotSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OneShotSpec")
+            .field("program", &self.program)
+            .field("args", &self.args.len())
+            .field("env", &self.env.len())
+            .field("cwd", &self.cwd)
+            .field("stdin", &self.stdin.len())
+            .field("timeout", &self.timeout)
+            .finish()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MetadataSource {
     StatusLine,
