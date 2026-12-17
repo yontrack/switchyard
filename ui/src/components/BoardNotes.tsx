@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
@@ -23,7 +24,7 @@ import {
 import { userMessage } from '../domain/errors';
 import { isBlank, noteBytes } from '../domain/notes';
 import { NEW_BOARD_NOTE_EVENT } from '../domain/shortcuts';
-import { useApp, useCore } from '../state/AppProvider';
+import { useApp, useCore, useStartingNotes } from '../state/AppProvider';
 import { Icon } from './icons';
 import { Menu } from './Menu';
 
@@ -38,8 +39,8 @@ interface Item {
   position: number;
   status: 'idle' | 'saving' | 'saved' | 'error';
   error: string | null;
-  /** Its title run is going on: the note cannot be edited or deleted. */
-  starting: boolean;
+  /** A write failed with notFound: the core no longer has the note. */
+  gone: boolean;
   /** It came from elsewhere (a card note moved here, an Undo): shown with a brief highlight. */
   arrived: boolean;
 }
@@ -50,6 +51,8 @@ interface Slot {
   busy: boolean;
   again: boolean;
   leaving: boolean;
+  /** The note is being deleted: no more saves. */
+  deleting: boolean;
   done: Promise<void> | null;
 }
 
@@ -65,7 +68,7 @@ function draftItem(): Item {
     position: -1,
     status: 'idle',
     error: null,
-    starting: false,
+    gone: false,
     arrived: false,
   };
 }
@@ -79,7 +82,7 @@ function fromNote(note: BoardNote, arrived: boolean): Item {
     position: note.position,
     status: 'idle',
     error: null,
-    starting: false,
+    gone: false,
     arrived,
   };
 }
@@ -101,6 +104,8 @@ function failureText(error: CoreError): string {
 function useBoardNotes(boardId: string) {
   const core = useCore();
   const { actions } = useApp();
+  const startingNotes = useStartingNotes();
+  useSyncExternalStore(startingNotes.subscribe, startingNotes.snapshot);
   const [items, setItems] = useState<Item[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const itemsRef = useRef<Item[] | null>(null);
@@ -124,10 +129,19 @@ function useBoardNotes(boardId: string) {
     [commit],
   );
   const find = (key: string) => itemsRef.current?.find((i) => i.key === key);
+  /** Its title run is going on (the mark outlives the column): it cannot be edited or deleted. */
+  const isStarting = useCallback((item: Item) => startingNotes.has(item.id), [startingNotes]);
   const slotOf = (key: string): Slot => {
     let slot = slots.current.get(key);
     if (!slot) {
-      slot = { timer: null, busy: false, again: false, leaving: false, done: null };
+      slot = {
+        timer: null,
+        busy: false,
+        again: false,
+        leaving: false,
+        deleting: false,
+        done: null,
+      };
       slots.current.set(key, slot);
     }
     return slot;
@@ -157,9 +171,11 @@ function useBoardNotes(boardId: string) {
           continue;
         }
         const note = byId.get(item.id);
-        const dirty = item.body !== item.saved || slotOf(item.key).busy || item.starting;
+        const dirty = item.body !== item.saved || slotOf(item.key).busy;
         if (!note) {
-          if (dirty) kept.push(item);
+          // Gone from the core: started (the card has it now), deleted elsewhere, or a write
+          // found it missing. Only text that may still be on its way is kept.
+          if (dirty && !item.gone && !startingNotes.has(item.id)) kept.push(item);
           continue;
         }
         byId.delete(item.id);
@@ -174,7 +190,7 @@ function useBoardNotes(boardId: string) {
       const stored = kept.filter((i) => i.id !== null).sort((a, b) => a.position - b.position);
       commit([...drafts, ...stored]);
     },
-    [commit],
+    [commit, startingNotes],
   );
 
   const reload = useCallback(() => {
@@ -208,6 +224,7 @@ function useBoardNotes(boardId: string) {
   const write = useCallback(
     async <T,>(
       run: () => Promise<T>,
+      emits = true,
     ): Promise<{ ok: true; value: T } | { ok: false; error: CoreError }> => {
       tracker.begin();
       let ok = false;
@@ -218,7 +235,7 @@ function useBoardNotes(boardId: string) {
       } catch (e) {
         return { ok: false, error: toCoreError(e) };
       } finally {
-        tracker.end(ok);
+        tracker.end(ok, emits);
       }
     },
     [tracker],
@@ -237,6 +254,7 @@ function useBoardNotes(boardId: string) {
         slot.timer = null;
       }
       slot.leaving ||= leaving;
+      if (slot.deleting) return slot.done ?? Promise.resolve();
       if (slot.busy) {
         slot.again = true;
         return slot.done ?? Promise.resolve();
@@ -246,7 +264,7 @@ function useBoardNotes(boardId: string) {
         do {
           slot.again = false;
           const item = find(key);
-          if (!item || item.starting) break;
+          if (!item || isStarting(item) || slot.deleting) break;
           const leave = slot.leaving;
           slot.leaving = false;
           if (isBlank(item.body)) {
@@ -263,8 +281,9 @@ function useBoardNotes(boardId: string) {
               commit((itemsRef.current ?? []).filter((i) => i.key !== key));
             } else {
               const text = failureText(result.error);
-              patch(key, { status: 'error', error: text });
+              patch(key, { status: 'error', error: text, gone: result.error.code === 'notFound' });
               lost(text);
+              if (result.error.code === 'notFound') reloadRef.current();
             }
             continue;
           }
@@ -279,10 +298,13 @@ function useBoardNotes(boardId: string) {
           }
           const sent = item.body;
           patch(key, { status: 'saving', error: null });
-          const result = await write(() =>
-            item.id === null
-              ? core.boardNoteCreate({ boardId, body: sent })
-              : core.boardNoteUpdate({ noteId: item.id, body: sent }),
+          // An update with the body the core holds emits no event (commands.md 4.19).
+          const result = await write(
+            () =>
+              item.id === null
+                ? core.boardNoteCreate({ boardId, body: sent })
+                : core.boardNoteUpdate({ noteId: item.id, body: sent }),
+            item.id === null || sent !== item.saved,
           );
           if (result.ok) {
             const note = result.value;
@@ -297,15 +319,18 @@ function useBoardNotes(boardId: string) {
             if (find(key)?.body !== sent) slot.again = true;
           } else {
             const text = failureText(result.error);
-            patch(key, { status: 'error', error: text });
+            const missing = result.error.code === 'notFound' && item.id !== null;
+            patch(key, { status: 'error', error: text, gone: missing });
             lost(text);
+            // The core no longer has the note: list again, which drops it.
+            if (missing) reloadRef.current();
           }
-        } while (slot.again);
+        } while (slot.again && !slot.deleting);
         slot.busy = false;
       })();
       return slot.done;
     },
-    [core, boardId, commit, patch, write, lost],
+    [core, boardId, commit, patch, write, lost, isStarting],
   );
 
   const schedule = useCallback(
@@ -367,11 +392,20 @@ function useBoardNotes(boardId: string) {
 
   const remove = useCallback(
     async (key: string) => {
-      const item = find(key);
-      if (!item || item.starting) return;
+      const first = find(key);
+      if (!first || isStarting(first)) return;
       const slot = slotOf(key);
       if (slot.timer !== null) clearTimeout(slot.timer);
       slot.timer = null;
+      if (slot.busy) {
+        // A create or an update is in flight: wait for it, then delete what it made.
+        slot.deleting = true;
+        slot.again = false;
+        await slot.done;
+        slot.deleting = false;
+      }
+      const item = find(key);
+      if (!item || isStarting(item)) return;
       if (item.id === null) {
         commit((itemsRef.current ?? []).filter((i) => i.key !== key));
         return;
@@ -395,33 +429,35 @@ function useBoardNotes(boardId: string) {
         },
       });
     },
-    [core, boardId, commit, patch, write, reload, actions],
+    [core, boardId, commit, patch, write, reload, actions, isStarting],
   );
 
   /** Turns the note into a Draft card titled by Haiku (commands.md 4.19). */
   const start = useCallback(
     async (key: string) => {
       const first = find(key);
-      if (!first || first.starting || isBlank(first.body)) return;
+      if (!first || isStarting(first) || isBlank(first.body)) return;
       // The text on screen is what the card gets: it is saved first.
       await save(key, false);
       const item = find(key);
-      if (!item || item.id === null || item.starting || item.body !== item.saved) return;
+      if (!item || item.id === null || isStarting(item) || item.body !== item.saved) return;
       const noteId = item.id;
       const index = (itemsRef.current ?? []).filter((i) => i.id !== null).indexOf(item);
       const body = item.saved;
-      patch(key, { starting: true, error: null });
+      patch(key, { error: null });
+      // The mark lives above the column: it holds across a remount, and until the answer.
+      startingNotes.add(noteId);
       const result = await write(() => core.boardNoteStart({ noteId }));
       if (!result.ok) {
-        patch(key, { starting: false });
+        startingNotes.remove(noteId);
         actions.error(userMessage(result.error));
         reload();
         return;
       }
       const { card } = result.value;
       commit((itemsRef.current ?? []).filter((i) => i.key !== key));
-      actions.highlightCard(card.id);
-      setTimeout(() => actions.highlightCard(null), ARRIVED_HIGHLIGHT_MS);
+      startingNotes.remove(noteId);
+      startingNotes.highlight(actions.highlightCard, card.id, ARRIVED_HIGHLIGHT_MS);
       const toast = startedToast(result.value);
       actions.info(toast.title, toast.body, {
         label: 'Undo',
@@ -436,7 +472,7 @@ function useBoardNotes(boardId: string) {
         },
       });
     },
-    [core, boardId, commit, patch, save, write, reload, actions],
+    [core, boardId, commit, patch, save, write, reload, actions, startingNotes, isStarting],
   );
 
   const load = useCallback(() => {
@@ -481,7 +517,7 @@ function useBoardNotes(boardId: string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [core, boardId]);
 
-  return { items, loadError, load, edit, save, add, move, remove, start };
+  return { items, loadError, isStarting, load, edit, save, add, move, remove, start };
 }
 
 /** A textarea that grows with its content. */
@@ -516,7 +552,7 @@ function NoteField({
       className="note__field"
       aria-label={label}
       placeholder="Write anything… saved as you type"
-      rows={3}
+      rows={1}
       value={body}
       spellCheck
       onChange={(e) => onChange(e.target.value)}
@@ -538,7 +574,8 @@ interface DragState {
  * with no card open.
  */
 export function NotesColumn({ boardId }: { boardId: string }) {
-  const { items, loadError, load, edit, save, add, move, remove, start } = useBoardNotes(boardId);
+  const { items, loadError, isStarting, load, edit, save, add, move, remove, start } =
+    useBoardNotes(boardId);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -551,7 +588,7 @@ export function NotesColumn({ boardId }: { boardId: string }) {
 
   const all = items ?? [];
   const stored = all.filter((i) => i.id !== null);
-  const count = all.filter((i) => i.id !== null || i.body !== '').length;
+  const count = stored.length;
 
   function newNote() {
     const key = add();
@@ -637,7 +674,7 @@ export function NotesColumn({ boardId }: { boardId: string }) {
 
   function beginEdit(key: string) {
     const item = all.find((i) => i.key === key);
-    if (!item || item.starting) return;
+    if (!item || isStarting(item)) return;
     setEditingKey(key);
     setFocusKey(key);
   }
@@ -657,7 +694,7 @@ export function NotesColumn({ boardId }: { boardId: string }) {
   function onPointerDown(key: string, event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
     const item = all.find((i) => i.key === key);
-    if (!item || item.id === null || item.starting) return;
+    if (!item || item.id === null || isStarting(item)) return;
     press.current = { key, startY: event.clientY, active: false };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   }
@@ -725,14 +762,15 @@ export function NotesColumn({ boardId }: { boardId: string }) {
       )}
       <ul className="column__cards notes-list" aria-label="Space notes" ref={listRef}>
         {all.map((item, index) => {
-          const editing = editingKey === item.key && !item.starting;
+          const starting = isStarting(item);
+          const editing = editingKey === item.key && !starting;
           const storedIndex = stored.indexOf(item);
           const label = item.id === null ? 'New note' : `Note ${storedIndex + 1}`;
           const tooLong = noteBytes(item.body) > NOTE_MAX_BYTES;
           const classes = [
             'note',
             editing ? 'note--editing' : '',
-            item.starting ? 'note--busy' : '',
+            starting ? 'note--busy' : '',
             item.arrived ? 'note--arrived' : '',
             drag?.key === item.key ? 'note--dragging' : '',
             dropBefore === item.key ? 'note--drop-before' : '',
@@ -745,7 +783,7 @@ export function NotesColumn({ boardId }: { boardId: string }) {
               key={item.key}
               className={classes}
               aria-label={label}
-              aria-busy={item.starting || undefined}
+              aria-busy={starting || undefined}
               data-note-key={item.key}
               data-stored-note={item.id !== null ? '' : undefined}
               data-index={index}
@@ -773,7 +811,7 @@ export function NotesColumn({ boardId }: { boardId: string }) {
               ) : (
                 <div
                   role="button"
-                  tabIndex={item.starting ? -1 : 0}
+                  tabIndex={starting ? -1 : 0}
                   className="note__text"
                   data-note-text=""
                   title="Click to edit. Alt+Up and Alt+Down move the note."
@@ -795,7 +833,7 @@ export function NotesColumn({ boardId }: { boardId: string }) {
                 <button
                   type="button"
                   className="btn note__start"
-                  disabled={isBlank(item.body) || item.starting}
+                  disabled={isBlank(item.body) || starting}
                   title="Turn the note into a Draft card; Haiku writes its title (⌘↩)"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
@@ -833,7 +871,7 @@ export function NotesColumn({ boardId }: { boardId: string }) {
                   className="btn btn--ghost btn--icon"
                   aria-label="Delete note"
                   title="Delete note"
-                  disabled={item.starting}
+                  disabled={starting}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => void remove(item.key)}
                 >
@@ -850,7 +888,7 @@ export function NotesColumn({ boardId }: { boardId: string }) {
                   {item.error} Your text is kept here.
                 </p>
               )}
-              {item.starting && (
+              {starting && (
                 <div className="note__busy" role="status">
                   <span className="spinner" aria-hidden="true" />
                   {BOARD_NOTE_BUSY_TEXT}

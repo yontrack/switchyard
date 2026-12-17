@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { toCoreError, type CoreApi, type Unsubscribe } from '../core/api';
+import { StartingNotes } from '../domain/boardNotes';
 import { userMessage } from '../domain/errors';
 import type { BoardId, CardId, CardSummary, SettingsPatch } from '../core/types';
 import { toCardFilter } from '../domain/filters';
@@ -24,6 +25,15 @@ import {
 } from './reducer';
 
 const CoreContext = createContext<CoreApi | null>(null);
+
+const StartingNotesContext = createContext<StartingNotes | null>(null);
+
+/** The notes being started, which outlive the Notes column. */
+export function useStartingNotes(): StartingNotes {
+  const store = useContext(StartingNotesContext);
+  if (!store) throw new Error('useStartingNotes outside AppProvider');
+  return store;
+}
 
 export function useCore(): CoreApi {
   const core = useContext(CoreContext);
@@ -112,6 +122,8 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
   useEffect(() => {
     stateRef.current = state;
   });
+
+  const [startingNotes] = useState(() => new StartingNotes());
 
   const flushers = useRef(new Map<CardId, Set<() => Promise<void>>>());
 
@@ -489,7 +501,9 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
 
   return (
     <CoreContext.Provider value={core}>
-      <AppContext.Provider value={value}>{children}</AppContext.Provider>
+      <StartingNotesContext.Provider value={startingNotes}>
+        <AppContext.Provider value={value}>{children}</AppContext.Provider>
+      </StartingNotesContext.Provider>
     </CoreContext.Provider>
   );
 }

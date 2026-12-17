@@ -4,7 +4,7 @@ Switchyard is a desktop app that manages AI coding sessions as cards on kanban s
 
 It is a front end for the Claude Code CLI that is already installed on your Mac. It never calls a model API itself.
 
-![A Switchyard space with cards in all five columns, Draft, Working, Needs me, Stopped and Ended, with the left panel expanded](docs/images/space.png)
+![A Switchyard space with the Notes column on the left and cards in all five state columns, Draft, Working, Needs me, Stopped and Ended, with the left panel expanded](docs/images/space.png)
 
 ## Requirements
 
@@ -142,6 +142,8 @@ A card can hold any number of private notes, at any moment of its life: in Draft
 - Notes are private. They are never sent to Claude, never put in the prompt or the session, and never written to the logs.
 
 ### Notes on a space
+
+![The Storefront space with a Notes column of four notes to the left of Draft, and a + New note button at the top of the column](docs/images/space-notes.png)
 
 A space has its own **Notes** column, in a warm tint to the left of Draft, for the things you have not turned into cards yet: an idea, a bug seen in passing, a question. It shows on the space's board only, not in the views across spaces, and not while a card is open (the panel then shows one column, and ⌥⌘← and ⌥⌘→ never step to Notes).
 

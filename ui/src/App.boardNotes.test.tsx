@@ -313,6 +313,19 @@ describe('writing a space note', () => {
   });
 });
 
+describe('the count', () => {
+  it('counts only saved notes, not the empty new one', async () => {
+    setup(['a']);
+    await columnReady();
+    await waitFor(() => expect(shown()).toEqual(['a']));
+    fireEvent.click(within(column()).getByRole('button', { name: /New note/ }));
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    const field = within(row(1)).getByRole('textbox');
+    type(field, 'typing');
+    expect(within(column()).getByText('1 note')).toBeInTheDocument();
+  });
+});
+
 describe('delete', () => {
   it('deletes at once and Undo puts the note back where it was', async () => {
     const { core, boardId } = setup(['a', 'b', 'c']);
@@ -371,7 +384,7 @@ describe('start task', () => {
     expect(face.closest('.card-cell')).toHaveClass('card-cell--new');
     const toast = await toasts().findByText('Haiku: Fix the login bug is in Draft.');
     expect(toast).toBeInTheDocument();
-    expect(toasts().queryByText(/did not answer/)).toBeNull();
+    expect(toasts().queryByText(/could not name it/)).toBeNull();
     const cards = await draftCards(core, boardId);
     const created = cards.find((c) => c.title === 'Haiku: Fix the login bug');
     expect(created).toBeDefined();
@@ -401,14 +414,14 @@ describe('start task', () => {
     ).toBeNull();
   });
 
-  it('says Haiku did not answer when the title comes from the first line', async () => {
+  it('says the title is the first line when Haiku could not name it, and not that Haiku did not answer comes from the first line', async () => {
     const { core } = setup(['Plain first line\nrest']);
     core.setNoteTitleSource('firstLine');
     await columnReady();
     await waitFor(() => expect(shown()).toHaveLength(1));
     fireEvent.click(within(row(1)).getByRole('button', { name: 'Start task' }));
-    const toast = await toasts().findByText(/Haiku did not answer/, undefined, WAIT);
-    expect(toast).toHaveTextContent('first line');
+    const toast = await toasts().findByText(/Haiku could not name it/, undefined, WAIT);
+    expect(toast).toHaveTextContent("the title is the note's first line");
     expect(toast).toHaveTextContent('Plain first line is in Draft.');
     expect(toasts().getByRole('button', { name: 'Undo' })).toBeInTheDocument();
     await within(screen.getByRole('region', { name: 'Column Draft' })).findByRole('button', {
@@ -455,6 +468,68 @@ describe('start task', () => {
     expect(within(row(1)).getByRole('button', { name: 'Start task' })).toBeDisabled();
     fireEvent.keyDown(within(row(1)).getByRole('textbox'), { key: 'Enter', metaKey: true });
     expect(start).not.toHaveBeenCalled();
+  });
+});
+
+describe('a note being started across remounts of the column', () => {
+  it('stays marked as starting when a card is opened and closed, and goes when the card appears', async () => {
+    const { core, boardId } = setup(['Slow one'], { noteStartMs: 400 });
+    await columnReady();
+    await waitFor(() => expect(shown()).toEqual(['Slow one']));
+    const update = vi.spyOn(core, 'boardNoteUpdate');
+    fireEvent.click(within(row(1)).getByRole('button', { name: 'Start task' }));
+    await within(row(1)).findByRole('status');
+    await openCardByTitle('Card');
+    expect(screen.queryByRole('region', { name: 'Column Notes' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Work' }));
+    await columnReady();
+    await waitFor(() => expect(shown()).toEqual(['Slow one']));
+    expect(row(1)).toHaveAttribute('aria-busy', 'true');
+    expect(within(row(1)).getByLabelText('Delete note')).toBeDisabled();
+    fireEvent.click(text(row(1)));
+    expect(within(row(1)).queryByRole('textbox')).toBeNull();
+    // The answer comes: the note is gone, with its toast, and nothing was written meanwhile.
+    await waitFor(() => expect(shown()).toEqual([]), WAIT);
+    await toasts().findByText('Task started', undefined, WAIT);
+    expect(update).not.toHaveBeenCalled();
+    expect(await bodies(core, boardId)).toEqual([]);
+  });
+});
+
+describe('a note that the core no longer has', () => {
+  it('is dropped, not kept as an orphan, once a save finds it missing', async () => {
+    const { core, boardId } = setup(['a']);
+    await columnReady();
+    await waitFor(() => expect(shown()).toEqual(['a']));
+    const field = await edit(1);
+    const [note] = await stored(core, boardId);
+    await act(async () => {
+      await core.boardNoteDelete({ noteId: (note as BoardNote).id });
+    });
+    type(field, 'ab');
+    await waitFor(() => expect(shown()).toEqual([]), WAIT);
+    expect(await bodies(core, boardId)).toEqual([]);
+  });
+});
+
+describe('deleting a new note while it is being created', () => {
+  it('deletes the note the create made, so none is left in the core', async () => {
+    const { core, boardId } = setup([]);
+    await columnReady();
+    const create = core.boardNoteCreate.bind(core);
+    vi.spyOn(core, 'boardNoteCreate').mockImplementation(async (req) => {
+      await new Promise((r) => setTimeout(r, 120));
+      return create(req);
+    });
+    fireEvent.click(within(column()).getByRole('button', { name: /New note/ }));
+    const field = (await within(row(1)).findByRole('textbox')) as HTMLTextAreaElement;
+    type(field, 'quick');
+    fireEvent.blur(field);
+    await new Promise((r) => setTimeout(r, 20));
+    fireEvent.click(within(row(1)).getByRole('button', { name: 'Delete note' }));
+    await waitFor(() => expect(shown()).toEqual([]), WAIT);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await bodies(core, boardId)).toEqual([]);
   });
 });
 

@@ -30,6 +30,14 @@ describe('mock core: notes on a space (commands.md 4.19)', () => {
     expect(events[0]?.changes).toEqual([{ entity: 'boardNotes', ids: [board.id], op: 'upsert' }]);
   });
 
+  it('cuts the title of a started note by code points, never inside a surrogate pair', async () => {
+    const { core, board } = scene();
+    const note = await core.boardNoteCreate({ boardId: board.id, body: '😀'.repeat(60) });
+    const result = await core.boardNoteStart({ noteId: note.id });
+    expect(result.titleSource).toBe('agent');
+    expect(result.card.title).toBe(`Haiku: ${'😀'.repeat(40)}`);
+  });
+
   it('refuses an empty and a too long body, and keeps the body as typed', async () => {
     const { core, board } = scene();
     await expect(core.boardNoteCreate({ boardId: board.id, body: ' \n' })).rejects.toMatchObject({

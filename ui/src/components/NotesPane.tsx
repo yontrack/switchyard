@@ -681,7 +681,7 @@ export function NotesPane({ cardId, height, focusOnOpen, onResize, maxHeight }: 
                 <div className="notes__tools">
                   <button
                     type="button"
-                    className="notes__trash"
+                    className="notes__tool"
                     aria-label={`Move ${label.toLowerCase()} to space notes`}
                     title="Move to space notes: the note leaves this card"
                     onClick={() => void toSpace(item.key)}

@@ -2053,7 +2053,8 @@ export class MockCore implements CoreApi {
       const chars = [...firstLine];
       const fallback = chars.length > 80 ? `${chars.slice(0, 79).join('')}…` : firstLine;
       const titleSource = this.noteTitleSource;
-      const title = titleSource === 'agent' ? `Haiku: ${fallback.slice(0, 40)}`.trim() : fallback;
+      const title =
+        titleSource === 'agent' ? `Haiku: ${[...fallback].slice(0, 40).join('')}`.trim() : fallback;
       const primary = this.reposOf(board.id).find((r) => r.primary);
       const card = this.buildCard({
         boardId: board.id,

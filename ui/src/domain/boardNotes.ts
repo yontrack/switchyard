@@ -16,7 +16,7 @@ export function startedToast(result: BoardNoteStartResult): { title: string; bod
   return result.titleSource === 'firstLine'
     ? {
         title: 'Task started',
-        body: `Haiku did not answer, so the card is titled from the note's first line. ${inDraft}`,
+        body: `Haiku could not name it, so the title is the note's first line. ${inDraft}`,
       }
     : { title: 'Task started', body: inDraft };
 }
@@ -67,11 +67,15 @@ export class WriteTracker {
     this.inFlight += 1;
   }
 
-  /** A write ended. A successful one is followed by one event that is not news. */
-  end(ok: boolean): void {
+  /**
+   * A write ended. A successful one that changed something is followed by one event that is not
+   * news; `emits` is false for a write the contract says emits nothing (an update with the body
+   * the note already has), so that no other screen's event is swallowed in its place.
+   */
+  end(ok: boolean, emits = true): void {
     this.inFlight -= 1;
     this.generation += 1;
-    if (ok) {
+    if (ok && emits) {
       if (this.early > 0) this.early -= 1;
       else {
         this.expected += 1;
@@ -116,5 +120,51 @@ export class WriteTracker {
   dispose(): void {
     for (const timer of this.timers) clearTimeout(timer);
     this.timers.clear();
+  }
+}
+
+/**
+ * The notes being started, kept above the Notes column so that a remount of the column (a card
+ * opened and closed, another space and back) does not forget them. Also owns the one highlight
+ * timer of a started card, so that a second start does not lose its highlight to the first.
+ */
+export class StartingNotes {
+  private readonly ids = new Set<string>();
+  private version = 0;
+  private readonly listeners = new Set<() => void>();
+  private highlightTimer: ReturnType<typeof setTimeout> | null = null;
+
+  has = (noteId: string | null): boolean => noteId !== null && this.ids.has(noteId);
+
+  add(noteId: string): void {
+    this.ids.add(noteId);
+    this.bump();
+  }
+
+  remove(noteId: string): void {
+    if (this.ids.delete(noteId)) this.bump();
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  /** Changes whenever the set does. */
+  snapshot = (): number => this.version;
+
+  /** Highlights `cardId` for `ms`; a newer highlight replaces the older one and its timer. */
+  highlight(show: (cardId: string | null) => void, cardId: string, ms: number): void {
+    if (this.highlightTimer !== null) clearTimeout(this.highlightTimer);
+    show(cardId);
+    this.highlightTimer = setTimeout(() => {
+      this.highlightTimer = null;
+      show(null);
+    }, ms);
+  }
+
+  private bump(): void {
+    this.version += 1;
+    for (const l of this.listeners) l();
   }
 }

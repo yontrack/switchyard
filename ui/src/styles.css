@@ -2299,8 +2299,9 @@ div.toast__main {
   border-radius: 4px;
 }
 .note__field {
+  display: block;
   width: 100%;
-  min-height: 60px;
+  min-height: 1.45em;
   padding: 0;
   resize: none;
   overflow: hidden;
@@ -2313,16 +2314,22 @@ div.toast__main {
   outline: 0;
 }
 .note__actions {
+  /* No height until the note is hovered, focused or edited, so a note is as tall as its text.
+     Not display: none, so the buttons stay in the accessibility tree and the tab order. */
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-top: 8px;
+  height: 0;
+  margin-top: 0;
+  overflow: hidden;
   opacity: 0;
-  transition: opacity 0.12s;
 }
 .note:hover .note__actions,
 .note:focus-within .note__actions,
 .note--editing .note__actions {
+  height: auto;
+  margin-top: 8px;
+  overflow: visible;
   opacity: 1;
 }
 .note__spacer {
@@ -2527,7 +2534,8 @@ div.toast__main {
   outline: 2px solid var(--accent-soft);
   outline-offset: 0;
 }
-.notes__trash {
+.notes__trash,
+.notes__tool {
   grid-column: 2;
   grid-row: 1;
   display: inline-flex;
@@ -2543,12 +2551,15 @@ div.toast__main {
   cursor: pointer;
 }
 .notes__trash:hover,
-.notes__trash:focus-visible {
+.notes__trash:focus-visible,
+.notes__tool:hover,
+.notes__tool:focus-visible {
   color: inherit;
   background: var(--line);
 }
 /* Quiet until the note is hovered or has the focus; it stays in the tab order. */
-.notes__item:not(:hover):not(:focus-within) .notes__trash {
+.notes__item:not(:hover):not(:focus-within) .notes__trash,
+.notes__item:not(:hover):not(:focus-within) .notes__tool {
   opacity: 0;
 }
 .notes__meta {

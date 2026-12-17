@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dropIndex, reorder, startedToast, WriteTracker } from './boardNotes';
+import { dropIndex, reorder, startedToast, StartingNotes, WriteTracker } from './boardNotes';
 import type { BoardNoteStartResult } from '../core/types';
 import { makeCard } from '../test/factories';
 
@@ -29,12 +29,48 @@ describe('startedToast', () => {
     card: makeCard({ title: 'Fix login' }),
     titleSource,
   });
-  it('says where the card is, and why the title is plain when Haiku did not answer', () => {
+  it('says where the card is, and why the title is plain when Haiku could not name it', () => {
     expect(startedToast(result('agent')).body).toBe('Fix login is in Draft.');
     const fallback = startedToast(result('firstLine')).body;
-    expect(fallback).toContain('Haiku did not answer');
+    expect(fallback).toContain('Haiku could not name it');
     expect(fallback).toContain('first line');
     expect(fallback).toContain('Fix login is in Draft.');
+  });
+});
+
+describe('WriteTracker, a write that emits nothing', () => {
+  it('does not swallow the event of another screen', () => {
+    vi.useFakeTimers();
+    const reload = vi.fn();
+    const tracker = new WriteTracker(reload);
+    tracker.begin();
+    tracker.end(true, false);
+    tracker.event();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('StartingNotes', () => {
+  it('keeps the set, tells its listeners, and one highlight timer replaces the other', () => {
+    vi.useFakeTimers();
+    const store = new StartingNotes();
+    const seen = vi.fn();
+    store.subscribe(seen);
+    store.add('n1');
+    expect(store.has('n1')).toBe(true);
+    expect(store.has(null)).toBe(false);
+    store.remove('n1');
+    expect(store.has('n1')).toBe(false);
+    expect(seen).toHaveBeenCalledTimes(2);
+    const show = vi.fn();
+    store.highlight(show, 'c1', 2000);
+    vi.advanceTimersByTime(1500);
+    store.highlight(show, 'c2', 2000);
+    vi.advanceTimersByTime(1000);
+    expect(show).toHaveBeenLastCalledWith('c2');
+    vi.advanceTimersByTime(1000);
+    expect(show).toHaveBeenLastCalledWith(null);
+    expect(show.mock.calls.filter(([id]) => id === null)).toHaveLength(1);
   });
 });
 
