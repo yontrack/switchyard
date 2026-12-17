@@ -2314,23 +2314,35 @@ div.toast__main {
   outline: 0;
 }
 .note__actions {
-  /* No height until the note is hovered, focused or edited, so a note is as tall as its text.
-     Not display: none, so the buttons stay in the accessibility tree and the tab order. */
+  /* An overlay at the top right of the note, so showing it never moves the notes below. It is
+     only transparent, not hidden, so its buttons stay in the accessibility tree and tab order. */
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 0;
-  margin-top: 0;
-  overflow: hidden;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgb(26 24 16 / 0.88);
   opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
 }
 .note:hover .note__actions,
-.note:focus-within .note__actions,
-.note--editing .note__actions {
-  height: auto;
-  margin-top: 8px;
-  overflow: visible;
+.note:focus-within .note__actions {
   opacity: 1;
+  pointer-events: auto;
+}
+/* While editing it is a row under the field: growing is fine there. */
+.note--editing .note__actions {
+  position: static;
+  margin-top: 8px;
+  padding: 0;
+  background: transparent;
+  opacity: 1;
+  pointer-events: auto;
 }
 .note__spacer {
   flex: 1;
