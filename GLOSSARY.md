@@ -40,13 +40,19 @@ Inside a column and inside a view, cards are sorted by creation time, oldest fir
 
 ## View
 
-A fixed list of cards from every space: Needs me, Working, Stopped, Recently ended, Drafts and Flagged. Views can be narrowed by the **space filter**, one choice of spaces shared by every view; the counts in the panel always cover every space.
+A fixed list of cards from every space: Needs me, Working, Stopped, Recently ended, Drafts, Flagged and Favourites. Views can be narrowed by the **space filter**, one choice of spaces shared by every view; the counts in the panel always cover every space.
 
 _Avoid:_ custom view, saved search. They were removed in issue #26.
 
 ## Flag
 
 A mark on a card, with an optional message of up to 200 characters, set and cleared by the user. It stays through every state change, archive and move. It never changes the column, the order, notifications or keep-awake, and is never sent to the session.
+
+## Favourite
+
+A star on a card, set and cleared by the user, that lists it in the Favourites view. It has no message and is independent of the flag. Like a flag, it stays through every state change, archive and move, never changes the column, the order, notifications or keep-awake, and is never sent to the session.
+
+_Avoid:_ favorite (American spelling), starred, pinned.
 
 ## Recent flag messages
 

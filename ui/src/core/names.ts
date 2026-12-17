@@ -92,6 +92,7 @@ export const COMMAND_NAMES = {
   cardNoteCreate: 'card_note_create',
   cardNoteUpdate: 'card_note_update',
   cardNoteDelete: 'card_note_delete',
+  cardSetFavourite: 'card_set_favourite',
 } as const satisfies Record<CommandMethod, string>;
 
 /** Commands that take no request: `invoke` is called without arguments. */

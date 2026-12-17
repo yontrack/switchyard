@@ -51,6 +51,7 @@ export function createTauriCore(): CoreApi {
     cardSetTags: (req) => call('card_set_tags', req),
     cardSetColor: (req) => call('card_set_color', req),
     cardSetFlag: (req) => call('card_set_flag', req),
+    cardSetFavourite: (req) => call('card_set_favourite', req),
     cardsSearch: (req) => call('cards_search', req),
     tagsList: () => call('tags_list'),
     tagCreate: (req) => call('tag_create', req),

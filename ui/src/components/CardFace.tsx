@@ -44,7 +44,7 @@ interface CardFaceProps {
   space?: SpaceIconSource;
   /**
    * 'full' (the default) is the whole face; 'reduced' keeps the title, the space name in views,
-   * the state badge, the Remote Control badge while connected, and the flag icon
+   * the state badge, the Remote Control badge while connected, and the favourite and flag icons
    * (Settings.cardDetail).
    */
   detail?: CardDetailMode;
@@ -61,6 +61,15 @@ export function FlagIcon({ message }: { message: string | null }) {
   return (
     <span className="card__flag" role="img" aria-label={label} title={label}>
       <Icon name="flag" />
+    </span>
+  );
+}
+
+/** The filled star of a favourite card (commands.md 4.18). */
+export function FavouriteIcon() {
+  return (
+    <span className="card__favourite" role="img" aria-label="Favourite" title="Favourite">
+      <Icon name="starFilled" />
     </span>
   );
 }
@@ -101,6 +110,7 @@ export function CardFace({
   const heading = (
     <div className="card__heading">
       <h3 className="card__title">{card.title}</h3>
+      {card.favourite && <FavouriteIcon />}
       {card.flagged && <FlagIcon message={card.flagMessage} />}
     </div>
   );

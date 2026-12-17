@@ -618,6 +618,16 @@ impl fmt::Debug for FlagMessageRemoveRequest {
     }
 }
 
+// ---- 4.18 Favourite cards ---------------------------------------------------------------
+
+/// `card_set_favourite` (`commands.md` 4.18).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardSetFavouriteRequest {
+    pub card_id: CardId,
+    pub favourite: bool,
+}
+
 /// `card_notes_list`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

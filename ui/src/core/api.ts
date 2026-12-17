@@ -29,6 +29,7 @@ import type {
   CardSummary,
   CardUnarchiveRequest,
   CardsArchiveRequest,
+  CardSetFavouriteRequest,
   CardSetFlagRequest,
   FlagMessageRemoveRequest,
   CardUpdateRequest,
@@ -152,6 +153,8 @@ export interface CoreApi {
   cardArchive(req: CardArchiveRequest): Promise<CardSummary>;
   cardsArchive(req: CardsArchiveRequest): Promise<CardSummary[]>;
   cardSetFlag(req: CardSetFlagRequest): Promise<CardSummary>;
+  /** commands.md 4.18. */
+  cardSetFavourite(req: CardSetFavouriteRequest): Promise<CardSummary>;
   cardUnarchive(req: CardUnarchiveRequest): Promise<CardSummary>;
   cardDelete(req: CardDeleteRequest): Promise<void>;
   cardSetTags(req: CardSetTagsRequest): Promise<CardSummary>;

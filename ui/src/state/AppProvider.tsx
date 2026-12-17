@@ -43,6 +43,8 @@ export interface AppActions {
   moveBoard(boardId: BoardId, toIndex: number): Promise<void>;
   /** Moves a card to another space (card_move); it lands in the column of its state. */
   moveCard(cardId: CardId, toBoardId: BoardId): Promise<void>;
+  /** Adds a card to the favourites or removes it (card_set_favourite, commands.md 4.18). */
+  setFavourite(cardId: CardId, favourite: boolean): Promise<void>;
   /** Saves a setting (the panel, the card detail, the view space filter) and shows it at once. */
   updateSettings(patch: SettingsPatch): Promise<void>;
   /** Runs a command, shows a failure as an error toast and returns undefined. */
@@ -454,6 +456,10 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
       async moveCard(cardId: CardId, toBoardId: BoardId) {
         await guard(core.cardMove({ cardId, toBoardId }));
         await refresh();
+      },
+      async setFavourite(cardId: CardId, favourite: boolean) {
+        const card = await guard(core.cardSetFavourite({ cardId, favourite }));
+        if (card) dispatch({ type: 'cardRead', card });
       },
       async updateSettings(patch: SettingsPatch) {
         dispatch({ type: 'settingsPatched', patch });

@@ -71,6 +71,7 @@ import type {
   CardSummary,
   CardUnarchiveRequest,
   CardsArchiveRequest,
+  CardSetFavouriteRequest,
   CardSetFlagRequest,
   FlagMessageRemoveRequest,
   CardUpdateRequest,
@@ -273,6 +274,7 @@ const BUILTIN_FILTERS: Record<
   },
   'builtin:drafts': { name: 'Drafts', position: 4, filter: { states: ['draft'] } },
   'builtin:flagged': { name: 'Flagged', position: 5, filter: { flagged: true } },
+  'builtin:favourites': { name: 'Favourites', position: 6, filter: { favourite: true } },
 };
 type CardFilterBuiltin = View['filter'];
 
@@ -810,6 +812,7 @@ export class MockCore implements CoreApi {
     state?: SessionState;
     flagged?: boolean;
     flagMessage?: string | null;
+    favourite?: boolean;
     tagIds?: string[];
     model?: string | null;
     minutesAgo?: number;
@@ -852,6 +855,7 @@ export class MockCore implements CoreApi {
       card.flagged = true;
       card.flagMessage = init.flagMessage ?? null;
     }
+    if (init.favourite === true) card.favourite = true;
     card.status = { ...card.status, state, since };
     if (state !== 'draft') {
       card.hasSession = true;
@@ -992,6 +996,7 @@ export class MockCore implements CoreApi {
       boardId: card.boardId,
       flagged: card.flagged,
       flagMessage: card.flagMessage,
+      favourite: card.favourite,
       title: card.title,
       color: card.color,
       tagIds: [...card.tagIds],
@@ -1071,6 +1076,7 @@ export class MockCore implements CoreApi {
       boardId: init.boardId,
       flagged: false,
       flagMessage: null,
+      favourite: false,
       title: init.title,
       color: init.color ?? null,
       tagIds: [...init.tagIds],
@@ -2466,6 +2472,14 @@ export class MockCore implements CoreApi {
       changes.push({ entity: 'flagMessages', ids: [], op: 'upsert' });
     }
     this.changed(changes);
+    return this.summary(card);
+  }
+
+  async cardSetFavourite(req: CardSetFavouriteRequest): Promise<CardSummary> {
+    const card = this.requireCard(req.cardId);
+    card.favourite = req.favourite;
+    this.touch(card);
+    this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
     return this.summary(card);
   }
 

@@ -8,7 +8,7 @@ export type EpochMs = number;
 export type BoardId = string;
 export type CardId = string;
 export type TagId = string;
-/** One of the six built-ins: 'builtin:needsMe', 'working', 'stopped', 'recentlyEnded', 'drafts', 'flagged'. */
+/** One of the seven built-ins: 'builtin:needsMe', 'working', 'stopped', 'recentlyEnded', 'drafts', 'flagged', 'favourites'. */
 export type ViewId = string;
 export type SessionId = string;
 export type LaunchId = string;
@@ -222,6 +222,8 @@ export interface CardSummary {
   flagged: boolean;
   /** null when not flagged, or flagged without a message. */
   flagMessage: string | null;
+  /** commands.md 4.18; never changed by the state machine, archive or move. */
+  favourite: boolean;
   title: string;
   color: Color | null;
   tagIds: TagId[];
@@ -416,6 +418,8 @@ export interface CardFilter {
   includeArchived?: boolean;
   /** true: flagged only; false: unflagged only; absent: both (commands.md 4.16). */
   flagged?: boolean;
+  /** true: favourites only; false: the others only; absent: both (commands.md 4.18). */
+  favourite?: boolean;
 }
 
 /** Every view is built in and shown as a list (commands.md 4.6). */
@@ -791,6 +795,10 @@ export interface CardsArchiveRequest {
 }
 export interface CardUnarchiveRequest {
   cardId: CardId;
+}
+export interface CardSetFavouriteRequest {
+  cardId: CardId;
+  favourite: boolean;
 }
 export interface CardSetFlagRequest {
   cardId: CardId;

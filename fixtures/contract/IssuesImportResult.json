@@ -11,6 +11,7 @@
           "tagIds": [],
           "flagged": false,
           "flagMessage": null,
+          "favourite": false,
           "agent": "claudeCode",
           "model": null,
           "resolvedModel": null,

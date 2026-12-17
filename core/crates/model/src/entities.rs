@@ -264,6 +264,8 @@ pub struct CardSummary {
     pub flagged: bool,
     /// `None` when not flagged, or flagged without a message. User text: never logged.
     pub flag_message: Option<String>,
+    /// `commands.md` section 4.18; never changed by the state machine, archive or move.
+    pub favourite: bool,
     pub agent: AgentKind,
     /// The requested alias or ID; `None` is the CLI default.
     pub model: Option<String>,
@@ -500,6 +502,9 @@ pub struct CardFilter {
     /// `true`: flagged cards only; `false`: unflagged cards only; absent: both.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flagged: Option<bool>,
+    /// `true`: favourite cards only; `false`: the others only; absent: both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub favourite: Option<bool>,
     /// Default false; archived boards' cards count as archived.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub include_archived: Option<bool>,

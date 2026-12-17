@@ -952,7 +952,7 @@ async fn tags_views_search_and_costs() {
         ErrorCode::InvalidArgument
     );
 
-    // Views: the six built-ins with counts; nothing else is a view.
+    // Views: the seven built-ins with counts; nothing else is a view.
     let views = core.views_list().await.unwrap();
     assert_eq!(
         views.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(),
@@ -962,7 +962,8 @@ async fn tags_views_search_and_costs() {
             "builtin:stopped",
             "builtin:recentlyEnded",
             "builtin:drafts",
-            "builtin:flagged"
+            "builtin:flagged",
+            "builtin:favourites"
         ]
     );
     assert!(
@@ -1331,7 +1332,7 @@ async fn snapshot_agents_dialog_and_inspect() {
     h.card(&board, "c").await;
     let snap = core.app_snapshot().await.unwrap();
     assert_eq!(snap.boards.len(), 1);
-    assert_eq!(snap.views.len(), 6);
+    assert_eq!(snap.views.len(), 7);
     assert_eq!(snap.settings, Settings::default());
     assert_eq!(snap.agents.len(), 2);
     let claude = snap

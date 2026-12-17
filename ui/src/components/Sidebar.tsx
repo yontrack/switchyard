@@ -16,6 +16,7 @@ const VIEW_ICON: Record<string, IconName> = {
   'builtin:recentlyEnded': 'checkCircle',
   'builtin:drafts': 'pencil',
   'builtin:flagged': 'flag',
+  'builtin:favourites': 'star',
 };
 
 const cardsText = (n: number) => `${n} ${n === 1 ? 'card' : 'cards'}`;

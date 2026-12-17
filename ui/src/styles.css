@@ -17,6 +17,7 @@
   --st-starting: #38bdf8;
   --st-running: #22c55e;
   --st-permission: #fbbf24;
+  --favourite: #fbbf24; /* the star of a favourite card (commands.md 4.18) */
   --st-waiting: #60a5fa;
   --st-stuck: #f87171;
   --st-failed: #ff5f6d; /* 5.07:1 or more on the card, hover and drawer backgrounds (WCAG AA 4.5:1) */
@@ -1967,6 +1968,15 @@ div.toast__main {
   flex: none;
   color: var(--accent-soft);
   margin-top: 1px;
+}
+.card__favourite {
+  display: inline-flex;
+  flex: none;
+  color: var(--favourite);
+  margin-top: 1px;
+}
+.btn--favourite {
+  color: var(--favourite);
 }
 .card__flag-message {
   overflow: hidden;

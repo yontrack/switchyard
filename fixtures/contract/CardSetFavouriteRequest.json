@@ -1,0 +1,16 @@
+[
+  {
+    "name": "make a favourite",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "favourite": true
+    }
+  },
+  {
+    "name": "no longer a favourite",
+    "value": {
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "favourite": false
+    }
+  }
+]

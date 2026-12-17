@@ -24,6 +24,7 @@ export function makeCard(overrides: Partial<CardSummary> = {}): CardSummary {
     boardId: 'board-1',
     flagged: false,
     flagMessage: null,
+    favourite: false,
     title: `Card ${counter}`,
     color: null,
     tagIds: [],

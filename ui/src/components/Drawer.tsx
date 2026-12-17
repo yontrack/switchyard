@@ -770,6 +770,16 @@ export function Drawer() {
             Notes
             {card.noteCount > 0 && <span className="drawer__count"> {card.noteCount}</span>}
           </button>
+          <button
+            type="button"
+            className={card.favourite ? 'btn btn--ghost btn--favourite' : 'btn btn--ghost'}
+            aria-pressed={card.favourite}
+            title={card.favourite ? 'Remove from favourites' : 'Add to favourites'}
+            onClick={() => void actions.setFavourite(card.id, !card.favourite)}
+          >
+            <Icon name={card.favourite ? 'starFilled' : 'star'} />
+            Favourite
+          </button>
           <span ref={flagAnchor} className="drawer__flag-anchor">
             <button
               type="button"

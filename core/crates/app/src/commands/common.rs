@@ -159,6 +159,11 @@ impl Inner {
                 {
                     return false;
                 }
+                if let Some(favourite) = filter.favourite
+                    && row.favourite != favourite
+                {
+                    return false;
+                }
                 if let Some(window) = filter.ended_within_ms {
                     let ended = state.is_exited();
                     let window = i64::try_from(window).unwrap_or(i64::MAX);

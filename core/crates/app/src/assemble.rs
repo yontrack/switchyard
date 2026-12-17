@@ -272,6 +272,7 @@ impl Inner {
             updated_at: row.updated_at,
             flagged: row.flagged,
             flag_message: row.flag_message,
+            favourite: row.favourite,
             id: row.id,
             board_id: row.board_id,
             title: row.title,

@@ -1,6 +1,6 @@
 //! Seeds one isolated data directory for the README screenshots (issue #13), headless: sample
 //! git repositories, a copy of the fake CLI whose sidecar maps realistic prompts to the
-//! `readme-*` scenarios, two spaces (boards) with cards in every column, one of them stopped and one flagged, and the start-up scene the
+//! `readme-*` scenarios, two spaces (boards) with cards in every column, one of them stopped, one flagged and one a favourite, and the start-up scene the
 //! app reads (`commands.md` section 5). Only the fake CLI runs; the real `claude` never does and
 //! nothing is written outside `--out`.
 //!
@@ -610,6 +610,13 @@ async fn seed(
     })
     .await
     .map_err(api("card_set_flag"))?;
+    // A favourite: the star on its face, and a count on the Favourites view.
+    core.card_set_favourite(CardSetFavouriteRequest {
+        card_id: ended[0].id.clone(),
+        favourite: true,
+    })
+    .await
+    .map_err(api("card_set_favourite"))?;
     // The terminal-like shots need the card panel at its widest: with the rail collapsed the
     // panel may take 884 px at 1280 px (692 px expanded), about 109 columns.
     if matches!(

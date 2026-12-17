@@ -9,6 +9,7 @@
       "tagIds": [],
       "flagged": false,
       "flagMessage": null,
+      "favourite": false,
       "agent": "claudeCode",
       "model": null,
       "resolvedModel": null,
@@ -59,6 +60,7 @@
       ],
       "flagged": true,
       "flagMessage": "Check the migration first",
+      "favourite": true,
       "agent": "claudeCode",
       "model": "sonnet",
       "resolvedModel": {
@@ -132,6 +134,7 @@
       "tagIds": [],
       "flagged": false,
       "flagMessage": null,
+      "favourite": false,
       "agent": "claudeCode",
       "model": "sonnet",
       "resolvedModel": {
@@ -192,6 +195,7 @@
       "tagIds": [],
       "flagged": true,
       "flagMessage": null,
+      "favourite": false,
       "agent": "claudeCode",
       "model": "sonnet",
       "resolvedModel": {
@@ -252,6 +256,7 @@
       "tagIds": [],
       "flagged": false,
       "flagMessage": null,
+      "favourite": false,
       "agent": "claudeCode",
       "model": "sonnet",
       "resolvedModel": {

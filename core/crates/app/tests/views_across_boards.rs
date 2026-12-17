@@ -144,7 +144,7 @@ async fn flag(h: &Harness, id: &str) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_six_views_are_listed_in_order_and_unknown_ids_are_not_found() {
+async fn the_seven_views_are_listed_in_order_and_unknown_ids_are_not_found() {
     let h = Harness::new().await;
     let views = h.core().views_list().await.unwrap();
     assert_eq!(
@@ -159,6 +159,7 @@ async fn the_six_views_are_listed_in_order_and_unknown_ids_are_not_found() {
             ("builtin:recentlyEnded", "Recently ended", 3),
             ("builtin:drafts", "Drafts", 4),
             ("builtin:flagged", "Flagged", 5),
+            ("builtin:favourites", "Favourites", 6),
         ]
     );
     assert_eq!(
@@ -170,6 +171,7 @@ async fn the_six_views_are_listed_in_order_and_unknown_ids_are_not_found() {
         Some(&[SessionState::Ended][..])
     );
     assert_eq!(views[5].filter.flagged, Some(true));
+    assert_eq!(views[6].filter.favourite, Some(true));
     let snapshot = h.core().app_snapshot().await.unwrap();
     assert_eq!(snapshot.views, views);
     for id in ["builtin:allRunning", "v1", ""] {

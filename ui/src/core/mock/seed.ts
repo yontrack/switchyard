@@ -158,6 +158,7 @@ export function seedDemo(core: MockCore): void {
     model: 'sonnet',
     minutesAgo: 23,
     costUsd: 0.61,
+    favourite: true,
   });
   // Stopped by an app quit (issue #26), and a card flagged with a message.
   core.seedCard({

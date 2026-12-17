@@ -306,6 +306,42 @@ fn flags_survive_archive_unarchive_move_and_state_changes() {
 }
 
 #[test]
+fn a_favourite_survives_archive_unarchive_move_and_state_changes() {
+    let (_dir, mut store) = open_temp();
+    one_board(&mut store, "b1");
+    store.board_create("b2", "Two", 2).unwrap();
+    let card = store.card_create(&new_card("k1", "b1")).unwrap();
+    assert!(!card.favourite);
+    let card = store.card_set_favourite("k1", true, 10).unwrap();
+    assert_eq!(
+        (card.favourite, card.flagged, card.updated_at),
+        (true, false, 10)
+    );
+    store
+        .card_write_status("k1", &status(SessionState::Running, 11))
+        .unwrap();
+    store.card_archive("k1", 12).unwrap();
+    // It can be set on an archived card.
+    assert!(store.card_set_favourite("k1", true, 13).unwrap().favourite);
+    store.card_unarchive("k1", 14).unwrap();
+    let card = store.card_move("k1", "b2", 15).unwrap();
+    assert!(card.favourite);
+    let card = store.card_set_favourite("k1", false, 16).unwrap();
+    assert_eq!((card.favourite, card.updated_at), (false, 16));
+    // The database refuses any other value.
+    assert!(
+        store
+            .conn
+            .execute("UPDATE cards SET favourite = 2 WHERE id = 'k1'", [])
+            .is_err()
+    );
+    assert!(matches!(
+        store.card_set_favourite("nope", true, 17),
+        Err(StoreError::NotFound(_))
+    ));
+}
+
+#[test]
 fn flag_message_reuse_moves_to_the_top_in_the_same_millisecond_or_after_a_backward_clock() {
     let (_dir, mut store) = open_temp();
     one_board(&mut store, "b1");

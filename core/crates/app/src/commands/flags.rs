@@ -1,10 +1,12 @@
-//! Flags on cards and the recent flag messages (`commands.md` section 4.16, issue #26).
+//! Flags on cards and the recent flag messages (`commands.md` section 4.16, issue #26), and
+//! favourite cards (section 4.18).
 //!
 //! A flag never touches the state machine, the card's state, notifications, keep-awake, the
 //! session or the session event log. Flag messages are user text: never logged.
 
 use switchyard_model::{
-    CardSetFlagRequest, CardSummary, CoreError, DataChangeOp, DataEntity, FlagMessageRemoveRequest,
+    CardSetFavouriteRequest, CardSetFlagRequest, CardSummary, CoreError, DataChangeOp, DataEntity,
+    FlagMessageRemoveRequest,
 };
 use switchyard_store::normalize_flag_message;
 
@@ -41,6 +43,25 @@ impl AppCore {
             changes.push(change(DataEntity::FlagMessages, &[], DataChangeOp::Upsert));
         }
         inner.data_changed(changes);
+        let mut all = inner.summaries(&ctx, vec![row])?;
+        all.pop()
+            .ok_or_else(|| crate::error::internal("card summary missing"))
+    }
+
+    /// `card_set_favourite` (`commands.md` section 4.18): any existing card, archived or not,
+    /// in any state, live included.
+    pub async fn card_set_favourite(
+        &self,
+        req: CardSetFavouriteRequest,
+    ) -> Result<CardSummary, CoreError> {
+        let inner = &self.inner;
+        let ctx = inner.read_ctx_warm().await;
+        let row = inner.db(|s| s.card_set_favourite(&req.card_id, req.favourite, inner.now()))?;
+        inner.data_changed(vec![change(
+            DataEntity::Card,
+            &[&row.id],
+            DataChangeOp::Upsert,
+        )]);
         let mut all = inner.summaries(&ctx, vec![row])?;
         all.pop()
             .ok_or_else(|| crate::error::internal("card summary missing"))

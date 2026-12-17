@@ -86,6 +86,7 @@
           "tagIds": [],
           "flagged": false,
           "flagMessage": null,
+          "favourite": false,
           "agent": "claudeCode",
           "model": null,
           "resolvedModel": null,
@@ -133,6 +134,7 @@
           ],
           "flagged": false,
           "flagMessage": null,
+          "favourite": false,
           "agent": "claudeCode",
           "model": "sonnet",
           "resolvedModel": {

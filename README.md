@@ -188,9 +188,9 @@ A Claude Code card can also be watched and driven from claude.ai or the Claude a
 
 ![An open card whose terminal header shows the Remote badge: its session can also be driven from claude.ai or the Claude app](docs/images/remote-control.png)
 
-### Views, filters and flags
+### Views, filters, flags and favourites
 
-The left panel lists six **views** that span every space, always the same. Each is a list in creation order, oldest first, with its count. Needs me turns amber while its count is above 0. Each card in a view shows its space's name after the space's icon, the same as in the left panel.
+The left panel lists seven **views** that span every space, always the same. Each is a list in creation order, oldest first, with its count. Needs me turns amber while its count is above 0. Each card in a view shows its space's name after the space's icon, the same as in the left panel.
 
 | View | Cards |
 | --- | --- |
@@ -200,14 +200,17 @@ The left panel lists six **views** that span every space, always the same. Each 
 | Recently ended | Ended in the last 24 hours. |
 | Drafts | Not started yet. |
 | Flagged | Every flagged card. |
+| Favourites | Every favourite card. |
 
 Each view has a **Spaces** filter to list the cards of some spaces only. One filter is shared by all the views and remembered between launches. The counts in the left panel ignore it, so a filtered view never hides a card from the Needs me badge.
 
-The filter bar, in spaces and in views, searches the cards and filters them by state, model, repository and tag, and has a **Flagged** toggle that keeps the flagged cards. Tags are created with the space's **Tags** button and set on a card in its panel.
+The filter bar, in spaces and in views, searches the cards and filters them by state, model, repository and tag, and has a **Flagged** toggle that keeps the flagged cards and a **Favourites** toggle that keeps the favourite cards. Tags are created with the space's **Tags** button and set on a card in its panel.
 
 The **Full / Reduced** switch in the header of spaces and views picks the card face: Full is the whole card, Reduced only the title (with the space's icon and name, in views), the state badge and, while Remote Control is connected, the Remote badge. It applies to every space and view, with or without an open card, and is remembered. Full is the default.
 
 **Flags** mark a card you want to find again. Flag a card with the **Flag** button in its panel, or **Flag…** in its **⋯** menu. The popover takes an optional message of up to 200 characters, and lists the 10 messages you used last, shared by all cards: pick one to fill the field, edit it if you like, then press **Flag**. **Clear flag** removes it. A flagged card shows a flag icon by its title, with the message under it in Full (see Test the coupon rules in the first screenshot). A flag never moves the card, and stays through state changes, archiving and moving to another space. It sends no notification and is never sent to the session.
+
+**Favourites** keep the cards you come back to often in one place, across every space. Press **Favourite** in a card's panel, or choose **Add to favourites** in its **⋯** menu; the same places remove it (**Remove from favourites**). A favourite card shows a gold star by its title, in Full and in Reduced, and is listed in the **Favourites** view. Like a flag, a favourite never moves the card, stays through state changes, archiving and moving to another space, and is never sent to the session. A card can be both flagged and a favourite.
 
 ### Importing GitHub issues
 

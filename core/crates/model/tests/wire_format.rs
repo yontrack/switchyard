@@ -28,7 +28,7 @@ fn summary_json() -> Value {
     json!({
         "id": "c1", "boardId": "b1",
         "title": "Fix the build", "color": "#aabbcc", "tagIds": ["t1", "t2"],
-        "flagged": true, "flagMessage": "Check the logs",
+        "flagged": true, "flagMessage": "Check the logs", "favourite": true,
         "agent": "claudeCode", "model": "opus",
         "resolvedModel": {"id": "claude-opus-4", "displayName": "Opus 4"},
         "status": status_json(),

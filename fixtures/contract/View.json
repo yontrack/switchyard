@@ -109,5 +109,18 @@
       "count": 1,
       "highlight": false
     }
+  },
+  {
+    "name": "favourites: any state, never highlighted",
+    "value": {
+      "id": "builtin:favourites",
+      "name": "Favourites",
+      "filter": {
+        "favourite": true
+      },
+      "position": 6,
+      "count": 2,
+      "highlight": false
+    }
   }
 ]

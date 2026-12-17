@@ -49,5 +49,6 @@ export function matchesFilter(
     if (now - card.status.since > filter.endedWithinMs) return false;
   }
   if (filter.flagged !== undefined && card.flagged !== filter.flagged) return false;
+  if (filter.favourite !== undefined && card.favourite !== filter.favourite) return false;
   return true;
 }

@@ -79,6 +79,16 @@
           "position": 5,
           "count": 0,
           "highlight": false
+        },
+        {
+          "id": "builtin:favourites",
+          "name": "Favourites",
+          "filter": {
+            "favourite": true
+          },
+          "position": 6,
+          "count": 0,
+          "highlight": false
         }
       ],
       "tags": [],
@@ -246,6 +256,16 @@
             "flagged": true
           },
           "position": 5,
+          "count": 0,
+          "highlight": false
+        },
+        {
+          "id": "builtin:favourites",
+          "name": "Favourites",
+          "filter": {
+            "favourite": true
+          },
+          "position": 6,
           "count": 0,
           "highlight": false
         }
@@ -451,6 +471,16 @@
             "flagged": true
           },
           "position": 5,
+          "count": 0,
+          "highlight": false
+        },
+        {
+          "id": "builtin:favourites",
+          "name": "Favourites",
+          "filter": {
+            "favourite": true
+          },
+          "position": 6,
           "count": 0,
           "highlight": false
         }

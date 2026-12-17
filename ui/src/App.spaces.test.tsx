@@ -180,7 +180,7 @@ describe('the left panel', () => {
     expect(monogram?.style.background).not.toBe('');
     expect(monogram?.style.background).not.toBe(mobile?.style.background);
     const views = within(nav().getByRole('list', { name: 'Views' }));
-    expect(views.getAllByRole('button')).toHaveLength(6);
+    expect(views.getAllByRole('button')).toHaveLength(7);
     expect(views.getAllByRole('button').every((b) => b.querySelector('svg.icon') !== null)).toBe(
       true,
     );

@@ -77,7 +77,7 @@ export function TagFilter({ children }: { children?: ReactNode }) {
 }
 
 /**
- * Search, State (spaces only), Model, Repository, Flagged and Clear filters, over `cards`: the
+ * Search, State (spaces only), Model, Repository, Flagged, Favourites and Clear filters, over `cards`: the
  * cards the options come from. `trailing` goes at the right end of the row.
  */
 export function FilterRow({
@@ -155,6 +155,18 @@ export function FilterRow({
       >
         <Icon name="flag" />
         Flagged
+      </button>
+      <button
+        type="button"
+        className={filter.favourite ? 'btn btn--active' : 'btn'}
+        aria-pressed={filter.favourite}
+        title="Show only the favourite cards"
+        onClick={() =>
+          dispatch({ type: 'setFilter', filter: { ...filter, favourite: !filter.favourite } })
+        }
+      >
+        <Icon name="star" />
+        Favourites
       </button>
       {isFilterActive(filter) && (
         <button

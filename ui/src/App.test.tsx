@@ -61,7 +61,7 @@ async function renderDemo() {
 }
 
 describe('main window', () => {
-  it('shows spaces with counts, the six views with the Needs me count highlighted, and New space', async () => {
+  it('shows spaces with counts, the seven views with the Needs me count highlighted, and New space', async () => {
     await renderDemo();
     const nav = screen.getByRole('navigation', { name: 'Spaces and views' });
     // The count is shown as a number; the row's name says "N cards".
@@ -79,6 +79,7 @@ describe('main window', () => {
       'Recently ended1',
       'Drafts8',
       'Flagged1',
+      'Favourites1',
     ]);
     expect(within(nav).getByRole('button', { name: 'New space' })).toBeInTheDocument();
     expect(within(nav).getByRole('button', { name: 'Archived' })).toBeInTheDocument();

@@ -592,6 +592,7 @@ const cardSummaryShape = {
   boardId: id,
   flagged: bool,
   flagMessage: nullable(str),
+  favourite: bool,
   title: str,
   color: nullable(color),
   tagIds: arr(id),
@@ -761,6 +762,7 @@ const cardFilter = obj<T.CardFilter>({
   endedWithinMs: opt(int),
   includeArchived: opt(bool),
   flagged: opt(bool),
+  favourite: opt(bool),
 });
 const view = obj<T.View>({
   id: viewId,
@@ -1097,6 +1099,7 @@ const requests = {
     message: opt(nullable(str)),
   }),
   FlagMessageRemoveRequest: obj<T.FlagMessageRemoveRequest>({ message: str }),
+  CardSetFavouriteRequest: obj<T.CardSetFavouriteRequest>({ cardId: id, favourite: bool }),
   CardNotesListRequest: obj<T.CardNotesListRequest>({ cardId: id }),
   CardNoteCreateRequest: obj<T.CardNoteCreateRequest>({ cardId: id, body: str }),
   CardNoteUpdateRequest: obj<T.CardNoteUpdateRequest>({ noteId: id, body: str }),

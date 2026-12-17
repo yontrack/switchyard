@@ -353,7 +353,7 @@ describe('search and views', () => {
     expect(await core.cardsSearch({ filter: { repositories: ['/other'] } })).toHaveLength(0);
   });
 
-  it('has exactly the six built-in views, in order, with Needs me highlighted', async () => {
+  it('has exactly the seven built-in views, in order, with Needs me highlighted', async () => {
     const core = new MockCore({ seed: seedDemo });
     const views = await core.viewsList();
     expect(views.map((v) => v.id)).toEqual([
@@ -363,10 +363,11 @@ describe('search and views', () => {
       'builtin:recentlyEnded',
       'builtin:drafts',
       'builtin:flagged',
+      'builtin:favourites',
     ]);
-    expect(views.map((v) => v.position)).toEqual([0, 1, 2, 3, 4, 5]);
-    expect(views.map((v) => v.count)).toEqual([4, 1, 1, 1, 8, 1]);
-    expect(views.map((v) => v.highlight)).toEqual([true, false, false, false, false, false]);
+    expect(views.map((v) => v.position)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(views.map((v) => v.count)).toEqual([4, 1, 1, 1, 8, 1, 1]);
+    expect(views.map((v) => v.highlight)).toEqual([true, false, false, false, false, false, false]);
     expect(views.some((v) => 'builtIn' in v || 'display' in v)).toBe(false);
     expect((await rejection(core.viewCards({ viewId: 'builtin:allRunning' }))).code).toBe(
       'notFound',

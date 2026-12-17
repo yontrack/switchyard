@@ -700,6 +700,7 @@ pub fn build_app<R: Runtime>(
             commands::card_note_create,
             commands::card_note_update,
             commands::card_note_delete,
+            commands::card_set_favourite,
             commands::claude_profiles_list,
             commands::claude_profile_create,
             commands::claude_profile_update,

@@ -639,3 +639,14 @@ Decided with the owner in a grilling session; contracts `commands.md` 22, `schem
   - Writes still in flight when the pane unmounts keep updating its item state, so a close during a create cannot create the note twice. A failure after unmount shows a toast.
   - The screenshot seeder backdates note times by writing to the closed database with `rusqlite`, now a workspace dependency shared with the store. The store has no API to backdate, and adding one only for screenshots was not worth it.
   - At most 200 card IDs are remembered in `switchyard.notesOpen`.
+
+## 2026-12-17: favourite cards
+
+Asked by the owner: a star on a card, like the flag, and a view of the favourite cards only. Contracts `commands.md` 23, `schema.md` 13; migration 0011.
+
+- **A favourite is its own mark, not a kind of flag.** A flag says "look at this", with a message; a favourite says "I come back to this". Keeping them apart lets a card be both, and leaves the Flagged view and the recent flag messages unchanged.
+- **A boolean with no message**, set by `card_set_favourite { cardId, favourite }`, one idempotent command. Setting the value a card already has is not an error, so a double click cannot fail.
+- **The Favourites view comes last (position 6),** after Flagged, so the positions of the six existing views, and the README screenshots built on them, do not move.
+- **It behaves like a flag everywhere else:** it survives every state change, archive, unarchive and move; it can be set on an archived or live card; an archived card leaves the view and comes back on unarchive.
+- **The UI mirrors the flag:** an item in the card's **⋯** menu (Add to / Remove from favourites) and a **Favourite** toggle in the card panel's header, a filled gold star by the title on the face (Full and Reduced), and a **Favourites** toggle in the filter bar. A star button laid over the card face was not added: the face is a single button and cannot hold another control, and the hover-only ⋯ menu already holds the card's actions.
+- **British spelling** ("favourite"), as in the rest of the app ("colour") and the owner's request.

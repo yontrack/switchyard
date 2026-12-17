@@ -85,6 +85,7 @@ const COMMANDS: &[&str] = &[
     "card_note_create",
     "card_note_update",
     "card_note_delete",
+    "card_set_favourite",
 ];
 
 fn main() {

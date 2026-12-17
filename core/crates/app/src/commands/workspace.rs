@@ -28,7 +28,7 @@ const TAG_NAME_MAX: usize = 50;
 /// The ID of the view whose count is highlighted when above 0.
 const NEEDS_ME: &str = "builtin:needsMe";
 
-/// The six built-in views (`commands.md` section 3), in position order, fixed IDs, not
+/// The seven built-in views (`commands.md` section 3), in position order, fixed IDs, not
 /// stored. There are no other views (issue #26). Each spans every board.
 fn builtin_views() -> Vec<(&'static str, &'static str, CardFilter)> {
     use SessionState as S;
@@ -87,6 +87,14 @@ fn builtin_views() -> Vec<(&'static str, &'static str, CardFilter)> {
                 ..Default::default()
             },
         ),
+        (
+            "builtin:favourites",
+            "Favourites",
+            CardFilter {
+                favourite: Some(true),
+                ..Default::default()
+            },
+        ),
     ]
 }
 
@@ -111,7 +119,7 @@ fn narrowed(
 const URL_OPEN_MAX: usize = 8192;
 
 impl Inner {
-    /// The six built-in views with their counts over every board: never narrowed by
+    /// The seven built-in views with their counts over every board: never narrowed by
     /// `Settings.viewSpaceFilter`, so the panel badges count every board (`commands.md` 4.6).
     pub(crate) fn all_views(&self, ctx: &ReadCtx) -> Result<Vec<View>, CoreError> {
         let mut views = Vec::new();
@@ -340,7 +348,7 @@ impl AppCore {
 
     // ---- views --------------------------------------------------------------------------
 
-    /// `views_list`: the six built-ins, with live counts over every board.
+    /// `views_list`: the seven built-ins, with live counts over every board.
     pub async fn views_list(&self) -> Result<Vec<View>, CoreError> {
         let ctx = self.inner.read_ctx_warm().await;
         self.inner.all_views(&ctx)

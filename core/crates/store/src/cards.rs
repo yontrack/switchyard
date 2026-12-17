@@ -60,6 +60,8 @@ pub struct CardRow {
     pub flag_message: Option<String>,
     /// How many notes the card has (`schema.md` section 3i), archived cards included.
     pub note_count: u32,
+    /// `commands.md` section 4.18 (`schema.md` section 3j).
+    pub favourite: bool,
 }
 
 // Written by hand: the title, the draft prompt, the generic command and the flag message are
@@ -70,6 +72,7 @@ impl std::fmt::Debug for CardRow {
             .field("id", &self.id)
             .field("board_id", &self.board_id)
             .field("flagged", &self.flagged)
+            .field("favourite", &self.favourite)
             .field("title_len", &self.title.len())
             .field("draft_prompt_len", &self.draft_prompt.len())
             .field("agent", &self.agent)
@@ -129,7 +132,8 @@ const CARD_SELECT: &str = "SELECT k.id, k.board_id, k.flagged, k.flag_message, k
      k.uses_board_repositories, k.issue_repo, k.issue_number, k.issue_url, \
      (SELECT COUNT(*) FROM card_attachments a WHERE a.card_id = k.id), \
      k.remote_control, \
-     (SELECT COUNT(*) FROM card_notes n WHERE n.card_id = k.id) \
+     (SELECT COUNT(*) FROM card_notes n WHERE n.card_id = k.id), \
+     k.favourite \
      FROM cards k";
 
 fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
@@ -185,6 +189,7 @@ fn card_from_row(row: &Row<'_>) -> rusqlite::Result<Result<CardRow>> {
             attachment_count: to_u32(attachment_count)?,
             remote_control: row.get(25)?,
             note_count: to_u32(note_count)?,
+            favourite: row.get(27)?,
         })
     };
     Ok(build())
@@ -617,6 +622,25 @@ impl Store {
         let card = require_card(&tx, id)?;
         tx.commit()?;
         Ok((card, list_changed))
+    }
+
+    /// Sets or clears the card's favourite mark (`commands.md` section 4.18), on any card,
+    /// archived or not, in any state. Touches `updated_at` and nothing else on the card.
+    pub fn card_set_favourite(
+        &mut self,
+        id: &str,
+        favourite: bool,
+        now: EpochMs,
+    ) -> Result<CardRow> {
+        let tx = self.conn.transaction()?;
+        require_card(&tx, id)?;
+        tx.execute(
+            "UPDATE cards SET favourite = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, favourite, now],
+        )?;
+        let card = require_card(&tx, id)?;
+        tx.commit()?;
+        Ok(card)
     }
 
     /// The recent flag messages, most recent first, at most 10 (`schema.md` section 3g).

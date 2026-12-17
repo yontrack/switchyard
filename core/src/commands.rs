@@ -99,6 +99,7 @@ pub const COMMANDS: &[&str] = &[
     "card_note_create",
     "card_note_update",
     "card_note_delete",
+    "card_set_favourite",
 ];
 
 /// A missing `req` is `None` (Tauri would otherwise answer with its own argument error string)
@@ -267,6 +268,8 @@ command!(card_notes_list, CardNotesListRequest => Vec<CardNote>);
 command!(card_note_create, CardNoteCreateRequest => CardNote);
 command!(card_note_update, CardNoteUpdateRequest => CardNote);
 command!(card_note_delete, CardNoteDeleteRequest => ());
+// 4.18 Favourite cards
+command!(card_set_favourite, CardSetFavouriteRequest => CardSummary);
 // 4.14 Claude profiles
 command!(claude_profiles_list => Vec<ClaudeProfile>);
 command!(claude_profile_create, ClaudeProfileCreateRequest => ClaudeProfile);
@@ -321,7 +324,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), COMMANDS.len());
-        assert_eq!(COMMANDS.len(), 82);
+        assert_eq!(COMMANDS.len(), 83);
     }
 
     /// The same names are in the build script (which generates `allow-<command>` permissions)

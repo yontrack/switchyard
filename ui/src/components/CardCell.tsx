@@ -44,7 +44,7 @@ export function CardCell({
         data-card-id={card.id}
         onKeyDown={onKeyDown}
         onClick={() => actions.openCard(card.id)}
-        aria-label={`${card.title}, ${STATE_LABEL[card.status.state]}${card.flagged ? ', flagged' : ''}`}
+        aria-label={`${card.title}, ${STATE_LABEL[card.status.state]}${card.favourite ? ', favourite' : ''}${card.flagged ? ', flagged' : ''}`}
       >
         <CardFace
           card={card}
@@ -68,7 +68,13 @@ export function CardCell({
         <Menu
           label={`Card ${card.title} actions`}
           trigger="⋯"
-          items={[{ label: 'Flag…', onSelect: () => setFlagging(true) }]}
+          items={[
+            {
+              label: card.favourite ? 'Remove from favourites' : 'Add to favourites',
+              onSelect: () => void actions.setFavourite(card.id, !card.favourite),
+            },
+            { label: 'Flag…', onSelect: () => setFlagging(true) },
+          ]}
         />
       </div>
       {flagging && <FlagPopover card={card} anchor={menuRef} onClose={() => setFlagging(false)} />}

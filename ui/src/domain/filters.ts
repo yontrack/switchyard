@@ -9,6 +9,8 @@ export interface UiFilter {
   repositories: string[];
   /** true: flagged cards only (`CardFilter.flagged`). */
   flagged: boolean;
+  /** true: favourite cards only (`CardFilter.favourite`). */
+  favourite: boolean;
 }
 
 export const EMPTY_FILTER: UiFilter = {
@@ -18,6 +20,7 @@ export const EMPTY_FILTER: UiFilter = {
   models: [],
   repositories: [],
   flagged: false,
+  favourite: false,
 };
 
 export function isFilterActive(filter: UiFilter): boolean {
@@ -27,7 +30,8 @@ export function isFilterActive(filter: UiFilter): boolean {
     filter.states.length > 0 ||
     filter.models.length > 0 ||
     filter.repositories.length > 0 ||
-    filter.flagged
+    filter.flagged ||
+    filter.favourite
   );
 }
 
@@ -45,6 +49,7 @@ export function toCardFilter(filter: UiFilter, boardIds: BoardId[]): CardFilter 
   if (filter.models.length > 0) out.models = filter.models;
   if (filter.repositories.length > 0) out.repositories = filter.repositories;
   if (filter.flagged) out.flagged = true;
+  if (filter.favourite) out.favourite = true;
   return out;
 }
 
