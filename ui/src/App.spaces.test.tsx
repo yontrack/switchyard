@@ -428,6 +428,7 @@ describe('one column at a time while a card is open', () => {
     fireEvent.click(within(drawer).getByRole('button', { name: 'Close card' }));
     await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
     expect(columnNames()).toEqual([
+      'Column Notes',
       'Column Draft',
       'Column Working',
       'Column Needs me',
@@ -455,7 +456,7 @@ describe('one column at a time while a card is open', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Platform' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Platform' }));
     await waitFor(() => expect(screen.queryByRole('complementary')).toBeNull());
-    expect(columnNames()).toHaveLength(5);
+    expect(columnNames()).toHaveLength(6); // the Notes column and the five state columns
     expect(screen.queryByRole('button', { name: 'Platform' })).toBeNull();
   });
 

@@ -666,3 +666,14 @@ Decided with the owner from three clickable UI proposals; contracts `commands.md
 - **The run uses the space's Claude profile**, so it bills and logs in the same account as the space's sessions.
 - **A card note can move to its space's notes** (owner's extra requirement), in one transaction, keeping its body and times; the card note is deleted. It lands at the top. Undo is offered for Start and Delete of a space note; the move offers none, since nothing is lost (the note is in the space's notes).
 - **While a note is starting it cannot be edited or deleted** (`invalidState`); the mark lives in memory, so a quit leaves the note as it was.
+
+UI decisions for the Notes column (ui-engineer, 2026-12-17):
+
+- **Pointer events, not HTML5 drag and drop, for reordering notes.** Tauri's native drag-drop handling (`dragDropEnabled` is on, and `ui/src/core/dragdrop.ts` takes files through it) swallows the webview's HTML5 drag events, so a note is dragged with pointer events (pointer capture, a 5 px threshold so a click still edits, a drop line showing where it lands). dnd-kit is used elsewhere for handles; here the whole note is the target of a click, so a small own implementation is simpler and testable. The keyboard alternatives are Alt+Up and Alt+Down on a focused note and Move up / Move down in the note's menu.
+- **New note is ⌥⌘J, not the mock-up's ⌥⌘M**: macOS reserves ⌥⌘M ("Minimize All"). ⌥⌘J does not clash with `domain/shortcuts.ts` (⌘\, ⌥⌘←/→, ⌥⌘N) or the menu (⌘Q). It only acts on a space's board with no card open.
+- **The Notes column keeps its subscription to `boardNotes` in the column's own hook**, as the Notes pane of a card does for `cardNotes`, and not in the global reducer: only the column shows the notes, and its own writes must not trigger a re-read (`WriteTracker`, `domain/boardNotes.ts`). The reducer gained what other screens need: toasts with an action (`Undo`) and the highlighted card.
+- **The six columns fit at 1280 px with 150 px state columns and a 160 px Notes column** (`domain/layout.ts`, `.columns--notes`): 160 + 5 x 150 + 5 x 14 = 980, within the 992 px a 1280 px window leaves beside the expanded panel. Without the Notes column (cards open do not show it; views have their own lists) the state columns keep their 176 px.
+- **Undo of a delete or a start is a plain command sequence in the UI** (`board_note_create` at the former index, and `card_delete` first for a start), as the contract says; the recreated note is shown with a brief highlight since it is new to the list.
+- **Move to space notes offers no undo and no confirmation** (the owner's decision above); a card note with unsaved text is saved first so that the text on screen moves.
+- **A note emptied by the user is deleted without a toast**, like an emptied card note; Delete (the button) has the Undo toast.
+

@@ -39,6 +39,13 @@ export interface Toast {
   cardId: CardId | null;
   title: string;
   body: string;
+  /** A button that undoes what the toast reports; the toast goes away when it is pressed. */
+  action?: ToastAction;
+}
+
+export interface ToastAction {
+  label: string;
+  run: () => void;
 }
 
 /**
@@ -85,6 +92,8 @@ export interface AppState {
   matchIds: CardId[] | null;
   /** Bumped by every `sy:data-changed`, so open detail panes refetch. */
   dataVersion: number;
+  /** The card a note just became: shown highlighted for a moment (commands.md 4.19). */
+  highlightCardId: CardId | null;
   toasts: Toast[];
   nextToastId: number;
   quitRequest: QuitRequestedEvent | null;
@@ -115,6 +124,7 @@ export const initialState: AppState = {
   filter: EMPTY_FILTER,
   matchIds: null,
   dataVersion: 0,
+  highlightCardId: null,
   toasts: [],
   nextToastId: 1,
   quitRequest: null,
@@ -153,7 +163,8 @@ export type Action =
   | { type: 'startupDialogShown' }
   | { type: 'quitDismissed' }
   | { type: 'error'; message: string }
-  | { type: 'info'; title: string; message: string }
+  | { type: 'info'; title: string; message: string; action?: ToastAction }
+  | { type: 'highlightCard'; cardId: CardId | null }
   | { type: 'dismissToast'; id: number };
 
 /**
@@ -463,7 +474,10 @@ function reduceMain(state: AppState, action: Action): AppState {
         cardId: null,
         title: action.title,
         body: action.message,
+        ...(action.action !== undefined ? { action: action.action } : {}),
       });
+    case 'highlightCard':
+      return { ...state, highlightCardId: action.cardId };
     case 'dismissToast':
       return { ...state, toasts: state.toasts.filter((t) => t.id !== action.id) };
   }

@@ -32,6 +32,19 @@ function ToastItem({ toast }: { toast: Toast }) {
           <span>{toast.body}</span>
         </div>
       )}
+      {toast.action !== undefined && (
+        <button
+          type="button"
+          className="btn toast__action"
+          onClick={() => {
+            const run = toast.action?.run;
+            actions.dismissToast(toast.id);
+            run?.();
+          }}
+        >
+          {toast.action.label}
+        </button>
+      )}
       <button
         type="button"
         className="btn btn--icon"

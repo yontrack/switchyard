@@ -58,6 +58,27 @@ describe('N10: state badge colours meet WCAG AA (4.5:1 for small text)', () => {
   });
 });
 
+describe('the Notes column of a space (commands.md 4.19) meets WCAG AA (4.5:1)', () => {
+  const NOTE_SURFACES = {
+    column: '--bg-notes',
+    note: '--note-bg',
+    'note hover': '--note-bg-hover',
+  } as const;
+  for (const [surface, bg] of Object.entries(NOTE_SURFACES)) {
+    it(`the accent, the text and the secondary text on the ${surface}`, () => {
+      expect(contrast(variable('--note'), variable(bg))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(variable('--text'), variable(bg))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(variable('--text-dim'), variable(bg))).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+
+  it('the accent on the Start task button', () => {
+    const start = /\.note__start \{[^}]*background:\s*(#[0-9a-fA-F]{6})/.exec(css);
+    expect(start?.[1]).toBeDefined();
+    expect(contrast(variable('--note'), start?.[1] ?? '')).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe('space monograms: white 12 px bold text meets WCAG AA (4.5:1) on every hue', () => {
   it('passes for each hue from 0 to 359', () => {
     const failing: string[] = [];

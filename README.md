@@ -59,7 +59,7 @@ Each space has an **icon**: two characters on a colour, in the left panel and on
 
 ![Space settings with the Icon section at the top: the preview, the Letters field set to SF and the colour, here a light amber with dark letters, above the repositories](docs/images/space-icon.png)
 
-Every space has the same five columns, in this order: **Draft**, **Working** (starting, running), **Needs me** (needs permission, waiting for me, stuck, failed), **Stopped** and **Ended**. They cannot be added, renamed or reordered. A card sits in the column of its session state, and the badge on it still shows the exact state. Only a change of state moves a card. There is no dragging, and inside a column, and in every view, cards are in creation order, oldest first, so they never jump around. A new card lands at the bottom of Draft.
+Every space has the same five columns, in this order: **Draft**, **Working** (starting, running), **Needs me** (needs permission, waiting for me, stuck, failed), **Stopped** and **Ended**. They cannot be added, renamed or reordered. A card sits in the column of its session state, and the badge on it still shows the exact state. Only a change of state moves a card. There is no dragging of cards, and inside a column, and in every view, cards are in creation order, oldest first, so they never jump around. A new card lands at the bottom of Draft.
 
 **Stopped** and **Ended** both mean the session is over, for different reasons:
 
@@ -68,7 +68,7 @@ Every space has the same five columns, in this order: **Draft**, **Working** (st
 
 The **Ended** column has **Archive all**, which asks first and gives the count, and **Remove worktrees…** for the cards in it.
 
-All five columns fit side by side at a window width of 1280 px, even with the left panel expanded. A narrower window scrolls the space sideways.
+All five columns, and the **Notes** column of the space (see [Notes on a space](#notes-on-a-space)) to their left, fit side by side at a window width of 1280 px, even with the left panel expanded. A narrower window scrolls the space sideways.
 
 ![The same space with the left panel collapsed to its icon rail: the space monograms, the view icons with their counts, and the New space, Archived and Settings icons](docs/images/rail.png)
 
@@ -140,6 +140,18 @@ A card can hold any number of private notes, at any moment of its life: in Draft
 - Clear a note's text and leave the field to delete it. The trash icon deletes it too, after an inline **Delete note? Delete / Cancel**.
 - A card in Full shows a note icon with its count. The Archived list shows the count of each archived card, and the notes come back editable when you restore it. Moving a card to another space keeps its notes. Deleting a card deletes its notes, and its confirmation says how many.
 - Notes are private. They are never sent to Claude, never put in the prompt or the session, and never written to the logs.
+
+### Notes on a space
+
+A space has its own **Notes** column, in a warm tint to the left of Draft, for the things you have not turned into cards yet: an idea, a bug seen in passing, a question. It shows on the space's board only, not in the views across spaces, and not while a card is open (the panel then shows one column, and ⌥⌘← and ⌥⌘→ never step to Notes).
+
+- **+ New note** at the top of the column, or **⌥⌘J**, adds a note and puts the cursor in it. The note is only stored once it has text; leave it empty and it disappears.
+- **Click a note** to edit it in place. Notes are plain text, saved as you type and when you leave the field (**Esc** or a click elsewhere finishes). Clear a note's text and leave it to delete it. A note is capped at 64 KB.
+- **Reorder** by dragging a note up or down, or with **⌥↑** and **⌥↓** on a focused note, or **Move up** and **Move down** in its **⋯** menu. New notes go to the top.
+- **Delete** (the trash icon, shown when you hover or focus a note) deletes at once and offers **Undo** in a toast.
+- **Start task** (also shown on hover or focus, or **⌘↩** while editing) turns the note into a Draft card. A one-shot run of Claude Code on Haiku writes the card's title from the note, shown on the note as "Haiku is naming the card…" while it works (up to about 30 seconds, and the note cannot be edited meanwhile). The note's text becomes the card's prompt, unchanged, and the note is deleted. The new card is a Claude Code card with the default model, permission mode and Remote Control of **Settings**, in the space's default repository, and it lands in Draft with a brief highlight. A toast says "<title> is in Draft" with **Undo**, which deletes the card and puts the note back where it was. If Haiku does not answer in time, or Claude Code is not available, the title is the note's first line and the toast says so.
+- A **card's note** can move to its space: the **Move to space notes** button beside the trash icon in the card's Notes pane takes the note off the card and puts it at the top of the space's notes, with its text and times. It offers no undo, since nothing is lost.
+- Space notes are private, with one exception: pressing **Start task** sends that note's text to Claude Code for the title, and the run is billed to your Claude account like any use of the CLI. Switchyard does not track or show its cost. Archiving a space keeps its notes.
 
 ### What the badge says
 
@@ -244,7 +256,7 @@ Switchyard writes nothing under `~/.claude`, or in the folder of a Claude profil
 ## Privacy
 
 - The app listens for the CLI's hook events on the loopback interface only, and each launch uses a new token. Other machines cannot reach it.
-- Prompts, notes and terminal content stay in the local database and out of the logs. Notes are never sent to Claude.
+- Prompts, notes and terminal content stay in the local database and out of the logs. Card notes are never sent to Claude, and a space note only when you press Start task on it.
 - Switchyard does not read, store or send your Claude credentials or tokens.
 
 ## Cost figures

@@ -280,6 +280,7 @@ const dataEntity = enumOf<T.DataEntity>({
   claudeProfile: true,
   flagMessages: true,
   cardNotes: true,
+  boardNotes: true,
 });
 const machineEventType = enumOf<T.MachineEventType>({
   launched: true,
@@ -640,6 +641,19 @@ const cardNote = obj<T.CardNote>({
   updatedAt: int,
 });
 const cardSummary = obj<T.CardSummary>(cardSummaryShape);
+const boardNote = obj<T.BoardNote>({
+  id,
+  boardId: id,
+  body: str,
+  position: uint,
+  createdAt: int,
+  updatedAt: int,
+});
+const titleSource = enumOf<T.TitleSource>({ agent: true, firstLine: true });
+const boardNoteStartResult = obj<T.BoardNoteStartResult>({
+  card: cardSummary,
+  titleSource,
+});
 const attachmentSource = union<T.AttachmentSource>({
   path: obj<Variant<T.AttachmentSource, 'path'>>({ kind: lit('path'), path: str }),
   bytes: obj<Variant<T.AttachmentSource, 'bytes'>>({ kind: lit('bytes'), name: str, data: str }),
@@ -1104,6 +1118,17 @@ const requests = {
   CardNoteCreateRequest: obj<T.CardNoteCreateRequest>({ cardId: id, body: str }),
   CardNoteUpdateRequest: obj<T.CardNoteUpdateRequest>({ noteId: id, body: str }),
   CardNoteDeleteRequest: obj<T.CardNoteDeleteRequest>({ noteId: id }),
+  CardNoteMoveToBoardRequest: obj<T.CardNoteMoveToBoardRequest>({ noteId: id }),
+  BoardNotesListRequest: obj<T.BoardNotesListRequest>({ boardId: id }),
+  BoardNoteCreateRequest: obj<T.BoardNoteCreateRequest>({
+    boardId: id,
+    body: str,
+    toIndex: opt(uint),
+  }),
+  BoardNoteUpdateRequest: obj<T.BoardNoteUpdateRequest>({ noteId: id, body: str }),
+  BoardNoteDeleteRequest: obj<T.BoardNoteDeleteRequest>({ noteId: id }),
+  BoardNoteMoveRequest: obj<T.BoardNoteMoveRequest>({ noteId: id, toIndex: uint }),
+  BoardNoteStartRequest: obj<T.BoardNoteStartRequest>({ noteId: id }),
   CardDeleteRequest: obj<T.CardDeleteRequest>({ cardId: id, confirmed: bool }),
   CardSetTagsRequest: obj<T.CardSetTagsRequest>({ cardId: id, tagIds: arr(id) }),
   CardSetColorRequest: obj<T.CardSetColorRequest>({ cardId: id, color: nullable(color) }),
@@ -1228,6 +1253,7 @@ const enumSchemas: Record<string, EnumInfo> = {
   DirectoryMode: directoryMode,
   DirectoryRole: directoryRole,
   CardDetailMode: cardDetailMode,
+  TitleSource: titleSource,
   DataEntity: dataEntity,
   MachineEventType: machineEventType,
   TokenSource: tokenSource,
@@ -1259,6 +1285,8 @@ const structSchemas: Record<string, Checker> = {
   CoreError: coreError,
   CardAttachment: cardAttachment,
   CardNote: cardNote,
+  BoardNote: boardNote,
+  BoardNoteStartResult: boardNoteStartResult,
   AttachmentPreview: attachmentPreview,
   ToolInFlight: toolInFlight,
   ExitSummary: exitSummary,
@@ -1570,6 +1598,35 @@ describe('contract fixtures: the mocked core returns the same shapes', () => {
       expect(problems(cardDetail, await core.cardGet({ cardId: first(result.cards).id }))).toEqual(
         [],
       );
+    } finally {
+      strictIds = true;
+    }
+  });
+});
+
+describe('contract fixtures: the mocked core returns the space note shapes', () => {
+  it('lists, creates, moves, starts and moves a card note to the space', async () => {
+    strictIds = false; // the mock mints its own ids
+    try {
+      const core = new MockCore({ noteStartMs: 0 });
+      const { board } = core.seedBoard('Work');
+      const card = core.seedCard({ boardId: board.id, title: 'Card', state: 'draft' });
+      const a = await core.boardNoteCreate({ boardId: board.id, body: 'a\nb' });
+      const b = await core.boardNoteCreate({ boardId: board.id, body: 'b', toIndex: 5 });
+      expect(problems(boardNote, a)).toEqual([]);
+      expect(problems(boardNote, b)).toEqual([]);
+      for (const n of await core.boardNoteMove({ noteId: a.id, toIndex: 1 }))
+        expect(problems(boardNote, n)).toEqual([]);
+      const cardNote = await core.seedNote(card.id, 'from the card');
+      expect(problems(boardNote, await core.cardNoteMoveToBoard({ noteId: cardNote.id }))).toEqual(
+        [],
+      );
+      const started = await core.boardNoteStart({ noteId: a.id });
+      expect(problems(boardNoteStartResult, started)).toEqual([]);
+      core.setNoteTitleSource('firstLine');
+      const second = await core.boardNoteStart({ noteId: b.id });
+      expect(problems(boardNoteStartResult, second)).toEqual([]);
+      expect(second.titleSource).toBe('firstLine');
     } finally {
       strictIds = true;
     }

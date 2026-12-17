@@ -1,0 +1,24 @@
+[
+  {
+    "name": "never edited, first",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-0000000000b0",
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "body": "Ask design about the empty states",
+      "position": 0,
+      "createdAt": 1765450920000,
+      "updatedAt": 1765450920000
+    }
+  },
+  {
+    "name": "edited, multi-line, second",
+    "value": {
+      "id": "0190a0b0-0000-7000-8000-0000000000b1",
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "body": "Try the new checkout in Safari\nThe address form looks off.",
+      "position": 1,
+      "createdAt": 1765350000000,
+      "updatedAt": 1765440000000
+    }
+  }
+]

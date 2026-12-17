@@ -525,3 +525,27 @@ describe('start-up question toast', () => {
     expect(s.toasts[0]?.body).toContain('choose the option that accepts');
   });
 });
+
+describe('notes on a space: undo toasts and the new card highlight', () => {
+  it('keeps the action of an info toast, and gives none to a plain one', () => {
+    const undo = () => undefined;
+    let s = run(initialState, { type: 'info', title: 'Note deleted', message: 'Gone.' });
+    s = run(s, {
+      type: 'info',
+      title: 'Task started',
+      message: 'X is in Draft.',
+      action: { label: 'Undo', run: undo },
+    });
+    expect(s.toasts[0]?.action).toBeUndefined();
+    expect(s.toasts[1]?.action).toEqual({ label: 'Undo', run: undo });
+    expect(s.toasts.map((t) => t.kind)).toEqual(['notification', 'notification']);
+  });
+
+  it('highlights a card until cleared', () => {
+    expect(initialState.highlightCardId).toBeNull();
+    let s = run(initialState, { type: 'highlightCard', cardId: 'a' });
+    expect(s.highlightCardId).toBe('a');
+    s = run(s, { type: 'highlightCard', cardId: null });
+    expect(s.highlightCardId).toBeNull();
+  });
+});

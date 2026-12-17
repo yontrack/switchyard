@@ -92,6 +92,13 @@ export const COMMAND_NAMES = {
   cardNoteCreate: 'card_note_create',
   cardNoteUpdate: 'card_note_update',
   cardNoteDelete: 'card_note_delete',
+  cardNoteMoveToBoard: 'card_note_move_to_board',
+  boardNotesList: 'board_notes_list',
+  boardNoteCreate: 'board_note_create',
+  boardNoteUpdate: 'board_note_update',
+  boardNoteDelete: 'board_note_delete',
+  boardNoteMove: 'board_note_move',
+  boardNoteStart: 'board_note_start',
   cardSetFavourite: 'card_set_favourite',
 } as const satisfies Record<CommandMethod, string>;
 

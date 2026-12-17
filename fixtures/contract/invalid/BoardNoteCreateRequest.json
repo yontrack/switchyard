@@ -1,0 +1,35 @@
+[
+  {
+    "name": "body omitted",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001"
+    },
+    "reason": "the body is a required string (commands.md section 4.19)"
+  },
+  {
+    "name": "body null",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "body": null
+    },
+    "reason": "the body is a required string (commands.md section 4.19)"
+  },
+  {
+    "name": "toIndex negative",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "body": "x",
+      "toIndex": -1
+    },
+    "reason": "toIndex is an unsigned 32-bit integer (commands.md section 4.19)"
+  },
+  {
+    "name": "toIndex a string",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "body": "x",
+      "toIndex": "0"
+    },
+    "reason": "toIndex is a number (commands.md section 4.19)"
+  }
+]

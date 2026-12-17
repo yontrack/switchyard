@@ -1,0 +1,17 @@
+[
+  {
+    "name": "toIndex omitted",
+    "value": {
+      "noteId": "0190a0b0-0000-7000-8000-0000000000b0"
+    },
+    "reason": "toIndex is required (commands.md section 4.19)"
+  },
+  {
+    "name": "toIndex negative",
+    "value": {
+      "noteId": "0190a0b0-0000-7000-8000-0000000000b0",
+      "toIndex": -1
+    },
+    "reason": "toIndex is an unsigned 32-bit integer (commands.md section 4.19)"
+  }
+]

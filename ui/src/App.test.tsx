@@ -86,10 +86,11 @@ describe('main window', () => {
     expect(within(nav).getByRole('button', { name: 'Settings' })).toBeInTheDocument();
   });
 
-  it('lays out the five state columns in order with their cards, badges, tags and model', async () => {
+  it('lays out the Notes column and the five state columns in order with their cards, badges, tags and model', async () => {
     await renderDemo();
     const columns = screen.getAllByRole('region').filter((r) => r.classList.contains('column'));
     expect(columns.map((c) => c.getAttribute('aria-label'))).toEqual([
+      'Column Notes',
       'Column Draft',
       'Column Working',
       'Column Needs me',

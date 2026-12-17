@@ -18,6 +18,8 @@ export function seedDemo(core: MockCore): void {
   core.seedRepository(b, { path: '/Users/demo/projects/design-notes' });
   const day = 86_400_000;
   const base = core.now() - 200 * day;
+  core.seedBoardNote(b, 'Try the new checkout in Safari\nThe address form looks off.');
+  core.seedBoardNote(b, 'Ask design about the empty states');
   core.seedGitHub(shopWeb, {
     repo: 'demo-org/shop-web',
     labels: ['bug', 'enhancement', 'good first issue', 'ui', 'accessibility'],

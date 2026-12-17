@@ -26,6 +26,17 @@ import type {
   CardNoteCreateRequest,
   CardNoteUpdateRequest,
   CardNoteDeleteRequest,
+  CardNoteMoveToBoardRequest,
+  BoardNote,
+  BoardNoteId,
+  BoardNotesListRequest,
+  BoardNoteCreateRequest,
+  BoardNoteUpdateRequest,
+  BoardNoteDeleteRequest,
+  BoardNoteMoveRequest,
+  BoardNoteStartRequest,
+  BoardNoteStartResult,
+  TitleSource,
   NoteId,
   CardAttachmentPreviewRequest,
   CardAttachmentRemoveRequest,
@@ -200,6 +211,10 @@ export interface MockCoreOptions {
   startupCard?: CardId | null;
   /** The dialog `app_snapshot` names as `startupDialog`. Default null. */
   startupDialog?: StartupDialog | null;
+  /** How long `board_note_start` runs (the one-shot title run) before it answers. Default 150. */
+  noteStartMs?: number;
+  /** What the one-shot title run gives: 'agent' (default) or 'firstLine', its fallback. */
+  noteTitleSource?: TitleSource;
 }
 
 type Step =
@@ -535,6 +550,13 @@ export class MockCore implements CoreApi {
   private flagMessages: string[] = [];
   /** Private notes by id (commands.md 4.17). */
   private readonly notes = new Map<NoteId, CardNote>();
+  /** Notes on a space by id (commands.md 4.19). */
+  private readonly boardNotes = new Map<BoardNoteId, BoardNote>();
+  /** The notes whose title run is going on (in memory, as in the core). */
+  private readonly startingNotes = new Set<BoardNoteId>();
+  private noteStartMs: number;
+  /** What the next `board_note_start` runs report; a test sets it with `setNoteTitleSource`. */
+  private noteTitleSource: TitleSource;
   private settings: Settings = clone(DEFAULT_SETTINGS);
   private readonly claudeProfiles = new Map<ClaudeProfileId, ClaudeProfile>();
   /** What the mock "remote" holds per URL (it cannot run git): see `seedInstructionRepository`. */
@@ -597,6 +619,8 @@ export class MockCore implements CoreApi {
     this.stopDelayMs = options.stopDelayMs ?? 0;
     this.startupCard = options.startupCard ?? null;
     this.startupDialog = options.startupDialog ?? null;
+    this.noteStartMs = options.noteStartMs ?? 150;
+    this.noteTitleSource = options.noteTitleSource ?? 'agent';
     this.makeCommandsAsynchronous();
     options.seed?.(this);
   }
@@ -1874,6 +1898,188 @@ export class MockCore implements CoreApi {
       { entity: 'card', ids: [note.cardId], op: 'upsert' },
       { entity: 'cardNotes', ids: [note.cardId], op: 'upsert' },
     ]);
+  }
+
+  async cardNoteMoveToBoard(req: CardNoteMoveToBoardRequest): Promise<BoardNote> {
+    const note = this.requireNote(req.noteId);
+    const card = this.writableNoteCard(note.cardId);
+    this.notes.delete(note.id);
+    const moved: BoardNote = {
+      id: this.newId(),
+      boardId: card.boardId,
+      body: note.body,
+      position: 0,
+      createdAt: note.createdAt,
+      updatedAt: note.updatedAt,
+    };
+    this.insertBoardNote(moved, 0);
+    this.changed([
+      { entity: 'card', ids: [card.id], op: 'upsert' },
+      { entity: 'cardNotes', ids: [card.id], op: 'upsert' },
+      { entity: 'boardNotes', ids: [card.boardId], op: 'upsert' },
+    ]);
+    return clone(moved);
+  }
+
+  // ---------------------------------------------------------------- 4.19 notes on a space
+
+  /** The notes of a space, by position. */
+  private boardNotesOf(boardId: BoardId): BoardNote[] {
+    return [...this.boardNotes.values()]
+      .filter((n) => n.boardId === boardId)
+      .sort((a, b) => a.position - b.position);
+  }
+
+  private renumberBoardNotes(boardId: BoardId, list = this.boardNotesOf(boardId)): void {
+    list.forEach((n, i) => {
+      n.position = i;
+    });
+  }
+
+  private insertBoardNote(note: BoardNote, toIndex: number): void {
+    const list = this.boardNotesOf(note.boardId);
+    list.splice(Math.min(Math.max(0, toIndex), list.length), 0, note);
+    this.boardNotes.set(note.id, note);
+    this.renumberBoardNotes(note.boardId, list);
+  }
+
+  private requireBoardNote(noteId: BoardNoteId): BoardNote {
+    const note = this.boardNotes.get(noteId);
+    if (!note) fail('notFound', 'Note not found');
+    return note;
+  }
+
+  /** A write needs the space active; a list accepts an archived one. */
+  private writableBoardNote(noteId: BoardNoteId): BoardNote {
+    const note = this.requireBoardNote(noteId);
+    this.requireActiveBoard(note.boardId);
+    return note;
+  }
+
+  /** Direct insertion for seeds, at the end: bypasses validation, emits nothing. */
+  seedBoardNote(boardId: BoardId, body: string, createdAt?: number, updatedAt?: number): BoardNote {
+    this.requireBoard(boardId);
+    const created = createdAt ?? this.now();
+    const note: BoardNote = {
+      id: this.newId(),
+      boardId,
+      body,
+      position: this.boardNotesOf(boardId).length,
+      createdAt: created,
+      updatedAt: updatedAt ?? created,
+    };
+    this.boardNotes.set(note.id, note);
+    return clone(note);
+  }
+
+  /** Test mode: what the one-shot title run of the next starts reports. */
+  setNoteTitleSource(source: TitleSource): void {
+    this.noteTitleSource = source;
+  }
+
+  /** Test mode: the notes of a space whose title run is going on. */
+  startingNoteIds(): BoardNoteId[] {
+    return [...this.startingNotes];
+  }
+
+  async boardNotesList(req: BoardNotesListRequest): Promise<BoardNote[]> {
+    this.requireBoard(req.boardId);
+    return clone(this.boardNotesOf(req.boardId));
+  }
+
+  async boardNoteCreate(req: BoardNoteCreateRequest): Promise<BoardNote> {
+    this.requireBoard(req.boardId);
+    this.checkNoteBody(req.body);
+    this.requireActiveBoard(req.boardId);
+    const now = this.now();
+    const note: BoardNote = {
+      id: this.newId(),
+      boardId: req.boardId,
+      body: req.body,
+      position: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.insertBoardNote(note, req.toIndex ?? 0);
+    this.changed([{ entity: 'boardNotes', ids: [req.boardId], op: 'upsert' }]);
+    return clone(note);
+  }
+
+  async boardNoteUpdate(req: BoardNoteUpdateRequest): Promise<BoardNote> {
+    const note = this.requireBoardNote(req.noteId);
+    this.checkNoteBody(req.body);
+    this.requireActiveBoard(note.boardId);
+    if (this.startingNotes.has(note.id)) fail('invalidState', 'The note is starting');
+    if (req.body !== note.body) {
+      note.body = req.body;
+      note.updatedAt = Math.max(this.now(), note.createdAt);
+      this.changed([{ entity: 'boardNotes', ids: [note.boardId], op: 'upsert' }]);
+    }
+    return clone(note);
+  }
+
+  async boardNoteDelete(req: BoardNoteDeleteRequest): Promise<void> {
+    const note = this.writableBoardNote(req.noteId);
+    if (this.startingNotes.has(note.id)) fail('invalidState', 'The note is starting');
+    this.boardNotes.delete(note.id);
+    this.renumberBoardNotes(note.boardId);
+    this.changed([{ entity: 'boardNotes', ids: [note.boardId], op: 'upsert' }]);
+  }
+
+  async boardNoteMove(req: BoardNoteMoveRequest): Promise<BoardNote[]> {
+    const note = this.writableBoardNote(req.noteId);
+    const list = this.boardNotesOf(note.boardId).filter((n) => n.id !== note.id);
+    list.splice(Math.min(Math.max(0, req.toIndex), list.length), 0, note);
+    this.renumberBoardNotes(note.boardId, list);
+    this.changed([{ entity: 'boardNotes', ids: [note.boardId], op: 'upsert' }]);
+    return clone(this.boardNotesOf(note.boardId));
+  }
+
+  async boardNoteStart(req: BoardNoteStartRequest): Promise<BoardNoteStartResult> {
+    const note = this.writableBoardNote(req.noteId);
+    if (this.startingNotes.has(note.id)) fail('invalidState', 'The note is already starting');
+    this.startingNotes.add(note.id);
+    try {
+      if (this.noteStartMs > 0) await new Promise<void>((r) => setTimeout(r, this.noteStartMs));
+      // The note was deleted meanwhile: no card, nothing changed.
+      const current = this.boardNotes.get(note.id);
+      if (!current) fail('notFound', 'Note not found');
+      const board = this.requireActiveBoard(current.boardId);
+      const firstLine =
+        current.body
+          .split('\n')
+          .map((l) => l.trim())
+          .find((l) => l !== '') ?? '';
+      const chars = [...firstLine];
+      const fallback = chars.length > 80 ? `${chars.slice(0, 79).join('')}…` : firstLine;
+      const titleSource = this.noteTitleSource;
+      const title = titleSource === 'agent' ? `Haiku: ${fallback.slice(0, 40)}`.trim() : fallback;
+      const primary = this.reposOf(board.id).find((r) => r.primary);
+      const card = this.buildCard({
+        boardId: board.id,
+        title,
+        model: this.settings.defaultModel,
+        permissionMode: this.settings.defaultPermissionMode,
+        draftPrompt: current.body,
+        tagIds: [],
+        directories: [],
+        repositoryIds: primary ? [primary.id] : [],
+        usesBoardRepositories: true,
+        agent: 'claudeCode',
+        remoteControl: this.agentSupportsRemote('claudeCode') && this.settings.defaultRemoteControl,
+      });
+      this.cards.set(card.id, card);
+      this.boardNotes.delete(current.id);
+      this.renumberBoardNotes(board.id);
+      this.changed([
+        { entity: 'card', ids: [card.id], op: 'upsert' },
+        { entity: 'board', ids: [board.id], op: 'upsert' },
+        { entity: 'boardNotes', ids: [board.id], op: 'upsert' },
+      ]);
+      return { card: this.summary(card), titleSource };
+    } finally {
+      this.startingNotes.delete(note.id);
+    }
   }
 
   // ---------------------------------------------------------------- 4.13 attachments

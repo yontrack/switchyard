@@ -1,0 +1,17 @@
+[
+  {
+    "name": "at the top (toIndex omitted)",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "body": "Ask design about the empty states"
+    }
+  },
+  {
+    "name": "at an index",
+    "value": {
+      "boardId": "0190a0b0-0000-7000-8000-000000000001",
+      "body": "Restored note",
+      "toIndex": 2
+    }
+  }
+]

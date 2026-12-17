@@ -18,6 +18,7 @@ import { NewCardDialog } from './NewCardDialog';
 import { ImportIssuesDialog } from './ImportIssuesDialog';
 import { importBlocker } from '../domain/issues';
 import { TagManager } from './TagManager';
+import { NotesColumn } from './BoardNotes';
 
 const cardsText = (n: number) => `${n} ${n === 1 ? 'card' : 'cards'}`;
 
@@ -232,6 +233,8 @@ export function BoardView() {
   const boardIndex = state.boards.findIndex((b) => b.id === board.id);
   const blocker = importBlocker(board.repositories.length);
   const focus = focusedGroup(state);
+  // The Notes column belongs to the space's own board with no card open.
+  const showNotes = state.openCardId === null && focus === null;
 
   return (
     <main className="board" aria-label={`Space ${board.name}`} tabIndex={-1}>
@@ -340,7 +343,17 @@ export function BoardView() {
       )}
 
       {focus !== null && <ColumnSwitch current={focus} />}
-      <div className={focus !== null ? 'columns columns--single' : 'columns'}>
+      <div
+        className={
+          focus !== null
+            ? 'columns columns--single'
+            : showNotes
+              ? 'columns columns--notes'
+              : 'columns'
+        }
+      >
+        {/* The Notes column is the space's own: not in the views, not beside an open card. */}
+        {showNotes && <NotesColumn key={board.id} boardId={board.id} />}
         {STATE_GROUPS.filter((g) => focus === null || g.id === focus).map((g) => (
           <ColumnView key={g.id} group={g.id} onAddCard={() => setAdding(true)} />
         ))}

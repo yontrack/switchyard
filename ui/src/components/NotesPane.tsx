@@ -46,6 +46,8 @@ interface Slot {
   busy: boolean;
   again: boolean;
   leaving: boolean;
+  /** Ends with the save loop that is running. */
+  done: Promise<void> | null;
 }
 
 let keyCounter = 0;
@@ -145,7 +147,7 @@ function useNotes(cardId: string) {
   const slotOf = (key: string): Slot => {
     let slot = slots.current.get(key);
     if (!slot) {
-      slot = { timer: null, busy: false, again: false, leaving: false };
+      slot = { timer: null, busy: false, again: false, leaving: false, done: null };
       slots.current.set(key, slot);
     }
     return slot;
@@ -267,7 +269,7 @@ function useNotes(cardId: string) {
    * while one runs makes the loop go round again.
    */
   const save = useCallback(
-    (key: string, leaving: boolean) => {
+    (key: string, leaving: boolean): Promise<void> => {
       const slot = slotOf(key);
       if (slot.timer !== null) {
         clearTimeout(slot.timer);
@@ -276,10 +278,10 @@ function useNotes(cardId: string) {
       slot.leaving ||= leaving;
       if (slot.busy) {
         slot.again = true;
-        return;
+        return slot.done ?? Promise.resolve();
       }
       slot.busy = true;
-      void (async () => {
+      slot.done = (async () => {
         do {
           slot.again = false;
           const item = find(key);
@@ -352,6 +354,7 @@ function useNotes(cardId: string) {
         } while (slot.again);
         slot.busy = false;
       })();
+      return slot.done;
     },
     [core, cardId, commit, patch, settle, lost],
   );
@@ -362,7 +365,7 @@ function useNotes(cardId: string) {
       if (slot.timer !== null) clearTimeout(slot.timer);
       slot.timer = setTimeout(() => {
         slot.timer = null;
-        save(key, false);
+        void save(key, false);
       }, NOTE_SAVE_DELAY_MS);
     },
     [save],
@@ -416,6 +419,39 @@ function useNotes(cardId: string) {
     [core, commit, patch, settle, lost],
   );
 
+  /** Moves a note to the card's space (commands.md 4.17): its saved text goes to the space's notes. */
+  const toSpace = useCallback(
+    async (key: string) => {
+      const first = find(key);
+      if (!first || first.id === null) return;
+      // The text on screen is what moves: it is saved first.
+      const slot = slotOf(key);
+      if (slot.timer !== null || first.body !== first.saved) await save(key, false);
+      const item = find(key);
+      if (!item || item.id === null || item.body !== item.saved) return;
+      const noteId = item.id;
+      inFlight.current += 1;
+      let ok = false;
+      try {
+        await core.cardNoteMoveToBoard({ noteId });
+        ok = true;
+        const rest = (itemsRef.current ?? []).filter((i) => i.key !== key);
+        commit(rest.length === 0 ? [draftItem()] : rest);
+        actions.info(
+          'Moved to space notes',
+          'The note left this card and is now in the space notes.',
+        );
+      } catch (e) {
+        const { text } = failureText(toCoreError(e));
+        patch(key, { status: 'error', error: text });
+        actions.error(text);
+      } finally {
+        settle(ok);
+      }
+    },
+    [core, commit, patch, save, settle, actions],
+  );
+
   const load = useCallback(() => {
     setLoadError(null);
     core
@@ -452,14 +488,14 @@ function useNotes(cardId: string) {
       alive.current = false;
       for (const timer of timerSet) clearTimeout(timer);
       for (const [key, slot] of slotMap) {
-        if (slot.timer !== null || find(key)?.body !== find(key)?.saved) save(key, true);
+        if (slot.timer !== null || find(key)?.body !== find(key)?.saved) void save(key, true);
       }
     };
     // The pane is remounted for another card or core; the callbacks follow refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [core, cardId]);
 
-  return { items, loadError, load, edit, save, add, remove };
+  return { items, loadError, load, edit, save, add, remove, toSpace };
 }
 
 /** A textarea that grows with its content. */
@@ -537,7 +573,7 @@ export function NotesPane({ cardId, height, focusOnOpen, onResize, maxHeight }: 
   const core = useCore();
   const { actions } = useApp();
   const now = useNow();
-  const { items, loadError, load, edit, save, add, remove } = useNotes(cardId);
+  const { items, loadError, load, edit, save, add, remove, toSpace } = useNotes(cardId);
   const fields = useRef(new Map<string, HTMLTextAreaElement>());
   const newButton = useRef<HTMLButtonElement>(null);
   const [focusKey, setFocusKey] = useState<string | null>(null);
@@ -638,19 +674,30 @@ export function NotesPane({ cardId, height, focusOnOpen, onResize, maxHeight }: 
                   else fields.current.delete(item.key);
                 }}
                 onChange={(body) => edit(item.key, body)}
-                onBlur={() => save(item.key, true)}
+                onBlur={() => void save(item.key, true)}
                 onLink={(url) => void actions.guard(core.urlOpen({ url }))}
               />
               {item.id !== null && confirming !== item.key && (
-                <button
-                  type="button"
-                  className="notes__trash"
-                  aria-label={`Delete ${label.toLowerCase()}`}
-                  title="Delete the note"
-                  onClick={() => setConfirming(item.key)}
-                >
-                  <Icon name="trash" />
-                </button>
+                <div className="notes__tools">
+                  <button
+                    type="button"
+                    className="notes__trash"
+                    aria-label={`Move ${label.toLowerCase()} to space notes`}
+                    title="Move to space notes: the note leaves this card"
+                    onClick={() => void toSpace(item.key)}
+                  >
+                    <Icon name="toSpace" />
+                  </button>
+                  <button
+                    type="button"
+                    className="notes__trash"
+                    aria-label={`Delete ${label.toLowerCase()}`}
+                    title="Delete the note"
+                    onClick={() => setConfirming(item.key)}
+                  >
+                    <Icon name="trash" />
+                  </button>
+                </div>
               )}
               <div className="notes__meta">
                 {item.createdAt !== null && (

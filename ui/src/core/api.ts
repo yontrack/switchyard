@@ -48,6 +48,15 @@ import type {
   CardNoteCreateRequest,
   CardNoteUpdateRequest,
   CardNoteDeleteRequest,
+  CardNoteMoveToBoardRequest,
+  BoardNote,
+  BoardNotesListRequest,
+  BoardNoteCreateRequest,
+  BoardNoteUpdateRequest,
+  BoardNoteDeleteRequest,
+  BoardNoteMoveRequest,
+  BoardNoteStartRequest,
+  BoardNoteStartResult,
   CardAttachmentsAddRequest,
   CardAttachmentRemoveRequest,
   CardAttachmentPreviewRequest,
@@ -212,6 +221,14 @@ export interface CoreApi {
   cardNoteCreate(req: CardNoteCreateRequest): Promise<CardNote>;
   cardNoteUpdate(req: CardNoteUpdateRequest): Promise<CardNote>;
   cardNoteDelete(req: CardNoteDeleteRequest): Promise<void>;
+  cardNoteMoveToBoard(req: CardNoteMoveToBoardRequest): Promise<BoardNote>;
+  // 4.19 Notes on a space
+  boardNotesList(req: BoardNotesListRequest): Promise<BoardNote[]>;
+  boardNoteCreate(req: BoardNoteCreateRequest): Promise<BoardNote>;
+  boardNoteUpdate(req: BoardNoteUpdateRequest): Promise<BoardNote>;
+  boardNoteDelete(req: BoardNoteDeleteRequest): Promise<void>;
+  boardNoteMove(req: BoardNoteMoveRequest): Promise<BoardNote[]>;
+  boardNoteStart(req: BoardNoteStartRequest): Promise<BoardNoteStartResult>;
   // 4.12 GitHub issues imported as cards
   githubRepositoriesList(req: GithubRepositoriesListRequest): Promise<GitHubRepository[]>;
   githubLabelsList(req: GithubLabelsListRequest): Promise<string[]>;

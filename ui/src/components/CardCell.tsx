@@ -36,7 +36,7 @@ export function CardCell({
   const issue = card.issue;
   const showIssue = issue !== null && detail === 'full';
   return (
-    <div className="card-cell">
+    <div className={state.highlightCardId === card.id ? 'card-cell card-cell--new' : 'card-cell'}>
       <div
         role="button"
         tabIndex={0}

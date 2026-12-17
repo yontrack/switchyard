@@ -22,6 +22,11 @@
   --st-stuck: #f87171;
   --st-failed: #ff5f6d; /* 5.07:1 or more on the card, hover and drawer backgrounds (WCAG AA 4.5:1) */
   --st-ended: #9aa1b2;
+  --note: #e8c468; /* the Notes column of a space (commands.md 4.19); AA 4.5:1 on its surfaces */
+  --bg-notes: #16150f;
+  --note-bg: #1f1d17;
+  --note-bg-hover: #26231a;
+  --note-line: #332d1c;
   --st-stopped: #c4a3ff; /* Stopped by an app quit or a crash (issue #26); AA 4.5:1 on every surface */
   font-family:
     Inter,
@@ -228,7 +233,8 @@ textarea {
   font-weight: 600;
 }
 /* Five equal columns that shrink with the window: they fit at 1280 px beside the expanded panel,
-   and scroll sideways only below 176 px each. */
+   and scroll sideways only below 176 px each. With the Notes column of a space they are six, and
+   fit there with 150 px (the Notes column 160 px at least): domain/layout.ts has the figures. */
 .columns {
   flex: 1;
   min-height: 0;
@@ -2223,7 +2229,222 @@ div.toast__main {
   }
 }
 
+/* Notes on a space (commands.md 4.19) */
+.columns--notes {
+  grid-template-columns: minmax(160px, 1.15fr) repeat(5, minmax(150px, 1fr));
+}
+.column--notes {
+  background: var(--bg-notes);
+  border-color: var(--note-line);
+}
+.column--notes .column__name {
+  color: var(--note);
+}
+.notes-new {
+  width: 100%;
+  margin: 0 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--note);
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--note-line);
+}
+.notes-new:hover {
+  background: var(--note-bg);
+}
+.notes-new__kbd {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+@container column (max-width: 200px) {
+  .notes-new__kbd {
+    display: none;
+  }
+}
+.notes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.notes-empty {
+  margin: 4px 4px 0;
+  font-size: 12.5px;
+}
+.note {
+  position: relative;
+  padding: 10px 12px;
+  border: 1px solid var(--note-line);
+  border-radius: 8px;
+  background: var(--note-bg);
+  box-shadow: inset 3px 0 0 var(--note);
+}
+.note:hover {
+  background: var(--note-bg-hover);
+}
+.note__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13.5px;
+  cursor: text;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  line-clamp: 8;
+  overflow: hidden;
+  touch-action: none;
+  border-radius: 4px;
+}
+.note__field {
+  width: 100%;
+  min-height: 60px;
+  padding: 0;
+  resize: none;
+  overflow: hidden;
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+.note__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.note:hover .note__actions,
+.note:focus-within .note__actions,
+.note--editing .note__actions {
+  opacity: 1;
+}
+.note__spacer {
+  flex: 1;
+}
+.note__start {
+  padding: 3px 9px;
+  font-size: 12.5px;
+  color: var(--note);
+  background: #2a2414;
+  border-color: #4a3f20;
+}
+.note__start:hover:not(:disabled) {
+  background: #3a321b;
+}
+.note__saved {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+.note__actions .menu > .btn {
+  padding: 3px 8px;
+}
+.note--busy .note__actions {
+  visibility: hidden;
+}
+.note--busy::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  background: rgb(12 14 18 / 0.55);
+}
+.note__busy {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 8px;
+  text-align: center;
+  color: var(--note);
+  font-size: 13px;
+  font-weight: 600;
+}
+.spinner {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border: 2px solid rgb(232 196 104 / 0.3);
+  border-top-color: var(--note);
+  border-radius: 50%;
+  animation: note-spin 0.8s linear infinite;
+}
+@keyframes note-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.note--dragging {
+  opacity: 0.45;
+}
+.note--drop-before {
+  box-shadow:
+    inset 3px 0 0 var(--note),
+    0 -6px 0 -3px var(--note);
+}
+.note--drop-after {
+  box-shadow:
+    inset 3px 0 0 var(--note),
+    0 6px 0 -3px var(--note);
+}
+.note--arrived {
+  animation: note-arrived 1.8s ease-out;
+}
+@keyframes note-arrived {
+  0% {
+    box-shadow:
+      inset 3px 0 0 var(--note),
+      0 0 0 3px var(--note);
+  }
+  100% {
+    box-shadow:
+      inset 3px 0 0 var(--note),
+      0 0 0 0 transparent;
+  }
+}
+/* The card a note became, for a moment. */
+.card-cell--new {
+  animation: card-arrived 1.8s ease-out;
+  border-radius: 10px;
+}
+@keyframes card-arrived {
+  0% {
+    box-shadow: 0 0 0 3px var(--note);
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+.toast__action {
+  flex: none;
+  padding: 3px 10px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2.4s;
+  }
+  .note--arrived,
+  .card-cell--new {
+    animation: none;
+  }
+}
+
 /* Notes on a card (issue #32) */
+.notes__tools {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  gap: 2px;
+}
 .drawer__count {
   margin-left: 2px;
   font-variant-numeric: tabular-nums;

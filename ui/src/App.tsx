@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import {
   columnSwitchDirection,
   isModalOpen,
+  isNewBoardNote,
   isNotesToggle,
+  NEW_BOARD_NOTE_EVENT,
   isPanelToggle,
   NOTES_TOGGLE_EVENT,
 } from './domain/shortcuts';
@@ -18,13 +20,14 @@ import './styles.css';
 /**
  * App-wide keys, taken in the capture phase so that they work wherever the focus is, the terminal
  * included: Cmd+Backslash toggles the left panel, Option+Cmd+Left/Right switch the column of a
- * space while a card is open, Option+Cmd+N toggles the Notes pane of the open card. They do nothing while a modal dialog is open.
+ * space while a card is open, Option+Cmd+N toggles the Notes pane of the open card, Option+Cmd+J adds a note to the space's Notes column. They do nothing while a modal dialog is open.
  */
 function useShortcuts() {
   const { state, dispatch, actions } = useApp();
   const collapsed = state.settings?.panelCollapsed ?? false;
   const cardOpen = state.openCardId !== null && state.selection?.kind === 'board';
   const openCard = state.openCardId !== null;
+  const spaceShown = state.selection?.kind === 'board' && !openCard;
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (isModalOpen()) return;
@@ -40,6 +43,15 @@ function useShortcuts() {
         if (openCard) window.dispatchEvent(new Event(NOTES_TOGGLE_EVENT));
         return;
       }
+      if (isNewBoardNote(event)) {
+        // Only a space's board with no card open shows the Notes column.
+        if (spaceShown) {
+          event.preventDefault();
+          event.stopPropagation();
+          window.dispatchEvent(new Event(NEW_BOARD_NOTE_EVENT));
+        }
+        return;
+      }
       const direction = columnSwitchDirection(event);
       if (direction !== null && cardOpen) {
         event.preventDefault();
@@ -49,7 +61,7 @@ function useShortcuts() {
     }
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [actions, dispatch, collapsed, cardOpen, openCard]);
+  }, [actions, dispatch, collapsed, cardOpen, openCard, spaceShown]);
 }
 
 function Shell() {

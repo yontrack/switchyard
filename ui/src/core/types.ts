@@ -553,7 +553,9 @@ export type DataEntity =
   /** The recent flag messages changed; ids is [] (events.md 3). */
   | 'flagMessages'
   /** That card's notes changed; ids is [cardId] (commands.md 4.17). */
-  | 'cardNotes';
+  | 'cardNotes'
+  /** That space's notes changed; ids is [boardId] (commands.md 4.19). */
+  | 'boardNotes';
 
 // ---- Commands (commands.md section 4) ----
 
@@ -830,6 +832,53 @@ export interface CardNoteUpdateRequest {
 }
 export interface CardNoteDeleteRequest {
   noteId: NoteId;
+}
+export interface CardNoteMoveToBoardRequest {
+  noteId: NoteId;
+}
+
+export type BoardNoteId = string;
+
+/** A note on a space (commands.md 4.19). The body is as typed, not trimmed. */
+export interface BoardNote {
+  id: BoardNoteId;
+  boardId: BoardId;
+  body: string;
+  /** Dense from 0 within the space. */
+  position: number;
+  createdAt: EpochMs;
+  /** Equal to createdAt until the body changes. */
+  updatedAt: EpochMs;
+}
+export interface BoardNotesListRequest {
+  boardId: BoardId;
+}
+export interface BoardNoteCreateRequest {
+  boardId: BoardId;
+  body: string;
+  /** Default 0, the top; above the count means last. */
+  toIndex?: number;
+}
+export interface BoardNoteUpdateRequest {
+  noteId: BoardNoteId;
+  body: string;
+}
+export interface BoardNoteDeleteRequest {
+  noteId: BoardNoteId;
+}
+export interface BoardNoteMoveRequest {
+  noteId: BoardNoteId;
+  toIndex: number;
+}
+export interface BoardNoteStartRequest {
+  noteId: BoardNoteId;
+}
+/** Where a started card's title came from: 'firstLine' when the one-shot run gave nothing usable. */
+export type TitleSource = 'agent' | 'firstLine';
+export interface BoardNoteStartResult {
+  /** The new card, in draft. */
+  card: CardSummary;
+  titleSource: TitleSource;
 }
 export interface FlagMessageRemoveRequest {
   message: string;

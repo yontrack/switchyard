@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import cssModule from '../styles.css?raw';
 import {
   BOARD_PADDING,
+  COLUMN_GAP,
+  COLUMN_MIN_WIDTH,
+  COLUMN_MIN_WIDTH_WITH_NOTES,
+  columnsMinWidth,
+  NOTES_COLUMN_MIN_WIDTH,
   clampDrawerWidth,
   drawerMaxWidth,
   DRAWER_MIN_WIDTH,
@@ -62,8 +67,24 @@ describe('the space layout in styles.css matches these widths', () => {
     expect(min).toBeGreaterThanOrEqual(170);
     const gap = px(columns, 'gap');
     expect(5 * min + 4 * gap).toBeLessThanOrEqual(1280 - PANEL_WIDTH - BOARD_PADDING);
+    expect(min).toBe(COLUMN_MIN_WIDTH);
+    expect(gap).toBe(COLUMN_GAP);
     // Not a fixed width per column any more.
     expect(rule('.column')).not.toMatch(/flex:\s*0 0/);
+  });
+
+  it('fits the Notes column and the five columns at 1280 px beside the expanded panel', () => {
+    const track =
+      /grid-template-columns:\s*minmax\((\d+)px, [\d.]+fr\) repeat\(5, minmax\((\d+)px, 1fr\)\)/.exec(
+        rule('.columns--notes'),
+      );
+    expect(track).not.toBeNull();
+    expect(Number(track?.[1])).toBe(NOTES_COLUMN_MIN_WIDTH);
+    expect(Number(track?.[2])).toBe(COLUMN_MIN_WIDTH_WITH_NOTES);
+    expect(columnsMinWidth(true)).toBeLessThanOrEqual(1280 - PANEL_WIDTH - BOARD_PADDING);
+    expect(columnsMinWidth(false)).toBeLessThanOrEqual(1280 - PANEL_WIDTH - BOARD_PADDING);
+    // A card is still readable in a column that narrow (the narrow-column rules start at 200 px).
+    expect(COLUMN_MIN_WIDTH_WITH_NOTES).toBeGreaterThanOrEqual(140);
   });
 });
 

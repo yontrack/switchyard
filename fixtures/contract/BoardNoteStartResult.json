@@ -1,0 +1,104 @@
+[
+  {
+    "name": "title written by the agent",
+    "value": {
+      "card": {
+        "id": "0190a0b0-0000-7000-8000-000000000010",
+        "boardId": "0190a0b0-0000-7000-8000-000000000001",
+        "title": "Fix the login bug",
+        "color": null,
+        "tagIds": [],
+        "flagged": false,
+        "flagMessage": null,
+        "favourite": false,
+        "agent": "claudeCode",
+        "model": null,
+        "resolvedModel": null,
+        "status": {
+          "state": "draft",
+          "since": 1764374400000,
+          "toolInFlight": null,
+          "stuckReason": null,
+          "mode": "hooks",
+          "lastSignalAt": null,
+          "stopRequestedBy": null,
+          "exit": null,
+          "backgroundTasks": 0
+        },
+        "notices": [],
+        "sessionStartedAt": null,
+        "primaryPath": null,
+        "branchName": null,
+        "issue": null,
+        "attachmentCount": 0,
+        "noteCount": 0,
+        "repositoryPaths": [],
+        "costUsd": null,
+        "hasSession": false,
+        "resumable": false,
+        "restartable": false,
+        "liveSeq": 0,
+        "archivedAt": null,
+        "createdAt": 1764374400000,
+        "updatedAt": 1764374401500,
+        "remoteControl": {
+          "requested": false,
+          "active": false,
+          "pending": null
+        }
+      },
+      "titleSource": "agent"
+    }
+  },
+  {
+    "name": "first-line fallback",
+    "value": {
+      "card": {
+        "id": "0190a0b0-0000-7000-8000-000000000010",
+        "boardId": "0190a0b0-0000-7000-8000-000000000001",
+        "title": "Try the new checkout in Safari",
+        "color": null,
+        "tagIds": [],
+        "flagged": false,
+        "flagMessage": null,
+        "favourite": false,
+        "agent": "claudeCode",
+        "model": null,
+        "resolvedModel": null,
+        "status": {
+          "state": "draft",
+          "since": 1764374400000,
+          "toolInFlight": null,
+          "stuckReason": null,
+          "mode": "hooks",
+          "lastSignalAt": null,
+          "stopRequestedBy": null,
+          "exit": null,
+          "backgroundTasks": 0
+        },
+        "notices": [],
+        "sessionStartedAt": null,
+        "primaryPath": null,
+        "branchName": null,
+        "issue": null,
+        "attachmentCount": 0,
+        "noteCount": 0,
+        "repositoryPaths": [],
+        "costUsd": null,
+        "hasSession": false,
+        "resumable": false,
+        "restartable": false,
+        "liveSeq": 0,
+        "archivedAt": null,
+        "createdAt": 1764374400000,
+        "updatedAt": 1764374401500,
+        "remoteControl": {
+          "requested": false,
+          "active": false,
+          "pending": null
+        }
+      },
+      "titleSource": "firstLine"
+    }
+  }
+]

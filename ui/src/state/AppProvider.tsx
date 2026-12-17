@@ -14,7 +14,14 @@ import { toCoreError, type CoreApi, type Unsubscribe } from '../core/api';
 import { userMessage } from '../domain/errors';
 import type { BoardId, CardId, CardSummary, SettingsPatch } from '../core/types';
 import { toCardFilter } from '../domain/filters';
-import { initialState, reducer, type Action, type AppState, type Selection } from './reducer';
+import {
+  initialState,
+  reducer,
+  type Action,
+  type AppState,
+  type Selection,
+  type ToastAction,
+} from './reducer';
 
 const CoreContext = createContext<CoreApi | null>(null);
 
@@ -50,7 +57,11 @@ export interface AppActions {
   /** Runs a command, shows a failure as an error toast and returns undefined. */
   guard<T>(promise: Promise<T>): Promise<T | undefined>;
   /** Shows a message that is not an error as a toast. */
-  info(title: string, message: string): void;
+  info(title: string, message: string, action?: ToastAction): void;
+  /** Shows a message as an error toast. */
+  error(message: string): void;
+  /** The card a note became is shown highlighted for a moment. */
+  highlightCard(cardId: CardId | null): void;
   dismissToast(id: number): void;
   dismissQuit(): void;
 }
@@ -435,7 +446,10 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
       async flushPending(cardId: CardId) {
         for (const flush of [...(flushers.current.get(cardId) ?? [])]) await flush();
       },
-      info: (title: string, message: string) => dispatch({ type: 'info', title, message }),
+      info: (title: string, message: string, action?: ToastAction) =>
+        dispatch({ type: 'info', title, message, ...(action !== undefined ? { action } : {}) }),
+      error: (message: string) => dispatch({ type: 'error', message }),
+      highlightCard: (cardId: CardId | null) => dispatch({ type: 'highlightCard', cardId }),
       dismissToast: (id: number) => dispatch({ type: 'dismissToast', id }),
       dismissQuit: () => dispatch({ type: 'quitDismissed' }),
       async createBoard(name: string) {

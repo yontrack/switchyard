@@ -1,0 +1,16 @@
+[
+  {
+    "name": "to the top",
+    "value": {
+      "noteId": "0190a0b0-0000-7000-8000-0000000000b1",
+      "toIndex": 0
+    }
+  },
+  {
+    "name": "above the count means last",
+    "value": {
+      "noteId": "0190a0b0-0000-7000-8000-0000000000b0",
+      "toIndex": 4294967295
+    }
+  }
+]
