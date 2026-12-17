@@ -38,15 +38,33 @@ const PRINT_BOOL_FLAGS: &[&str] = &[
     "--no-session-persistence",
 ];
 
-/// Is this a print-mode run (`-p` as a flag, not as the value of another flag)?
+/// Flags of a session launch (`parse`) that take exactly one value.
+const SESSION_VALUE_FLAGS: &[&str] = &[
+    "--scenario",
+    "--settings",
+    "--session-id",
+    "--resume",
+    "-r",
+    "--model",
+    "--permission-mode",
+    "--append-system-prompt-file",
+    "-n",
+    "--name",
+];
+
+/// Is this a print-mode run: `-p` as a flag, not as the value of a flag that takes one, not
+/// after `--` (the prompt), and not among the directories of `--add-dir`?
 pub fn is_print(args: &[String]) -> bool {
     let mut i = 0;
     while i < args.len() {
         let a = args[i].as_str();
+        if a == "--" {
+            return false;
+        }
         if a == "-p" {
             return true;
         }
-        if PRINT_VALUE_FLAGS.contains(&a) {
+        if PRINT_VALUE_FLAGS.contains(&a) || SESSION_VALUE_FLAGS.contains(&a) {
             i += 1;
         }
         i += 1;
@@ -238,6 +256,10 @@ mod tests {
         assert!(parse_print(&ok).is_ok());
         // `-p` as a value does not make a print run.
         assert!(!is_print(&a(&["--model", "-p"])));
+        assert!(!is_print(&a(&["-n", "-p"])));
+        assert!(!is_print(&a(&["--session-id", "abc", "--", "-p"])));
+        assert!(!is_print(&a(&["--", "-p"])));
+        assert!(is_print(&a(&["--model", "m", "-p"])));
         assert!(parse_print(&a(&["-p", "--bogus"])).is_err());
         assert!(parse_print(&a(&["-p", "--session-id", "x"])).is_err());
         assert!(parse_print(&a(&["-p", "hello"])).is_err());
