@@ -1,6 +1,6 @@
 # Contract: SQLite schema
 
-Status: revision 12 (migration 0010, notes on a card, issue #32, 2026-12-11: `card_notes`); revision 11 (migration 0009, the space icon, 2026-12-09: `boards.icon_text`, `boards.icon_color`); revision 10 (migration 0008, spaces with fixed state columns, the `stopped` state and flags, with a backup before migrating, issue #26, 2026-12-05: columns, card positions, the import column and custom views dropped; `cards.flagged`, `cards.flag_message`, `flag_messages`; card order by creation); revision 9 (migration 0007, Remote Control per card, issue #12, 2026-12-05); revision 8 (instructions, issue #10, 2026-12-05; revision 7: Claude profiles, issue #20, 2026-12-04; revision 6: attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
+Status: revision 13 (migration 0011, favourite cards, 2026-12-17: `cards.favourite`); revision 12 (migration 0010, notes on a card, issue #32, 2026-12-11: `card_notes`); revision 11 (migration 0009, the space icon, 2026-12-09: `boards.icon_text`, `boards.icon_color`); revision 10 (migration 0008, spaces with fixed state columns, the `stopped` state and flags, with a backup before migrating, issue #26, 2026-12-05: columns, card positions, the import column and custom views dropped; `cards.flagged`, `cards.flag_message`, `flag_messages`; card order by creation); revision 9 (migration 0007, Remote Control per card, issue #12, 2026-12-05); revision 8 (instructions, issue #10, 2026-12-05; revision 7: Claude profiles, issue #20, 2026-12-04; revision 6: attachments on the draft prompt, issue #6, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/store`). Wire types: `commands.md` §3.
 
 ## 1. Location, connection and migrations
 
@@ -517,6 +517,17 @@ CREATE INDEX card_notes_card ON card_notes(card_id, created_at);
 
 - `body` is stored exactly as typed (not trimmed). The core refuses a body that is empty after trim, or over 65,536 bytes in UTF-8, before the `CHECK` would.
 - Archive, unarchive and `card_move` never touch a card's notes. Deleting the card deletes them (cascade).
+
+## 3j. Migration 0011: favourite cards
+
+`commands.md` §4.18. Schema only; every existing card starts as not a favourite.
+
+```sql
+-- 0011_card_favourite.sql
+ALTER TABLE cards ADD COLUMN favourite INTEGER NOT NULL DEFAULT 0 CHECK (favourite IN (0,1));
+```
+
+- Archive, unarchive and `card_move` never touch `favourite`.
 
 ## 4. Ordering, archive and delete semantics
 

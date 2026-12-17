@@ -115,6 +115,7 @@ Rules:
 | Move between boards | `card_move` (commands §4.4) |
 | Archive all ended cards of a space (issue #26) | `cards_archive` (commands §4.4) |
 | Flags with an optional message and recent messages (issue #26) | `CardSummary.flagged`, `flagMessage`, `card_set_flag`, `flag_messages_list`, `flag_message_remove` (commands §4.16); schema §3g |
+| Favourite cards, with a star on the card and a Favourites view | `CardSummary.favourite`, `CardFilter.favourite`, `card_set_favourite` (commands §4.18), `builtin:favourites`; schema §3j |
 | Notes on a card, editable at any time, never sent to the agent (issue #32) | `CardNote`, `CardSummary.noteCount`, `card_notes_list`, `card_note_create`, `card_note_update`, `card_note_delete` (commands §4.17); schema §3i |
 | Tags with name and colour; several tags and one colour per card | commands §4.5, `card_set_tags`, `card_set_color`; schema `tags`, `card_tags`, `cards.color` |
 | Card face: title, badge, agent, model, tags, elapsed time | `CardSummary` (`title`, `status`, `agent`, `model`, `resolvedModel`, `tagIds`, `status.since`, `sessionStartedAt`, `status.lastSignalAt`, `status.toolInFlight`) |
@@ -147,7 +148,7 @@ Rules:
 | Several cards in different worktrees of one repository | schema `worktrees.path UNIQUE`; adapter §8 location rule |
 | Warn when two active cards share a directory without worktrees | notice `sharedWorkingDirectory`; events §3 rule |
 | Worktree removal confirmation, second confirmation when dirty | `worktree_remove` token protocol (commands §4.9) |
-| Built-in views Needs me, Working, Stopped, Recently ended, Drafts, Flagged (issue #26; replaces All running) | commands §3 built-in views table, `views_list`, `view_cards` |
+| Built-in views Needs me, Working, Stopped, Recently ended, Drafts, Flagged (issue #26; replaces All running), Favourites (2026-12-17) | commands §3 built-in views table, `views_list`, `view_cards` |
 | One space filter shared by every view, remembered (issue #26) | `view_cards.boardIds`, `Settings.viewSpaceFilter` |
 | Custom views | Removed by issue #26 (owner's decision, 2026-12-05) |
 | Adapter interface | adapter §2, §3 |

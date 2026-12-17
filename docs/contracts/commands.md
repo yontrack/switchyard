@@ -1,6 +1,6 @@
 # Contract: UI-to-core command API
 
-Status: revision 22 (notes on a card, issue #32, 2026-12-11: §4.17, `CardNote`, `NoteId`, `CardSummary.noteCount`, `card_notes_list`, `card_note_create`, `card_note_update`, `card_note_delete`, the `cardNotes` data entity); revision 21 (space icon, 2026-12-09: `Board.iconText`, `Board.iconColor`, `board_set_icon`, §4.2 "Space icon"); revision 20 (spaces with fixed state columns, issue #26, 2026-12-05: the `stopped` state, `StateGroup`, creation order for cards; removed: §4.3 Columns, `Column`, `BoardView.columns`, `columnId`, `position` and `toIndex` on cards, the issue import column, custom views, `ViewDisplay`, `builtin:allRunning`, the `columnNotEmpty` error, `BoardGetRequest.includeArchived`; added: `cards_archive`, the `cards` scope of `worktrees_remove` (replacing `column`), `view_cards.boardIds`, the views `working`, `stopped`, `drafts` and `flagged`, `Settings.cardDetail`, `panelCollapsed` and `viewSpaceFilter`, flags: `CardSummary.flagged` and `flagMessage`, `CardSummary.createdAt`, `CardFilter.flagged`, `card_set_flag`, `flag_messages_list`, `flag_message_remove`, §4.16); revision 19 (Remote Control per card, issue #12, 2026-12-05: `RemoteControlStatus`, `CardSummary.remoteControl`, `remoteControl` on card create and patch, `AdapterCapabilities.remoteControl`, `Settings.defaultRemoteControl`, the `remoteControlInactive` notice, §4.7 "Remote Control"); revision 18 (`AppSnapshot.startupDialog` and the scene's `openDialog`, for the instructions screenshots, issue #10, 2026-12-05); revision 17 (`SessionStatus.backgroundAgents` renamed `backgroundTasks`, background shells count, issue #25, 2026-12-05); revision 16 (`worktrees_remove`, bulk removal of the worktrees of a card, a column or a board, the `removeWorktrees` and `removeDirtyWorktrees` confirmations and `ErrorDetails.worktrees`, issue #17, 2026-12-05); revision 15 (instructions, issue #10, 2026-12-05, amended after review: https ports, the per-URL fetch lock; §4.15, `board_set_instructions`, `instructions_preview`, `Board.instructions`, `Board.ignoreGlobalInstructions`, `Settings.instructions`, `LaunchRecord.instructions`, the `instructionsStale` notice); revision 14 (`SessionStatus.backgroundAgents`, issue #25, 2026-12-05); revision 13 (`Settings.keepAwake`, `AppSnapshot.keepAwakeSessions`, `AppCoreConfig.power` and the `PowerControl` trait, issue #11, 2026-12-05); revision 12 (the scene's `snapshot` and `webStorage`, and the non-persistent web storage in test mode, issue #23, 2026-12-05); revision 11 (`card_open_terminal`, `Settings.terminalApp`, the `pathMissing` and `openFailed` error codes and two `Dialogs` methods, issue #15, 2026-12-04; revision 10: Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
+Status: revision 23 (favourite cards, 2026-12-17: §4.18, `CardSummary.favourite`, `CardFilter.favourite`, `card_set_favourite`, the view `builtin:favourites`); revision 22 (notes on a card, issue #32, 2026-12-11: §4.17, `CardNote`, `NoteId`, `CardSummary.noteCount`, `card_notes_list`, `card_note_create`, `card_note_update`, `card_note_delete`, the `cardNotes` data entity); revision 21 (space icon, 2026-12-09: `Board.iconText`, `Board.iconColor`, `board_set_icon`, §4.2 "Space icon"); revision 20 (spaces with fixed state columns, issue #26, 2026-12-05: the `stopped` state, `StateGroup`, creation order for cards; removed: §4.3 Columns, `Column`, `BoardView.columns`, `columnId`, `position` and `toIndex` on cards, the issue import column, custom views, `ViewDisplay`, `builtin:allRunning`, the `columnNotEmpty` error, `BoardGetRequest.includeArchived`; added: `cards_archive`, the `cards` scope of `worktrees_remove` (replacing `column`), `view_cards.boardIds`, the views `working`, `stopped`, `drafts` and `flagged`, `Settings.cardDetail`, `panelCollapsed` and `viewSpaceFilter`, flags: `CardSummary.flagged` and `flagMessage`, `CardSummary.createdAt`, `CardFilter.flagged`, `card_set_flag`, `flag_messages_list`, `flag_message_remove`, §4.16); revision 19 (Remote Control per card, issue #12, 2026-12-05: `RemoteControlStatus`, `CardSummary.remoteControl`, `remoteControl` on card create and patch, `AdapterCapabilities.remoteControl`, `Settings.defaultRemoteControl`, the `remoteControlInactive` notice, §4.7 "Remote Control"); revision 18 (`AppSnapshot.startupDialog` and the scene's `openDialog`, for the instructions screenshots, issue #10, 2026-12-05); revision 17 (`SessionStatus.backgroundAgents` renamed `backgroundTasks`, background shells count, issue #25, 2026-12-05); revision 16 (`worktrees_remove`, bulk removal of the worktrees of a card, a column or a board, the `removeWorktrees` and `removeDirtyWorktrees` confirmations and `ErrorDetails.worktrees`, issue #17, 2026-12-05); revision 15 (instructions, issue #10, 2026-12-05, amended after review: https ports, the per-URL fetch lock; §4.15, `board_set_instructions`, `instructions_preview`, `Board.instructions`, `Board.ignoreGlobalInstructions`, `Settings.instructions`, `LaunchRecord.instructions`, the `instructionsStale` notice); revision 14 (`SessionStatus.backgroundAgents`, issue #25, 2026-12-05); revision 13 (`Settings.keepAwake`, `AppSnapshot.keepAwakeSessions`, `AppCoreConfig.power` and the `PowerControl` trait, issue #11, 2026-12-05); revision 12 (the scene's `snapshot` and `webStorage`, and the non-persistent web storage in test mode, issue #23, 2026-12-05); revision 11 (`card_open_terminal`, `Settings.terminalApp`, the `pathMissing` and `openFailed` error codes and two `Dialogs` methods, issue #15, 2026-12-04; revision 10: Claude profiles, issue #20, 2026-12-04: §4.14, `board_set_claude_profile`, `Board.claudeProfileId`, `CardDetail.claudeConfigDir`, `SessionRecord.claudeConfigDir`, `Settings.defaultClaudeProfileId`, `AppSnapshot.claudeProfiles`; revision 9: `url_open` for links clicked in a terminal, issue #21, 2026-12-04; revision 8: milestones in the issue import: `github_milestones_list`, the milestone filter of `github_issues_list` and `GitHubIssue.milestone`, 2026-12-01; revision 7: attachments on the draft prompt, issue #6, 2026-11-30; revision 6: the start-up scene for README screenshots and SIGTERM as a clean quit, issue #13, 2026-11-30; revision 5: GitHub issues imported as cards, issue #14; revision 4: board repositories, issue #4). Owner of the code: core-engineer (`core/crates/app` for the behaviour, `core/src/commands/` for the Tauri wrappers, `core/crates/model` for the types). Consumer: ui-engineer (`ui/src/core/`). End-to-end tests drive the same API without Tauri (§5).
 
 ## 1. Conventions
 
@@ -117,7 +117,7 @@ TypeScript is canonical for shape. The Rust type has the same name and the same 
 ```ts
 type EpochMs = number;
 type BoardId = string; type CardId = string; type TagId = string;
-type ViewId = string;     // one of the six built-in IDs below ('builtin:needsMe', …); any other value is notFound
+type ViewId = string;     // one of the seven built-in IDs below ('builtin:needsMe', …); any other value is notFound
 type SessionId = string;  // Switchyard's session record
 type LaunchId = string;   // one process run
 type WorktreeId = string;
@@ -207,6 +207,7 @@ interface CardSummary {                                // everything the card fa
   title: string; color: Color | null; tagIds: TagId[];
   flagged: boolean;                                    // §4.16; never changed by the state machine, archive, unarchive or move
   flagMessage: string | null;                          // §4.16; null when not flagged or flagged without a message
+  favourite: boolean;                                  // §4.18; never changed by the state machine, archive, unarchive or move
   agent: AgentKind;
   model: string | null;                                // requested alias or ID; null = CLI default
   resolvedModel: ModelInfo | null;                     // last seen from the CLI
@@ -344,6 +345,7 @@ interface CardFilter {
   boardIds?: BoardId[];
   endedWithinMs?: number;        // only ended, stopped or failed cards whose status.since is within this window
   flagged?: boolean;             // true: flagged cards only; false: unflagged cards only; absent: both (§4.16)
+  favourite?: boolean;           // true: favourite cards only; false: the others only; absent: both (§4.18)
   includeArchived?: boolean;     // default false; archived boards' cards count as archived
 }
 
@@ -427,7 +429,7 @@ type DataEntity = 'board' | 'card' | 'tag' | 'settings' | 'worktree' | 'claudePr
 | 3 | `stopped` | Stopped | `stopped` |
 | 4 | `ended` | Ended | `ended` |
 
-Built-in views (fixed IDs, not stored, positions 0 to 5, in this order; there are no other views). Each spans every board; `view_cards` narrows it to the boards of `Settings.viewSpaceFilter` when the UI passes them (§4.6):
+Built-in views (fixed IDs, not stored, positions 0 to 6, in this order; there are no other views). Each spans every board; `view_cards` narrows it to the boards of `Settings.viewSpaceFilter` when the UI passes them (§4.6):
 
 | Position | ID | Name | Filter | Highlight |
 | --- | --- | --- | --- | --- |
@@ -437,6 +439,7 @@ Built-in views (fixed IDs, not stored, positions 0 to 5, in this order; there ar
 | 3 | `builtin:recentlyEnded` | Recently ended | `states: ['ended']`, `endedWithinMs: 86_400_000` | never |
 | 4 | `builtin:drafts` | Drafts | `states: ['draft']` | never |
 | 5 | `builtin:flagged` | Flagged | `flagged: true` (any state) | never |
+| 6 | `builtin:favourites` | Favourites | `favourite: true` (any state) | never |
 
 **Card order, everywhere** (issue #26): `createdAt` ascending (oldest first), then `id` ascending. It applies to `BoardView.cards`, `view_cards`, `cards_search`, `issues_import` results and every other card list, and replaces the earlier view order by state then `status.since`. Inside a column of a space and inside a view, a card never changes place: a state change only moves it to another column, at its creation-time place. There is no manual order.
 
@@ -463,7 +466,7 @@ type StartupDialog =
 interface AppSnapshot {
   seq: number;                 // last event seq assigned before the snapshot (events.md §2)
   boards: Board[];             // non-archived, by position
-  views: View[];               // the six built-ins of §3, by position, counts over every board
+  views: View[];               // the seven built-ins of §3, by position, counts over every board
   tags: Tag[];
   settings: Settings;
   agents: AgentInfo[];
@@ -613,12 +616,12 @@ Tags are global, shared by all boards.
 
 | Command | Request | Result | Errors |
 | --- | --- | --- | --- |
-| `views_list` | none | `View[]` (the six built-ins of §3, by position) with live counts over every board | |
+| `views_list` | none | `View[]` (the seven built-ins of §3, by position) with live counts over every board | |
 | `view_cards` | `{ viewId, boardIds?: BoardId[] }` | `CardSummary[]` (card order, §3) | `notFound` (unknown `viewId`), `invalidArgument` (more than 1,000 `boardIds`) |
 
 Issue #26 removed custom views: `view_create`, `view_update`, `view_reorder`, `view_delete`, `ViewDisplay` and the `boardByState` display. Every view is a built-in list.
 
-**The space filter.** `boardIds` narrows the view to those boards: the view's filter with `boardIds` added. Absent or empty means every board; an ID that names no board, or an archived board, matches nothing and is not an error. The UI passes `Settings.viewSpaceFilter`, one list shared by every view and saved with `settings_update`. `views_list` counts ignore it, so the panel badges, and the Needs me highlight, always count every board. The other filters of the view header (search, model, repository, tags, flagged) are applied by the UI to the `view_cards` result, as before.
+**The space filter.** `boardIds` narrows the view to those boards: the view's filter with `boardIds` added. Absent or empty means every board; an ID that names no board, or an archived board, matches nothing and is not an error. The UI passes `Settings.viewSpaceFilter`, one list shared by every view and saved with `settings_update`. `views_list` counts ignore it, so the panel badges, and the Needs me highlight, always count every board. The other filters of the view header (search, model, repository, tags, flagged, favourite) are applied by the UI to the `view_cards` result, as before.
 
 ### 4.7 Sessions
 
@@ -1075,6 +1078,20 @@ Rust: `CardNotesListRequest { card_id }`, `CardNoteCreateRequest { card_id, body
 - **`noteCount`** on `CardSummary` counts the card's notes, archived cards included.
 - **Events.** `card_note_create` and `card_note_delete` emit one `sy:data-changed` with a `card` upsert (for `noteCount`) and a `cardNotes` upsert whose `ids` is `[cardId]`. `card_note_update` emits only the `cardNotes` upsert. A UI showing that card's notes calls `card_notes_list` again unless it made the change itself.
 - **Privacy.** Note bodies are user text: never logged, never in a `CoreError.message` (`README.md` §6).
+
+### 4.18 Favourite cards
+
+2026-12-17. A card is a favourite or not; the star on the card face and in the card panel toggles it, and the view `builtin:favourites` (§3) lists every favourite card across the spaces.
+
+| Command | Request | Result | Errors |
+| --- | --- | --- | --- |
+| `card_set_favourite` | `{ cardId, favourite: boolean }` | `CardSummary` | `notFound` |
+
+Rust: `CardSetFavouriteRequest { card_id, favourite: bool }`.
+
+- **`card_set_favourite`** sets `favourite`. It accepts any existing card, archived or not, in any state, live included. Setting the value the card already has is not an error. It updates the card's `updatedAt` and nothing else on the card.
+- **What a favourite never touches.** The state machine, the card's state, `status`, notifications, keep-awake, the session and the session event log. It survives every state change, archive, unarchive and `card_move`, until `card_set_favourite` clears it. Deleting the card deletes it. It is independent of the flag (§4.16).
+- **Events.** `card_set_favourite` emits one `sy:data-changed` with the `card` upsert.
 
 ## 5. The core API without Tauri (`switchyard-app`)
 
