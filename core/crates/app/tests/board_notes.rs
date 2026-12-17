@@ -921,7 +921,7 @@ async fn the_log_never_holds_the_note_the_title_or_the_run_output() {
         .with_ansi(false)
         .finish();
     tracing::subscriber::set_global_default(subscriber).expect("the only test that logs");
-    let body = "zq-secret-note-body-7731 and more\nsecond line";
+    let body = "zq-note-body-7731 and more\nsecond line";
 
     // Success: the agent's title.
     let h = Harness::new().await;
@@ -946,13 +946,13 @@ async fn the_log_never_holds_the_note_the_title_or_the_run_output() {
         text.contains("note title run finished"),
         "the run was logged: {text}"
     );
-    for secret in [
-        "zq-secret-note-body",
+    for marker in [
+        "zq-note-body",
         "zq-generated-title",
         "zq-run-output",
         "zq-run-error",
     ] {
-        assert!(!text.contains(secret), "the log holds {secret}");
+        assert!(!text.contains(marker), "the log holds {marker}");
     }
 }
 
