@@ -9,6 +9,7 @@ use tempfile::TempDir;
 use crate::{NewCard, Store};
 
 mod attachments;
+mod board_notes;
 mod cards;
 mod claude_profiles;
 mod costs;
@@ -101,7 +102,7 @@ pub(crate) fn card_with_session(store: &mut Store, card: &str, session: &str) {
 
 /// Every scope is dense (0, 1, 2, ... among the non-archived rows) and tie-free.
 pub(crate) fn assert_dense(store: &Store) {
-    let groups: [(&str, &str); 2] = [
+    let groups: [(&str, &str); 3] = [
         (
             "boards",
             "SELECT 'all', position FROM boards WHERE archived_at IS NULL ORDER BY 1, 2",
@@ -109,6 +110,10 @@ pub(crate) fn assert_dense(store: &Store) {
         (
             "board_repositories",
             "SELECT board_id, position FROM board_repositories ORDER BY 1, 2",
+        ),
+        (
+            "board_notes",
+            "SELECT board_id, position FROM board_notes ORDER BY 1, 2",
         ),
     ];
     for (name, sql) in groups {

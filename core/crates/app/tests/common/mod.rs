@@ -16,8 +16,8 @@ use std::time::Duration;
 
 use switchyard_agent::{
     AdapterError, AdapterNotice, AdapterOutput, AgentAdapter, AgentProbe, AgentSession,
-    DeliveryContext, LaunchRequest, LaunchSpec, MetadataSource, MetadataUpdate, ProbeContext,
-    RelayRegistration, SessionEvidence,
+    DeliveryContext, LaunchRequest, LaunchSpec, MetadataSource, MetadataUpdate, OneShotSpec,
+    ProbeContext, RelayRegistration, SessionEvidence, TitleRequest,
 };
 use switchyard_app::{
     AgentPolicy, AppCore, AppCoreConfig, AppDeps, ClockSource, CoreEvent, Dialogs, EventSink,
@@ -275,6 +275,11 @@ pub struct ScriptedAdapter {
     pub last_instructions: Mutex<Option<Option<String>>>,
     /// `LaunchRequest.remote_control_name` of the last launch (issue #12); `None` before any.
     pub last_remote_control_name: Mutex<Option<Option<String>>>,
+    /// A shell script run as the one-shot title run (`adapter.md` section 5.10) with the
+    /// note's text on its standard input; `None`: this adapter has no title run.
+    pub title_script: Mutex<Option<String>>,
+    /// The `claude_config_dir` and `cwd` of the last title run request.
+    pub last_title_request: Mutex<Option<(Option<PathBuf>, PathBuf)>>,
 }
 
 impl ScriptedAdapter {
@@ -290,6 +295,8 @@ impl ScriptedAdapter {
             last_request: Mutex::new(None),
             last_instructions: Mutex::new(None),
             last_remote_control_name: Mutex::new(None),
+            title_script: Mutex::new(None),
+            last_title_request: Mutex::new(None),
         })
     }
 
@@ -413,6 +420,36 @@ impl AgentAdapter for ScriptedAdapter {
             attachments: true,
             remote_control: true,
         }
+    }
+
+    fn build_title_run(
+        &self,
+        req: &TitleRequest,
+        probe: &AgentProbe,
+    ) -> Option<Result<OneShotSpec, AdapterError>> {
+        let script = self.title_script.lock().unwrap().clone()?;
+        *self.last_title_request.lock().unwrap() =
+            Some((req.claude_config_dir.clone(), req.cwd.clone()));
+        let mut env = req.base_env.clone();
+        if let Some(dir) = &req.claude_config_dir {
+            env.push(("CLAUDE_CONFIG_DIR".into(), dir.as_os_str().to_owned()));
+        }
+        Some(Ok(OneShotSpec {
+            program: probe.program.clone()?,
+            args: vec!["-c".into(), script.into()],
+            env,
+            cwd: req.cwd.clone(),
+            stdin: req.text.as_bytes().to_vec(),
+            timeout: Duration::from_secs(30),
+        }))
+    }
+
+    fn parse_title(&self, stdout: &[u8]) -> Option<String> {
+        String::from_utf8_lossy(stdout)
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty())
+            .map(str::to_string)
     }
 
     fn probe(&self, _ctx: &ProbeContext) -> AgentProbe {

@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! seed-screenshots --out <empty dir> \
-//!     --shot <space|rail|card|terminal|permission|attachments|remote-control|settings-instructions|instructions-preview|space-icon|card-notes> \
+//!     --shot <space|rail|card|terminal|permission|attachments|remote-control|settings-instructions|instructions-preview|space-icon|card-notes|space-notes> \
 //!     --fake-cli <switchyard-fake-cli> --relay <switchyard-relay> \
 //!     [--snapshot <absolute .png path> [--settle-ms <0..120000>]]
 //! ```
@@ -101,7 +101,7 @@ const DRAFTS: [Job; 3] = [
 ];
 
 /// The shots, in the order `--shot` lists them.
-const SHOTS: [&str; 11] = [
+const SHOTS: [&str; 12] = [
     "space",
     "rail",
     "card",
@@ -113,6 +113,7 @@ const SHOTS: [&str; 11] = [
     "instructions-preview",
     "space-icon",
     "card-notes",
+    "space-notes",
 ];
 
 /// The team handbook repository the instructions shots point at (issue #10).
@@ -164,6 +165,28 @@ const NOTES: [(&str, i64, i64); 3] = [
         "See https://github.com/acme/storefront/issues/412 for the refund case.",
         12,
         12,
+    ),
+];
+
+/// The notes of the `space-notes` shot (`commands.md` section 4.19), top to bottom: body, then how
+/// long ago it was created, in minutes. Written like the card notes: the core stamps "now", the
+/// seeder rewrites the times once the core is closed.
+const SPACE_NOTES: [(&str, i64); 4] = [
+    (
+        "Ask design about the empty states of the cart and the wishlist",
+        9,
+    ),
+    (
+        "Try the new checkout in Safari\nThe address form looks off and the postcode lookup never answers.",
+        3 * 60,
+    ),
+    (
+        "Rounding on discounted totals: round once, on the order total, in pence.\nCheck refunds too.",
+        26 * 60,
+    ),
+    (
+        "Remove the old `legacy-pricing` flag once 2.4 has shipped",
+        4 * 24 * 60,
     ),
 ];
 
@@ -671,6 +694,21 @@ async fn seed(
             seeded_notes.push((note.id, *created_ago, *edited_ago));
         }
     }
+    let mut seeded_space_notes: Vec<(String, i64, i64)> = Vec::new();
+    if shot == "space-notes" {
+        // A few notes on the space, appended so the list reads top to bottom as above.
+        for (body, created_ago) in &SPACE_NOTES {
+            let note = core
+                .board_note_create(BoardNoteCreateRequest {
+                    board_id: board.id.clone(),
+                    body: (*body).to_string(),
+                    to_index: Some(u32::MAX),
+                })
+                .await
+                .map_err(api("board_note_create"))?;
+            seeded_space_notes.push((note.id, *created_ago, *created_ago));
+        }
+    }
     let instructions_shot = shot == "settings-instructions" || shot == "instructions-preview";
     if instructions_shot {
         // At the root of `--out`, so the `file://` URL on screen stays short.
@@ -682,7 +720,10 @@ async fn seed(
     wait_state(&core, &stopped.id, "stopped").await?;
     drop(core);
     if !seeded_notes.is_empty() {
-        backdate_notes(&data, &seeded_notes)?;
+        backdate_notes(&data, "card_notes", &seeded_notes)?;
+    }
+    if !seeded_space_notes.is_empty() {
+        backdate_notes(&data, "board_notes", &seeded_space_notes)?;
     }
 
     let open_card = match shot {
@@ -761,7 +802,7 @@ async fn seed(
 /// Rewrites the times of the seeded notes to "minutes ago" from now, in the closed database.
 /// The core stamps notes with the clock, so a README shot with a note from two days ago has to
 /// edit the file; the schema's `updated_at >= created_at` still holds.
-fn backdate_notes(data: &Path, notes: &[(String, i64, i64)]) -> Result<(), String> {
+fn backdate_notes(data: &Path, table: &str, notes: &[(String, i64, i64)]) -> Result<(), String> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|e| e.to_string())?
@@ -770,8 +811,9 @@ fn backdate_notes(data: &Path, notes: &[(String, i64, i64)]) -> Result<(), Strin
     let conn = rusqlite::Connection::open(data.join("switchyard.sqlite3"))
         .map_err(|e| format!("open the database: {e}"))?;
     for (id, created_ago, edited_ago) in notes {
+        // `table` is one of two constants of this file, never user input.
         conn.execute(
-            "UPDATE card_notes SET created_at = ?2, updated_at = ?3 WHERE id = ?1",
+            &format!("UPDATE {table} SET created_at = ?2, updated_at = ?3 WHERE id = ?1"),
             rusqlite::params![id, now - created_ago * 60_000, now - edited_ago * 60_000],
         )
         .map_err(|e| format!("backdate a note: {e}"))?;

@@ -69,7 +69,9 @@ fn check_result(cmd: &str, value: &Value) {
         "app_snapshot" => roundtrips::<AppSnapshot>(cmd, value),
         "app_quit" | "card_delete" | "tag_delete" | "session_stop" | "session_write"
         | "session_resize" | "terminal_detach" | "terminal_ack" | "worktree_remove"
-        | "url_open" | "card_note_delete" => assert!(value.is_null(), "{cmd}: void is null"),
+        | "url_open" | "card_note_delete" | "board_note_delete" => {
+            assert!(value.is_null(), "{cmd}: void is null")
+        }
         "dialog_pick_directory" => assert!(value.is_null() || value.is_string()),
         "dialog_pick_files" => roundtrips::<Vec<String>>(cmd, value),
         "card_attachments_add" | "card_attachment_remove" => {
@@ -103,6 +105,11 @@ fn check_result(cmd: &str, value: &Value) {
         "flag_messages_list" | "flag_message_remove" => roundtrips::<Vec<String>>(cmd, value),
         "card_notes_list" => roundtrips::<Vec<CardNote>>(cmd, value),
         "card_note_create" | "card_note_update" => roundtrips::<CardNote>(cmd, value),
+        "board_notes_list" | "board_note_move" => roundtrips::<Vec<BoardNote>>(cmd, value),
+        "board_note_create" | "board_note_update" | "card_note_move_to_board" => {
+            roundtrips::<BoardNote>(cmd, value)
+        }
+        "board_note_start" => roundtrips::<BoardNoteStartResult>(cmd, value),
         "tags_list" => roundtrips::<Vec<Tag>>(cmd, value),
         "tag_create" | "tag_update" => roundtrips::<Tag>(cmd, value),
         "views_list" => roundtrips::<Vec<View>>(cmd, value),

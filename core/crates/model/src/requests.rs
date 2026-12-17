@@ -23,8 +23,8 @@ use crate::entities::{
     WorktreesRemoveConfirmation, WorktreesScope,
 };
 use crate::ids::{
-    AttachmentId, BoardId, CardId, ClaudeProfileId, Color, DirectoryId, NoteId, RepositoryId,
-    TagId, ViewId, WorktreeId,
+    AttachmentId, BoardId, BoardNoteId, CardId, ClaudeProfileId, Color, DirectoryId, NoteId,
+    RepositoryId, TagId, ViewId, WorktreeId,
 };
 use crate::settings::SettingsPatch;
 use crate::types::{AgentKind, PermissionMode};
@@ -674,4 +674,77 @@ impl fmt::Debug for CardNoteUpdateRequest {
             .field("body_len", &self.body.len())
             .finish()
     }
+}
+
+/// `card_note_move_to_board`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardNoteMoveToBoardRequest {
+    pub note_id: NoteId,
+}
+
+/// `board_notes_list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoardNotesListRequest {
+    pub board_id: BoardId,
+}
+
+/// `board_note_create`. The body is user text: `Debug` prints its length only.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoardNoteCreateRequest {
+    pub board_id: BoardId,
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_index: Option<u32>,
+}
+
+impl fmt::Debug for BoardNoteCreateRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BoardNoteCreateRequest")
+            .field("board_id", &self.board_id)
+            .field("body_len", &self.body.len())
+            .field("to_index", &self.to_index)
+            .finish()
+    }
+}
+
+/// `board_note_update`. The body is user text: `Debug` prints its length only.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoardNoteUpdateRequest {
+    pub note_id: BoardNoteId,
+    pub body: String,
+}
+
+impl fmt::Debug for BoardNoteUpdateRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BoardNoteUpdateRequest")
+            .field("note_id", &self.note_id)
+            .field("body_len", &self.body.len())
+            .finish()
+    }
+}
+
+/// `board_note_delete`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoardNoteDeleteRequest {
+    pub note_id: BoardNoteId,
+}
+
+/// `board_note_move`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoardNoteMoveRequest {
+    pub note_id: BoardNoteId,
+    pub to_index: u32,
+}
+
+/// `board_note_start`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoardNoteStartRequest {
+    pub note_id: BoardNoteId,
 }

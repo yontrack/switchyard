@@ -923,3 +923,68 @@ fn card_notes_and_their_requests_use_camel_case_and_never_debug_print_the_body()
         json!("cardNotes")
     );
 }
+
+#[test]
+fn board_notes_and_their_requests_use_camel_case_and_never_debug_print_the_body() {
+    let note: BoardNote = serde_json::from_value(json!({
+        "id": "n1", "boardId": "b1", "body": "  private words\n", "position": 2,
+        "createdAt": 1, "updatedAt": 2
+    }))
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&note).unwrap(),
+        json!({ "id": "n1", "boardId": "b1", "body": "  private words\n", "position": 2,
+                "createdAt": 1, "updatedAt": 2 })
+    );
+    assert!(!format!("{note:?}").contains("private"));
+
+    // toIndex is optional on create and omitted when absent.
+    let top: BoardNoteCreateRequest =
+        serde_json::from_value(json!({ "boardId": "b1", "body": "private words" })).unwrap();
+    assert_eq!(top.to_index, None);
+    assert_eq!(
+        serde_json::to_value(&top).unwrap(),
+        json!({ "boardId": "b1", "body": "private words" })
+    );
+    let at: BoardNoteCreateRequest = serde_json::from_value(
+        json!({ "boardId": "b1", "body": "private words", "toIndex": 4_294_967_295u32 }),
+    )
+    .unwrap();
+    assert_eq!(at.to_index, Some(u32::MAX));
+    let update: BoardNoteUpdateRequest =
+        serde_json::from_value(json!({ "noteId": "n1", "body": "private words" })).unwrap();
+    assert!(!format!("{top:?} {at:?} {update:?}").contains("private"));
+    for bad in [
+        json!({ "boardId": "b1" }),
+        json!({ "boardId": "b1", "body": null }),
+        json!({ "boardId": "b1", "body": "x", "toIndex": -1 }),
+        json!({ "boardId": "b1", "body": "x", "toIndex": "0" }),
+        json!({ "boardId": "b1", "body": "x", "extra": 1 }),
+    ] {
+        assert!(serde_json::from_value::<BoardNoteCreateRequest>(bad).is_err());
+    }
+    assert!(
+        serde_json::from_value::<BoardNoteMoveRequest>(json!({ "noteId": "n1", "toIndex": -1 }))
+            .is_err()
+    );
+    assert!(
+        serde_json::from_value::<BoardNoteMoveRequest>(json!({ "noteId": "n1" })).is_err(),
+        "toIndex is required on move"
+    );
+    assert!(
+        serde_json::from_value::<BoardNoteStartRequest>(json!({ "noteId": "n1", "x": 1 })).is_err()
+    );
+    assert!(serde_json::from_value::<CardNoteMoveToBoardRequest>(json!({})).is_err());
+    assert_eq!(
+        serde_json::to_value(DataEntity::BoardNotes).unwrap(),
+        json!("boardNotes")
+    );
+    assert_eq!(
+        serde_json::to_value(TitleSource::Agent).unwrap(),
+        json!("agent")
+    );
+    assert_eq!(
+        serde_json::to_value(TitleSource::FirstLine).unwrap(),
+        json!("firstLine")
+    );
+}

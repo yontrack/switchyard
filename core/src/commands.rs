@@ -99,6 +99,13 @@ pub const COMMANDS: &[&str] = &[
     "card_note_create",
     "card_note_update",
     "card_note_delete",
+    "card_note_move_to_board",
+    "board_notes_list",
+    "board_note_create",
+    "board_note_update",
+    "board_note_delete",
+    "board_note_move",
+    "board_note_start",
     "card_set_favourite",
 ];
 
@@ -270,6 +277,14 @@ command!(card_note_update, CardNoteUpdateRequest => CardNote);
 command!(card_note_delete, CardNoteDeleteRequest => ());
 // 4.18 Favourite cards
 command!(card_set_favourite, CardSetFavouriteRequest => CardSummary);
+// 4.19 Notes on a space
+command!(card_note_move_to_board, CardNoteMoveToBoardRequest => BoardNote);
+command!(board_notes_list, BoardNotesListRequest => Vec<BoardNote>);
+command!(board_note_create, BoardNoteCreateRequest => BoardNote);
+command!(board_note_update, BoardNoteUpdateRequest => BoardNote);
+command!(board_note_delete, BoardNoteDeleteRequest => ());
+command!(board_note_move, BoardNoteMoveRequest => Vec<BoardNote>);
+command!(board_note_start, BoardNoteStartRequest => BoardNoteStartResult);
 // 4.14 Claude profiles
 command!(claude_profiles_list => Vec<ClaudeProfile>);
 command!(claude_profile_create, ClaudeProfileCreateRequest => ClaudeProfile);
@@ -324,7 +339,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), COMMANDS.len());
-        assert_eq!(COMMANDS.len(), 83);
+        assert_eq!(COMMANDS.len(), 90);
     }
 
     /// The same names are in the build script (which generates `allow-<command>` permissions)

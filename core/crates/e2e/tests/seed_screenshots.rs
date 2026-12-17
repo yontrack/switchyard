@@ -155,3 +155,43 @@ fn the_seeder_prepares_the_card_notes_shot_with_three_notes_and_the_pane_open() 
     assert!(scene["webStorage"].get("switchyard.notesOpen").is_none());
     drop(tmp);
 }
+
+#[test]
+fn the_seeder_prepares_the_space_notes_shot_with_four_ordered_notes_on_the_space() {
+    let Some((tmp, stdout)) = run_seeder("space-notes") else {
+        return;
+    };
+    let out = tmp.path().join("shot").canonicalize().unwrap();
+    let scene: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(value(&stdout, "SWITCHYARD_SCENE")).unwrap())
+            .unwrap();
+    // The space's board is shown, with no card open.
+    assert!(scene.get("openCard").is_none());
+    let store = switchyard_store::Store::open(&out.join("data/switchyard.sqlite3")).unwrap();
+    let boards = store.boards_list(false).unwrap();
+    let with_notes: Vec<_> = boards
+        .iter()
+        .map(|b| (b.name.clone(), store.board_notes_list(&b.id).unwrap()))
+        .filter(|(_, notes)| !notes.is_empty())
+        .collect();
+    assert_eq!(with_notes.len(), 1, "notes on one space only");
+    let notes = &with_notes[0].1;
+    assert_eq!(notes.len(), 4);
+    assert_eq!(
+        notes.iter().map(|n| n.position).collect::<Vec<_>>(),
+        [0, 1, 2, 3]
+    );
+    // Top to bottom, the newest first, as backdated.
+    assert!(notes.windows(2).all(|w| w[0].created_at > w[1].created_at));
+    assert!(notes.iter().all(|n| n.created_at == n.updated_at));
+    // The other shots have no space notes.
+    let Some((tmp2, _)) = run_seeder("space") else {
+        return;
+    };
+    let store =
+        switchyard_store::Store::open(&tmp2.path().join("shot/data/switchyard.sqlite3")).unwrap();
+    for b in store.boards_list(false).unwrap() {
+        assert!(store.board_notes_list(&b.id).unwrap().is_empty());
+    }
+    drop(tmp);
+}

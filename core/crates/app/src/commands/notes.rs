@@ -4,8 +4,8 @@
 //! body is user text: never logged, never in an error message.
 
 use switchyard_model::{
-    CardNote, CardNoteCreateRequest, CardNoteDeleteRequest, CardNoteUpdateRequest,
-    CardNotesListRequest, CoreError, DataChangeOp, DataEntity,
+    BoardNote, CardNote, CardNoteCreateRequest, CardNoteDeleteRequest, CardNoteMoveToBoardRequest,
+    CardNoteUpdateRequest, CardNotesListRequest, CoreError, DataChangeOp, DataEntity,
 };
 use switchyard_store::{CardNoteRow, validate_note_body};
 
@@ -84,5 +84,30 @@ impl AppCore {
             change(DataEntity::CardNotes, &[&card_id], DataChangeOp::Upsert),
         ]);
         Ok(())
+    }
+
+    /// `card_note_move_to_board` (`commands.md` section 4.19): in one transaction, deletes the
+    /// card note and adds a space note with the same body and times at the top of the card's
+    /// space. Refused (`notFound`) when the card or its space is archived.
+    pub async fn card_note_move_to_board(
+        &self,
+        req: CardNoteMoveToBoardRequest,
+    ) -> Result<BoardNote, CoreError> {
+        let inner = &self.inner;
+        let card_id = inner
+            .db(|s| s.card_note_get(&req.note_id))?
+            .ok_or_else(|| crate::error::not_found("note"))?
+            .card_id;
+        let row = inner.db(|s| s.card_note_move_to_board(&req.note_id, &new_id()))?;
+        inner.data_changed(vec![
+            change(DataEntity::Card, &[&card_id], DataChangeOp::Upsert),
+            change(DataEntity::CardNotes, &[&card_id], DataChangeOp::Upsert),
+            change(
+                DataEntity::BoardNotes,
+                &[&row.board_id],
+                DataChangeOp::Upsert,
+            ),
+        ]);
+        Ok(super::board_notes::dto(row))
     }
 }

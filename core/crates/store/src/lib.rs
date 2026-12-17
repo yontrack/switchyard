@@ -27,6 +27,7 @@
 //!   and constraints, never values.
 
 mod attachments;
+mod board_notes;
 mod board_repositories;
 mod boards;
 mod cards;
@@ -55,6 +56,7 @@ use std::time::Duration;
 use rusqlite::Connection;
 
 pub use attachments::{AttachmentRow, NewAttachment};
+pub use board_notes::BoardNoteRow;
 pub use board_repositories::NewBoardRepository;
 pub use cards::*;
 pub use claude_profiles::ClaudeProfileError;

@@ -19,6 +19,8 @@ pub type Color = String;
 pub type AttachmentId = String;
 /// A note on a card (`commands.md` section 4.17).
 pub type NoteId = String;
+/// A note on a space (`commands.md` section 4.19).
+pub type BoardNoteId = String;
 /// A UUID, or the built-in `builtin:default` (`commands.md` section 4.14).
 pub type ClaudeProfileId = String;
 /// The built-in Default Claude profile: sets no `CLAUDE_CONFIG_DIR`.

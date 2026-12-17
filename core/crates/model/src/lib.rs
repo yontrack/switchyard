@@ -31,8 +31,8 @@ pub use events::{
     SessionMetadataEvent, StatusCause, TerminalFrame,
 };
 pub use ids::{
-    AttachmentId, BUILTIN_DEFAULT_PROFILE, BoardId, CardId, ClaudeProfileId, Color, DirectoryId,
-    LaunchId, NoteId, RepositoryId, SessionId, TagId, ViewId, WorktreeId,
+    AttachmentId, BUILTIN_DEFAULT_PROFILE, BoardId, BoardNoteId, CardId, ClaudeProfileId, Color,
+    DirectoryId, LaunchId, NoteId, RepositoryId, SessionId, TagId, ViewId, WorktreeId,
 };
 pub use types::{
     AdapterCapabilities, AgentKind, ContextUsage, CostEstimate, CostSource, ModelInfo,

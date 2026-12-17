@@ -13,7 +13,7 @@
 // snapshot failed. On a timeout the script sends SIGTERM and fails. The temporary directory is
 // deleted. No click or keystroke is sent to the desktop.
 //
-// Shots: space, rail, card, terminal, permission, attachments, remote-control, settings-instructions, instructions-preview, space-icon, card-notes
+// Shots: space, rail, card, terminal, permission, attachments, remote-control, settings-instructions, instructions-preview, space-icon, card-notes, space-notes
 // (default: all of them).
 import './rust-path.mjs';
 import { spawn, spawnSync } from 'node:child_process';
@@ -35,6 +35,7 @@ const SHOTS = {
   'instructions-preview': 'instructions-preview.png',
   'space-icon': 'space-icon.png',
   'card-notes': 'card-notes.png',
+  'space-notes': 'space-notes.png',
 };
 
 const args = process.argv.slice(2);

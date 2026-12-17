@@ -2,6 +2,7 @@
 //! `window_focus_changed` and the test-only methods are in `core.rs`.
 
 mod attachments;
+mod board_notes;
 mod cards;
 mod claude_profiles;
 pub(crate) mod common;

@@ -150,6 +150,8 @@ pub enum DataEntity {
     FlagMessages,
     /// A card's notes changed; `ids` is `[cardId]` (`commands.md` section 4.17).
     CardNotes,
+    /// A space's notes changed; `ids` is `[boardId]` (`commands.md` section 4.19).
+    BoardNotes,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

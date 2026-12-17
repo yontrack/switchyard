@@ -320,6 +320,8 @@ impl AppCore {
             repo_cache: Mutex::new(HashMap::new()),
             busy: Mutex::new(HashSet::new()),
             probe_cache: Mutex::new(HashMap::new()),
+            starting_notes: Mutex::new(HashSet::new()),
+            title_timeout_override: Mutex::new(None),
             #[cfg(feature = "test-clock")]
             faults: Mutex::new(HashMap::new()),
             emitter: Mutex::new(Some(emitter)),
@@ -429,6 +431,13 @@ impl AppCore {
         if let Some(emitter) = lock(&self.inner.emitter).take() {
             emitter.abort();
         }
+    }
+
+    /// Replaces the 30 s timeout of the one-shot title run (`commands.md` section 4.19), so a
+    /// test can exercise the timeout without waiting (additive test seam).
+    #[cfg(feature = "test-clock")]
+    pub fn set_title_timeout_for_test(&self, timeout: std::time::Duration) {
+        *lock(&self.inner.title_timeout_override) = Some(timeout);
     }
 
     /// Arms a failure for the card's session task (additive test seam; see [`TestFault`]).

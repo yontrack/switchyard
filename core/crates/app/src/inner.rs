@@ -92,6 +92,11 @@ pub(crate) struct Inner {
     /// `--version` probes by agent and configured program, valid while the program file is
     /// unchanged (see `probe_agent`).
     pub probe_cache: Mutex<HashMap<ProbeKey, CachedProbe>>,
+    /// Space notes being started (`commands.md` section 4.19), by note ID. In memory only: a
+    /// quit or crash forgets it and the note stays.
+    pub starting_notes: Mutex<HashSet<String>>,
+    /// Test seam: replaces the title run's 30 s timeout (`AppCore::set_title_timeout_for_test`).
+    pub title_timeout_override: Mutex<Option<std::time::Duration>>,
     #[cfg(feature = "test-clock")]
     pub faults: Mutex<HashMap<String, crate::core::TestFault>>,
     pub emitter: Mutex<Option<JoinHandle<()>>>,

@@ -80,6 +80,20 @@ impl DataDir {
         self.root.join("instruction-sources")
     }
 
+    /// `<data>/title-run`: the empty working directory of the one-shot title run
+    /// (`adapter.md` section 5.10). Not created here; see [`DataDir::create_title_run_dir`].
+    pub fn title_run_dir(&self) -> PathBuf {
+        self.root.join("title-run")
+    }
+
+    /// Creates `<data>/title-run` (mode 0700 on Unix) if missing and returns it. It stays
+    /// empty: the run never writes there, and no project file is picked up from it.
+    pub fn create_title_run_dir(&self) -> Result<PathBuf> {
+        let dir = self.title_run_dir();
+        create_private_dir_all(&dir)?;
+        Ok(dir)
+    }
+
     /// `<data>/attachments`: one folder per card inside (`commands.md` section 4.13).
     pub fn attachments_dir(&self) -> PathBuf {
         self.root.join("attachments")

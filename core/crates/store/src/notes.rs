@@ -79,11 +79,11 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<CardNoteRow> {
     })
 }
 
-fn invalid_body(e: NoteBodyError) -> StoreError {
+pub(crate) fn invalid_body(e: NoteBodyError) -> StoreError {
     StoreError::Invalid(format!("note body: {}", e.reason()))
 }
 
-fn load(conn: &rusqlite::Connection, id: &str) -> Result<Option<CardNoteRow>> {
+pub(crate) fn load_card_note(conn: &rusqlite::Connection, id: &str) -> Result<Option<CardNoteRow>> {
     Ok(conn
         .query_row(&format!("{SELECT} WHERE id = ?1"), params![id], from_row)
         .optional()?)
@@ -112,7 +112,7 @@ impl Store {
 
     /// One note, or `None`.
     pub fn card_note_get(&self, id: &str) -> Result<Option<CardNoteRow>> {
-        load(&self.conn, id)
+        load_card_note(&self.conn, id)
     }
 
     /// Adds a note with `created_at = updated_at = now`. The card must be active, on an active
@@ -134,7 +134,7 @@ impl Store {
              VALUES (?1, ?2, ?3, ?4, ?4)",
             params![id, card_id, body, now],
         )?;
-        let row = load(&tx, id)?.ok_or(StoreError::NotFound("note"))?;
+        let row = load_card_note(&tx, id)?.ok_or(StoreError::NotFound("note"))?;
         tx.commit()?;
         Ok(row)
     }
@@ -151,7 +151,7 @@ impl Store {
     ) -> Result<(CardNoteRow, bool)> {
         validate_note_body(body).map_err(invalid_body)?;
         let tx = self.conn.transaction()?;
-        let current = load(&tx, id)?.ok_or(StoreError::NotFound("note"))?;
+        let current = load_card_note(&tx, id)?.ok_or(StoreError::NotFound("note"))?;
         require_writable_card(&tx, &current.card_id).map_err(|_| StoreError::NotFound("note"))?;
         if current.body == body {
             return Ok((current, false));
@@ -161,7 +161,7 @@ impl Store {
             "UPDATE card_notes SET body = ?2, updated_at = ?3 WHERE id = ?1",
             params![id, body, updated_at],
         )?;
-        let row = load(&tx, id)?.ok_or(StoreError::NotFound("note"))?;
+        let row = load_card_note(&tx, id)?.ok_or(StoreError::NotFound("note"))?;
         tx.commit()?;
         Ok((row, true))
     }
@@ -169,7 +169,7 @@ impl Store {
     /// Deletes a note and returns its card's ID. Same refusals as [`Store::card_note_update`].
     pub fn card_note_delete(&mut self, id: &str) -> Result<String> {
         let tx = self.conn.transaction()?;
-        let current = load(&tx, id)?.ok_or(StoreError::NotFound("note"))?;
+        let current = load_card_note(&tx, id)?.ok_or(StoreError::NotFound("note"))?;
         require_writable_card(&tx, &current.card_id).map_err(|_| StoreError::NotFound("note"))?;
         tx.execute("DELETE FROM card_notes WHERE id = ?1", params![id])?;
         tx.commit()?;

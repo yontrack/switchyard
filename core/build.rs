@@ -85,6 +85,13 @@ const COMMANDS: &[&str] = &[
     "card_note_create",
     "card_note_update",
     "card_note_delete",
+    "card_note_move_to_board",
+    "board_notes_list",
+    "board_note_create",
+    "board_note_update",
+    "board_note_delete",
+    "board_note_move",
+    "board_note_start",
     "card_set_favourite",
 ];
 

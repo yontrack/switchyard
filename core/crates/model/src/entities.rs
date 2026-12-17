@@ -13,8 +13,8 @@ use switchyard_state::{CardNotice, EpochMs, ExitSummary, SessionStatus};
 
 use crate::error::GitHubProblem;
 use crate::ids::{
-    AttachmentId, BoardId, CardId, ClaudeProfileId, Color, DirectoryId, LaunchId, NoteId,
-    RepositoryId, SessionId, TagId, ViewId, WorktreeId,
+    AttachmentId, BoardId, BoardNoteId, CardId, ClaudeProfileId, Color, DirectoryId, LaunchId,
+    NoteId, RepositoryId, SessionId, TagId, ViewId, WorktreeId,
 };
 use crate::settings::Settings;
 use crate::types::{AdapterCapabilities, AgentKind, ModelInfo, PermissionMode, WorktreeInfo};
@@ -901,6 +901,53 @@ impl std::fmt::Debug for CardNote {
             .field("updated_at", &self.updated_at)
             .finish()
     }
+}
+
+/// A note on a space (`commands.md` section 4.19). The body is user text: `Debug` prints its
+/// length only.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardNote {
+    pub id: BoardNoteId,
+    pub board_id: BoardId,
+    /// As typed, not trimmed.
+    pub body: String,
+    /// Dense from 0 within the space.
+    pub position: u32,
+    pub created_at: EpochMs,
+    /// Equal to `created_at` until the body changes.
+    pub updated_at: EpochMs,
+}
+
+impl std::fmt::Debug for BoardNote {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BoardNote")
+            .field("id", &self.id)
+            .field("board_id", &self.board_id)
+            .field("body_len", &self.body.len())
+            .field("position", &self.position)
+            .field("created_at", &self.created_at)
+            .field("updated_at", &self.updated_at)
+            .finish()
+    }
+}
+
+/// Where the title of a card made from a note came from (`commands.md` section 4.19).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TitleSource {
+    /// The one-shot Haiku run wrote it.
+    Agent,
+    /// The run failed, timed out, was unavailable or said nothing usable: the note's first line.
+    FirstLine,
+}
+
+/// `board_note_start`: the new Draft card and where its title came from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardNoteStartResult {
+    pub card: CardSummary,
+    pub title_source: TitleSource,
 }
 
 /// One file attached to a card's draft prompt.

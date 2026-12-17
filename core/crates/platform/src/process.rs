@@ -100,6 +100,29 @@ pub fn run_capture(
     run_child(cmd, None, true, timeout)
 }
 
+/// [`run_capture`] with `stdin` written to the child's standard input (and then closed). Used
+/// by the one-shot title run (`adapter.md` section 5.10): the text never shows in `ps`. A child
+/// that does not read all of its stdin is not an error. Nothing is logged; `args`, `env` and
+/// `stdin` are never copied into an error.
+pub fn run_capture_with_stdin(
+    program: &Path,
+    args: &[OsString],
+    env: &[(OsString, OsString)],
+    cwd: Option<&Path>,
+    stdin: &[u8],
+    timeout: Duration,
+) -> Result<CapturedOutput> {
+    let mut cmd = Command::new(program);
+    cmd.args(args).env_clear().envs(env.iter().cloned());
+    if let Some(cwd) = cwd {
+        if !cwd.is_dir() {
+            return Err(PlatformError::DirectoryNotFound);
+        }
+        cmd.current_dir(cwd);
+    }
+    run_child(cmd, Some(stdin.to_vec()), true, timeout)
+}
+
 /// Runs `program` with the inherited environment and stderr, the given stdin, and captured
 /// stdout. Used by the relay to chain a status line command. Same timeout rule as
 /// [`run_capture`]. A child that does not read all of its stdin is not an error.
@@ -622,6 +645,51 @@ fn spotlight_has(_mdfind: &Path, _query: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn stdin_reaches_the_child_and_the_environment_is_exactly_the_given_one() {
+        let out = run_capture_with_stdin(
+            Path::new("/bin/sh"),
+            &["-c".into(), "cat; echo \"[$ONLY]\"".into()],
+            &[("ONLY".into(), "yes".into())],
+            Some(&std::env::temp_dir()),
+            b"hello\n",
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        assert!(out.exit.success());
+        assert_eq!(out.stdout, b"hello\n[yes]\n");
+        // A child that never reads its stdin is not an error.
+        let big = vec![b'x'; 1 << 20];
+        let out = run_capture_with_stdin(
+            Path::new("/bin/sh"),
+            &["-c".into(), "exit 3".into()],
+            &[],
+            None,
+            &big,
+            Duration::from_secs(10),
+        )
+        .unwrap();
+        assert_eq!(out.exit.code, Some(3));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_child_that_outlives_the_timeout_is_killed() {
+        let started = Instant::now();
+        let err = run_capture_with_stdin(
+            Path::new("/bin/sh"),
+            &["-c".into(), "sleep 30".into()],
+            &[("PATH".into(), "/bin:/usr/bin".into())],
+            None,
+            b"",
+            Duration::from_millis(200),
+        )
+        .unwrap_err();
+        assert!(matches!(err, PlatformError::Timeout(_)));
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
     #[test]
     fn only_web_urls_are_opened() {
         assert!(is_openable_url("https://github.com/o/r/issues/1"));

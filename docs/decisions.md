@@ -677,3 +677,12 @@ UI decisions for the Notes column (ui-engineer, 2026-12-17):
 - **Move to space notes offers no undo and no confirmation** (the owner's decision above); a card note with unsaved text is saved first so that the text on screen moves.
 - **A note emptied by the user is deleted without a toast**, like an emptied card note; Delete (the button) has the Undo toast.
 
+
+Core decisions for notes on a space (core-engineer, 2026-12-17):
+
+- **The run goes through a new platform function, `process::run_capture_with_stdin`**, and its folder is `DataDir::title_run_dir()` (`<data>/title-run`, created 0700 on first use and left empty). `run_capture` closes stdin and `run_inherit` inherits the environment and stderr, and neither fits a run with an allowlisted environment and the note on standard input. It is blocking, so `board_note_start` runs it in `spawn_blocking`.
+- **Every way the title run cannot start is the same fallback as a failed run**: the probe finds no program, the adapter returns no run or an error, the test policy refuses the program (checked again by canonical path, besides the probe's own check), the space's profile directory no longer exists, or the `title-run` folder cannot be created. The log records only the note ID, the outcome label (`agent`, `unavailable`, `timeout`, `exit <code>`, `empty`, `failed`) and the duration.
+- **The 30 s timeout is the adapter's (`OneShotSpec.timeout`)**; tests shorten it with `AppCore::set_title_timeout_for_test`, behind the `test-clock` feature like the other test seams. Not a contract change.
+- **The start commit is one store transaction** (`Store::board_note_start_commit`): it re-reads the note, sets `draftPrompt` to the body as stored in that transaction, inserts the card like `card_create` does for a card that follows its board (the board's primary repository checked), deletes the note and renumbers. A note deleted meanwhile, or a board archived meanwhile, is `notFound` and changes nothing; the starting mark is an RAII guard, so it is cleared in every outcome, a cancelled command included.
+- **The first-line fallback is not stripped of control characters**, as the contract words it (first line that is not blank, trimmed, 80 characters). Only the adapter's `parse_title` does that for the agent's answer.
+- **`Rig::with_sidecar`** (e2e) builds a private copy of the fake with any sidecar, for `titleRun`; `Rig::new(Some(version))` is now a shorthand for it.

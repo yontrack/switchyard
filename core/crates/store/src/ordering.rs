@@ -1,7 +1,7 @@
 //! Dense positions (`schema.md` section 4).
 //!
-//! Only two kinds of rows are positioned (issue #26): boards globally, and board repositories
-//! per board. `position` is a dense integer from 0 among the non-archived siblings. Every
+//! Only three kinds of rows are positioned (issue #26; space notes 2026-12-17): boards
+//! globally, board repositories per board, and space notes per board. `position` is a dense integer from 0 among the non-archived siblings. Every
 //! function here works inside the caller's transaction and leaves the scope dense and
 //! tie-free. Archived boards keep their last position and are not numbered. Cards are not
 //! positioned: they are ordered by `created_at`, then `id`.
@@ -14,7 +14,13 @@ use crate::error::Result;
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Scope<'a> {
     Boards,
-    BoardRepositories { board_id: &'a str },
+    BoardRepositories {
+        board_id: &'a str,
+    },
+    /// The notes of one space, archived or not (`schema.md` section 4).
+    BoardNotes {
+        board_id: &'a str,
+    },
 }
 
 impl Scope<'_> {
@@ -26,6 +32,9 @@ impl Scope<'_> {
             Scope::BoardRepositories { .. } => {
                 "SELECT id FROM board_repositories WHERE board_id = ?1 ORDER BY position, id"
             }
+            Scope::BoardNotes { .. } => {
+                "SELECT id FROM board_notes WHERE board_id = ?1 ORDER BY position, id"
+            }
         }
     }
 
@@ -35,13 +44,18 @@ impl Scope<'_> {
             Scope::BoardRepositories { .. } => {
                 "UPDATE board_repositories SET position = ?1 WHERE id = ?2 AND position <> ?1"
             }
+            Scope::BoardNotes { .. } => {
+                "UPDATE board_notes SET position = ?1 WHERE id = ?2 AND position <> ?1"
+            }
         }
     }
 
     fn key(&self) -> Option<&str> {
         match self {
             Scope::Boards => None,
-            Scope::BoardRepositories { board_id } => Some(board_id),
+            Scope::BoardRepositories { board_id } | Scope::BoardNotes { board_id } => {
+                Some(board_id)
+            }
         }
     }
 }

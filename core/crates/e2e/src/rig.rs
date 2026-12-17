@@ -85,6 +85,13 @@ impl Rig {
     /// Builds the tree, optionally with a private copy of the fake whose sidecar reports
     /// `fake_version`, and opens the first `AppCore`.
     pub async fn new(fake_version: Option<&str>) -> Rig {
+        Self::with_sidecar(fake_version.map(|version| serde_json::json!({ "version": version })))
+            .await
+    }
+
+    /// [`Rig::new`] with a private copy of the fake whose sidecar config is `sidecar`
+    /// (`fake-cli.md` section 2), for example a `titleRun`. `None`: the shared build.
+    pub async fn with_sidecar(sidecar: Option<serde_json::Value>) -> Rig {
         assert_no_claude_on_path();
         let tmp = tempfile::Builder::new()
             .prefix("sy-e2e-")
@@ -97,9 +104,9 @@ impl Rig {
         }
         let shared_fake = find_bin("switchyard-fake-cli");
         let relay = find_bin("switchyard-relay");
-        let fake = match fake_version {
+        let fake = match sidecar {
             None => shared_fake,
-            Some(version) => {
+            Some(sidecar) => {
                 let dir = root.join("fake-copy");
                 std::fs::create_dir_all(&dir).expect("create dir");
                 let copy = dir.join("switchyard-fake-cli");
@@ -107,7 +114,6 @@ impl Rig {
                     let _w = EXEC_LOCK.write().unwrap_or_else(|e| e.into_inner());
                     std::fs::copy(&shared_fake, &copy).expect("copy the fake");
                 }
-                let sidecar = serde_json::json!({ "version": version });
                 std::fs::write(
                     dir.join("switchyard-fake-cli.config.json"),
                     serde_json::to_vec(&sidecar).expect("sidecar"),
