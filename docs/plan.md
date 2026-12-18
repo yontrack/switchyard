@@ -4,7 +4,7 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 ## Current phase
 
-**Version 0.1.4 is being released (2026-11-30): Shift+Enter newline in the terminal (issue #7) and the compact board repository list.** Version 0.1.3 (2026-11-30) added board repositories (issue #4). Install or upgrade with `brew install yontrack/switchyard/switchyard` or `brew upgrade`. It is the first installable version: `brew install yontrack/switchyard/switchyard`. Tags `v0.1.0` and `v0.1.1` exist but never became installable (see `docs/decisions.md`).
+**Version 0.2.11 is released (2026-12-18), the first as a Homebrew cask: `brew install --cask yontrack/switchyard/switchyard` installs `Switchyard.app` into `/Applications`, and `brew upgrade --cask switchyard` upgrades it.** Releases come from the owner's GOLD grant in Yontrack.
 
 ## Done
 
@@ -44,30 +44,16 @@ A fresh session resumes from this file. Specification: `BUILD_PROMPT.md`. Rules:
 
 - Issue #37, a shell in a card's worktree (2026-12-18): a plain login shell in the card's primary folder, in a resizable pane under the session terminal (the owner chose proposal B of three mock-ups), opened from a terminal button on the card face, **Shell** in the card panel or ⌥⌘T, on cards in Working or Needs me. It is not a session: no state, notification, cost, log or database row; it outlives the session and closes on archive, delete, worktree removal and quit (a busy shell asks first). Contract revisions `commands.md` 25 (§4.20) and `events.md` 9. Unit, core integration (real `/bin/sh`) and UI tests; independent review, findings fixed; README section and `card-shell.png`. Not yet checked: in the built app by the owner (⌥⌘T and focus in WebKit, the drag handle, the two terminals resizing together), and with the owner's real login `$SHELL -l` (tests use `/bin/sh -i`).
 
+- Switchyard as a regular application (2026-12-18): Homebrew ships a cask that installs `Switchyard.app` into `/Applications`, from an archive attached to the GitHub release, and removes the quarantine attribute (ad hoc signature). The tap's formula is removed and mapped to the cask in `tap_migrations.json`. `release.yml` jobs `cask`, `publish`, `tap`, `verify`, `migrate`; `packaging/homebrew/render-cask.sh` with its tests; README and `docs/development.md`; decision "Homebrew ships a cask". Release dry run 50266822835 green on `0.2.11-rc.111`: `brew style` and `brew audit --strict` clean, the cask moved the app into `/Applications`, the download was quarantined and the app was not, the CDHash matched, the app started and uninstalled. Released in 0.2.11: release run 50276352883 green on every job, `publish`, `tap`, `verify` (macOS 15 and 26) and `migrate` included. The owner moved their own Mac from the formula to the cask: `brew update` does not install an untrusted cask, and `brew upgrade` stops with `Cask 'switchyard' is not installed`, so it takes `brew trust`, `brew uninstall --formula` and `brew install --cask`, as the README and the release notes now say. Not tested: the Developer ID branch (no secrets).
+
 ## In progress
-
-- Switchyard as a regular application (2026-12-18): Homebrew ships a cask that installs `Switchyard.app` into `/Applications`, from an archive attached to the GitHub release, and removes the quarantine attribute (ad hoc signature). The tap's formula is removed and mapped to the cask in `tap_migrations.json`. `release.yml` jobs `cask`, `publish`, `tap`, `verify`, `migrate`; `packaging/homebrew/render-cask.sh` with its tests; README and `docs/development.md`; decision "Homebrew ships a cask". Release dry run 50266822835 green on `0.2.11-rc.111`: `brew style` and `brew audit --strict` clean, the cask moved the app into `/Applications`, the download was quarantined and the app was not, the CDHash matched, the app started and uninstalled. Not yet proved: a real release (publishing the asset, the tap, `verify` and `migrate`); the first release after this is the first cask. Not tested at all: the Developer ID branch (no secrets).
-
-
 
 - Issue #12, Remote Control per card (2026-12-05): contracts (`adapter.md` 8, `commands.md` 19, `events.md` 5, `schema.md` 9 with migration 0007, `fake-cli.md` 9), relay, adapter, core, UI, README section, fake CLI and four end-to-end scenarios done and green. Not done: the README screenshot of the badge (needs a seeded live card with the switch on), and the gate's manual check with the real CLI (adapter.md §5.9: hooks for prompts sent from the phone or web, the bridge variable seen by hooks, the `=` form of the flag, Enter after the typed commands, the flag on resume). If hooks do not fire for remote prompts, stop and report before release.
 
 ## Next
 
-1. The owner grants GOLD to a SILVER build to make the first release from Yontrack (0.2.0), and checks the list below.
-2. The owner installs with brew on their own Mac and reports.
-3. The owner checks the items under "Not verified by anyone yet".
-4. The owner tries Import issues in the app with their own `gh` (issue #14), milestones and Select all included.
-
-## Before the first release from Yontrack
-
-The first GOLD grant is the owner's, and the only proof of the release path. Check after it:
-
-- the release run was dispatched by Yontrack and its `resolve` job found the build;
-- tag `0.2.0` on the build's commit, and a GitHub release `0.2.0` with the change log since `v0.1.4`;
-- the bottle `0.2.0` on GitHub Packages and the formula in `yontrack/homebrew-switchyard`;
-- the `verify` jobs installed and launched it with brew on macOS 15 and 26;
-- the build is renamed `0.2.0` in Yontrack and promoted RELEASE.
+1. The owner checks the items under "Not verified by anyone yet".
+2. The owner tries Import issues in the app with their own `gh` (issue #14), milestones and Select all included.
 
 ## Verified by the owner in the built app (2026-11-29)
 
