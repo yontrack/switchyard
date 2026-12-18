@@ -6,7 +6,7 @@ use switchyard_state::{
     SessionStatus,
 };
 
-use crate::entities::RemoteControlStatus;
+use crate::entities::{RemoteControlStatus, ShellInfo};
 use crate::ids::{CardId, LaunchId, SessionId};
 use crate::types::SessionMetadata;
 
@@ -182,6 +182,18 @@ pub struct QuitRequestedEvent {
     pub seq: u64,
     pub live_session_count: u32,
     pub card_ids: Vec<CardId>,
+    /// The cards whose shell is running a command (`commands.md` section 4.20), possibly also
+    /// in `card_ids`.
+    pub busy_shell_card_ids: Vec<CardId>,
+}
+
+/// `sy:shell`: a card's shell started (`Some`) or ended (`None`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellEvent {
+    pub seq: u64,
+    pub card_id: CardId,
+    pub shell: Option<ShellInfo>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

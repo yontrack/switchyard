@@ -368,6 +368,10 @@ impl AppCore {
         if inner.is_live(&req.card_id) {
             return Err(err(ErrorCode::SessionActive, "the card has a live process"));
         }
+        // Closed without asking: the UI's own confirmation says so (`commands.md` section 4.20).
+        let _shells = inner
+            .close_shells_of(std::slice::from_ref(&req.card_id))
+            .await;
         let row = inner.db(|s| s.card_archive(&req.card_id, inner.now()))?;
         inner.data_changed(vec![change(
             DataEntity::Card,
@@ -403,6 +407,7 @@ impl AppCore {
         if req.card_ids.iter().any(|id| inner.is_live(id)) {
             return Err(err(ErrorCode::SessionActive, "a card has a live process"));
         }
+        let _shells = inner.close_shells_of(&req.card_ids).await;
         let rows = inner.db(|s| s.cards_archive(&req.card_ids, inner.now()))?;
         let card_ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
         let board_ids: Vec<&str> = boards.iter().map(String::as_str).collect();
@@ -466,6 +471,7 @@ impl AppCore {
                 })),
             });
         }
+        let _shells = inner.close_shells_of(std::slice::from_ref(&card.id)).await;
         inner.db(|s| s.card_delete(&card.id))?;
         // The rows went with the card; now its folder (a failure is cleaned up at the next start).
         if let Ok(dir) = inner.data.card_attachments_dir(&card.id) {

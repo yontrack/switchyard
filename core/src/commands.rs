@@ -74,6 +74,14 @@ pub const COMMANDS: &[&str] = &[
     "worktree_remove",
     "worktrees_remove",
     "card_open_terminal",
+    "shells_list",
+    "shell_open",
+    "shell_attach",
+    "shell_detach",
+    "shell_ack",
+    "shell_write",
+    "shell_resize",
+    "shell_close",
     "costs_totals",
     "settings_get",
     "settings_update",
@@ -308,6 +316,30 @@ pub async fn terminal_attach(
     .await
 }
 
+// 4.20 A shell in a card's worktree
+command!(shells_list => Vec<ShellInfo>);
+command!(shell_open, ShellOpenRequest => ShellInfo);
+command!(shell_detach, ShellDetachRequest => ());
+command!(shell_ack, ShellAckRequest => ());
+command!(shell_write, ShellWriteRequest => ());
+command!(shell_resize, ShellResizeRequest => ());
+command!(shell_close, ShellCloseRequest => ());
+
+/// `shell_attach`: like `terminal_attach`, the request plus the ordered `Channel` the frames go
+/// to (`commands.md` section 4.20). JS: `invoke('shell_attach', { req, onFrame: channel })`.
+#[tauri::command]
+pub async fn shell_attach(
+    core: State<'_, AppCore>,
+    req: Option<serde_json::Value>,
+    on_frame: Channel<TerminalFrame>,
+) -> Result<ShellAttachResult, CoreError> {
+    core.shell_attach(
+        parse::<ShellAttachRequest>(req)?,
+        Box::new(ChannelSink(on_frame)),
+    )
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -339,7 +371,7 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), COMMANDS.len());
-        assert_eq!(COMMANDS.len(), 90);
+        assert_eq!(COMMANDS.len(), 98);
     }
 
     /// The same names are in the build script (which generates `allow-<command>` permissions)

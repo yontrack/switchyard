@@ -126,6 +126,7 @@ fn build_config<R: Runtime>(
         }),
         github: overrides.github,
         power: None,
+        shell_program: None,
     })
 }
 
@@ -137,7 +138,7 @@ fn build_config<R: Runtime>(
 fn route_quit<R: Runtime>(app: &AppHandle<R>, request: QuitRequest) -> QuitDecision {
     let live = app
         .try_state::<AppCore>()
-        .map_or(0, |core| core.live_session_count());
+        .map_or(0, |core| core.quit_blocker_count());
     let decision = app.state::<Arc<QuitGate>>().decide(request, live);
     match decision {
         QuitDecision::Allow => {
@@ -210,6 +211,40 @@ fn spawn_scene_start<R: Runtime>(app: &AppHandle<R>, scene: startup::Scene) {
             };
             if let Err(e) = core.session_start(req).await {
                 tracing::warn!(code = ?e.code, "the start-up scene could not start a card");
+            }
+        }
+        // The scene's shells (issue #37): opened in order, then the typed text. A failure is
+        // logged (the error code only) and skipped.
+        for shell in scene.shells {
+            let opened = core
+                .shell_open(switchyard_model::ShellOpenRequest {
+                    card_id: shell.card_id.clone(),
+                    cols: 100,
+                    rows: 12,
+                })
+                .await;
+            if let Err(e) = opened {
+                tracing::warn!(code = ?e.code, "the start-up scene could not open a shell");
+                continue;
+            }
+            if let Some(input) = shell.input {
+                // Typed before the shell has printed its first prompt, the text would be echoed
+                // twice: once by the terminal, once after the prompt. Give the shell a moment.
+                let _ = tauri::async_runtime::spawn_blocking(|| {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                })
+                .await;
+                use base64::Engine as _;
+                let data = base64::engine::general_purpose::STANDARD.encode(input.as_bytes());
+                if let Err(e) = core
+                    .shell_write(switchyard_model::ShellWriteRequest {
+                        card_id: shell.card_id,
+                        data,
+                    })
+                    .await
+                {
+                    tracing::warn!(code = ?e.code, "the start-up scene could not type into a shell");
+                }
             }
         }
         // A started card is still `running` until its first hook events arrive, and a scene card
@@ -713,6 +748,14 @@ pub fn build_app<R: Runtime>(
             commands::claude_profile_update,
             commands::claude_profile_delete,
             commands::instructions_preview,
+            commands::shells_list,
+            commands::shell_open,
+            commands::shell_attach,
+            commands::shell_detach,
+            commands::shell_ack,
+            commands::shell_write,
+            commands::shell_resize,
+            commands::shell_close,
         ])
         .build(context)
 }

@@ -33,6 +33,9 @@ pub struct AppCoreConfig {
     /// ([`crate::SystemPower`]) under [`AgentPolicy::Production`]; under
     /// [`AgentPolicy::TestOnly`], nothing, so a test never keeps the computer awake.
     pub power: Option<Arc<dyn PowerControl>>,
+    /// `commands.md` section 4.20, test mode only: the shell program of a card's shell under
+    /// [`AgentPolicy::TestOnly`] (`None`: `/bin/sh`). Ignored under [`AgentPolicy::Production`].
+    pub shell_program: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

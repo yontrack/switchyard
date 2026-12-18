@@ -85,6 +85,7 @@ impl Collector {
                 CoreEvent::QuitRequested(x) => x.seq,
                 CoreEvent::FocusCard(x) => x.seq,
                 CoreEvent::KeepAwake(x) => x.seq,
+                CoreEvent::Shell(x) => x.seq,
             })
             .collect()
     }

@@ -28,7 +28,7 @@ pub use events::{
     CardNoticesEvent, CardRemoteControlEvent, CardStatusEvent, CauseSource, DataChange,
     DataChangeOp, DataChangedEvent, DataEntity, DetachReason, ExitOutcome, FocusCardEvent,
     FocusReason, KeepAwakeEvent, NotificationEvent, QuitRequestedEvent, SessionExitedEvent,
-    SessionMetadataEvent, StatusCause, TerminalFrame,
+    SessionMetadataEvent, ShellEvent, StatusCause, TerminalFrame,
 };
 pub use ids::{
     AttachmentId, BUILTIN_DEFAULT_PROFILE, BoardId, BoardNoteId, CardId, ClaudeProfileId, Color,

@@ -362,10 +362,16 @@ impl Harness {
     /// `invoke('terminal_attach', { req, onFrame: channel })` with a real `Channel` whose
     /// messages the interceptor collects into `frames`. Returns the result and the channel id.
     pub fn attach(&mut self, req: Value) -> (Result<Value, Value>, u32) {
+        self.attach_with("terminal_attach", req)
+    }
+
+    /// [`Harness::attach`] for either command that takes a channel (`terminal_attach`,
+    /// `shell_attach`).
+    pub fn attach_with(&mut self, cmd: &str, req: Value) -> (Result<Value, Value>, u32) {
         let id = self.next_channel;
         self.next_channel += 1;
         let result = self.raw(
-            "terminal_attach",
+            cmd,
             json!({ "req": req, "onFrame": format!("__CHANNEL__:{id}") }),
         );
         (result, id)

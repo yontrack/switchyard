@@ -205,7 +205,7 @@ const ALLOW_WINDOWS: &[&str] = &[
 ];
 
 /// Never passed, whatever the allowlist says (`adapter.md` section 9). Checked first.
-fn is_denied(name: &str) -> bool {
+pub(crate) fn is_denied(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     upper == "CLAUDECODE"
         || upper.starts_with("CLAUDE_CODE_")

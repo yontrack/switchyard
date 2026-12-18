@@ -96,6 +96,14 @@
     "allow-claude-profile-create",
     "allow-claude-profile-update",
     "allow-claude-profile-delete",
-    "allow-instructions-preview"
+    "allow-instructions-preview",
+    "allow-shells-list",
+    "allow-shell-open",
+    "allow-shell-attach",
+    "allow-shell-detach",
+    "allow-shell-ack",
+    "allow-shell-write",
+    "allow-shell-resize",
+    "allow-shell-close"
   ]
 }

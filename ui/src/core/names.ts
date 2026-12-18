@@ -67,6 +67,14 @@ export const COMMAND_NAMES = {
   worktreeRemove: 'worktree_remove',
   worktreesRemove: 'worktrees_remove',
   cardOpenTerminal: 'card_open_terminal',
+  shellsList: 'shells_list',
+  shellOpen: 'shell_open',
+  shellAttach: 'shell_attach',
+  shellDetach: 'shell_detach',
+  shellAck: 'shell_ack',
+  shellWrite: 'shell_write',
+  shellResize: 'shell_resize',
+  shellClose: 'shell_close',
   costsTotals: 'costs_totals',
   settingsGet: 'settings_get',
   settingsUpdate: 'settings_update',
@@ -111,6 +119,7 @@ export const NO_REQUEST_COMMANDS: readonly CommandMethod[] = [
   'settingsGet',
   'claudeProfilesList',
   'flagMessagesList',
+  'shellsList',
 ];
 
 /** The event names of events.md section 3. */
@@ -125,4 +134,5 @@ export const EVENT_NAMES = {
   'sy:data-changed': true,
   'sy:quit-requested': true,
   'sy:keep-awake': true,
+  'sy:shell': true,
 } as const satisfies Record<CoreEventName, true>;

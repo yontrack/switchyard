@@ -7,7 +7,8 @@
       "cardIds": [
         "0190a0b0-0000-7000-8000-000000000010",
         "0190a0b0-0000-7000-8000-000000000011"
-      ]
+      ],
+      "busyShellCardIds": ["0190a0b0-0000-7000-8000-000000000011"]
     }
   },
   {
@@ -15,7 +16,17 @@
     "value": {
       "seq": 71,
       "liveSessionCount": 0,
-      "cardIds": []
+      "cardIds": [],
+      "busyShellCardIds": []
+    }
+  },
+  {
+    "name": "busy shell only",
+    "value": {
+      "seq": 72,
+      "liveSessionCount": 0,
+      "cardIds": [],
+      "busyShellCardIds": ["0190a0b0-0000-7000-8000-000000000012"]
     }
   }
 ]

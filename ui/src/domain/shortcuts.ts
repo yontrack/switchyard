@@ -51,12 +51,28 @@ export function isNewBoardNote(event: KeyLike): boolean {
 /** The window event the shortcut raises: the Notes column of the space adds a note. */
 export const NEW_BOARD_NOTE_EVENT = 'switchyard:new-board-note';
 
+/** ⌥⌘T shows or hides the shell pane of the open card (issue #37). */
+export function isShellToggle(event: KeyLike): boolean {
+  return (
+    event.metaKey &&
+    event.altKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    // With Option held the key's text is a symbol on a Mac, so the physical key counts.
+    (event.code === 'KeyT' || event.key === 't' || event.key === 'T')
+  );
+}
+
+/** The window event the shortcut raises: the drawer of the open card shows or hides its shell. */
+export const SHELL_TOGGLE_EVENT = 'switchyard:toggle-shell';
+
 /** The keys the app takes even when the terminal has the focus: xterm must not handle them. */
 export function isAppShortcut(event: KeyLike): boolean {
   return (
     isPanelToggle(event) ||
     columnSwitchDirection(event) !== null ||
     isNotesToggle(event) ||
+    isShellToggle(event) ||
     isNewBoardNote(event)
   );
 }

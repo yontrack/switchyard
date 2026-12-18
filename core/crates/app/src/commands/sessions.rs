@@ -30,14 +30,18 @@ impl AppCore {
     /// and returns. The Tauri wrapper then exits the process.
     pub async fn app_quit(&self, req: AppQuitRequest) -> Result<(), CoreError> {
         let ids = self.inner.live_card_ids();
-        if !ids.is_empty() && !req.confirmed {
+        let busy = self.inner.busy_shell_card_ids();
+        if (!ids.is_empty() || !busy.is_empty()) && !req.confirmed {
+            // The cards with a live session, then those with a busy shell and no live session.
+            let mut card_ids = ids.clone();
+            card_ids.extend(busy.into_iter().filter(|id| !ids.contains(id)));
             return Err(CoreError {
                 code: ErrorCode::ConfirmationRequired,
-                message: "live sessions would be stopped".to_string(),
+                message: "live sessions or running shell commands would be stopped".to_string(),
                 details: Some(Box::new(ErrorDetails::Confirmation {
                     confirmation: ConfirmationKind::QuitWithLiveSessions,
                     live_session_count: Some(u32::try_from(ids.len()).unwrap_or(u32::MAX)),
-                    card_ids: Some(ids),
+                    card_ids: Some(card_ids),
                     changed_files: None,
                     worktree_path: None,
                     token: None,
@@ -47,7 +51,11 @@ impl AppCore {
         }
         // A space note's title run is in its own process group: nothing else would end it.
         self.inner.title_runs.kill_all();
-        self.inner.stop_all(StopRequester::AppQuit).await;
+        // The shells close in parallel with the sessions, within the same 6 s.
+        tokio::join!(
+            self.inner.stop_all(StopRequester::AppQuit),
+            self.inner.close_all_shells()
+        );
         Ok(())
     }
 

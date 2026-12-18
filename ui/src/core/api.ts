@@ -108,6 +108,15 @@ import type {
   CardDirectory,
   CardIssueOpenRequest,
   CardOpenTerminalRequest,
+  ShellAckRequest,
+  ShellAttachRequest,
+  ShellAttachResult,
+  ShellCloseRequest,
+  ShellDetachRequest,
+  ShellInfo,
+  ShellOpenRequest,
+  ShellResizeRequest,
+  ShellWriteRequest,
   GitHubIssuePage,
   GitHubMilestone,
   GitHubRepository,
@@ -201,6 +210,18 @@ export interface CoreApi {
   worktreeRemove(req: WorktreeRemoveRequest): Promise<void>;
   worktreesRemove(req: WorktreesRemoveRequest): Promise<WorktreesRemoveResult>;
   cardOpenTerminal(req: CardOpenTerminalRequest): Promise<void>;
+  // 4.20 A shell in a card's worktree. Same frames as the terminal view.
+  shellsList(): Promise<ShellInfo[]>;
+  shellOpen(req: ShellOpenRequest): Promise<ShellInfo>;
+  shellAttach(
+    req: ShellAttachRequest,
+    onFrame: (frame: TerminalFrame) => void,
+  ): Promise<ShellAttachResult>;
+  shellDetach(req: ShellDetachRequest): Promise<void>;
+  shellAck(req: ShellAckRequest): Promise<void>;
+  shellWrite(req: ShellWriteRequest): Promise<void>;
+  shellResize(req: ShellResizeRequest): Promise<void>;
+  shellClose(req: ShellCloseRequest): Promise<void>;
   // 4.10 Cost
   costsTotals(req: CostsTotalsRequest): Promise<CostTotal>;
   // 4.11 Settings

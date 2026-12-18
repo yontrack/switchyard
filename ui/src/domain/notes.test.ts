@@ -12,7 +12,7 @@ import {
   saveNotesOpen,
   urlAt,
 } from './notes';
-import { isAppShortcut, isNotesToggle } from './shortcuts';
+import { isAppShortcut, isNotesToggle, isShellToggle } from './shortcuts';
 
 describe('notes helpers', () => {
   it('counts UTF-8 bytes', () => {
@@ -76,5 +76,24 @@ describe('the notes shortcut', () => {
     expect(isNotesToggle({ ...base, altKey: false })).toBe(false);
     expect(isNotesToggle({ ...base, shiftKey: true })).toBe(false);
     expect(isNotesToggle({ ...base, key: 'm', code: 'KeyM' })).toBe(false);
+  });
+});
+
+describe('the shell shortcut', () => {
+  const base = {
+    key: 't',
+    code: 'KeyT',
+    shiftKey: false,
+    ctrlKey: false,
+    altKey: true,
+    metaKey: true,
+  };
+  it('is Option+Cmd+T, taken from the terminal too', () => {
+    expect(isShellToggle(base)).toBe(true);
+    expect(isShellToggle({ ...base, key: '†' })).toBe(true);
+    expect(isAppShortcut(base)).toBe(true);
+    expect(isShellToggle({ ...base, altKey: false })).toBe(false);
+    expect(isShellToggle({ ...base, shiftKey: true })).toBe(false);
+    expect(isShellToggle({ ...base, key: 'n', code: 'KeyN' })).toBe(false);
   });
 });

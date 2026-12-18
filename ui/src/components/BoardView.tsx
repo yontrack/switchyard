@@ -19,6 +19,7 @@ import { ImportIssuesDialog } from './ImportIssuesDialog';
 import { importBlocker } from '../domain/issues';
 import { TagManager } from './TagManager';
 import { NotesColumn } from './BoardNotes';
+import { shellsAmong, shellWarning } from '../domain/shell';
 
 const cardsText = (n: number) => `${n} ${n === 1 ? 'card' : 'cards'}`;
 
@@ -33,6 +34,10 @@ function ColumnView({ group, onAddCard }: { group: StateGroup; onAddCard: () => 
   const filtered = state.matchIds !== null;
   const detail = state.settings?.cardDetail ?? 'full';
   const count = cards.length;
+  const shellCount = shellsAmong(
+    state.shells,
+    cards.map((c) => c.id),
+  );
 
   async function archiveAll() {
     const archived = await actions.guard(core.cardsArchive({ cardIds: cards.map((c) => c.id) }));
@@ -86,7 +91,7 @@ function ColumnView({ group, onAddCard }: { group: StateGroup; onAddCard: () => 
       {archiving && (
         <ConfirmDialog
           title="Archive all"
-          message={`Archive all ${cardsText(count)} in the ${label} column${filtered ? ' that match the filters' : ''}? You can restore them from Archived.`}
+          message={`Archive all ${cardsText(count)} in the ${label} column${filtered ? ' that match the filters' : ''}? You can restore them from Archived.${shellCount > 0 ? ` ${shellWarning(shellCount, false)}` : ''}`}
           confirmLabel={`Archive ${cardsText(count)}`}
           onCancel={() => setArchiving(false)}
           onConfirm={() => {
@@ -230,6 +235,12 @@ export function BoardView() {
     await actions.archiveBoard(boardId);
   }
 
+  const spaceShells = shellsAmong(
+    state.shells,
+    Object.values(state.cards)
+      .filter((c) => c.boardId === board.id)
+      .map((c) => c.id),
+  );
   const boardIndex = state.boards.findIndex((b) => b.id === board.id);
   const blocker = importBlocker(board.repositories.length);
   const focus = focusedGroup(state);
@@ -395,7 +406,7 @@ export function BoardView() {
       {archiving && (
         <ClearDialog
           title="Archive space"
-          message={`Archive the space "${board.name}"? A space with a live session cannot be archived.`}
+          message={`Archive the space "${board.name}"? A space with a live session cannot be archived.${spaceShells > 0 ? ` ${shellWarning(spaceShells, false)}` : ''}`}
           confirmLabel="Archive space"
           showCheckbox
           defaultChecked={false}

@@ -153,6 +153,7 @@ impl AppCore {
             dialogs,
             github,
             power,
+            shell_program,
         } = config;
 
         // The data directory, the database file (0600 before the store opens it, errata 19)
@@ -307,6 +308,8 @@ impl AppCore {
             registry,
             relay,
             sessions,
+            shells: crate::shell::Shells::default(),
+            shell_program,
             machines: Mutex::new(HashMap::new()),
             settings: Mutex::new(settings),
             timers,
@@ -356,16 +359,27 @@ impl AppCore {
         })
     }
 
-    /// How many sessions are live now (a synchronous read, for the quit gate).
+    /// How many sessions are live now (a synchronous read).
     pub fn live_session_count(&self) -> usize {
         self.inner.live_card_ids().len()
     }
 
-    /// The window close or Cmd-Q path (`commands.md` section 4.1): `true` with no live
-    /// session (the wrapper exits); otherwise `sy:quit-requested` is emitted and `false` returned.
+    /// What a quit would interrupt, for the quit gate (a synchronous read): the live sessions
+    /// plus the busy shells (`commands.md` section 4.20) of cards with no live session.
+    pub fn quit_blocker_count(&self) -> usize {
+        let live = self.inner.live_card_ids();
+        let busy = self.inner.busy_shell_card_ids();
+        live.len() + busy.iter().filter(|id| !live.contains(id)).count()
+    }
+
+    /// The window close or Cmd-Q path (`commands.md` section 4.1): `true` with no live session
+    /// and no busy shell (the idle shells are closed, then the wrapper exits); otherwise
+    /// `sy:quit-requested` is emitted and `false` returned.
     pub async fn request_quit(&self) -> bool {
         let ids = self.inner.live_card_ids();
-        if ids.is_empty() {
+        let busy = self.inner.busy_shell_card_ids();
+        if ids.is_empty() && busy.is_empty() {
+            self.inner.close_all_shells().await;
             return true;
         }
         let count = u32::try_from(ids.len()).unwrap_or(u32::MAX);
@@ -375,6 +389,7 @@ impl AppCore {
                     seq,
                     live_session_count: count,
                     card_ids: ids,
+                    busy_shell_card_ids: busy,
                 })
             });
         });
@@ -429,6 +444,7 @@ impl AppCore {
             }
         }
         lock(&self.inner.sessions).clear();
+        self.inner.close_all_shells().await;
         if let Some(emitter) = lock(&self.inner.emitter).take() {
             emitter.abort();
         }

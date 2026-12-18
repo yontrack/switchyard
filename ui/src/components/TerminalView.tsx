@@ -9,7 +9,12 @@ import type { CardId, ExitSummary } from '../core/types';
 import { isAppShortcut } from '../domain/shortcuts';
 import { NEWLINE_SEQUENCE, shiftEnterAction } from '../terminal/keys';
 import { terminalLinks } from '../terminal/links';
-import { TerminalProtocolClient, type TerminalClientState } from '../terminal/protocolClient';
+import {
+  TerminalProtocolClient,
+  sessionTarget,
+  shellTarget,
+  type TerminalClientState,
+} from '../terminal/protocolClient';
 import { useCore } from '../state/AppProvider';
 
 const STATE_TEXT: Record<TerminalClientState, string> = {
@@ -21,7 +26,9 @@ const STATE_TEXT: Record<TerminalClientState, string> = {
 };
 
 /**
- * The live terminal of one card. Mounting attaches, unmounting detaches; closing the view
+ * The live terminal of one card, or (`kind: 'shell'`) of its shell, which has the same view, the
+ * same links and the same flow control through the `shell_*` commands, but no Shift+Enter mapping
+ * and no header or status line (its pane has its own). The live terminal of one card. Mounting attaches, unmounting detaches; closing the view
  * never stops the session. Keyboard input, paste and xterm's own replies go through the
  * `session_write` command; the size follows the container.
  */
@@ -31,6 +38,7 @@ export function TerminalView({
   branch,
   remoteActive = false,
   onSize,
+  kind = 'session',
 }: {
   cardId: CardId;
   label: string;
@@ -40,6 +48,8 @@ export function TerminalView({
   remoteActive?: boolean;
   /** Called with the fitted size on mount and whenever it changes. */
   onSize?: (cols: number, rows: number) => void;
+  /** The session's terminal (the default) or the card's shell (commands.md 4.20). */
+  kind?: 'session' | 'shell';
 }) {
   const core = useCore();
   const host = useRef<HTMLDivElement>(null);
@@ -80,10 +90,15 @@ export function TerminalView({
     safeFit();
     onSizeRef.current?.(term.cols, term.rows);
 
-    const client = new TerminalProtocolClient(core, term, cardId, {
-      onState: setClientState,
-      onExit: setExit,
-    });
+    const client = new TerminalProtocolClient(
+      kind === 'shell' ? shellTarget(core) : sessionTarget(core),
+      term,
+      cardId,
+      {
+        onState: setClientState,
+        onExit: setExit,
+      },
+    );
     const data = term.onData((d) => client.sendInput(textToBase64(d)));
     const binary = term.onBinary((d) => client.sendInput(binaryStringToBase64(d)));
 
@@ -95,7 +110,7 @@ export function TerminalView({
       if (isAppShortcut(event)) return false;
       // Shift+Enter inserts a newline in the prompt instead of submitting (issue #7).
       // Keypress and keyup of the same key are swallowed too, so xterm never sends a CR.
-      const shiftEnter = shiftEnterAction(event);
+      const shiftEnter = kind === 'shell' ? null : shiftEnterAction(event);
       if (shiftEnter === 'newline') {
         event.preventDefault();
         client.sendInput(textToBase64(NEWLINE_SEQUENCE));
@@ -136,8 +151,26 @@ export function TerminalView({
       void client.dispose();
       term.dispose();
     };
-  }, [core, cardId]);
+  }, [core, cardId, kind]);
 
+  if (kind === 'shell') {
+    return (
+      <div className="terminal terminal--shell">
+        <div
+          ref={host}
+          className="terminal__host"
+          role="group"
+          aria-label={`Shell of ${label}`}
+          data-state={clientState}
+        />
+        {error !== null && (
+          <p className="terminal__status" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="terminal">
       {(branch != null || remoteActive) && (

@@ -21,6 +21,8 @@ import type {
   SessionMetadata,
   SessionMetadataEvent,
   SessionStatus,
+  ShellEvent,
+  ShellInfo,
   Settings,
   SettingsPatch,
   StateGroup,
@@ -101,6 +103,15 @@ export interface AppState {
   keepAwakeSessions: number;
   /** The start-up scene's dialog, until the component that shows it has opened it. */
   startupDialog: StartupDialog | null;
+  /** The running shells of cards (commands.md 4.20): `shells_list`, then `sy:shell`. */
+  shells: Record<CardId, ShellInfo>;
+  /**
+   * Whether a card's shell pane is shown, for this run only. A running shell with no entry is
+   * shown; an entry goes with its shell.
+   */
+  shellShown: Record<CardId, boolean>;
+  /** The card whose shell should take the keyboard focus as soon as its pane is on screen. */
+  shellFocus: CardId | null;
 }
 
 export const initialState: AppState = {
@@ -130,6 +141,9 @@ export const initialState: AppState = {
   quitRequest: null,
   keepAwakeSessions: 0,
   startupDialog: null,
+  shells: {},
+  shellShown: {},
+  shellFocus: null,
 };
 
 export type Action =
@@ -160,6 +174,11 @@ export type Action =
   | { type: 'dataChanged' }
   | { type: 'quitRequested'; event: QuitRequestedEvent }
   | { type: 'keepAwake'; sessions: number }
+  /** `shells_list`: `skip` holds the cards a `sy:shell` event already settled while it ran. */
+  | { type: 'shellsLoaded'; shells: ShellInfo[]; skip: ReadonlySet<CardId> }
+  | { type: 'shell'; event: ShellEvent }
+  | { type: 'shellShown'; cardId: CardId; shown: boolean }
+  | { type: 'shellFocus'; cardId: CardId | null }
   | { type: 'startupDialogShown' }
   | { type: 'quitDismissed' }
   | { type: 'error'; message: string }
@@ -461,6 +480,31 @@ function reduceMain(state: AppState, action: Action): AppState {
       return { ...state, keepAwakeSessions: action.sessions };
     case 'quitDismissed':
       return { ...state, quitRequest: null };
+    case 'shellsLoaded': {
+      const shells = { ...state.shells };
+      for (const shell of action.shells) {
+        if (!action.skip.has(shell.cardId)) shells[shell.cardId] = shell;
+      }
+      return { ...state, shells };
+    }
+    case 'shell': {
+      const e = action.event;
+      if (e.shell !== null) {
+        return { ...state, shells: { ...state.shells, [e.cardId]: e.shell } };
+      }
+      return {
+        ...state,
+        shells: Object.fromEntries(Object.entries(state.shells).filter(([id]) => id !== e.cardId)),
+        shellShown: Object.fromEntries(
+          Object.entries(state.shellShown).filter(([id]) => id !== e.cardId),
+        ),
+        shellFocus: state.shellFocus === e.cardId ? null : state.shellFocus,
+      };
+    }
+    case 'shellShown':
+      return { ...state, shellShown: { ...state.shellShown, [action.cardId]: action.shown } };
+    case 'shellFocus':
+      return { ...state, shellFocus: action.cardId };
     case 'error':
       return pushToast(state, {
         kind: 'error',

@@ -4,7 +4,7 @@
 //! `SessionMachine`. Relay deliveries, PTY bytes, polling, process exit, timers and commands
 //! are serialised into it through one channel, so every machine step is in arrival order.
 
-mod attach;
+pub(crate) mod attach;
 pub(crate) mod io;
 mod manager;
 pub(crate) mod meta;

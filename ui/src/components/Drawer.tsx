@@ -67,7 +67,15 @@ import {
   saveNotesHeight,
   saveNotesOpen,
 } from '../domain/notes';
-import { NOTES_TOGGLE_EVENT } from '../domain/shortcuts';
+import { NOTES_TOGGLE_EVENT, SHELL_TOGGLE_EVENT } from '../domain/shortcuts';
+import {
+  canOpenShell,
+  clampShellHeight,
+  loadShellHeight,
+  saveShellHeight,
+  shellWarning,
+} from '../domain/shell';
+import { ShellPane } from './ShellPane';
 import { estimateTerminalSize, FALLBACK_SIZE, type TerminalSize } from '../terminal/size';
 
 /** The tooltip of a button disabled while another action of the drawer runs. */
@@ -437,7 +445,39 @@ export function Drawer() {
   );
   const remoteId = useId();
 
+  // The shell pane (issue #37): shown or hidden is remembered per card for this run (in the app
+  // state, with the shell), its height for every card, like the Notes pane's.
+  const shell = openCardId !== null ? state.shells[openCardId] : undefined;
+  const shellVisible =
+    shell !== undefined && openCardId !== null && (state.shellShown[openCardId] ?? true);
+  const shellId = useId();
+  const [shellHeight, setShellHeight] = useState(loadShellHeight);
+  const [shellMaximised, setShellMaximised] = useState(false);
+  if (shell === undefined && shellMaximised) setShellMaximised(false);
+  const shellButton = useRef<HTMLButtonElement>(null);
+  const hideShell = useCallback(() => {
+    if (openCardId === null) return;
+    const pane = drawerRef.current?.querySelector('.shell');
+    if (pane?.contains(document.activeElement)) shellButton.current?.focus();
+    dispatch({ type: 'shellShown', cardId: openCardId, shown: false });
+    setShellMaximised(false);
+  }, [openCardId, dispatch]);
+  const toggleShell = useCallback(() => {
+    if (openCardId === null) return;
+    if (shellVisible) hideShell();
+    else if (shell !== undefined || canOpenShell(cardState)) void actions.showShell(openCardId);
+  }, [openCardId, shellVisible, shell, cardState, hideShell, actions]);
+  useEffect(() => {
+    window.addEventListener(SHELL_TOGGLE_EVENT, toggleShell);
+    return () => window.removeEventListener(SHELL_TOGGLE_EVENT, toggleShell);
+  }, [toggleShell]);
+  const maxShellHeight = useCallback(
+    () => clampShellHeight(Infinity, drawerRef.current?.clientHeight ?? 0),
+    [],
+  );
+
   if (!summary || !card) return null;
+  const hasShell = shell !== undefined;
 
   // Exited before the CLI started: say why, in words (from the core's exit summary).
   const notStarted = failedBeforeStart(card);
@@ -771,6 +811,27 @@ export function Drawer() {
             {card.noteCount > 0 && <span className="drawer__count"> {card.noteCount}</span>}
           </button>
           <button
+            ref={shellButton}
+            type="button"
+            className="btn btn--ghost"
+            aria-pressed={shellVisible}
+            aria-controls={shellId}
+            disabled={!hasShell && !canOpenShell(cardState)}
+            title={
+              shellVisible
+                ? 'Hide the shell; it keeps running (⌥⌘T)'
+                : hasShell
+                  ? 'Show the shell (⌥⌘T)'
+                  : canOpenShell(cardState)
+                    ? 'Open a shell in the worktree (⌥⌘T)'
+                    : 'A shell opens while the card is working or needs you'
+            }
+            onClick={toggleShell}
+          >
+            <Icon name="terminal" />
+            Shell
+          </button>
+          <button
             type="button"
             className={card.favourite ? 'btn btn--ghost btn--favourite' : 'btn btn--ghost'}
             aria-pressed={card.favourite}
@@ -926,7 +987,9 @@ export function Drawer() {
             className="btn"
             disabled={live}
             title={live ? 'Stop the session first' : 'Archive the card'}
-            onClick={() => (hasWorktree ? setArchiving(true) : void clearCard(false, 'archive'))}
+            onClick={() =>
+              hasWorktree || hasShell ? setArchiving(true) : void clearCard(false, 'archive')
+            }
           >
             <Icon name="archive" />
             Archive
@@ -968,26 +1031,47 @@ export function Drawer() {
       </div>
 
       {showTerminal && notesPane}
-      {showTerminal ? (
-        <TerminalView
-          key={`${id}:${track.n}`}
-          cardId={id}
-          label={title}
-          branch={card.branchName}
-          remoteActive={card.remoteControl.active}
-          onSize={onTermSize}
-        />
-      ) : (
-        <div className="terminal terminal--empty" ref={emptyPane}>
-          <p className="muted">
-            {cardState === 'draft'
-              ? 'The terminal opens when you start the card.'
-              : card.resumable
-                ? 'The session ended. Resume it to open the terminal again. Scrollback is not kept.'
-                : 'The session ended. Restart it to open a terminal.'}
-          </p>
-        </div>
-      )}
+      {/* Hidden, not unmounted, while the shell has the full height: the view stays attached. */}
+      <div className="drawer__session" hidden={shellVisible && shellMaximised}>
+        {showTerminal ? (
+          <TerminalView
+            key={`${id}:${track.n}`}
+            cardId={id}
+            label={title}
+            branch={card.branchName}
+            remoteActive={card.remoteControl.active}
+            onSize={onTermSize}
+          />
+        ) : (
+          <div className="terminal terminal--empty" ref={emptyPane}>
+            <p className="muted">
+              {cardState === 'draft'
+                ? 'The terminal opens when you start the card.'
+                : card.resumable
+                  ? 'The session ended. Resume it to open the terminal again. Scrollback is not kept.'
+                  : 'The session ended. Restart it to open a terminal.'}
+            </p>
+          </div>
+        )}
+      </div>
+      <div id={shellId} className="drawer__shell" hidden={!shellVisible}>
+        {shellVisible && shell !== undefined && (
+          <ShellPane
+            cardId={id}
+            label={title}
+            shell={shell}
+            height={shellHeight}
+            maxHeight={maxShellHeight}
+            maximised={shellMaximised}
+            onResize={(h, final) => {
+              setShellHeight(h);
+              if (final) saveShellHeight(h);
+            }}
+            onMaximise={setShellMaximised}
+            onHide={hideShell}
+          />
+        )}
+      </div>
 
       {renaming && (
         <PromptDialog
@@ -1027,7 +1111,8 @@ export function Drawer() {
             (card.attachmentCount > 0
               ? ` Its ${card.attachmentCount} attached ${card.attachmentCount === 1 ? 'file' : 'files'} will be deleted too.`
               : '') +
-            (card.noteCount > 0 ? ` ${noteCountWarning(card.noteCount)}` : '')
+            (card.noteCount > 0 ? ` ${noteCountWarning(card.noteCount)}` : '') +
+            (hasShell ? ` ${shellWarning(1, true)}` : '')
           }
           confirmLabel="Delete card"
           showCheckbox={hasWorktree}
@@ -1042,7 +1127,7 @@ export function Drawer() {
       {archiving && (
         <ClearDialog
           title="Archive card"
-          message="Archive this card? The Archived dialog restores it."
+          message={`Archive this card? The Archived dialog restores it.${hasShell ? ` ${shellWarning(1, true)}` : ''}`}
           confirmLabel="Archive card"
           danger={false}
           showCheckbox={hasWorktree}

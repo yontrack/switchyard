@@ -5,7 +5,9 @@ import { useApp, useCore, useNow } from '../state/AppProvider';
 import { CardFace } from './CardFace';
 import { FlagPopover } from './FlagPopover';
 import { IssueChip } from './IssueChip';
+import { Icon } from './icons';
 import { Menu } from './Menu';
+import { canOpenShell } from '../domain/shell';
 
 /**
  * One card in a column or in a view's list. The card is a button that opens it; an imported
@@ -35,8 +37,20 @@ export function CardCell({
   }
   const issue = card.issue;
   const showIssue = issue !== null && detail === 'full';
+  // The shell button (issue #37): on the cards that can open one, and on any card whose shell runs.
+  const shellRunning = state.shells[card.id] !== undefined;
+  const shellButton = shellRunning || canOpenShell(card.status.state);
+  const shellLabel = shellRunning ? 'Show its shell' : 'Open a shell in the worktree';
   return (
-    <div className={state.highlightCardId === card.id ? 'card-cell card-cell--new' : 'card-cell'}>
+    <div
+      className={[
+        'card-cell',
+        state.highlightCardId === card.id ? 'card-cell--new' : '',
+        shellButton ? 'card-cell--shell' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
       <div
         role="button"
         tabIndex={0}
@@ -53,9 +67,21 @@ export function CardCell({
           selected={state.openCardId === card.id}
           detail={detail}
           issueSlot={showIssue}
+          shellSlot={shellButton}
           {...(space !== undefined ? { space } : {})}
         />
       </div>
+      {shellButton && (
+        <button
+          type="button"
+          className={shellRunning ? 'card-cell__shell card-cell__shell--live' : 'card-cell__shell'}
+          aria-label={shellLabel}
+          title={shellLabel}
+          onClick={() => void actions.showShell(card.id)}
+        >
+          <Icon name="terminal" />
+        </button>
+      )}
       {showIssue && (
         <div className="card-cell__issue">
           <IssueChip

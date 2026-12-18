@@ -291,6 +291,7 @@ impl Ctx {
             // Never called by this check; the production runner would run the real `gh`.
             github: None,
             power: None,
+            shell_program: None,
         };
         let core = AppCore::open(config)
             .await

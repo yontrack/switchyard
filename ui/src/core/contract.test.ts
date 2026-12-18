@@ -262,6 +262,7 @@ const confirmationKind = enumOf<T.ConfirmationKind>({
   removeWorktrees: true,
   removeDirtyWorktrees: true,
   quitWithLiveSessions: true,
+  closeBusyShell: true,
 });
 const gitHubProblem = enumOf<T.GitHubProblem>({
   ghNotFound: true,
@@ -990,11 +991,14 @@ const focusCardEvent = obj<T.FocusCardEvent>({
 });
 const dataChange = obj<T.DataChange>({ entity: dataEntity, ids: arr(str), op: dataChangeOp });
 const dataChangedEvent = obj<T.DataChangedEvent>({ seq: int, changes: arr(dataChange) });
+const shellInfo = obj<T.ShellInfo>({ cardId: id, cwd: str, program: str, startedAt: int });
+const shellEvent = obj<T.ShellEvent>({ seq: int, cardId: id, shell: nullable(shellInfo) });
 const keepAwakeEvent = obj<T.KeepAwakeEvent>({ seq: int, sessions: int });
 const quitRequestedEvent = obj<T.QuitRequestedEvent>({
   seq: int,
   liveSessionCount: int,
   cardIds: arr(id),
+  busyShellCardIds: arr(id),
 });
 const terminalFrame = union<T.TerminalFrame>({
   snapshot: obj<Variant<T.TerminalFrame, 'snapshot'>>({
@@ -1185,6 +1189,15 @@ const requests = {
   IssuesImportOptionsRequest: obj<T.IssuesImportOptionsRequest>({ boardId: id }),
   CardIssueOpenRequest: obj<T.CardIssueOpenRequest>({ cardId: id }),
   CardOpenTerminalRequest: obj<T.CardOpenTerminalRequest>({ cardId: id }),
+  ShellOpenRequest: obj<T.ShellOpenRequest>({ cardId: id, cols: int, rows: int }),
+  ShellAttachRequest: obj<T.ShellAttachRequest>({ cardId: id, cols: int, rows: int }),
+  ShellAttachResult: obj<T.ShellAttachResult>({ attachmentId: id }),
+  ShellDetachRequest: obj<T.ShellDetachRequest>({ attachmentId: id }),
+  ShellAckRequest: obj<T.ShellAckRequest>({ attachmentId: id, seq: int }),
+  ShellWriteRequest: obj<T.ShellWriteRequest>({ cardId: id, data: str }),
+  ShellResizeRequest: obj<T.ShellResizeRequest>({ cardId: id, cols: int, rows: int }),
+  ShellCloseRequest: obj<T.ShellCloseRequest>({ cardId: id, confirmed: bool }),
+  ShellInfo: shellInfo,
   DialogPickFilesRequest: obj<T.DialogPickFilesRequest>({ title: opt(str) }),
   UrlOpenRequest: obj<T.UrlOpenRequest>({ url: str }),
   CardAttachmentsAddRequest: obj<T.CardAttachmentsAddRequest>({
@@ -1348,6 +1361,7 @@ const structSchemas: Record<string, Checker> = {
   DataChangedEvent: dataChangedEvent,
   QuitRequestedEvent: quitRequestedEvent,
   KeepAwakeEvent: keepAwakeEvent,
+  ShellEvent: shellEvent,
   CardIssue: cardIssue,
   IssueToImport: issueToImport,
   GitHubRepository: gitHubRepository,

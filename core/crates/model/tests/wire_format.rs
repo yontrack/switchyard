@@ -467,7 +467,51 @@ fn event_payloads() {
                     {"entity": "claudeProfile", "ids": ["p1"], "op": "upsert"},
                     {"entity": "flagMessages", "ids": [], "op": "upsert"}]
     }));
-    rt::<QuitRequestedEvent>(json!({"seq": 10, "liveSessionCount": 2, "cardIds": ["a", "b"]}));
+    rt::<QuitRequestedEvent>(json!({
+        "seq": 10, "liveSessionCount": 2, "cardIds": ["a", "b"], "busyShellCardIds": ["b"]
+    }));
+    let info = json!({"cardId": "a", "cwd": "/w", "program": "zsh", "startedAt": 5});
+    rt::<ShellEvent>(json!({"seq": 11, "cardId": "a", "shell": info}));
+    rt::<ShellEvent>(json!({"seq": 12, "cardId": "a", "shell": null}));
+}
+
+#[test]
+fn shell_requests_and_results() {
+    let info = json!({"cardId": "a", "cwd": "/w", "program": "zsh", "startedAt": 5});
+    rt::<ShellInfo>(info);
+    rt::<ShellAttachResult>(json!({"attachmentId": "x"}));
+    rt::<ShellOpenRequest>(json!({"cardId": "a", "cols": 100, "rows": 12}));
+    rt::<ShellAttachRequest>(json!({"cardId": "a", "cols": 100, "rows": 12}));
+    rt::<ShellDetachRequest>(json!({"attachmentId": "x"}));
+    rt::<ShellAckRequest>(json!({"attachmentId": "x", "seq": 3}));
+    rt::<ShellWriteRequest>(json!({"cardId": "a", "data": "bHMK"}));
+    rt::<ShellResizeRequest>(json!({"cardId": "a", "cols": 80, "rows": 24}));
+    rt::<ShellCloseRequest>(json!({"cardId": "a", "confirmed": true}));
+    // Sizes are `u16`: a negative or oversized one does not deserialise.
+    for bad in [-1, 65_536] {
+        assert!(
+            serde_json::from_value::<ShellOpenRequest>(
+                json!({"cardId": "a", "cols": bad, "rows": 1})
+            )
+            .is_err()
+        );
+    }
+    assert!(
+        serde_json::from_value::<ShellCloseRequest>(
+            json!({"cardId": "a", "confirmed": true, "x": 1})
+        )
+        .is_err()
+    );
+    // The input never shows in `Debug`.
+    let write = ShellWriteRequest {
+        card_id: "a".into(),
+        data: "c2VjcmV0".into(),
+    };
+    assert!(!format!("{write:?}").contains("c2Vj"));
+    assert_eq!(
+        serde_json::to_value(ConfirmationKind::CloseBusyShell).unwrap(),
+        json!("closeBusyShell")
+    );
 }
 
 #[test]

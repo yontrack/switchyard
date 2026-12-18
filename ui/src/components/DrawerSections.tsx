@@ -11,6 +11,7 @@ import type {
 } from '../core/types';
 import { NOTICE_TEXT, formatAgo, isFinishedState } from '../domain/format';
 import { useApp, useCore } from '../state/AppProvider';
+import { shellWarning } from '../domain/shell';
 import { ConfirmDialog } from './Dialog';
 import { issueRef } from './IssueChip';
 import { repositoryLabel } from '../domain/repositories';
@@ -185,6 +186,7 @@ function WorktreeRow({
   onChanged: () => void;
 }) {
   const core = useCore();
+  const { state: appState } = useApp();
   const [step, setStep] = useState<RemovalStep | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [branchPrompt, setBranchPrompt] = useState(false);
@@ -250,6 +252,12 @@ function WorktreeRow({
 
   if (dir.mode !== 'newWorktree') return null;
   const removed = worktree !== null && worktree.removedAt !== null;
+  // The core closes the card's shell only when it started in this worktree (commands.md 4.20).
+  const shell = appState.shells[cardId];
+  const shellNote =
+    shell !== undefined && shell.cwd === (step?.path ?? worktree?.path)
+      ? ` ${shellWarning(1, true)}`
+      : '';
   return (
     <div className="worktree">
       {worktree === null && (
@@ -305,7 +313,7 @@ function WorktreeRow({
           message={
             <>
               Remove the worktree at <code>{step.path ?? worktree?.path}</code>? The branch{' '}
-              <code>{worktree?.branch}</code> is kept.
+              <code>{worktree?.branch}</code> is kept.{shellNote}
             </>
           }
           confirmLabel="Remove worktree"
@@ -320,7 +328,7 @@ function WorktreeRow({
             <>
               This worktree has {step.changedFiles ?? 'some'} uncommitted{' '}
               {step.changedFiles === 1 ? 'change' : 'changes'}. Removing it discards them. Remove it
-              anyway?
+              anyway?{shellNote}
             </>
           }
           confirmLabel="Discard changes and remove"

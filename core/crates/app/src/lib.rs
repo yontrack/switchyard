@@ -29,6 +29,7 @@ pub mod logging;
 mod remote_control;
 mod screen;
 mod session;
+mod shell;
 mod timers;
 mod worktree;
 

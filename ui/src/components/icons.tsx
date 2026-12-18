@@ -220,6 +220,7 @@ const PATHS = {
       <circle cx="9" cy="17" r="2" />
     </>
   ),
+  chevronDown: <path d="M6 9.5l6 6 6-6" />,
   chevronLeft: <path d="M14.5 6l-6 6 6 6" />,
   chevronRight: <path d="M9.5 6l6 6-6 6" />,
   panelCollapse: (

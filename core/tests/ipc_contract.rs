@@ -27,7 +27,7 @@ fn command_of(request_type: &str) -> String {
     out
 }
 
-const NO_REQUEST: [&str; 7] = [
+const NO_REQUEST: [&str; 8] = [
     "app_snapshot",
     "tags_list",
     "views_list",
@@ -35,6 +35,7 @@ const NO_REQUEST: [&str; 7] = [
     "settings_get",
     "claude_profiles_list",
     "flag_messages_list",
+    "shells_list",
 ];
 
 /// Every `<Command>Request` fixture file, as (type name, file name).
@@ -69,7 +70,8 @@ fn check_result(cmd: &str, value: &Value) {
         "app_snapshot" => roundtrips::<AppSnapshot>(cmd, value),
         "app_quit" | "card_delete" | "tag_delete" | "session_stop" | "session_write"
         | "session_resize" | "terminal_detach" | "terminal_ack" | "worktree_remove"
-        | "url_open" | "card_note_delete" | "board_note_delete" => {
+        | "url_open" | "card_note_delete" | "board_note_delete" | "shell_detach" | "shell_ack"
+        | "shell_write" | "shell_resize" | "shell_close" => {
             assert!(value.is_null(), "{cmd}: void is null")
         }
         "dialog_pick_directory" => assert!(value.is_null() || value.is_string()),
@@ -118,6 +120,9 @@ fn check_result(cmd: &str, value: &Value) {
         "session_metadata" => roundtrips::<Option<SessionMetadata>>(cmd, value),
         "session_history" => roundtrips::<Vec<SessionRecord>>(cmd, value),
         "terminal_attach" => roundtrips::<TerminalAttachResult>(cmd, value),
+        "shells_list" => roundtrips::<Vec<ShellInfo>>(cmd, value),
+        "shell_open" => roundtrips::<ShellInfo>(cmd, value),
+        "shell_attach" => roundtrips::<ShellAttachResult>(cmd, value),
         "directory_inspect" => roundtrips::<DirectoryInfo>(cmd, value),
         "worktree_list" => roundtrips::<Vec<WorktreeInfo>>(cmd, value),
         "worktree_status" => roundtrips::<WorktreeStatus>(cmd, value),
@@ -219,7 +224,7 @@ fn every_command_is_registered_and_allowed() {
             Ok(value) => check_result(cmd, &value),
             // The channel argument is Tauri's own: without it `terminal_attach` answers with
             // Tauri's argument error naming `onFrame`, which also proves it is reachable.
-            Err(err) if *cmd == "terminal_attach" => {
+            Err(err) if *cmd == "terminal_attach" || *cmd == "shell_attach" => {
                 assert!(err.as_str().is_some_and(|e| e.contains("onFrame")), "{err}");
             }
             Err(err) => {
@@ -269,8 +274,8 @@ fn the_request_fixtures_are_accepted_or_rejected_with_a_contract_error() {
             continue;
         }
         for (name, value) in fixture_cases(file) {
-            let result = if cmd == "terminal_attach" {
-                h.attach(value).0
+            let result = if cmd == "terminal_attach" || cmd == "shell_attach" {
+                h.attach_with(&cmd, value).0
             } else {
                 h.call(&cmd, value)
             };

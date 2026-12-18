@@ -76,11 +76,20 @@ export function QuitDialog() {
   const request = state.quitRequest;
   if (!request) return null;
   const n = request.liveSessionCount;
+  const busy = request.busyShellCardIds.length;
+  const sessions =
+    n > 0
+      ? `${n} ${n === 1 ? 'session is' : 'sessions are'} still running. Quitting stops ${n === 1 ? 'it' : 'them'}. You can resume ${n === 1 ? 'it' : 'them'} when you reopen the app.`
+      : '';
+  const shells =
+    busy > 0
+      ? `${busy} ${busy === 1 ? 'shell is' : 'shells are'} running a command. Quitting closes ${busy === 1 ? 'it' : 'them'}, and the command ends.`
+      : '';
   return (
     <ConfirmDialog
       title="Quit Switchyard"
-      message={`${n} ${n === 1 ? 'session is' : 'sessions are'} still running. Quitting stops ${n === 1 ? 'it' : 'them'}. You can resume ${n === 1 ? 'it' : 'them'} when you reopen the app.`}
-      confirmLabel="Stop sessions and quit"
+      message={[sessions, shells].filter((m) => m !== '').join(' ')}
+      confirmLabel={n > 0 ? 'Stop sessions and quit' : 'Close shells and quit'}
       onCancel={actions.dismissQuit}
       onConfirm={() => {
         actions.dismissQuit();

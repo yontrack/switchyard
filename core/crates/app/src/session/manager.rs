@@ -285,7 +285,7 @@ impl Inner {
         })
     }
 
-    fn load_card(&self, card_id: &str) -> Result<CardRow, CoreError> {
+    pub(crate) fn load_card(&self, card_id: &str) -> Result<CardRow, CoreError> {
         let card = self
             .db(|s| s.card_get(card_id))?
             .ok_or_else(|| not_found("card"))?;
@@ -295,7 +295,7 @@ impl Inner {
         Ok(card)
     }
 
-    fn live_state(&self, card: &CardRow) -> SessionState {
+    pub(crate) fn live_state(&self, card: &CardRow) -> SessionState {
         self.hub
             .read_card(&card.id)
             .map_or(card.status.state, |l| l.status.state)

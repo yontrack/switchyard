@@ -246,6 +246,7 @@ exec '{real}' "${{args[@]}}"
             dialogs: Arc::new(ScriptedDialogs(None)),
             github: None,
             power: None,
+            shell_program: None,
         }
     }
 

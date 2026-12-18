@@ -127,6 +127,7 @@ impl AppCore {
                 "a card in the space has a live process",
             ));
         }
+        let _shells = self.inner.close_shells_of(&cards).await;
         let board = self
             .inner
             .db(|s| s.board_archive(&req.board_id, self.inner.now()))?;

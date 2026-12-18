@@ -153,6 +153,19 @@ A space has its own **Notes** column, in a warm tint to the left of Draft, for t
 - A **card's note** can move to its space: the **Move to space notes** button beside the trash icon in the card's Notes pane takes the note off the card and puts it at the top of the space's notes, with its text and times. It offers no undo, since nothing is lost.
 - Space notes are private, with one exception: pressing **Start task** sends that note's text to Claude Code for the title, and the run is billed to your Claude account like any use of the CLI. Switchyard does not track or show its cost. Archiving a space keeps its notes.
 
+### A shell in a card's worktree
+
+A card that is working or needs you can open a plain shell in its folder (its worktree, or the existing folder it uses), without leaving Switchyard and without a second terminal window. Press the terminal button at the top right of the card's face, **Shell** in the card panel's header, or **⌥⌘T**, which also works inside the terminals. The shell opens in a pane under Claude's terminal, so you can watch Claude work while you run your own commands. A teal dot on the card's button means its shell is running.
+
+![An open running card: Claude's terminal above, and below it the shell pane, in the card's worktree, showing the output of git status and ls; the card's terminal button carries a teal dot](docs/images/card-shell.png)
+
+- The shell is your own: your `$SHELL`, started as a login shell, in the card's primary folder only. Claude's variables (the card ID, the hook token, the profile folder) are not passed on, so a `claude` you run in it uses your default profile.
+- **It is not linked to the card's session.** It is not a session, it never changes the card's state, sends no notification, keeps no cost and writes nothing to the logs or the database. It keeps running when Claude finishes, and the card's button stays on an ended card while it does.
+- A card has one shell, at most, and each card can have its own. Drag the handle above the pane to resize it (the height is remembered for every card, like Notes), and **⇱** gives the shell the whole panel and **⇲** gives the split back. **Terminal app** in the pane's header opens the same folder in the terminal application chosen in Settings.
+- **Hide and close are different.** The chevron, **Shell** and **⌥⌘T** hide the pane and the shell keeps running; Switchyard remembers, card by card until you quit, whether its pane was shown. **✕** ends the shell, and asks first only when a command is running in it. Typing `exit` ends it too, and the pane closes by itself.
+- Archiving or deleting the card, archiving its space and removing its worktree end its shell without refusing; the confirmation says "Its shell will be closed." Quitting asks when a shell is running a command, and ends every shell. Nothing comes back after a restart.
+- A shell opens only while the card is in Working or Needs me. A card in another state can show a shell that is still running, but cannot start one.
+
 ### What the badge says
 
 The badge comes from the CLI's own hook events, not from reading the terminal.
@@ -264,7 +277,7 @@ The cost on a card is an **API-equivalent estimate**. It is the CLI's own figure
 
 ## Quitting
 
-- Cmd-Q, the Quit item of the app menu and the window's close button ask for confirmation when sessions are running. Confirming stops them.
+- Cmd-Q, the Quit item of the app menu and the window's close button ask for confirmation when sessions are running. The confirmation also lists the shells that are running a command, and confirming stops the sessions and ends those commands. Shells sitting idle at their prompt close silently, and no shell comes back at the next launch.
 - Quitting from the Dock, logging out and shutting down stop the sessions **without asking**: macOS gives the app no chance to ask.
 - Either way, the sessions stay resumable. On the next launch you resume a session from its card, by its CLI session ID.
 

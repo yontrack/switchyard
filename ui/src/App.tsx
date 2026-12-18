@@ -4,6 +4,8 @@ import {
   isModalOpen,
   isNewBoardNote,
   isNotesToggle,
+  isShellToggle,
+  SHELL_TOGGLE_EVENT,
   NEW_BOARD_NOTE_EVENT,
   isPanelToggle,
   NOTES_TOGGLE_EVENT,
@@ -20,7 +22,7 @@ import './styles.css';
 /**
  * App-wide keys, taken in the capture phase so that they work wherever the focus is, the terminal
  * included: Cmd+Backslash toggles the left panel, Option+Cmd+Left/Right switch the column of a
- * space while a card is open, Option+Cmd+N toggles the Notes pane of the open card, Option+Cmd+J adds a note to the space's Notes column. They do nothing while a modal dialog is open.
+ * space while a card is open, Option+Cmd+N toggles the Notes pane of the open card, Option+Cmd+T shows or hides the shell of the open card, Option+Cmd+J adds a note to the space's Notes column. They do nothing while a modal dialog is open.
  */
 function useShortcuts() {
   const { state, dispatch, actions } = useApp();
@@ -41,6 +43,12 @@ function useShortcuts() {
         event.preventDefault();
         event.stopPropagation();
         if (openCard) window.dispatchEvent(new Event(NOTES_TOGGLE_EVENT));
+        return;
+      }
+      if (isShellToggle(event)) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (openCard) window.dispatchEvent(new Event(SHELL_TOGGLE_EVENT));
         return;
       }
       if (isNewBoardNote(event)) {

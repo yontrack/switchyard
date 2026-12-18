@@ -17,6 +17,7 @@
   --st-starting: #38bdf8;
   --st-running: #22c55e;
   --st-permission: #fbbf24;
+  --shell: #2dd4bf; /* the in-app shell's accent (issue #37); AA 4.5:1 on the card, hover and drawer backgrounds */
   --favourite: #fbbf24; /* the star of a favourite card (commands.md 4.18) */
   --st-waiting: #60a5fa;
   --st-stuck: #f87171;
@@ -2619,4 +2620,135 @@ div.toast__main {
   margin: 4px 0 0;
   font-size: 11px;
   color: var(--text-dim);
+}
+
+/* ---------- a shell in a card's worktree (issue #37) ---------- */
+/* The wrappers add no box: the session terminal and the shell lay out as children of the drawer. */
+.drawer__session,
+.drawer__shell {
+  display: contents;
+}
+.drawer__session[hidden],
+.drawer__shell[hidden] {
+  display: none;
+}
+.shell {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-terminal);
+  overflow: hidden;
+}
+.shell--maximised {
+  flex: 1 1 0;
+}
+.shell__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+}
+.shell__header .btn {
+  padding: 2px 8px;
+  white-space: nowrap;
+  flex: none;
+}
+.shell__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--shell);
+}
+.shell__cwd {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-dim);
+  direction: rtl; /* the end of a long path is the part that matters */
+  text-align: left;
+}
+.shell__spacer {
+  flex: 1 1 0;
+}
+.shell__glyph {
+  font-size: 14px;
+  line-height: 1;
+}
+.shell .terminal {
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+}
+.shell__handle {
+  flex: 0 0 8px;
+  margin: -4px 0;
+  cursor: row-resize;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+}
+.shell__handle::before {
+  content: '';
+  width: 40px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--line);
+}
+.shell__handle:hover::before,
+.shell__handle:focus-visible::before {
+  background: var(--shell);
+}
+.shell__handle:focus-visible {
+  outline: 2px solid var(--accent-soft);
+}
+/* The card's shell button: a sibling laid over the card's top right corner, like the issue's. */
+.card-cell__shell {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg-card-hover);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+.card-cell__shell:hover,
+.card-cell__shell:focus-visible {
+  color: var(--shell);
+  border-color: var(--shell);
+}
+.card-cell__shell--live {
+  color: var(--shell);
+  border-color: var(--shell);
+}
+.card-cell__shell--live::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--shell);
+  box-shadow: 0 0 0 2px var(--bg-card);
+}
+/* The title keeps clear of the button, and the card's own menu steps aside. */
+.card--shell-slot .card__heading {
+  padding-right: 30px;
+}
+.card-cell--shell .card-cell__menu {
+  right: 38px;
 }

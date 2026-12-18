@@ -1,0 +1,23 @@
+[
+  {
+    "name": "started",
+    "value": {
+      "seq": 80,
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "shell": {
+        "cardId": "0190a0b0-0000-7000-8000-000000000010",
+        "cwd": "/Users/me/work/repo",
+        "program": "zsh",
+        "startedAt": 1766000000000
+      }
+    }
+  },
+  {
+    "name": "ended",
+    "value": {
+      "seq": 81,
+      "cardId": "0190a0b0-0000-7000-8000-000000000010",
+      "shell": null
+    }
+  }
+]

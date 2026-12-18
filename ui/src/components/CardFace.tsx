@@ -53,6 +53,8 @@ interface CardFaceProps {
    * is not nested in another control: the face then keeps only the chip's room, hidden.
    */
   issueSlot?: boolean;
+  /** The board lays the card's shell button over its top right corner: the heading keeps clear. */
+  shellSlot?: boolean;
 }
 
 /** The flag icon of a flagged card, in the accent colour; its tooltip carries the message. */
@@ -83,6 +85,7 @@ export function CardFace({
   space,
   detail = 'full',
   issueSlot,
+  shellSlot,
 }: CardFaceProps) {
   const cardTags = card.tagIds
     .map((id) => tags.find((t) => t.id === id))
@@ -101,6 +104,7 @@ export function CardFace({
   const classes = ['card'];
   if (selected) classes.push('card--selected');
   if (card.color) classes.push('card--colored');
+  if (shellSlot) classes.push('card--shell-slot');
   const spaceLine = space && (
     <p className="card__meta card__space">
       <SpaceMonogram space={space} small />

@@ -157,6 +157,15 @@ import type {
   CardIssue,
   CardIssueOpenRequest,
   CardOpenTerminalRequest,
+  ShellAckRequest,
+  ShellAttachRequest,
+  ShellAttachResult,
+  ShellCloseRequest,
+  ShellDetachRequest,
+  ShellInfo,
+  ShellOpenRequest,
+  ShellResizeRequest,
+  ShellWriteRequest,
   GitHubIssuePage,
   GitHubMilestone,
   GitHubProblem,
@@ -255,6 +264,18 @@ interface Attachment {
   send: (frame: TerminalFrame) => void;
   sentBytes: number;
   ackedSeq: number;
+}
+
+/** A card's shell (commands.md 4.20): a fake prompt that echoes what is typed. */
+interface ShellRun {
+  info: ShellInfo;
+  screen: string;
+  /** The line being typed. */
+  line: string;
+  /** A command is running (the foreground process group is not the shell's own). */
+  busy: boolean;
+  cols: number;
+  rows: number;
 }
 
 interface WorktreeRecord {
@@ -448,7 +469,8 @@ function confirmation(
     | 'removeDirtyWorktree'
     | 'removeWorktrees'
     | 'removeDirtyWorktrees'
-    | 'quitWithLiveSessions',
+    | 'quitWithLiveSessions'
+    | 'closeBusyShell',
   extra: Partial<{
     liveSessionCount: number;
     cardIds: CardId[];
@@ -572,6 +594,9 @@ export class MockCore implements CoreApi {
   private readonly sessionCost = new Map<SessionId, number>();
   private readonly runs = new Map<CardId, Run>();
   private readonly attachments = new Map<string, Attachment>();
+  /** The running shells of cards (commands.md 4.20), by card. */
+  private readonly shells = new Map<CardId, ShellRun>();
+  private readonly shellAttachments = new Map<string, Attachment>();
   /** Thumbnail bytes of the image attachments of cards (commands.md 4.13), by attachment id. */
   private readonly previews = new Map<string, AttachmentPreview>();
   private readonly worktrees = new Map<WorktreeId, WorktreeRecord>();
@@ -1732,8 +1757,13 @@ export class MockCore implements CoreApi {
   /** The quit path of commands.md 4.1: with live sessions the core asks the UI to confirm. */
   requestQuit(): boolean {
     const live = [...this.runs.keys()];
-    if (live.length === 0) return true;
-    this.emit('sy:quit-requested', { liveSessionCount: live.length, cardIds: live });
+    const busy = this.busyShells();
+    if (live.length === 0 && busy.length === 0) return true;
+    this.emit('sy:quit-requested', {
+      liveSessionCount: live.length,
+      cardIds: live,
+      busyShellCardIds: busy,
+    });
     return false;
   }
 
@@ -1761,9 +1791,15 @@ export class MockCore implements CoreApi {
 
   async appQuit(req: AppQuitRequest): Promise<void> {
     const live = [...this.runs.keys()];
-    if (live.length > 0 && !req.confirmed) {
-      confirmation('quitWithLiveSessions', { liveSessionCount: live.length, cardIds: live });
+    // commands.md 4.1: the cards with a live session, then those with a busy shell and none.
+    const busyOnly = this.busyShells().filter((id) => !live.includes(id));
+    if ((live.length > 0 || busyOnly.length > 0) && !req.confirmed) {
+      confirmation('quitWithLiveSessions', {
+        liveSessionCount: live.length,
+        cardIds: [...live, ...busyOnly],
+      });
     }
+    for (const id of [...this.shells.keys()]) this.endShell(id, { code: null, signal: 1 });
     for (const id of live) {
       const run = this.runs.get(id);
       const card = this.cards.get(id);
@@ -2412,6 +2448,7 @@ export class MockCore implements CoreApi {
       (c) => c.boardId === board.id && c.archivedAt === null && isLive(c.status.state),
     );
     if (live) fail('sessionActive', 'A card in the space has a live process');
+    for (const c of this.cards.values()) if (c.boardId === board.id) this.closeShellOf(c.id);
     const now = this.now();
     board.archivedAt = now;
     board.updatedAt = now;
@@ -2588,6 +2625,7 @@ export class MockCore implements CoreApi {
   async cardArchive(req: CardArchiveRequest): Promise<CardSummary> {
     const card = this.requireCard(req.cardId);
     if (isLive(card.status.state)) fail('sessionActive', 'The card has a live process');
+    this.closeShellOf(card.id);
     card.archivedAt = this.now();
     this.touch(card);
     this.changed([{ entity: 'card', ids: [card.id], op: 'upsert' }]);
@@ -2603,6 +2641,7 @@ export class MockCore implements CoreApi {
     const boards = new Set<BoardId>();
     for (const card of cards) {
       if (card.archivedAt !== null) continue;
+      this.closeShellOf(card.id);
       card.archivedAt = this.now();
       this.touch(card);
       boards.add(card.boardId);
@@ -2629,6 +2668,7 @@ export class MockCore implements CoreApi {
     if (isLive(card.status.state)) fail('sessionActive', 'The card has a live process');
     if (card.hasSession && !req.confirmed)
       confirmation('deleteCardWithSession', { cardIds: [card.id] });
+    this.closeShellOf(card.id);
     for (const a of card.attachments) this.previews.delete(a.id);
     for (const note of [...this.notes.values()]) {
       if (note.cardId === card.id) this.notes.delete(note.id);
@@ -3150,7 +3190,224 @@ export class MockCore implements CoreApi {
 
   /** Test hook: the last acknowledged frame seq of an attachment, or null if it is gone. */
   ackedSeq(attachmentId: string): number | null {
-    return this.attachments.get(attachmentId)?.ackedSeq ?? null;
+    return (
+      this.attachments.get(attachmentId)?.ackedSeq ??
+      this.shellAttachments.get(attachmentId)?.ackedSeq ??
+      null
+    );
+  }
+
+  // ---------------------------------------------------------------- 4.20 shells
+
+  private busyShells(): CardId[] {
+    return [...this.shells.values()].filter((s) => s.busy).map((s) => s.info.cardId);
+  }
+
+  private requireShell(cardId: CardId): ShellRun {
+    const shell = this.shells.get(cardId);
+    if (!shell) fail('notFound', 'No shell is running for the card');
+    return shell;
+  }
+
+  private shellOutput(shell: ShellRun, text: string): void {
+    shell.screen += text;
+    for (const att of this.shellAttachments.values()) {
+      if (att.cardId !== shell.info.cardId) continue;
+      att.seq += 1;
+      att.send({ kind: 'output', seq: att.seq, data: textToBase64(text) });
+    }
+  }
+
+  /** Ends a shell: `exited` to its view, then sy:shell with null (commands.md 4.20, Ending). */
+  private endShell(cardId: CardId, how: { code: number | null; signal: number | null }): void {
+    const shell = this.shells.get(cardId);
+    if (!shell) return;
+    this.shells.delete(cardId);
+    const exit = {
+      code: how.code,
+      signal: how.signal,
+      stopRequestedBy: null,
+      sessionEndReason: null,
+      reachedSessionStart: true,
+      at: this.now(),
+    };
+    for (const att of [...this.shellAttachments.values()]) {
+      if (att.cardId !== cardId) continue;
+      att.seq += 1;
+      att.send({ kind: 'exited', seq: att.seq, exit: clone(exit) });
+      this.shellAttachments.delete(att.id);
+    }
+    this.emit('sy:shell', { cardId, shell: null });
+  }
+
+  /** The core closes a shell without asking: archive, delete, worktree removal. */
+  private closeShellOf(cardId: CardId): void {
+    this.endShell(cardId, { code: null, signal: 1 });
+  }
+
+  /** Test hook: the shell ends by itself, as after `exit`. */
+  exitShell(cardId: CardId, code = 0): void {
+    this.requireShell(cardId);
+    this.endShell(cardId, { code, signal: null });
+  }
+
+  /** Test hook: a command is running in the shell (or ends). `sleep` in the fake prompt does it. */
+  setShellBusy(cardId: CardId, busy: boolean): void {
+    this.requireShell(cardId).busy = busy;
+  }
+
+  async shellsList(): Promise<ShellInfo[]> {
+    return [...this.shells.values()]
+      .map((s) => clone(s.info))
+      .sort((a, b) => a.startedAt - b.startedAt);
+  }
+
+  async shellOpen(req: ShellOpenRequest): Promise<ShellInfo> {
+    const card = this.requireCard(req.cardId);
+    if (card.archivedAt !== null) fail('notFound', 'The card is archived');
+    for (const [field, value] of [
+      ['cols', req.cols],
+      ['rows', req.rows],
+    ] as const) {
+      if (!Number.isInteger(value) || value < 1 || value > 1000) invalid(field, 'range');
+    }
+    const running = this.shells.get(card.id);
+    if (running) return clone(running.info);
+    // The active states of commands.md 4.20: Working and Needs me, `failed` included.
+    if (!isLive(card.status.state) && card.status.state !== 'failed') {
+      fail('invalidState', 'The card is not in an active state');
+    }
+    if (!card.directories.some((d) => d.role === 'primary')) {
+      invalid('directories', 'noPrimaryDirectory');
+    }
+    const cwd = this.primaryFolder(card);
+    if (cwd === null) fail('pathMissing', "The card's directory does not exist");
+    const info: ShellInfo = { cardId: card.id, cwd, program: 'sh', startedAt: this.now() };
+    this.shells.set(card.id, {
+      info,
+      screen: '$ ',
+      line: '',
+      busy: false,
+      cols: req.cols,
+      rows: req.rows,
+    });
+    this.emit('sy:shell', { cardId: card.id, shell: clone(info) });
+    return clone(info);
+  }
+
+  async shellAttach(
+    req: ShellAttachRequest,
+    onFrame: (frame: TerminalFrame) => void,
+  ): Promise<ShellAttachResult> {
+    const shell = this.requireShell(req.cardId);
+    for (const old of [...this.shellAttachments.values()]) {
+      if (old.cardId !== req.cardId) continue;
+      old.seq += 1;
+      old.send({ kind: 'detached', seq: old.seq, reason: 'replaced' });
+      this.shellAttachments.delete(old.id);
+    }
+    shell.cols = req.cols;
+    shell.rows = req.rows;
+    const att: Attachment = {
+      id: this.newId(),
+      cardId: req.cardId,
+      seq: 1,
+      send: onFrame,
+      sentBytes: 0,
+      ackedSeq: 0,
+    };
+    this.shellAttachments.set(att.id, att);
+    // The snapshot is the first frame, delivered before the promise resolves (events.md 4).
+    att.send({
+      kind: 'snapshot',
+      seq: 1,
+      cols: req.cols,
+      rows: req.rows,
+      data: textToBase64(shell.screen),
+    });
+    return { attachmentId: att.id };
+  }
+
+  async shellDetach(req: ShellDetachRequest): Promise<void> {
+    const att = this.shellAttachments.get(req.attachmentId);
+    if (!att) return;
+    this.shellAttachments.delete(att.id);
+    att.seq += 1;
+    att.send({ kind: 'detached', seq: att.seq, reason: 'requested' });
+  }
+
+  async shellAck(req: ShellAckRequest): Promise<void> {
+    const att = this.shellAttachments.get(req.attachmentId);
+    if (!att) fail('notFound', 'Attachment not found');
+    att.ackedSeq = Math.max(att.ackedSeq, req.seq);
+  }
+
+  /**
+   * The fake prompt: typed characters are echoed, Enter runs the line. `exit` ends the shell,
+   * `sleep ...` keeps a command running (busy) until Ctrl-C, anything else prints nothing.
+   */
+  async shellWrite(req: ShellWriteRequest): Promise<void> {
+    const shell = this.requireShell(req.cardId);
+    let text: string;
+    try {
+      text = base64ToText(req.data);
+    } catch {
+      invalid('data', 'base64');
+    }
+    for (const ch of text) {
+      if (!this.shells.has(req.cardId)) return;
+      if (ch === '\x03') {
+        shell.line = '';
+        shell.busy = false;
+        this.shellOutput(shell, '^C\r\n$ ');
+      } else if (shell.busy) {
+        continue;
+      } else if (ch === '\r' || ch === '\n') {
+        const line = shell.line.trim();
+        shell.line = '';
+        if (line === 'exit') {
+          this.shellOutput(shell, '\r\n');
+          this.endShell(req.cardId, { code: 0, signal: null });
+        } else if (line.startsWith('sleep')) {
+          shell.busy = true;
+          this.shellOutput(shell, '\r\n');
+        } else {
+          this.shellOutput(shell, '\r\n$ ');
+        }
+      } else if (ch === '\x7f') {
+        if (shell.line.length > 0) {
+          shell.line = shell.line.slice(0, -1);
+          this.shellOutput(shell, '\b \b');
+        }
+      } else if (ch >= ' ') {
+        shell.line += ch;
+        this.shellOutput(shell, ch);
+      }
+    }
+  }
+
+  async shellResize(req: ShellResizeRequest): Promise<void> {
+    const shell = this.requireShell(req.cardId);
+    for (const [field, value] of [
+      ['cols', req.cols],
+      ['rows', req.rows],
+    ] as const) {
+      if (!Number.isInteger(value) || value < 1 || value > 1000) invalid(field, 'range');
+    }
+    shell.cols = req.cols;
+    shell.rows = req.rows;
+    for (const att of this.shellAttachments.values()) {
+      if (att.cardId !== req.cardId) continue;
+      att.seq += 1;
+      att.send({ kind: 'resized', seq: att.seq, cols: req.cols, rows: req.rows });
+    }
+  }
+
+  async shellClose(req: ShellCloseRequest): Promise<void> {
+    const shell = this.shells.get(req.cardId);
+    if (!shell) return;
+    if (shell.busy && !req.confirmed) confirmation('closeBusyShell', { cardIds: [req.cardId] });
+    this.endShell(req.cardId, { code: null, signal: 1 });
   }
 
   // ---------------------------------------------------------------- 4.9 worktrees
@@ -3203,18 +3460,23 @@ export class MockCore implements CoreApi {
     return clone(dir);
   }
 
+  /** The primary directory's folder on disk, or null when it is missing (the mock has no disk). */
+  private primaryFolder(card: CardDetail): string | null {
+    const primary = card.directories.find((d) => d.role === 'primary');
+    if (primary?.mode === 'inPlace') return primary.path;
+    if (primary?.worktree && primary.worktree.removedAt === null && primary.worktree.exists) {
+      return primary.worktree.path;
+    }
+    return null;
+  }
+
   /**
    * card_open_terminal (commands.md 4.9): the primary directory, once it exists. The mock has no
    * file system: an in-place directory always exists, a worktree while it is not removed.
    */
   async cardOpenTerminal(req: CardOpenTerminalRequest): Promise<void> {
     const card = this.requireCard(req.cardId);
-    const primary = card.directories.find((d) => d.role === 'primary');
-    let path: string | null = null;
-    if (primary?.mode === 'inPlace') path = primary.path;
-    else if (primary?.worktree && primary.worktree.removedAt === null && primary.worktree.exists) {
-      path = primary.worktree.path;
-    }
+    const path = this.primaryFolder(card);
     if (path === null) fail('pathMissing', "The card's directory does not exist");
     if (this.terminalOpenFails) fail('openFailed', 'The terminal could not be opened');
     this.openedTerminals.push({ app: this.settings.terminalApp ?? 'Terminal', path });
@@ -3255,6 +3517,10 @@ export class MockCore implements CoreApi {
   }
 
   private markRemoved(w: WorktreeRecord, now: number): void {
+    // A shell that started in the worktree ends first (commands.md 4.20).
+    for (const [cardId, shell] of [...this.shells]) {
+      if (shell.info.cwd === w.info.path) this.closeShellOf(cardId);
+    }
     w.info.removedAt = now;
     w.info.exists = false;
     if (w.info.branch.includes('gone')) this.deleteBranch(w.info.repoPath, w.info.branch);

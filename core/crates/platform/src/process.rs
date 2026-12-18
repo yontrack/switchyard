@@ -426,7 +426,7 @@ pub fn check_command_line_with_limit(
 pub fn terminate(session: &PtySession, grace: Duration) -> Result<ExitInfo> {
     #[cfg(unix)]
     {
-        terminate_unix(session, grace)
+        terminate_unix(session, grace, libc::SIGTERM, false)
     }
     #[cfg(windows)]
     {
@@ -459,8 +459,28 @@ fn signal_group(pgid: libc::pid_t, signal: libc::c_int) {
     }
 }
 
+/// Like [`terminate`] but the first signal is SIGHUP, what a closing terminal sends: the
+/// stop of a card's shell (`commands.md` section 4.20). SIGKILL follows after `grace`. The
+/// terminal's foreground job, which job control puts in a group of its own, gets the same
+/// signals as the shell's group, so a command that ignores SIGHUP is still killed.
+pub fn hangup(session: &PtySession, grace: Duration) -> Result<ExitInfo> {
+    #[cfg(unix)]
+    {
+        terminate_unix(session, grace, libc::SIGHUP, true)
+    }
+    #[cfg(not(unix))]
+    {
+        terminate(session, grace)
+    }
+}
+
 #[cfg(unix)]
-fn terminate_unix(session: &PtySession, grace: Duration) -> Result<ExitInfo> {
+fn terminate_unix(
+    session: &PtySession,
+    grace: Duration,
+    first: libc::c_int,
+    with_foreground: bool,
+) -> Result<ExitInfo> {
     let pgid = session
         .process_group()
         .ok_or(PlatformError::InvalidArgument(
@@ -474,11 +494,23 @@ fn terminate_unix(session: &PtySession, grace: Duration) -> Result<ExitInfo> {
         return Ok(exit);
     }
 
-    signal_group(pgid, libc::SIGTERM);
+    // Read before the shell goes: afterwards the terminal has no foreground group.
+    let foreground = if with_foreground {
+        session
+            .foreground_process_group()
+            .and_then(|g| libc::pid_t::try_from(g).ok())
+            .filter(|g| *g != pgid)
+    } else {
+        None
+    };
+    signal_group(pgid, first);
+    if let Some(job) = foreground {
+        signal_group(job, first);
+    }
     let deadline = Instant::now() + grace;
     loop {
         if let Some(exit) = session.try_wait() {
-            if !group_alive(pgid) {
+            if !group_alive(pgid) && foreground.is_none_or(|job| !group_alive(job)) {
                 return Ok(exit);
             }
             if Instant::now() >= deadline {
@@ -495,12 +527,15 @@ fn terminate_unix(session: &PtySession, grace: Duration) -> Result<ExitInfo> {
     }
 
     signal_group(pgid, libc::SIGKILL);
+    if let Some(job) = foreground {
+        signal_group(job, libc::SIGKILL);
+    }
     let exit = session
         .wait_timeout(KILL_WAIT)
         .ok_or(PlatformError::Timeout(KILL_WAIT))?;
     // SIGKILL is delivered at once; give the kernel a moment to reap the stragglers.
     let reaped = Instant::now() + Duration::from_secs(1);
-    while group_alive(pgid) && Instant::now() < reaped {
+    while (group_alive(pgid) || foreground.is_some_and(group_alive)) && Instant::now() < reaped {
         std::thread::sleep(POLL);
     }
     Ok(exit)

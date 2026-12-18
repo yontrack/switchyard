@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! seed-screenshots --out <empty dir> \
-//!     --shot <space|rail|card|terminal|permission|attachments|remote-control|settings-instructions|instructions-preview|space-icon|card-notes|space-notes> \
+//!     --shot <space|rail|card|terminal|permission|attachments|remote-control|settings-instructions|instructions-preview|space-icon|card-notes|space-notes|card-shell> \
 //!     --fake-cli <switchyard-fake-cli> --relay <switchyard-relay> \
 //!     [--snapshot <absolute .png path> [--settle-ms <0..120000>]]
 //! ```
@@ -101,7 +101,7 @@ const DRAFTS: [Job; 3] = [
 ];
 
 /// The shots, in the order `--shot` lists them.
-const SHOTS: [&str; 12] = [
+const SHOTS: [&str; 13] = [
     "space",
     "rail",
     "card",
@@ -114,6 +114,7 @@ const SHOTS: [&str; 12] = [
     "space-icon",
     "card-notes",
     "space-notes",
+    "card-shell",
 ];
 
 /// The team handbook repository the instructions shots point at (issue #10).
@@ -471,6 +472,7 @@ async fn seed(
         dialogs: Arc::new(ScriptedDialogs(None)),
         github: None,
         power: None,
+        shell_program: None,
     })
     .await
     .map_err(|e| format!("AppCore::open: {e:?}"))?;
@@ -644,7 +646,13 @@ async fn seed(
     // panel may take 884 px at 1280 px (692 px expanded), about 109 columns.
     if matches!(
         shot,
-        "rail" | "terminal" | "permission" | "attachments" | "remote-control" | "card-notes"
+        "rail"
+            | "terminal"
+            | "permission"
+            | "attachments"
+            | "remote-control"
+            | "card-notes"
+            | "card-shell"
     ) {
         core.settings_update(SettingsUpdateRequest {
             patch: SettingsPatch {
@@ -727,7 +735,7 @@ async fn seed(
     }
 
     let open_card = match shot {
-        "terminal" | "remote-control" | "card-notes" => Some(running.id.clone()),
+        "terminal" | "remote-control" | "card-notes" | "card-shell" => Some(running.id.clone()),
         "permission" => Some(permission.id.clone()),
         // The flagged Waiting-for-me card: the single-column switch and the flag message.
         "card" => Some(waiting.id.clone()),
@@ -770,6 +778,7 @@ async fn seed(
         || shot == "attachments"
         || shot == "remote-control"
         || shot == "card-notes"
+        || shot == "card-shell"
     {
         scene["webStorage"] = json!({ "switchyard.drawerWidth": "920" });
     }
@@ -778,6 +787,13 @@ async fn seed(
         // are a JSON array of card IDs, the pane height is one value for every card.
         scene["webStorage"]["switchyard.notesOpen"] = json!(json!([running.id]).to_string());
         scene["webStorage"]["switchyard.notesHeight"] = json!("340");
+    }
+    if shot == "card-shell" {
+        // A shell in the running card's worktree (`commands.md` section 4.20), with a command typed
+        // into it. In test mode the shell is `/bin/sh` with a `$ ` prompt, never the user's own.
+        scene["shells"] =
+            json!([{ "cardId": running.id, "input": "git status --short --branch && ls\n" }]);
+        scene["webStorage"]["switchyard.shellHeight"] = json!("300");
     }
     if let Some((path, settle_ms)) = snapshot {
         scene["snapshot"] = json!({ "path": path });

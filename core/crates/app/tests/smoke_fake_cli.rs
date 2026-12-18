@@ -141,6 +141,7 @@ async fn the_fake_cli_runs_through_the_real_adapter_and_relay() {
         dialogs: Arc::new(Quiet),
         github: None,
         power: None,
+        shell_program: None,
     })
     .await
     .unwrap();

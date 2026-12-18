@@ -672,6 +672,7 @@ impl Harness {
             dialogs: self.dialogs.clone(),
             github: self.github.clone(),
             power: Some(self.power.clone()),
+            shell_program: None,
         }
     }
 

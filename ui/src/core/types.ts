@@ -84,7 +84,9 @@ export type ConfirmationKind =
   | 'removeWorktrees'
   /** worktrees_remove, second step: some have uncommitted changes. */
   | 'removeDirtyWorktrees'
-  | 'quitWithLiveSessions';
+  | 'quitWithLiveSessions'
+  /** shell_close on a shell running a command (commands.md 4.20). */
+  | 'closeBusyShell';
 
 export type ErrorDetails =
   | { kind: 'validation'; field: string; reason: string }
@@ -639,6 +641,51 @@ export interface TerminalAttachResult {
   launchId: LaunchId;
 }
 
+// ---- A shell in a card's worktree (commands.md section 4.20) ----
+
+export interface ShellInfo {
+  cardId: CardId;
+  /** Absolute path of the directory the shell started in. */
+  cwd: string;
+  /** The shell's file name, for display. */
+  program: string;
+  startedAt: EpochMs;
+}
+export interface ShellOpenRequest {
+  cardId: CardId;
+  cols: number;
+  rows: number;
+}
+export interface ShellAttachRequest {
+  cardId: CardId;
+  cols: number;
+  rows: number;
+}
+export interface ShellAttachResult {
+  attachmentId: string;
+}
+export interface ShellDetachRequest {
+  attachmentId: string;
+}
+export interface ShellAckRequest {
+  attachmentId: string;
+  seq: number;
+}
+export interface ShellWriteRequest {
+  cardId: CardId;
+  /** Base64. */
+  data: string;
+}
+export interface ShellResizeRequest {
+  cardId: CardId;
+  cols: number;
+  rows: number;
+}
+export interface ShellCloseRequest {
+  cardId: CardId;
+  confirmed: boolean;
+}
+
 export interface DirectoryInfo {
   path: string;
   exists: boolean;
@@ -1173,7 +1220,16 @@ export interface KeepAwakeEvent {
 export interface QuitRequestedEvent {
   seq: number;
   liveSessionCount: number;
+  /** The cards with a live session. */
   cardIds: CardId[];
+  /** The cards whose shell is running a command (commands.md 4.20), possibly also in `cardIds`. */
+  busyShellCardIds: CardId[];
+}
+/** A card's shell (commands.md 4.20) started, or (`shell: null`) ended. */
+export interface ShellEvent {
+  seq: number;
+  cardId: CardId;
+  shell: ShellInfo | null;
 }
 
 /** Event name (`sy:` prefix) to payload. */
@@ -1188,6 +1244,7 @@ export interface CoreEventMap {
   'sy:data-changed': DataChangedEvent;
   'sy:quit-requested': QuitRequestedEvent;
   'sy:keep-awake': KeepAwakeEvent;
+  'sy:shell': ShellEvent;
 }
 export type CoreEventName = keyof CoreEventMap;
 

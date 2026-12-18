@@ -68,7 +68,10 @@ pub enum ConfirmationKind {
     RemoveWorktrees,
     /// `worktrees_remove`, second step: some worktrees have uncommitted changes.
     RemoveDirtyWorktrees,
+    /// Live sessions, busy shells (`commands.md` section 4.20), or both.
     QuitWithLiveSessions,
+    /// `shell_close` on a shell running a command (`commands.md` section 4.20).
+    CloseBusyShell,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]

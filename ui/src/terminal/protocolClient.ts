@@ -9,6 +9,43 @@ export interface TerminalLike {
   resize(cols: number, rows: number): void;
 }
 
+/**
+ * What the client talks to: a card's session (`terminal_*`, `session_*`) or its shell
+ * (`shell_*`). The frames and the flow control are the same (commands.md 4.20).
+ */
+export interface TerminalTarget {
+  attach(
+    cardId: CardId,
+    cols: number,
+    rows: number,
+    onFrame: (frame: TerminalFrame) => void,
+  ): Promise<{ attachmentId: string }>;
+  detach(attachmentId: string): Promise<void>;
+  ack(attachmentId: string, seq: number): Promise<void>;
+  write(cardId: CardId, data: string): Promise<void>;
+  resize(cardId: CardId, cols: number, rows: number): Promise<void>;
+}
+
+export function sessionTarget(core: CoreApi): TerminalTarget {
+  return {
+    attach: (cardId, cols, rows, onFrame) => core.terminalAttach({ cardId, cols, rows }, onFrame),
+    detach: (attachmentId) => core.terminalDetach({ attachmentId }),
+    ack: (attachmentId, seq) => core.terminalAck({ attachmentId, seq }),
+    write: (cardId, data) => core.sessionWrite({ cardId, data }),
+    resize: (cardId, cols, rows) => core.sessionResize({ cardId, cols, rows }),
+  };
+}
+
+export function shellTarget(core: CoreApi): TerminalTarget {
+  return {
+    attach: (cardId, cols, rows, onFrame) => core.shellAttach({ cardId, cols, rows }, onFrame),
+    detach: (attachmentId) => core.shellDetach({ attachmentId }),
+    ack: (attachmentId, seq) => core.shellAck({ attachmentId, seq }),
+    write: (cardId, data) => core.shellWrite({ cardId, data }),
+    resize: (cardId, cols, rows) => core.shellResize({ cardId, cols, rows }),
+  };
+}
+
 export type TerminalClientState = 'idle' | 'attaching' | 'attached' | 'exited' | 'detached';
 
 export interface TerminalClientEvents {
@@ -48,11 +85,15 @@ export class TerminalProtocolClient {
   resyncs = 0;
 
   constructor(
-    private readonly core: CoreApi,
+    core: CoreApi | TerminalTarget,
     private readonly term: TerminalLike,
     private readonly cardId: CardId,
     private readonly events: TerminalClientEvents = {},
-  ) {}
+  ) {
+    this.target = 'attach' in core ? core : sessionTarget(core);
+  }
+
+  private readonly target: TerminalTarget;
 
   getState(): TerminalClientState {
     return this.state;
@@ -80,15 +121,12 @@ export class TerminalProtocolClient {
     this.clearAckTimer();
     this.setState('attaching');
     try {
-      const result = await this.core.terminalAttach(
-        { cardId: this.cardId, cols, rows },
-        (frame) => {
-          if (generation === this.generation) this.handleFrame(frame);
-        },
-      );
+      const result = await this.target.attach(this.cardId, cols, rows, (frame) => {
+        if (generation === this.generation) this.handleFrame(frame);
+      });
       if (generation !== this.generation) {
         // Superseded or disposed while the call was in flight.
-        if (this.disposed) await this.core.terminalDetach({ attachmentId: result.attachmentId });
+        if (this.disposed) await this.target.detach(result.attachmentId);
         return;
       }
       this.attachmentId = result.attachmentId;
@@ -179,7 +217,7 @@ export class TerminalProtocolClient {
     this.lastAckedSeq = seq;
     this.unackedBytes = 0;
     // A late ack for a finished attachment is harmless (notFound).
-    this.core.terminalAck({ attachmentId: this.attachmentId, seq }).catch(() => undefined);
+    this.target.ack(this.attachmentId, seq).catch(() => undefined);
   }
 
   private resync(): void {
@@ -190,7 +228,7 @@ export class TerminalProtocolClient {
   /** `data` is base64, as produced from xterm.js `onData`/`onBinary`. Ignored unless attached. */
   sendInput(data: string): void {
     if (this.state !== 'attached' && this.state !== 'attaching') return;
-    this.core.sessionWrite({ cardId: this.cardId, data }).catch(() => undefined);
+    this.target.write(this.cardId, data).catch(() => undefined);
   }
 
   /** Propagates the view's size. Only the attached view should call it. */
@@ -207,9 +245,7 @@ export class TerminalProtocolClient {
     if (this.cols === this.coreCols && this.rows === this.coreRows) return;
     this.coreCols = this.cols;
     this.coreRows = this.rows;
-    this.core
-      .sessionResize({ cardId: this.cardId, cols: this.cols, rows: this.rows })
-      .catch(() => undefined);
+    this.target.resize(this.cardId, this.cols, this.rows).catch(() => undefined);
   }
 
   /** Detaches the view. Never stops the session. */
@@ -221,7 +257,7 @@ export class TerminalProtocolClient {
     const id = this.attachmentId;
     this.attachmentId = null;
     if (id !== null && this.state !== 'exited' && this.state !== 'detached') {
-      await this.core.terminalDetach({ attachmentId: id }).catch(() => undefined);
+      await this.target.detach(id).catch(() => undefined);
     }
   }
 }

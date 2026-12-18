@@ -130,6 +130,7 @@ async fn exit_summary_says_whether_the_launch_reached_its_session_start() {
         dialogs: Arc::new(Quiet),
         github: None,
         power: None,
+        shell_program: None,
     })
     .await
     .unwrap();

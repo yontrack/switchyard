@@ -28,12 +28,13 @@ tauri-plugin-dialog = { version = "2.8.4", default-features = false, features = 
 switchyard-platform.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The scene's shell input is typed through `shell_write` (base64).
+base64.workspace = true
 tracing.workspace = true
 # The log file writer (`switchyard_app::logging::RotatingLog`) behind `tracing`. MIT.
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "ansi"] }
 
 [dev-dependencies]
-base64.workspace = true
 # The mock runtime, `mock_builder` and `get_ipc_response` for the IPC tests (`core/tests`).
 tauri = { version = "2.13", features = ["test"] }
 tempfile = "3.27.0"

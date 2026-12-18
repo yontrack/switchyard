@@ -58,6 +58,17 @@ describe('N10: state badge colours meet WCAG AA (4.5:1 for small text)', () => {
   });
 });
 
+describe('the shell accent (issue #37) meets WCAG AA (4.5:1)', () => {
+  for (const [surface, bg] of Object.entries(SURFACES)) {
+    it(`on the ${surface}`, () => {
+      expect(contrast(variable('--shell'), variable(bg))).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+  it('on the terminal and the shell pane', () => {
+    expect(contrast(variable('--shell'), variable('--bg-terminal'))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe('the Notes column of a space (commands.md 4.19) meets WCAG AA (4.5:1)', () => {
   const NOTE_SURFACES = {
     column: '--bg-notes',

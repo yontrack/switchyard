@@ -279,6 +279,23 @@ impl PtySession {
         cfg!(unix).then_some(self.pid)
     }
 
+    /// The terminal's foreground process group (`tcgetpgrp` on the master), or `None` when it
+    /// cannot be read (the child is gone) or on a platform without process groups.
+    pub fn foreground_process_group(&self) -> Option<u32> {
+        #[cfg(unix)]
+        {
+            let master = self.master.lock().unwrap_or_else(|p| p.into_inner());
+            master
+                .process_group_leader()
+                .and_then(|pgid| u32::try_from(pgid).ok())
+                .filter(|pgid| *pgid > 0)
+        }
+        #[cfg(not(unix))]
+        {
+            None
+        }
+    }
+
     /// The reader of the terminal output. It can be taken once; the caller runs it on its
     /// own thread (events.md section 4, rule 3). At EOF (child gone, slave closed) reads
     /// return `Ok(0)`, or an error on some platforms: treat both as the end.

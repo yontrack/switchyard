@@ -37,7 +37,24 @@ pub struct Scene {
     /// Entries written into the web view's `localStorage` before the page's scripts run.
     #[serde(default)]
     pub web_storage: BTreeMap<String, String>,
+    /// Shells to open once the `start` cards are started (issue #37), in order.
+    #[serde(default)]
+    pub shells: Vec<SceneShell>,
 }
+
+/// One entry of the scene's `shells` (`commands.md` section 5): a card's shell to open, and the
+/// text to type into it (the seeder uses it to type a command for the screenshot).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SceneShell {
+    pub card_id: CardId,
+    #[serde(default)]
+    pub input: Option<String>,
+}
+
+/// Limits of the scene's `shells` (`commands.md` section 5).
+pub const MAX_SCENE_SHELLS: usize = 8;
+pub const MAX_SCENE_SHELL_INPUT_CHARS: usize = 1024;
 
 impl Scene {
     /// Refuses a scene whose `openDialog` names a board that is not among `boards`
@@ -123,6 +140,18 @@ fn parse_scene(text: &str) -> Result<Scene, StartupRefused> {
     {
         return Err(StartupRefused(
             "SWITCHYARD_SCENE webStorage allows 32 entries, keys and values up to 1024 characters",
+        ));
+    }
+    if scene.shells.len() > MAX_SCENE_SHELLS
+        || scene.shells.iter().any(|shell| {
+            shell
+                .input
+                .as_ref()
+                .is_some_and(|i| i.chars().count() > MAX_SCENE_SHELL_INPUT_CHARS)
+        })
+    {
+        return Err(StartupRefused(
+            "SWITCHYARD_SCENE shells allows 8 entries, with input up to 1024 characters",
         ));
     }
     Ok(scene)
@@ -268,6 +297,36 @@ mod tests {
     }
 
     #[test]
+    fn shells_are_parsed_and_validated() {
+        let scene =
+            parse_scene(r#"{"shells":[{"cardId":"c1","input":"ls\n"},{"cardId":"c2"}]}"#).unwrap();
+        assert_eq!(scene.shells.len(), 2);
+        assert_eq!(scene.shells[0].input.as_deref(), Some("ls\n"));
+        assert_eq!(scene.shells[1].input, None);
+        assert!(parse_scene("{}").unwrap().shells.is_empty());
+        let max = "x".repeat(MAX_SCENE_SHELL_INPUT_CHARS);
+        assert!(
+            parse_scene(&format!(
+                r#"{{"shells":[{{"cardId":"c","input":"{max}"}}]}}"#
+            ))
+            .is_ok()
+        );
+        let long = "x".repeat(MAX_SCENE_SHELL_INPUT_CHARS + 1);
+        let nine = [r#"{"cardId":"c"}"#; MAX_SCENE_SHELLS + 1].join(",");
+        let eight = [r#"{"cardId":"c"}"#; MAX_SCENE_SHELLS].join(",");
+        assert!(parse_scene(&format!(r#"{{"shells":[{eight}]}}"#)).is_ok());
+        for bad in [
+            format!(r#"{{"shells":[{{"cardId":"c","input":"{long}"}}]}}"#),
+            format!(r#"{{"shells":[{nine}]}}"#),
+            r#"{"shells":[{"input":"x"}]}"#.to_string(),
+            r#"{"shells":[{"cardId":"c","extra":1}]}"#.to_string(),
+            r#"{"shells":"c"}"#.to_string(),
+        ] {
+            assert!(parse_scene(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn the_open_dialog_is_parsed_and_its_board_checked() {
         let scene =
             parse_scene(r#"{"openDialog":{"kind":"settings","tab":"instructions"}}"#).unwrap();
@@ -400,6 +459,7 @@ mod tests {
                 open_dialog: None,
                 snapshot: None,
                 web_storage: BTreeMap::new(),
+                shells: Vec::new(),
             }
         );
         let empty = write("empty.json", "{}");

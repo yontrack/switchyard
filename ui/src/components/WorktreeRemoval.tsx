@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { shellWarning } from '../domain/shell';
 import type { WorktreeRemovalItem, WorktreesScope } from '../core/types';
 import { userMessage } from '../domain/errors';
 import {
@@ -175,7 +176,7 @@ export function RemoveWorktreesFlow({
   onDone: () => void;
 }) {
   const core = useCore();
-  const { actions, dispatch } = useApp();
+  const { state, actions, dispatch } = useApp();
   // The scope is read once, when the flow opens: a new object on each render must not repeat it.
   const [scope] = useState(requestedScope);
   const [preview, setPreview] = useState<Extract<RemovalPreview, { kind: 'ready' }> | null>(null);
@@ -237,6 +238,16 @@ export function RemoveWorktreesFlow({
 
   if (!preview) return null;
   const dirtyCount = preview.worktrees.filter((w) => w.dirty).length;
+  // The core closes only the shell that started in a worktree being removed (commands.md 4.20).
+  const removedPaths = new Set(preview.worktrees.map((w) => w.path));
+  const shellCount = new Set(
+    preview.worktrees
+      .map((w) => w.cardId)
+      .filter((id) => {
+        const shell = state.shells[id];
+        return shell !== undefined && removedPaths.has(shell.cwd);
+      }),
+  ).size;
   return (
     <>
       {!working && (
@@ -247,6 +258,7 @@ export function RemoveWorktreesFlow({
               {dirtyCount > 0 &&
                 ` ${dirtyCount} of them ${dirtyCount === 1 ? 'has' : 'have'} uncommitted changes.`}{' '}
               The branches are kept, and nothing is archived.
+              {shellCount > 0 && ` ${shellWarning(shellCount, false)}`}
             </p>
             {preview.skippedCardIds.length > 0 && (
               <p className="muted">

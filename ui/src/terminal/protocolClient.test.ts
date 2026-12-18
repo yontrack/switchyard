@@ -6,6 +6,7 @@ import {
   ACK_BYTES,
   ACK_INTERVAL_MS,
   TerminalProtocolClient,
+  shellTarget,
   type TerminalLike,
 } from './protocolClient';
 
@@ -265,5 +266,45 @@ describe('TerminalProtocolClient', () => {
     expect(resize).toHaveBeenCalledTimes(1);
     expect(resize).toHaveBeenCalledWith({ cardId: card.id, cols: 132, rows: 43 });
     expect(term.log).toContain('resize:132x43'); // the core's resized frame
+  });
+});
+
+describe('TerminalProtocolClient on a shell (commands.md 4.20)', () => {
+  it('attaches, writes, resizes, acknowledges and detaches through the shell_* commands', async () => {
+    const { core, card } = await liveCard();
+    await core.shellOpen({ cardId: card.id, cols: 80, rows: 24 });
+    const term = new FakeTerm();
+    const client = new TerminalProtocolClient(shellTarget(core), term, card.id);
+    const ack = vi.spyOn(core, 'shellAck');
+    const write = vi.spyOn(core, 'shellWrite');
+    const resize = vi.spyOn(core, 'shellResize');
+    const detach = vi.spyOn(core, 'shellDetach');
+    const session = vi.spyOn(core, 'sessionWrite');
+    await client.attach(80, 24);
+    expect(client.getState()).toBe('attached');
+    expect(term.text).toBe('$ ');
+    client.sendInput(textToBase64('ls'));
+    await vi.advanceTimersByTimeAsync(ACK_INTERVAL_MS);
+    expect(write).toHaveBeenCalledWith({ cardId: card.id, data: textToBase64('ls') });
+    expect(session).not.toHaveBeenCalled();
+    expect(term.text).toBe('$ ls');
+    expect(ack).toHaveBeenCalled();
+    client.resize(100, 30);
+    expect(resize).toHaveBeenCalledWith({ cardId: card.id, cols: 100, rows: 30 });
+    await client.dispose();
+    expect(detach).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports exited when the shell ends', async () => {
+    const { core, card } = await liveCard();
+    await core.shellOpen({ cardId: card.id, cols: 80, rows: 24 });
+    const exits: (number | null)[] = [];
+    const client = new TerminalProtocolClient(shellTarget(core), new FakeTerm(), card.id, {
+      onExit: (e) => exits.push(e.code),
+    });
+    await client.attach(80, 24);
+    await core.shellWrite({ cardId: card.id, data: textToBase64('exit\r') });
+    expect(client.getState()).toBe('exited');
+    expect(exits).toEqual([0]);
   });
 });

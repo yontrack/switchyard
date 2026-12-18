@@ -10,6 +10,7 @@ import {
   type Dispatch,
   type ReactNode,
 } from 'react';
+import { FALLBACK_SIZE } from '../terminal/size';
 import { toCoreError, type CoreApi, type Unsubscribe } from '../core/api';
 import { StartingNotes } from '../domain/boardNotes';
 import { userMessage } from '../domain/errors';
@@ -62,6 +63,11 @@ export interface AppActions {
   moveCard(cardId: CardId, toBoardId: BoardId): Promise<void>;
   /** Adds a card to the favourites or removes it (card_set_favourite, commands.md 4.18). */
   setFavourite(cardId: CardId, favourite: boolean): Promise<void>;
+  /**
+   * Opens the card's drawer with its shell shown and focused, starting the shell when none is
+   * running (shell_open, active states only). A failure is an error toast.
+   */
+  showShell(cardId: CardId): Promise<void>;
   /** Saves a setting (the panel, the card detail, the view space filter) and shows it at once. */
   updateSettings(patch: SettingsPatch): Promise<void>;
   /** Runs a command, shows a failure as an error toast and returns undefined. */
@@ -285,6 +291,9 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
 
     // Events that arrive before app_snapshot resolves wait here; then those with seq above the
     // snapshot's are applied in order and the others are dropped (events.md section 2).
+    // The cards a `sy:shell` event settled: a `shells_list` read that started earlier is stale
+    // for them.
+    const shellEvents = new Set<CardId>();
     let floor: number | null = null;
     const waiting: { seq: number; apply: () => void }[] = [];
     function deliver<E extends { seq: number }>(event: E, apply: (event: E) => void) {
@@ -348,6 +357,12 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
         core.on('sy:keep-awake', (event) =>
           deliver(event, (e) => dispatch({ type: 'keepAwake', sessions: e.sessions })),
         ),
+        core.on('sy:shell', (event) =>
+          deliver(event, (e) => {
+            shellEvents.add(e.cardId);
+            dispatch({ type: 'shell', event: e });
+          }),
+        ),
       ]);
       if (cancelled) {
         subs.forEach((u) => u());
@@ -373,6 +388,12 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
           type: 'select',
           selection: first ? { kind: 'board', boardId: first.id } : null,
         });
+        void core
+          .shellsList()
+          .then((shells) => {
+            if (!cancelled) dispatch({ type: 'shellsLoaded', shells, skip: new Set(shellEvents) });
+          })
+          .catch(() => undefined);
         if (snapshot.startupCard !== null) void openCard(snapshot.startupCard);
         release(snapshot.seq);
       } catch (error) {
@@ -464,6 +485,20 @@ export function AppProvider({ core, children }: { core: CoreApi; children: React
       highlightCard: (cardId: CardId | null) => dispatch({ type: 'highlightCard', cardId }),
       dismissToast: (id: number) => dispatch({ type: 'dismissToast', id }),
       dismissQuit: () => dispatch({ type: 'quitDismissed' }),
+      async showShell(cardId: CardId) {
+        void openCard(cardId);
+        dispatch({ type: 'shellShown', cardId, shown: true });
+        dispatch({ type: 'shellFocus', cardId });
+        if (stateRef.current.shells[cardId] !== undefined) return;
+        // The pane appears with the `sy:shell` event the core emits when it starts the shell.
+        const started = await guard(
+          core.shellOpen({ cardId, cols: FALLBACK_SIZE.cols, rows: FALLBACK_SIZE.rows }),
+        );
+        if (started === undefined) {
+          dispatch({ type: 'shellShown', cardId, shown: false });
+          dispatch({ type: 'shellFocus', cardId: null });
+        }
+      },
       async createBoard(name: string) {
         const board = await guard(core.boardCreate({ name }));
         if (!board) return;

@@ -6,7 +6,7 @@ use serde::Serialize;
 use switchyard_model::{
     CardNoticesEvent, CardRemoteControlEvent, CardStatusEvent, DataChangedEvent, FocusCardEvent,
     KeepAwakeEvent, NotificationEvent, QuitRequestedEvent, SessionExitedEvent,
-    SessionMetadataEvent, TerminalFrame,
+    SessionMetadataEvent, ShellEvent, TerminalFrame,
 };
 
 /// One variant per event of `events.md` section 3. Serialises to exactly that event's payload.
@@ -23,6 +23,7 @@ pub enum CoreEvent {
     QuitRequested(QuitRequestedEvent),
     FocusCard(FocusCardEvent),
     KeepAwake(KeepAwakeEvent),
+    Shell(ShellEvent),
 }
 
 impl CoreEvent {
@@ -39,6 +40,7 @@ impl CoreEvent {
             CoreEvent::QuitRequested(_) => "sy:quit-requested",
             CoreEvent::FocusCard(_) => "sy:focus-card",
             CoreEvent::KeepAwake(_) => "sy:keep-awake",
+            CoreEvent::Shell(_) => "sy:shell",
         }
     }
 }
@@ -96,6 +98,7 @@ mod tests {
             seq: 1,
             live_session_count: 0,
             card_ids: vec![],
+            busy_shell_card_ids: vec![],
         });
         assert_eq!(e.name(), "sy:quit-requested");
         let v = serde_json::to_value(&e).unwrap();

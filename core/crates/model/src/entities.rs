@@ -657,6 +657,26 @@ pub struct TerminalAttachResult {
     pub launch_id: LaunchId,
 }
 
+/// A card's shell (`commands.md` section 4.20): a plain interactive shell in its primary
+/// directory, not a session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellInfo {
+    pub card_id: CardId,
+    /// Absolute path of the directory the shell started in.
+    pub cwd: String,
+    /// The shell's file name, for display.
+    pub program: String,
+    pub started_at: EpochMs,
+}
+
+/// The inline result of `shell_attach`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellAttachResult {
+    pub attachment_id: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DirectoryInfo {

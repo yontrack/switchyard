@@ -69,6 +69,10 @@ pub(crate) struct Inner {
     pub registry: Arc<TokenRegistry>,
     pub relay: RelayServer,
     pub sessions: Arc<Sessions>,
+    /// The cards' shells (`commands.md` section 4.20); not sessions.
+    pub shells: crate::shell::Shells,
+    /// `AppCoreConfig.shell_program`.
+    pub shell_program: Option<PathBuf>,
     /// The machine of every card that has no live session task (a task owns its own).
     pub machines: Mutex<HashMap<String, SessionMachine>>,
     pub settings: Mutex<Settings>,

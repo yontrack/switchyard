@@ -511,7 +511,9 @@ impl Inner {
                 token,
             ));
         }
-        // (5) remove; the dirtiness is the one just read ("re-checked at removal time").
+        // (5) remove; the dirtiness is the one just read ("re-checked at removal time"). A shell
+        // that started in the worktree is closed first, without asking (`commands.md` 4.20).
+        let _shells = self.close_shells_in_blocking(Path::new(&row.path));
         self.worktrees
             .remove(
                 Path::new(&row.repo_path),
@@ -801,6 +803,7 @@ impl Inner {
         if status.dirty && !force_dirty {
             return Ok(false);
         }
+        let _shells = self.close_shells_in_blocking(Path::new(&row.path));
         self.worktrees
             .remove(
                 Path::new(&row.repo_path),

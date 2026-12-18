@@ -176,6 +176,7 @@ async fn the_child_environment_follows_the_recorded_profile_directory() {
         dialogs: Arc::new(Quiet),
         github: None,
         power: None,
+        shell_program: None,
     })
     .await
     .unwrap();

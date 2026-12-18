@@ -101,7 +101,7 @@ describe('command and event names against the contract', () => {
       commandsDoc.indexOf('## 5. '),
     );
     const fromContract = [...section4.matchAll(/^\| `([a-z_]+)` \|/gm)].map((m) => m[1]).sort();
-    expect(fromContract.length).toBe(90);
+    expect(fromContract.length).toBe(98);
     expect(Object.values(COMMAND_NAMES).sort()).toEqual(fromContract);
   });
 
@@ -122,12 +122,13 @@ describe('command and event names against the contract', () => {
       invoke.mockClear();
       const call = core[method] as (...args: unknown[]) => Promise<unknown>;
       const request = { sample: method };
-      await (method === 'terminalAttach' ? call(request, () => {}) : call(request));
+      const channelled = method === 'terminalAttach' || method === 'shellAttach';
+      await (channelled ? call(request, () => {}) : call(request));
       const [name, args] = invoke.mock.calls[0] ?? [];
       expect(name, method).toBe(COMMAND_NAMES[method]);
       if (NO_REQUEST_COMMANDS.includes(method)) {
         expect(args, method).toBeUndefined();
-      } else if (method === 'terminalAttach') {
+      } else if (method === 'terminalAttach' || method === 'shellAttach') {
         expect(args.req, method).toEqual(request);
         expect(args.onFrame, method).toBeDefined();
       } else {

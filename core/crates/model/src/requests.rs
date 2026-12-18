@@ -405,6 +405,54 @@ request!(TerminalAckRequest {
     seq: u64,
 });
 
+// ---- 4.20 A shell in a card's worktree ---------------------------------------------------
+
+request!(ShellOpenRequest {
+    card_id: CardId,
+    cols: u16,
+    rows: u16,
+});
+request!(
+    /// The first argument of `shell_attach`; the channel is the second.
+    ShellAttachRequest {
+        card_id: CardId,
+        cols: u16,
+        rows: u16,
+    }
+);
+request!(ShellDetachRequest {
+    attachment_id: String
+});
+request!(ShellAckRequest {
+    attachment_id: String,
+    seq: u64,
+});
+/// `shell_write`: `data` is base64 terminal input, so `Debug` prints its length only.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ShellWriteRequest {
+    pub card_id: CardId,
+    pub data: String,
+}
+
+impl fmt::Debug for ShellWriteRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ShellWriteRequest")
+            .field("card_id", &self.card_id)
+            .field("data_len", &self.data.len())
+            .finish()
+    }
+}
+request!(ShellResizeRequest {
+    card_id: CardId,
+    cols: u16,
+    rows: u16,
+});
+request!(ShellCloseRequest {
+    card_id: CardId,
+    confirmed: bool,
+});
+
 // ---- 4.9 Repositories and worktrees ---------------------------------------------------
 
 request!(DirectoryInspectRequest { path: String });

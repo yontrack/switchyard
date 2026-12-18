@@ -93,6 +93,14 @@ const COMMANDS: &[&str] = &[
     "board_note_move",
     "board_note_start",
     "card_set_favourite",
+    "shells_list",
+    "shell_open",
+    "shell_attach",
+    "shell_detach",
+    "shell_ack",
+    "shell_write",
+    "shell_resize",
+    "shell_close",
 ];
 
 fn main() {

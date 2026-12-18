@@ -86,6 +86,23 @@ export function createTauriCore(): CoreApi {
     worktreeRemove: (req) => call('worktree_remove', req),
     worktreesRemove: (req) => call('worktrees_remove', req),
     cardOpenTerminal: (req) => call('card_open_terminal', req),
+    shellsList: () => call('shells_list'),
+    shellOpen: (req) => call('shell_open', req),
+    shellAttach: async (req, onFrame) => {
+      const channel = new Channel<TerminalFrame>();
+      channel.onmessage = onFrame;
+      try {
+        // commands.md 4.20: `req` plus the channel as `onFrame`.
+        return await invoke('shell_attach', { req, onFrame: channel });
+      } catch (error: unknown) {
+        throw toCoreError(error);
+      }
+    },
+    shellDetach: (req) => call('shell_detach', req),
+    shellAck: (req) => call('shell_ack', req),
+    shellWrite: (req) => call('shell_write', req),
+    shellResize: (req) => call('shell_resize', req),
+    shellClose: (req) => call('shell_close', req),
     costsTotals: (req) => call('costs_totals', req),
     settingsGet: () => call('settings_get'),
     settingsUpdate: (req) => call('settings_update', req),
