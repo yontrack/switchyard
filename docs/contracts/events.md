@@ -1,6 +1,6 @@
 # Contract: core-to-UI event protocol
 
-Status: draft for Gate 1, revision 8 (the `boardNotes` data entity, 2026-12-17); revision 7 (the `cardNotes` data entity, issue #32, 2026-12-11); revision 6 (the `stopped` state in `sy:session-exited`, the `flagMessages` data entity, no column or view entities, view counts over every board, issue #26, 2026-12-05); revision 5 (`sy:card-remote-control`, issue #12, 2026-12-05); revision 4 (`sy:keep-awake`, issue #11, 2026-12-05). Owner of the code: core-engineer (`core/crates/app` produces `CoreEvent` values through `EventSink`, `commands.md` §5; `core/src/events/` is the Tauri `EventSink`). Consumer: ui-engineer. Types and wire conventions: `commands.md` §1 and §3.
+Status: draft for Gate 1, revision 9 (`sy:shell` and busy shells in `sy:quit-requested`, issue #37, 2026-12-18); revision 8 (the `boardNotes` data entity, 2026-12-17); revision 7 (the `cardNotes` data entity, issue #32, 2026-12-11); revision 6 (the `stopped` state in `sy:session-exited`, the `flagMessages` data entity, no column or view entities, view counts over every board, issue #26, 2026-12-05); revision 5 (`sy:card-remote-control`, issue #12, 2026-12-05); revision 4 (`sy:keep-awake`, issue #11, 2026-12-05). Owner of the code: core-engineer (`core/crates/app` produces `CoreEvent` values through `EventSink`, `commands.md` §5; `core/src/events/` is the Tauri `EventSink`). Consumer: ui-engineer. Types and wire conventions: `commands.md` §1 and §3.
 
 ## 1. Two transports
 
@@ -133,13 +133,28 @@ Card state changes do not emit `sy:data-changed`: `sy:card-status` is enough; th
 
 ### `sy:quit-requested`
 
-The user tried to quit or close the window with live sessions.
+The user tried to quit or close the window with live sessions or busy shells (`commands.md` §4.20).
 
 ```ts
-interface QuitRequestedEvent { seq: number; liveSessionCount: number; cardIds: CardId[] }
+interface QuitRequestedEvent {
+  seq: number;
+  liveSessionCount: number;
+  cardIds: CardId[];          // the cards with a live session
+  busyShellCardIds: CardId[]; // the cards whose shell is running a command (commands.md §4.20), possibly also in cardIds
+}
 ```
 
 The UI shows a confirmation, then calls `app_quit { confirmed: true }`, or does nothing to cancel.
+
+### `sy:shell`
+
+A card's shell (`commands.md` §4.20) started or ended. Emitted once when `shell_open` starts a shell (not when it returns one already running), and once when the shell ends, whatever the cause.
+
+```ts
+interface ShellEvent { seq: number; cardId: CardId; shell: ShellInfo | null } // null: the shell ended
+```
+
+Rust: `CoreEvent::Shell(ShellEvent)`. It carries no state-machine output and never comes with `sy:data-changed`.
 
 ### `sy:keep-awake`
 

@@ -707,3 +707,16 @@ The owner wanted Switchyard installed as a regular application, in `/Application
 - **`zap` keeps the data directory**, which holds the cards' worktrees and so possibly uncommitted work (the rule "Confirm destructive actions").
 - **No `switchyard` command.** The cask installs the app only. The formula's launcher (`--version`, `--foreground`) is gone; CI launches the app's executable directly (`packaging/macos/launch-check.sh`).
 - **The bottles stay** on GitHub Packages, for the formula's releases, which the `migrate` job installs.
+
+## A shell in a card's worktree (issue #37, 2026-12-18)
+
+Decided with the owner, who chose proposal B (a split pane in the drawer) from three mock-ups (tabs in the drawer, split, an app-wide dock):
+
+- **The shell is not a session.** No launch, no state-machine input, no event log, no database row. It lives in memory, beside the sessions, and ends with the app. A shell outlives its card's session, so a command keeps running when Claude finishes.
+- **It opens only in the active states** (Working and Needs me, `failed` and `stuck` included), and one per card. An already-running shell can be shown in any state.
+- **Its environment is the app's minus what Switchyard or Claude Code own** (`CLAUDECODE`, `CLAUDE_CODE_*`, `ANTHROPIC_*`, `CLAUDE_CONFIG_DIR`, `SWITCHYARD_*`), not the session allowlist: it is the user's own terminal, and the login shell rebuilds the environment from their profile. `ANTHROPIC_*` is stripped too, so nothing the app inherited about credentials reaches it; a profile that sets them sets them again.
+- **Test mode runs `/bin/sh -i` with `PS1='$ '`**, never the user's shell, so screenshots show no private prompt and tests depend on no startup file.
+- **Archive, delete, space archive and worktree removal close the shell without refusing**; the UI's own confirmation says so. Only a busy shell asks before ✕ and before quit, since an idle prompt loses nothing.
+- **The quit confirmation is reused** (`quitWithLiveSessions`) rather than a second dialog, with the busy shells listed in `sy:quit-requested.busyShellCardIds`.
+- **The shell stream reuses the session terminal protocol** (`TerminalFrame`, snapshot, flow control) with its own commands, so the UI's terminal view and the core's screen model serve both.
+- **⌥⌘T** shows or hides the pane; it was free in `ui/src/domain/shortcuts.ts`.
