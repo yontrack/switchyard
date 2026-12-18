@@ -10,8 +10,16 @@ const SCRIPT = fileURLToPath(new URL('../packaging/homebrew/render-cask.sh', imp
 const SHA = 'a'.repeat(64);
 const URL_ = 'https://github.com/yontrack/switchyard/releases/download/0.2.3/switchyard-0.2.3.tar.gz';
 
+// macOS runs the script with /bin/bash, which is bash 3.2; Linux CI with bash 5.
+const SHELLS = [...new Set(['/bin/bash', 'bash'])];
+
 function render(...args) {
-  return spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf8' });
+  const [first, ...others] = SHELLS.map((sh) => spawnSync(sh, [SCRIPT, ...args], { encoding: 'utf8' }));
+  for (const other of others) {
+    assert.equal(other.stdout, first.stdout, 'the shells disagree');
+    assert.equal(other.status, first.status, 'the shells disagree');
+  }
+  return first;
 }
 
 function ok(...args) {
