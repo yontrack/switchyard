@@ -158,6 +158,7 @@ test('notes take the Yontrack change log when there is one', () => {
   assert.match(body, /## Changes\n\n\* feat: something \(abc\)/);
   assert.match(body, /brew install --cask yontrack\/switchyard\/switchyard/);
   assert.match(body, /brew upgrade --cask switchyard/);
+  assert.match(body, /brew uninstall --formula switchyard\nbrew install --cask yontrack\/switchyard\/switchyard/);
 });
 
 test('notes fall back to the git log since the previous tag', () => {

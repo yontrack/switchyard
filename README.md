@@ -32,7 +32,7 @@ brew uninstall --formula switchyard
 brew install --cask yontrack/switchyard/switchyard
 ```
 
-Quit Switchyard first. `brew update` reports that the formula has become a cask; if you trust the whole tap, it installs the cask itself, and the next two commands only tidy up. If you had linked the app into `/Applications`, the cask replaces the link with the app. Your spaces, cards and settings stay where they are. The `switchyard` command goes away with the formula.
+Quit Switchyard first. `brew upgrade` cannot make this move, since the cask is not installed yet: it stops with `Cask 'switchyard' is not installed`. `brew update` reports that the formula has become a cask; if you trust the whole tap, it installs the cask itself, and the next two commands only tidy up. If you had linked the app into `/Applications`, the cask replaces the link with the app. Your spaces, cards and settings stay where they are. The `switchyard` command goes away with the formula.
 
 ## First launch
 

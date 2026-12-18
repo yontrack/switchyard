@@ -184,7 +184,7 @@ export function notes(env, deps) {
     const range = from ? `${from}..${env.REL_SHA}` : env.REL_SHA;
     changes = deps.git(['log', '--no-merges', '--pretty=format:* %s (%h)', range]).trim();
   }
-  return `## Changes\n\n${changes || '_No change log available._'}\n\nInstall or upgrade with Homebrew:\n\n\`\`\`\nbrew install --cask yontrack/switchyard/switchyard\nbrew upgrade --cask switchyard\n\`\`\`\n`;
+  return `## Changes\n\n${changes || '_No change log available._'}\n\nInstall or upgrade with Homebrew:\n\n\`\`\`\nbrew install --cask yontrack/switchyard/switchyard\nbrew upgrade --cask switchyard\n\`\`\`\n\nInstalled with the formula, up to 0.2.10? \`brew upgrade\` does not move you to the cask. Move once:\n\n\`\`\`\nbrew update\nbrew uninstall --formula switchyard\nbrew install --cask yontrack/switchyard/switchyard\n\`\`\`\n`;
 }
 
 function run(cmd, args) {
