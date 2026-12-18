@@ -82,9 +82,9 @@ A high or critical finding fails the pipeline. Never silence a finding without a
 
 ## Delivery
 
-- Publish through GitHub Packages or GitHub Pages only.
+- Publish through GitHub Releases, GitHub Packages or GitHub Pages only.
 - macOS installs with Homebrew from our own tap, and upgrades with `brew upgrade`.
-- Default path: a formula in a tap repository, with prebuilt bottles for Apple silicon on GitHub Packages. Intel Macs are not supported. Fallback: a cask whose installer is served from GitHub Pages.
+- A cask in the tap repository installs `Switchyard.app` into `/Applications`, from an archive attached to the GitHub release, by the owner's decision of 2026-12-18. Apple silicon only; Intel Macs are not supported. Until notarization exists, the cask removes the quarantine attribute after installing.
 - GOLD triggers a release workflow that publishes the build CI already made, updates the tap and creates the tag and the GitHub release, with no manual step.
 - CI proves each release by installing it with brew on a clean macOS runner and launching it.
 - Sign ad hoc until Developer ID secrets exist. The workflow switches to Developer ID signing and notarization when they are added.

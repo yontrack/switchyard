@@ -20,6 +20,7 @@ function world(overrides = {}) {
     workflows: [{ name: 'ci', runId: 99, runNumber: 412 }],
     tags: {},
     ghcr: false,
+    release: false,
     artifacts: [{ name: 'app-adhoc', expired: false }],
     ...overrides,
   };
@@ -51,6 +52,10 @@ function world(overrides = {}) {
       calls.push(['gh', ...args]);
       return JSON.stringify({ artifacts: state.artifacts });
     },
+    releaseExists(repo, tag) {
+      calls.push(['release', repo, tag]);
+      return state.release;
+    },
     async ghcrHasTag(repo, tag) {
       calls.push(['ghcr', repo, tag]);
       return state.ghcr;
@@ -80,6 +85,7 @@ test('resolves a SILVER candidate on main to its base version', async () => {
   const search = calls.find((c) => c.includes('--with-display-name'));
   assert.equal(search[search.indexOf('--with-display-name') + 1], '^0\\.2\\.0-rc\\.412$');
   assert.ok(calls.some((c) => c[0] === 'ghcr' && c[2] === '0.2.0'));
+  assert.ok(calls.some((c) => c[0] === 'release' && c[1] === 'yontrack/switchyard' && c[2] === '0.2.0'));
   assert.ok(calls.some((c) => c[0] === 'git' && c.includes('v0.2.0')));
   assert.ok(calls.some((c) => c[0] === 'git' && c.at(-1) === '0.2.0'));
 });
@@ -108,7 +114,7 @@ test('refuses a version tagged with v, or tagged on another commit', async () =>
   await refused(ENV, { tags: { '0.2.0': 'deadbeef' } }, /already exists on deadbeef/);
 });
 
-test('resumes a release whose tag is on this commit but whose bottle is not published', async () => {
+test('resumes a release whose tag is on this commit but that is not published', async () => {
   const { deps } = world({ tags: { '0.2.0': 'f00dfeed' } });
   const out = await resolve(ENV, deps);
   assert.equal(out.tagged, 'true');
@@ -118,6 +124,11 @@ test('refuses a tagged version whose bottle is published', () =>
   refused(ENV, { tags: { '0.2.0': 'f00dfeed' }, ghcr: true }, /already exists/));
 
 test('refuses a version already on GHCR', () => refused(ENV, { ghcr: true }, /already exists/));
+
+test('refuses a version that has a GitHub release', async () => {
+  await refused(ENV, { release: true }, /GitHub release 0\.2\.0 already exists/);
+  await refused(ENV, { tags: { '0.2.0': 'f00dfeed' }, release: true }, /GitHub release 0\.2\.0 already exists/);
+});
 
 test('refuses an expired or missing app artefact', async () => {
   await refused(ENV, { artifacts: [{ name: 'app-adhoc', expired: true }] }, /missing or expired/);
@@ -145,7 +156,8 @@ test('notes take the Yontrack change log when there is one', () => {
   };
   const body = notes({ REL_VERSION: '0.2.0', REL_BUILD_ID: '1', REL_SHA: 's' }, deps);
   assert.match(body, /## Changes\n\n\* feat: something \(abc\)/);
-  assert.match(body, /brew upgrade switchyard/);
+  assert.match(body, /brew install --cask yontrack\/switchyard\/switchyard/);
+  assert.match(body, /brew upgrade --cask switchyard/);
 });
 
 test('notes fall back to the git log since the previous tag', () => {

@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Pack Switchyard.app and LICENSE into the archive the Homebrew formula installs, and write its
-# checksum. The archive holds two top-level entries on purpose: Homebrew enters the only
-# top-level directory of an archive, which would hide the .app from the formula.
+# Pack Switchyard.app and LICENSE into the archive the Homebrew cask installs, and write its
+# checksum. The cask's `app` stanza names Switchyard.app at the top of the archive.
 # Usage: make-tarball.sh APP VERSION OUT_DIR
 # Writes OUT_DIR/switchyard-VERSION.tar.gz and its .sha256. The name carries the version because
-# Homebrew scans the version from the URL.
+# the cask's URL names it.
 set -euo pipefail
 
 app="${1:?usage: make-tarball.sh APP VERSION OUT_DIR}"

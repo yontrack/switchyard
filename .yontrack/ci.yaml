@@ -57,11 +57,10 @@ configuration:
             failedLevel: HIGH
             failedValue: 1
             warningPassesAutoPromotion: true
-        # release.yml, reported by its last job.
-        GHCR.BOTTLE: {}
+        # release.yml, reported by its last job. BREW.INSTALL is recorded last: it grants RELEASE.
+        GITHUB.RELEASE: {}
         HOMEBREW.TAP: {}
         BREW.INSTALL: {}
-        GITHUB.RELEASE: {}
       promotions:
         BRONZE:
           validations:
@@ -86,15 +85,14 @@ configuration:
           dependsOn:
             - SILVER
         # A receipt, not a trigger: granted once GOLD is there and release.yml has reported all
-        # four stamps PASSED.
+        # three stamps PASSED.
         RELEASE:
           promotions:
             - GOLD
           validations:
-            - GHCR.BOTTLE
+            - GITHUB.RELEASE
             - HOMEBREW.TAP
             - BREW.INSTALL
-            - GITHUB.RELEASE
       workflows:
         # Granting GOLD publishes. The display name of the build, its `release` property, is the
         # candidate version (0.2.0-rc.412); release.yml finds the build again by it and publishes
@@ -118,7 +116,7 @@ configuration:
                     reference: main
                     # SYNC, so that a failed release shows on the promotion.
                     callMode: SYNC
-                    # The release builds a bottle and installs it on two runners: about 30 minutes.
+                    # The release installs the cask on four runners: about 30 minutes.
                     timeoutSeconds: 2700
                     inputs:
                       - name: version

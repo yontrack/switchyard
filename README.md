@@ -15,34 +15,32 @@ It is a front end for the Claude Code CLI that is already installed on your Mac.
 ## Install
 
 ```sh
-brew install yontrack/switchyard/switchyard
+brew install --cask yontrack/switchyard/switchyard
 ```
 
-Use the full name. Since Homebrew 6, a tap that is not official is not trusted by default. Installing by the fully qualified name trusts this one formula only. If you prefer the short name, run `brew trust yontrack/switchyard` first.
+Use the full name. Since Homebrew 6, a tap that is not official is not trusted by default. Installing by the fully qualified name trusts this one cask only. If you prefer the short name, run `brew trust yontrack/switchyard` first.
 
-The formula installs a prebuilt, signed `Switchyard.app` from a bottle on GitHub Packages. It does not compile anything on your machine. The app lives in Homebrew's Cellar, and `switchyard` is put on your `PATH`.
+The cask installs a prebuilt, signed `Switchyard.app` into `/Applications`, from the GitHub release of that version. It does not compile anything on your machine.
+
+### Moving from the formula
+
+Up to 0.2.10, Switchyard was a Homebrew formula: the app stayed in Homebrew's Cellar and started with the `switchyard` command. If you installed it that way, move to the cask once:
+
+```sh
+brew update
+brew uninstall --formula switchyard
+brew install --cask yontrack/switchyard/switchyard
+```
+
+Quit Switchyard first. `brew update` reports that the formula has become a cask; if you trust the whole tap, it installs the cask itself, and the next two commands only tidy up. If you had linked the app into `/Applications`, the cask replaces the link with the app. Your spaces, cards and settings stay where they are. The `switchyard` command goes away with the formula.
 
 ## First launch
 
-Run:
-
-```sh
-switchyard
-```
-
-This opens the app. `switchyard --version` prints the installed version.
-
-The `switchyard` command is the way that is certain to work. If you also want to find the app in Finder, link it into `/Applications`:
-
-```sh
-ln -sf "$(brew --prefix switchyard)/Switchyard.app" /Applications/Switchyard.app
-```
-
-The link makes `Switchyard.app` appear in the `/Applications` folder in Finder. Whether Launchpad or Spotlight list an app that is a symbolic link has not been verified, and Launchpad may not show it.
+Open Switchyard from Launchpad, Spotlight or the `/Applications` folder, like any other app.
 
 The first time Switchyard shows a desktop notification, macOS asks whether to allow notifications from it.
 
-The app is signed ad hoc, not with an Apple Developer ID, and it is not notarized. Homebrew does not set the quarantine flag on a bottle, so Gatekeeper normally does not ask anything. The CI that releases each version installs it on clean runners and checks that the flag is absent. If macOS does show a warning anyway (for example because you copied the app by other means), open System Settings, Privacy & Security, and choose Open Anyway for Switchyard.
+The app is signed ad hoc, not with an Apple Developer ID, and it is not notarized. Homebrew marks everything a cask downloads with the quarantine flag, which would make Gatekeeper refuse the app at its first launch, so the cask removes that flag from `Switchyard.app` right after installing it (its caveats say so). The CI that releases each version installs the cask on clean runners and checks that the flag is absent and that the app starts. If macOS does show a warning anyway, open System Settings, Privacy & Security, and choose Open Anyway for Switchyard.
 
 Because the signature is ad hoc, it changes with every release. macOS may ask again for permissions it had granted, after `brew upgrade`.
 
@@ -234,20 +232,19 @@ The **Full / Reduced** switch in the header of spaces and views picks the card f
 
 ```sh
 brew update
-brew upgrade yontrack/switchyard/switchyard
+brew upgrade --cask switchyard
 ```
 
-Quit Switchyard first. Quitting stops running sessions, which stay resumable (see Quitting below).
+Homebrew quits Switchyard before replacing it. Quitting stops running sessions, which stay resumable (see Quitting below).
 
 ## Uninstall
 
 ```sh
-brew uninstall switchyard
-rm -f /Applications/Switchyard.app   # only if you made the link above
+brew uninstall --cask switchyard
 brew untap yontrack/switchyard       # optional
 ```
 
-This leaves your data in place. To delete it too, remove the data directory below.
+This leaves your data in place, and so does `brew uninstall --zap --cask switchyard`, which also trashes the app's caches and preferences: the data directory holds the git worktrees of your cards, which can carry uncommitted work. To delete your data too, remove the data directory below.
 
 ## Where your data lives
 

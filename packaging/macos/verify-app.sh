@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Assert that a Switchyard.app bundle is complete and correctly sealed. It never launches the app.
-# Usage: [EXPECTED_BUNDLE_VERSION=0.2.0-rc.412] verify-app.sh APP EXPECTED_VERSION [EXPECTED_CDHASH]
+# Usage: [EXPECTED_BUNDLE_VERSION=0.2.0-rc.412] [SIGNING=adhoc|developer-id] \
+#          verify-app.sh APP EXPECTED_VERSION [EXPECTED_CDHASH]
 # Prints the CDHash of the bundle as "cdhash=<hex>" on its last line, so a later job can prove
 # that the app it installed is byte-for-byte the one that was built and signed.
+# The quarantine attribute must be absent, except when SIGNING is developer-id: a notarized app
+# keeps the attribute the cask download gave it, and Gatekeeper must accept it.
 set -euo pipefail
 
 app="${1:?usage: verify-app.sh APP EXPECTED_VERSION [EXPECTED_CDHASH]}"
@@ -42,10 +45,15 @@ if [ -n "$expected_cdhash" ] && [ "$cdhash" != "$expected_cdhash" ]; then
   exit 1
 fi
 
-echo "--- quarantine attribute (expected: absent)"
-if xattr -p com.apple.quarantine "$app" 2>/dev/null; then
-  echo "verify-app: quarantine attribute is set on $app" >&2
-  exit 1
+if [ "${SIGNING:-adhoc}" = developer-id ]; then
+  echo "--- Gatekeeper (Developer ID, notarized)"
+  spctl --assess --type execute --verbose=2 "$app"
+else
+  echo "--- quarantine attribute (expected: absent)"
+  if xattr -p com.apple.quarantine "$app" 2>/dev/null; then
+    echo "verify-app: quarantine attribute is set on $app" >&2
+    exit 1
+  fi
+  echo "none"
 fi
-echo "none"
 echo "cdhash=$cdhash"

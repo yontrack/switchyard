@@ -28,7 +28,7 @@ export const CI_WORKFLOW = 'ci';
 export const APP_ARTIFACT = 'app-adhoc';
 /** The level a build must hold before it is released. GOLD already depends on it. */
 export const REQUIRED_PROMOTION = 'SILVER';
-/** Where the bottles live. */
+/** Where the bottles of the releases up to the formula's last one live (0.2.x and before). */
 export const GHCR_REPOSITORY = 'yontrack/switchyard/switchyard';
 
 export class Refusal extends Error {}
@@ -54,6 +54,7 @@ function parseJson(text, what) {
  * Decides what to release, or refuses. `deps` are the clients:
  *   yontrack(args) -> stdout     git(args) -> stdout     gh(args) -> stdout
  *   ghcrHasTag(repository, tag) -> Promise<boolean>
+ *   releaseExists(repository, tag) -> boolean
  */
 export async function resolve(env, deps) {
   const project = env.RELEASE_PROJECT || 'switchyard';
@@ -107,10 +108,14 @@ export async function resolve(env, deps) {
   ]);
   if (!promoted.trim()) refuse(`Build ${buildName} (${rcVersion}) is not ${REQUIRED_PROMOTION}: it cannot be released.`);
 
-  // Never overwrite a release. Tags are bare now, `v`-prefixed for 0.1.x. The bottle is what
-  // makes a version published: a tag on this very commit with no bottle yet is a release that
-  // failed after its `tag` job, and it is resumed, not refused.
+  // Never overwrite a release. Tags are bare now, `v`-prefixed for 0.1.x. The GitHub release,
+  // which carries the archive the cask installs, is what makes a version published (a bottle on
+  // GitHub Packages did, while Homebrew shipped a formula): a tag on this very commit with neither
+  // is a release that failed after its `tag` job, and it is resumed, not refused.
   if (deps.git(['tag', '-l', `v${version}`]).trim()) refuse(`Tag v${version} already exists: ${version} has already been released.`);
+  if (deps.releaseExists(env.GITHUB_REPOSITORY, version)) {
+    refuse(`The GitHub release ${version} already exists: ${version} has already been released.`);
+  }
   if (await deps.ghcrHasTag(GHCR_REPOSITORY, version)) {
     refuse(`ghcr.io/${GHCR_REPOSITORY}:${version} already exists: ${version} has already been released.`);
   }
@@ -179,7 +184,7 @@ export function notes(env, deps) {
     const range = from ? `${from}..${env.REL_SHA}` : env.REL_SHA;
     changes = deps.git(['log', '--no-merges', '--pretty=format:* %s (%h)', range]).trim();
   }
-  return `## Changes\n\n${changes || '_No change log available._'}\n\nInstall or upgrade with Homebrew:\n\n\`\`\`\nbrew install yontrack/switchyard/switchyard\nbrew upgrade switchyard\n\`\`\`\n`;
+  return `## Changes\n\n${changes || '_No change log available._'}\n\nInstall or upgrade with Homebrew:\n\n\`\`\`\nbrew install --cask yontrack/switchyard/switchyard\nbrew upgrade --cask switchyard\n\`\`\`\n`;
 }
 
 function run(cmd, args) {
@@ -205,11 +210,21 @@ async function ghcrHasTag(repository, tag) {
   throw new Error(`ghcr.io answered HTTP ${r.status} for ${repository}:${tag}`);
 }
 
+/** Whether the repository has a release for this tag, draft or published. */
+function releaseExists(repository, tag) {
+  const r = spawnSync('gh', ['api', `repos/${repository}/releases/tags/${tag}`, '--silent'], { encoding: 'utf8' });
+  if (r.error) throw new Error(`gh: ${r.error.message}`);
+  if (r.status === 0) return true;
+  if (/HTTP 404/.test(r.stderr)) return false;
+  throw new Error(`gh api releases/tags/${tag} failed: ${r.stderr.trim()}`);
+}
+
 const realDeps = {
   yontrack: (args) => run('yontrack', args),
   git: (args) => run('git', args),
   gh: (args) => run('gh', args),
   ghcrHasTag,
+  releaseExists,
 };
 
 async function main(command) {

@@ -2,27 +2,29 @@
 # Prove that an installed Switchyard starts. For CI runners only: it opens the app's window.
 # Never run it on a developer's desktop.
 #
-# Usage: launch-check.sh LAUNCHER EXPECTED_VERSION
-#   LAUNCHER is the `switchyard` command that the formula installs.
+# Usage: launch-check.sh APP EXPECTED_VERSION
+#   APP is the installed Switchyard.app, /Applications/Switchyard.app after `brew install --cask`.
 #
-# 1. `switchyard --version` prints "switchyard EXPECTED_VERSION".
-# 2. `switchyard --foreground` runs the app with SWITCHYARD_DATA_DIR on a temporary directory.
+# 1. The bundle's CFBundleShortVersionString is EXPECTED_VERSION.
+# 2. The app's executable runs with SWITCHYARD_DATA_DIR on a temporary directory.
 # 3. Within 60 s the log has the line "switchyard started" and the database file exists.
-# 4. The process is still alive 3 s later, then it is stopped.
+# 4. The process is still alive 3 s later, then it is stopped with SIGTERM.
 set -euo pipefail
 
-launcher="${1:?usage: launch-check.sh LAUNCHER EXPECTED_VERSION}"
-expected="${2:?usage: launch-check.sh LAUNCHER EXPECTED_VERSION}"
+app="${1:?usage: launch-check.sh APP EXPECTED_VERSION}"
+expected="${2:?usage: launch-check.sh APP EXPECTED_VERSION}"
+exe="$app/Contents/MacOS/switchyard"
 
 echo "--- version"
-out="$("$launcher" --version)"
+out="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
 echo "$out"
-[ "$out" = "switchyard $expected" ] || { echo "launch-check: expected 'switchyard $expected'" >&2; exit 1; }
+[ "$out" = "$expected" ] || { echo "launch-check: expected version $expected, the bundle has $out" >&2; exit 1; }
+test -x "$exe" || { echo "launch-check: no executable $exe" >&2; exit 1; }
 
 echo "--- launch"
 data="$(mktemp -d)"
 log="$data/logs/switchyard.log"
-SWITCHYARD_DATA_DIR="$data" "$launcher" --foreground > "$data/stdout.txt" 2> "$data/stderr.txt" &
+SWITCHYARD_DATA_DIR="$data" "$exe" > "$data/stdout.txt" 2> "$data/stderr.txt" &
 pid=$!
 cleanup() {
   kill "$pid" 2>/dev/null || true

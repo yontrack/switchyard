@@ -2,21 +2,24 @@
 #
 # Granting GOLD dispatches this workflow (see .yontrack/ci.yaml) with the build's display name,
 # its candidate version: 0.2.0-rc.412. Nothing is rebuilt. The app is the one ci.yml built for
-# that commit, already stamped 0.2.0; this workflow downloads it from that CI run, signs it,
-# bottles it, uploads the bottle to GitHub Packages (ghcr.io), updates the formula in the tap, and
-# proves the result by installing it with brew on clean macOS runners and launching it. Then it
-# creates the tag `0.2.0` and the GitHub release, renames the build 0.2.0 in Yontrack, and records
-# the four stamps that grant RELEASE. Modelled on yontrack/yontrack's release.yml and its ADR 0006.
+# that commit, already stamped 0.2.0; this workflow downloads it from that CI run, signs it, packs
+# it, installs the Homebrew cask for it on a runner from the local archive, then publishes the
+# GitHub release with the archive attached, pushes the cask to the tap, and proves the result by
+# installing it with brew on clean macOS runners, and by moving an install of the former formula
+# to the cask. It creates the tag `0.2.0` first, renames the build 0.2.0 in Yontrack last, and
+# records the three stamps that grant RELEASE. Modelled on yontrack/yontrack's release.yml and its
+# ADR 0006.
 #
 # Run by hand (Actions, release, Run workflow) with the candidate version, it is a dry run: the
-# `id` input stays "manual", and the run resolves, signs, bottles and installs the bottle on the
+# `id` input stays "manual", and the run resolves, signs, packs and installs the cask on the
 # runner, and publishes and reports nothing. See docs/development.md, "Releasing".
 #
 # Developer ID signing and notarization switch on when these repository secrets exist (the `sign`
 # job reads them; no other job can):
 #   MACOS_CERTIFICATE_P12_BASE64, MACOS_CERTIFICATE_PASSWORD, MACOS_SIGN_IDENTITY   sign
 #   NOTARY_APPLE_ID, NOTARY_TEAM_ID, NOTARY_PASSWORD                                 notarize
-# Without them the ad hoc seal from `tauri build` is kept.
+# Without them the ad hoc seal from `tauri build` is kept, and the cask removes the quarantine
+# attribute after installing (packaging/homebrew/render-cask.sh).
 name: release
 
 on:
@@ -60,8 +63,7 @@ env:
   HOMEBREW_NO_ENV_HINTS: "1"
   NODE_VERSION: "24"
   TAP: yontrack/switchyard
-  FORMULA: switchyard
-  BOTTLE_ROOT_URL: https://ghcr.io/v2/yontrack/switchyard
+  CASK: yontrack/switchyard/switchyard
   YONTRACK_PROJECT: switchyard
   YONTRACK_RUN_INFO: >-
     --source-type github-workflow
@@ -76,7 +78,7 @@ defaults:
 jobs:
   # Everything that can refuse the release, before anything is built or published: the build is
   # found by its display name on main, is SILVER, records its commit and CI run, its app artefact
-  # has not expired, and the version is neither tagged nor on GitHub Packages yet
+  # has not expired, and the version is neither tagged nor released yet
   # (scripts/release.mjs, tested by scripts/release.test.mjs). Read-only.
   resolve:
     name: resolve ${{ inputs.version }}
@@ -246,7 +248,7 @@ jobs:
           set -euo pipefail
           packaging/macos/verify-app.sh app/Switchyard.app "$VERSION" | tee verify.txt
           echo "cdhash=$(sed -n 's/^cdhash=//p' verify.txt)" >> "$GITHUB_OUTPUT"
-      - name: Pack the archive the formula installs
+      - name: Pack the archive the cask installs
         id: pack
         run: |
           set -euo pipefail
@@ -269,10 +271,11 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # The tag, before the bottle: the published formula names the tag's source archive and its
-  # checksum. A lightweight tag on the build's commit, never moved afterwards. Publishing only.
-  # When it exists already, on this commit, a failed release is being resumed: `resolve` checked
-  # that its bottle is not published, and the tag is kept as it is.
+
+  # The tag, before anything is published: the GitHub release is created on it. A lightweight tag
+  # on the build's commit, never moved afterwards. Publishing only. When it exists already, on this
+  # commit, a failed release is being resumed: `resolve` checked that there is no GitHub release
+  # for it yet, and the tag is kept as it is.
   tag:
     name: tag ${{ needs.resolve.outputs.version }}
     if: needs.resolve.outputs.publish == 'true' && needs.resolve.outputs.tagged != 'true'
@@ -289,11 +292,12 @@ jobs:
           SHA: ${{ needs.resolve.outputs.sha }}
         run: gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" -f "ref=refs/tags/${VERSION}" -f "sha=${SHA}"
 
-  # Build the bottle from the signed archive on the oldest image we ship for (macOS 15, which
-  # gives the arm64_sequoia tag; the spike showed it pours on macOS 26), then install it from the
-  # local file and launch it. No secrets, so a dry run does all of this.
-  bottle:
-    name: bottle and try it locally
+  # Render the cask the tap will serve and audit it, then install the same cask from the local
+  # archive on the oldest image we ship for, and prove it: the download was quarantined, the
+  # installed app is not (for an ad hoc build), its seal is the built app's, and it starts. No
+  # secrets, so a dry run does all of this.
+  cask:
+    name: cask, installed locally
     needs: [resolve, sign, tag]
     if: ${{ !cancelled() && needs.sign.result == 'success' && (needs.tag.result == 'success' || needs.tag.result == 'skipped') }}
     runs-on: macos-15
@@ -302,9 +306,9 @@ jobs:
       contents: read
     env:
       VERSION: ${{ needs.resolve.outputs.version }}
-      PUBLISH: ${{ needs.resolve.outputs.publish }}
       ARCHIVE_SHA256: ${{ needs.sign.outputs.sha256 }}
       CDHASH: ${{ needs.sign.outputs.cdhash }}
+      SIGNING: ${{ needs.sign.outputs.signing }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -313,286 +317,78 @@ jobs:
         with:
           name: app
           path: dist
-      - name: Render the formula for the published tap
-        # The published formula names the tag's source archive. The bottle never uses it: the
-        # formula installs only from the prebuilt app that the bottle carries (see the formula).
+      - name: Render the cask for the published tap
         run: |
           set -euo pipefail
-          url="https://github.com/${GITHUB_REPOSITORY}/archive/refs/tags/${VERSION}.tar.gz"
-          if [ "$PUBLISH" = true ]; then
-            curl -fsSL --retry 3 -o source.tar.gz "$url"
-            sha="$(shasum -a 256 source.tar.gz | cut -d' ' -f1)"
-          else
-            sha="$(printf '0%.0s' $(seq 1 64))"
-          fi
-          mkdir -p formula
-          packaging/homebrew/render-formula.sh "$VERSION" "$url" "$sha" > formula/switchyard.rb
-          cat formula/switchyard.rb
-      - name: Audit that formula in a throwaway tap
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${VERSION}/switchyard-${VERSION}.tar.gz"
+          mkdir -p cask
+          packaging/homebrew/render-cask.sh "$VERSION" "$url" "$ARCHIVE_SHA256" "$SIGNING" > cask/switchyard.rb
+          cat cask/switchyard.rb
+      - name: Audit that cask in a throwaway tap
+        # Not --online: the release asset the url names does not exist yet.
         run: |
           set -euo pipefail
           brew tap-new --no-git local/audit
           dir="$(brew --repository)/Library/Taps/local/homebrew-audit"
-          cp formula/switchyard.rb "$dir/Formula/switchyard.rb"
+          mkdir -p "$dir/Casks"
+          cp cask/switchyard.rb "$dir/Casks/switchyard.rb"
           brew trust local/audit
-          brew style local/audit/switchyard
-          brew audit --strict --formula local/audit/switchyard
+          brew style --cask local/audit/switchyard
+          brew audit --strict --cask local/audit/switchyard
           brew untap local/audit
-      - name: Build the bottle from the signed archive
+      - name: Install the cask from the signed archive
         run: |
           set -euo pipefail
+          [ ! -e /Applications/Switchyard.app ] || { echo "::error::/Applications/Switchyard.app exists already"; exit 1; }
           brew tap-new --no-git "$TAP"
           dir="$(brew --repository)/Library/Taps/yontrack/homebrew-switchyard"
-          # Same formula, but the url is the signed archive on this runner.
-          packaging/homebrew/render-formula.sh "$VERSION" "file://${GITHUB_WORKSPACE}/dist/switchyard-${VERSION}.tar.gz" "$ARCHIVE_SHA256" > "$dir/Formula/switchyard.rb"
+          mkdir -p "$dir/Casks"
+          # Same cask, but the url is the signed archive on this runner.
+          packaging/homebrew/render-cask.sh "$VERSION" "file://${GITHUB_WORKSPACE}/dist/switchyard-${VERSION}.tar.gz" "$ARCHIVE_SHA256" "$SIGNING" > "$dir/Casks/switchyard.rb"
           brew trust "$TAP"
-          brew install --build-bottle --formula "$TAP/$FORMULA"
-          brew test "$TAP/$FORMULA"
-          mkdir bottles
-          cd bottles
-          HOMEBREW_DEVELOPER=1 brew bottle --json --root-url="$BOTTLE_ROOT_URL" "$TAP/$FORMULA"
-          ls -l
-          cat ./*.bottle.json
-      - name: Install the local bottle and prove it
+          brew install --cask "$CASK"
+      - name: The download was quarantined, the app is not
         run: |
           set -euo pipefail
-          brew uninstall --formula "$FORMULA"
-          brew install --force-bottle ./bottles/*.bottle.tar.gz
-          receipt="$(brew --prefix "$FORMULA")/INSTALL_RECEIPT.json"
-          [ "$(jq -r '.poured_from_bottle' "$receipt")" = "true" ]
-          packaging/macos/verify-app.sh "$(brew --prefix "$FORMULA")/Switchyard.app" "$VERSION" "$CDHASH"
-          packaging/macos/launch-check.sh "$(brew --prefix)/bin/switchyard" "$VERSION"
+          # Without a quarantined download, the absence of the attribute on the app proves nothing.
+          download="$(brew --cache --cask "$CASK")"
+          xattr -p com.apple.quarantine "$download" || { echo "::error::Homebrew did not quarantine $download"; exit 1; }
+          # Ad hoc: the cask removed the attribute. Notarized: it stays, and Gatekeeper accepts the app.
+          packaging/macos/verify-app.sh /Applications/Switchyard.app "$VERSION" "$CDHASH"
+      - name: Launch it
+        run: packaging/macos/launch-check.sh /Applications/Switchyard.app "$VERSION"
+      - name: Uninstall it
+        run: |
+          set -euo pipefail
+          brew uninstall --cask "$CASK"
+          [ ! -e /Applications/Switchyard.app ] || { echo "::error::brew uninstall left /Applications/Switchyard.app"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: bottle
-          path: |
-            bottles/*.bottle.tar.gz
-            bottles/*.bottle.json
-          if-no-files-found: error
-          retention-days: 3
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: formula
-          path: formula/switchyard.rb
+          name: cask
+          path: cask/switchyard.rb
           if-no-files-found: error
           retention-days: 3
 
-  # The only job with packages: write. It holds no other secret. brew pr-upload merges the
-  # bottle block into the formula and uploads the bottle to ghcr.io through skopeo.
-  upload:
-    name: upload the bottle to GitHub Packages
+  # The GitHub release, with the archive the cask downloads attached. Publishing only. It comes
+  # before the tap, so that the cask never names an asset that does not exist.
+  publish:
+    name: GitHub release
     if: needs.resolve.outputs.publish == 'true'
-    needs: [resolve, bottle]
-    runs-on: macos-15
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      packages: write
-    outputs:
-      started: ${{ steps.job_start.outputs.started }}
-      ended: ${{ steps.job_end.outputs.ended }}
-    steps:
-      - name: Record the job start
-        id: job_start
-        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: formula
-          path: formula
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: bottle
-          path: bottles
-      - name: Tap the real tap and place the formula
-        run: |
-          set -euo pipefail
-          brew tap "$TAP"
-          brew trust "$TAP"
-          cp formula/switchyard.rb "$(brew --repository "$TAP")/Formula/switchyard.rb"
-      - name: Install skopeo
-        # Homebrew's uploader shells out to skopeo. It comes from homebrew-core, whose bottles
-        # Homebrew checks against its own signed metadata, and no token is set in this step. The
-        # version is printed so the run records what was used. See docs/development.md.
-        run: |
-          set -euo pipefail
-          brew install skopeo
-          skopeo --version
-      - name: Upload
-        working-directory: bottles
-        env:
-          HOMEBREW_DEVELOPER: "1"
-          HOMEBREW_GITHUB_PACKAGES_USER: ${{ github.repository_owner }}
-          HOMEBREW_GITHUB_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          brew pr-upload --no-commit --root-url="$BOTTLE_ROOT_URL"
-          cat "$(brew --repository "$TAP")/Formula/switchyard.rb"
-          mkdir -p ../final
-          cp "$(brew --repository "$TAP")/Formula/switchyard.rb" ../final/switchyard.rb
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: formula-final
-          path: final/switchyard.rb
-          if-no-files-found: error
-          retention-days: 3
-      - name: Record the job end
-        id: job_end
-        if: always()
-        run: echo "ended=$(date +%s)" >> "$GITHUB_OUTPUT"
-
-  # The only job with the tap token. It runs no brew and no repository code.
-  tap:
-    name: update the tap
-    if: needs.resolve.outputs.publish == 'true'
-    needs: [resolve, upload]
+    needs: [resolve, sign, cask]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: read
-    outputs:
-      started: ${{ steps.job_start.outputs.started }}
-      ended: ${{ steps.job_end.outputs.ended }}
-    steps:
-      - name: Record the job start
-        id: job_start
-        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: formula-final
-          path: formula
-      - name: Push the formula
-        env:
-          TAP_PUSH_TOKEN: ${{ secrets.TAP_PUSH_TOKEN }}
-          VERSION: ${{ needs.resolve.outputs.version }}
-        run: |
-          set -euo pipefail
-          if [ -z "$TAP_PUSH_TOKEN" ]; then
-            echo "::error::Secret TAP_PUSH_TOKEN is not set. The bottle is uploaded but the tap is not updated."
-            exit 1
-          fi
-          grep -q 'bottle do' formula/switchyard.rb || { echo "::error::The formula has no bottle block."; exit 1; }
-          # The token reaches git only through a credential helper that reads it from the
-          # environment. Nothing derived from it is computed or printed: an earlier version
-          # base64-encoded it for an Authorization header, and on Linux `base64` wraps its
-          # output, which broke the header and put the second line in the log.
-          # The helper must expand the variable when git runs it, not here.
-          # shellcheck disable=SC2016
-          helper='!f() { echo "username=x-access-token"; echo "password=${TAP_PUSH_TOKEN}"; }; f'
-          git -c credential.helper= -c "credential.helper=${helper}" clone --depth 1 "https://github.com/yontrack/homebrew-switchyard.git" tap
-          mkdir -p tap/Formula
-          cp formula/switchyard.rb tap/Formula/switchyard.rb
-          cd tap
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/switchyard.rb
-          if git diff --cached --quiet; then
-            echo "The tap already has this formula."
-            exit 0
-          fi
-          git commit -m "switchyard ${VERSION}: update formula and bottle"
-          git -c credential.helper= -c "credential.helper=${helper}" push origin HEAD:main
-      - name: Record the job end
-        id: job_end
-        if: always()
-        run: echo "ended=$(date +%s)" >> "$GITHUB_OUTPUT"
-
-  # Clean runners: brew install from the published tap and bottle, then launch the result.
-  verify:
-    name: install and launch (${{ matrix.os }})
-    needs: [resolve, sign, tap]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        os:
-          - macos-15 # arm64, the bottle's own OS
-          - macos-26 # arm64, a newer OS: the bottle must still pour
-    env:
-      VERSION: ${{ needs.resolve.outputs.version }}
-      CDHASH: ${{ needs.sign.outputs.cdhash }}
-    steps:
-      - name: Record the job start
-        id: job_start
-        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Assert a clean runner
-        run: |
-          set -euo pipefail
-          if brew list --formula "$FORMULA" >/dev/null 2>&1; then
-            echo "::error::$FORMULA is already installed on this runner"
-            exit 1
-          fi
-          if brew tap | grep -qx "$TAP"; then
-            echo "::error::$TAP is already tapped on this runner"
-            exit 1
-          fi
-          if [ -e /Applications/Switchyard.app ] || command -v switchyard >/dev/null; then
-            echo "::error::Switchyard is already present on this runner"
-            exit 1
-          fi
-      - name: Install exactly as the README says
-        run: |
-          set -euo pipefail
-          # The README's command, character for character: no prior tap, no --force-bottle.
-          # The fully qualified name taps the repository and trusts this one formula.
-          brew install yontrack/switchyard/switchyard
-      - name: Assert the bottle was poured
-        run: |
-          set -euo pipefail
-          receipt="$(brew --prefix "$FORMULA")/INSTALL_RECEIPT.json"
-          poured="$(jq -r '.poured_from_bottle' "$receipt")"
-          if [ "$poured" != "true" ]; then
-            echo "::error::$FORMULA was built from source, not poured from the bottle (poured_from_bottle=$poured)"
-            exit 1
-          fi
-          brew info --json=v2 "$TAP/$FORMULA" | jq '.formulae[0].bottle'
-          [ "$(brew info --json=v2 "$TAP/$FORMULA" | jq -r '.formulae[0].versions.stable')" = "$VERSION" ]
-      - name: Seal, quarantine and launch
-        run: |
-          set -euo pipefail
-          packaging/macos/verify-app.sh "$(brew --prefix "$FORMULA")/Switchyard.app" "$VERSION" "$CDHASH"
-          packaging/macos/launch-check.sh "$(brew --prefix)/bin/switchyard" "$VERSION"
-      - name: brew test
-        run: brew test "$TAP/$FORMULA"
-      # The BREW.INSTALL stamp takes the slower leg's time: each leg leaves its own.
-      - name: Record the job time
-        if: always()
-        env:
-          STARTED: ${{ steps.job_start.outputs.started }}
-        run: |
-          mkdir -p duration
-          echo $(( $(date +%s) - STARTED )) > "duration/${{ matrix.os }}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: duration-${{ matrix.os }}
-          path: duration/
-          retention-days: 3
-
-  # The GitHub release, the build's new name, and the four stamps that grant RELEASE. Order
-  # matters (yontrack/yontrack ADR 0006): the build is renamed after everything is published and
-  # before the last stamp, because the last stamp grants RELEASE on the spot and everything keyed
-  # off RELEASE reads the name as it is then. Publishing only.
-  finish:
-    name: GitHub release and Yontrack
-    needs: [resolve, sign, tag, bottle, upload, tap, verify]
-    if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.publish == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      # The GitHub release.
       contents: write
     env:
       VERSION: ${{ needs.resolve.outputs.version }}
-      SHA: ${{ needs.resolve.outputs.sha }}
-      BUILD: ${{ needs.resolve.outputs.build }}
-      BRANCH: ${{ inputs.branch }}
+      ARCHIVE_SHA256: ${{ needs.sign.outputs.sha256 }}
+    outputs:
+      started: ${{ steps.job_start.outputs.started }}
+      ended: ${{ steps.job_end.outputs.ended }}
     steps:
+      - name: Record the job start
+        id: job_start
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The tags and history, for the change log fallback.
@@ -608,14 +404,10 @@ jobs:
           token: ${{ secrets.YONTRACK_TOKEN }}
           link: "false"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        continue-on-error: true
         with:
-          pattern: duration-*
-          path: duration
-          merge-multiple: true
+          name: app
+          path: dist
       - name: Create the GitHub release
-        id: release
-        if: needs.upload.result == 'success' && needs.tap.result == 'success' && needs.verify.result == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           REL_VERSION: ${{ needs.resolve.outputs.version }}
@@ -625,25 +417,261 @@ jobs:
           set -euo pipefail
           node scripts/release.mjs notes > notes.md
           cat notes.md
-          gh release create "$VERSION" --verify-tag --title "$VERSION" --latest --notes-file notes.md
+          gh release create "$VERSION" "dist/switchyard-${VERSION}.tar.gz" \
+            --verify-tag --title "$VERSION" --latest --notes-file notes.md
+      - name: The asset downloads, with the archive's checksum
+        run: |
+          set -euo pipefail
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${VERSION}/switchyard-${VERSION}.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors -o check.tar.gz "$url"
+          echo "${ARCHIVE_SHA256}  check.tar.gz" | sha256sum -c -
+      - name: Record the job end
+        id: job_end
+        if: always()
+        run: echo "ended=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+  # The only job with the tap token. It runs no brew and no repository code. It writes the cask,
+  # removes the formula it replaces, and maps the formula to the cask in tap_migrations.json, so
+  # that `brew update` tells the formula's users how to move (Homebrew's update reporter, for a
+  # formula deleted from a tap whose migration target is a cask of the same tap).
+  tap:
+    name: update the tap
+    if: needs.resolve.outputs.publish == 'true'
+    needs: [resolve, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      started: ${{ steps.job_start.outputs.started }}
+      ended: ${{ steps.job_end.outputs.ended }}
+    steps:
+      - name: Record the job start
+        id: job_start
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cask
+          path: cask
+      - name: Push the cask
+        env:
+          TAP_PUSH_TOKEN: ${{ secrets.TAP_PUSH_TOKEN }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TAP_PUSH_TOKEN" ]; then
+            echo "::error::Secret TAP_PUSH_TOKEN is not set. The GitHub release exists but the tap is not updated."
+            exit 1
+          fi
+          grep -q '^cask "switchyard" do$' cask/switchyard.rb || { echo "::error::cask/switchyard.rb is not the cask."; exit 1; }
+          # The token reaches git only through a credential helper that reads it from the
+          # environment. Nothing derived from it is computed or printed: an earlier version
+          # base64-encoded it for an Authorization header, and on Linux `base64` wraps its
+          # output, which broke the header and put the second line in the log.
+          # The helper must expand the variable when git runs it, not here.
+          # shellcheck disable=SC2016
+          helper='!f() { echo "username=x-access-token"; echo "password=${TAP_PUSH_TOKEN}"; }; f'
+          git -c credential.helper= -c "credential.helper=${helper}" clone --depth 1 "https://github.com/yontrack/homebrew-switchyard.git" tap
+          mkdir -p tap/Casks
+          cp cask/switchyard.rb tap/Casks/switchyard.rb
+          cd tap
+          git rm -q --ignore-unmatch Formula/switchyard.rb
+          printf '{\n  "switchyard": "yontrack/switchyard"\n}\n' > tap_migrations.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/switchyard.rb tap_migrations.json
+          if git diff --cached --quiet; then
+            echo "The tap already has this cask."
+            exit 0
+          fi
+          git commit -m "switchyard ${VERSION}: update the cask"
+          git -c credential.helper= -c "credential.helper=${helper}" push origin HEAD:main
+      - name: Record the job end
+        id: job_end
+        if: always()
+        run: echo "ended=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+  # Clean runners: brew install the cask from the published tap and release, then launch it.
+  verify:
+    name: install and launch (${{ matrix.os }})
+    needs: [resolve, sign, tap]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - macos-15 # arm64, the oldest macOS the cask accepts
+          - macos-26 # arm64, a newer OS
+    env:
+      VERSION: ${{ needs.resolve.outputs.version }}
+      CDHASH: ${{ needs.sign.outputs.cdhash }}
+      SIGNING: ${{ needs.sign.outputs.signing }}
+    steps:
+      - name: Record the job start
+        id: job_start
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Assert a clean runner
+        run: packaging/macos/assert-clean.sh
+      - name: Install exactly as the README says
+        run: |
+          set -euo pipefail
+          # The README's command, character for character: no prior tap. The fully qualified name
+          # taps the repository and trusts this one cask.
+          brew install --cask yontrack/switchyard/switchyard
+      - name: Assert the version installed
+        run: |
+          set -euo pipefail
+          installed="$(brew info --cask --json=v2 "$CASK" | jq -r '.casks[0].installed')"
+          [ "$installed" = "$VERSION" ] || { echo "::error::brew installed $installed, not $VERSION"; exit 1; }
+          [ -d /Applications/Switchyard.app ] && [ ! -L /Applications/Switchyard.app ]
+      - name: Seal, quarantine and launch
+        run: |
+          set -euo pipefail
+          packaging/macos/verify-app.sh /Applications/Switchyard.app "$VERSION" "$CDHASH"
+          packaging/macos/launch-check.sh /Applications/Switchyard.app "$VERSION"
+      # The BREW.INSTALL stamp takes the slowest leg's time: each leg leaves its own.
+      - name: Record the job time
+        if: always()
+        env:
+          STARTED: ${{ steps.job_start.outputs.started }}
+        run: |
+          mkdir -p duration
+          echo $(( $(date +%s) - STARTED )) > "duration/${{ matrix.os }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: duration-${{ matrix.os }}
+          path: duration/
+          retention-days: 3
+
+  # A clean runner that has the former formula installed, as its README told, with the app linked
+  # into /Applications as its caveats suggested: after `brew update`, the README's steps for moving
+  # to the cask leave the cask's app in /Applications, and it starts.
+  migrate:
+    name: move from the formula to the cask
+    needs: [resolve, sign, tap]
+    runs-on: macos-15
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.resolve.outputs.version }}
+      CDHASH: ${{ needs.sign.outputs.cdhash }}
+      SIGNING: ${{ needs.sign.outputs.signing }}
+    steps:
+      - name: Record the job start
+        id: job_start
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Assert a clean runner
+        run: packaging/macos/assert-clean.sh
+      - name: Install the last release of the formula
+        run: |
+          set -euo pipefail
+          brew tap "$TAP"
+          tap="$(brew --repository "$TAP")"
+          if [ "$(git -C "$tap" rev-parse --is-shallow-repository)" = true ]; then
+            git -C "$tap" fetch -q --unshallow
+          fi
+          # The tap commit that removed the formula; its parent serves the formula's last release.
+          # `brew update` then brings the tap back to its head, which deletes the formula.
+          removed="$(git -C "$tap" log -1 --format=%H -- Formula/switchyard.rb)"
+          [ -n "$removed" ] || { echo "::error::the tap has no history of Formula/switchyard.rb"; exit 1; }
+          git -C "$tap" reset -q --hard "${removed}^"
+          brew install --formula "$CASK"
+          brew list --formula switchyard
+          ln -sf "$(brew --prefix)/opt/switchyard/Switchyard.app" /Applications/Switchyard.app
+          ls -l /Applications/Switchyard.app
+      - name: Move to the cask, as the README says
+        run: |
+          set -euo pipefail
+          brew update
+          brew uninstall --formula switchyard
+          brew install --cask yontrack/switchyard/switchyard
+      - name: The cask's app, in place of the link
+        run: |
+          set -euo pipefail
+          [ -d /Applications/Switchyard.app ] && [ ! -L /Applications/Switchyard.app ] \
+            || { echo "::error::/Applications/Switchyard.app is not the cask's app"; ls -l /Applications; exit 1; }
+          if brew list --formula switchyard >/dev/null 2>&1; then
+            echo "::error::the formula is still installed"
+            exit 1
+          fi
+          installed="$(brew info --cask --json=v2 "$CASK" | jq -r '.casks[0].installed')"
+          [ "$installed" = "$VERSION" ] || { echo "::error::brew installed $installed, not $VERSION"; exit 1; }
+          packaging/macos/verify-app.sh /Applications/Switchyard.app "$VERSION" "$CDHASH"
+          packaging/macos/launch-check.sh /Applications/Switchyard.app "$VERSION"
+      - name: Record the job time
+        if: always()
+        env:
+          STARTED: ${{ steps.job_start.outputs.started }}
+        run: |
+          mkdir -p duration
+          echo $(( $(date +%s) - STARTED )) > duration/migrate
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: duration-migrate
+          path: duration/
+          retention-days: 3
+
+  # The build's new name, and the three stamps that grant RELEASE. Order matters (yontrack/yontrack
+  # ADR 0006): the build is renamed after everything is published and checked, and before the last
+  # stamp, because the last stamp grants RELEASE on the spot and everything keyed off RELEASE reads
+  # the name as it is then. Publishing only.
+  finish:
+    name: Yontrack
+    needs: [resolve, sign, tag, cask, publish, tap, verify, migrate]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' && needs.resolve.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.resolve.outputs.version }}
+      BUILD: ${{ needs.resolve.outputs.build }}
+      BRANCH: ${{ inputs.branch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Yontrack CLI
+        uses: ./.github/actions/yontrack
+        with:
+          url: ${{ vars.YONTRACK_URL }}
+          token: ${{ secrets.YONTRACK_TOKEN }}
+          link: "false"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: duration-*
+          path: duration
+          merge-multiple: true
       # The build's display name becomes the version it was published as: 0.2.0-rc.412 -> 0.2.0.
       # Its name, and its `rc-version` meta-info item, never change.
       - name: Rename the build
         id: identity
-        if: steps.release.outcome == 'success'
+        if: needs.publish.result == 'success' && needs.tap.result == 'success' && needs.verify.result == 'success' && needs.migrate.result == 'success'
         run: |
           yontrack build set-property --project "$YONTRACK_PROJECT" --branch "$BRANCH" --build "$BUILD" \
             release "$VERSION"
       - name: Record the stamps
         env:
-          UPLOAD: ${{ needs.upload.result }}
-          UPLOAD_TIME: ${{ needs.upload.outputs.started }} ${{ needs.upload.outputs.ended }}
+          PUBLISH: ${{ needs.publish.result }}
+          PUBLISH_TIME: ${{ needs.publish.outputs.started }} ${{ needs.publish.outputs.ended }}
           TAP_RESULT: ${{ needs.tap.result }}
           TAP_TIME: ${{ needs.tap.outputs.started }} ${{ needs.tap.outputs.ended }}
           VERIFY: ${{ needs.verify.result }}
-          RELEASE: ${{ steps.release.outcome }}
+          MIGRATE: ${{ needs.migrate.result }}
           IDENTITY: ${{ steps.identity.outcome }}
-          RELEASE_START: ${{ needs.resolve.outputs.started }}
           RC_VERSION: ${{ needs.resolve.outputs.rc_version }}
         run: |
           set -uo pipefail
@@ -660,27 +688,30 @@ jobs:
           # shellcheck disable=SC2086 # deliberate: "STARTED ENDED" splits in two
           span() { set -- $1; [ -n "${1:-}" ] && [ -n "${2:-}" ] && echo $(( $2 - $1 )); }
           slowest="$(cat duration/* 2>/dev/null | sort -n | tail -n1)"
-          stamp GHCR.BOTTLE "$UPLOAD" "$(span "$UPLOAD_TIME")"
+          install=success
+          [ "$VERIFY" = success ] && [ "$MIGRATE" = success ] || install=failure
+          stamp GITHUB.RELEASE "$PUBLISH" "$(span "$PUBLISH_TIME")"
           stamp HOMEBREW.TAP "$TAP_RESULT" "$(span "$TAP_TIME")"
-          stamp BREW.INSTALL "$VERIFY" "$slowest"
           # Last: it grants RELEASE. Not stamped at all when the build could not be renamed, so
           # that RELEASE is never granted to a build still named as its candidate.
-          if [ "$IDENTITY" != failure ]; then
-            stamp GITHUB.RELEASE "${RELEASE:-skipped}" "$(( $(date +%s) - RELEASE_START ))"
-          else
-            echo "::error::The build could not be renamed $VERSION in Yontrack; GITHUB.RELEASE is not recorded."
+          if [ "$IDENTITY" = success ]; then
+            stamp BREW.INSTALL "$install" "$slowest"
+          elif [ "$install" = success ]; then
+            echo "::error::The build could not be renamed $VERSION in Yontrack; BREW.INSTALL is not recorded."
             failures=$((failures + 1))
+          else
+            stamp BREW.INSTALL "$install" "$slowest"
           fi
           {
             echo "### Release \`$VERSION\` (from \`$RC_VERSION\`)"
             echo
             echo "| Step | Outcome |"
             echo "|---|---|"
-            echo "| GitHub Packages | $UPLOAD |"
+            echo "| GitHub release | $PUBLISH |"
             echo "| Tap | $TAP_RESULT |"
             echo "| brew install | $VERIFY |"
-            echo "| GitHub release | ${RELEASE:-skipped} |"
+            echo "| formula to cask | $MIGRATE |"
             echo "| Yontrack rename | ${IDENTITY:-skipped} |"
           } >> "$GITHUB_STEP_SUMMARY"
           [ "$failures" -eq 0 ] || exit 1
-          [ "$RELEASE" = success ] || { echo "::error::The release did not complete."; exit 1; }
+          [ "$IDENTITY" = success ] || { echo "::error::The release did not complete."; exit 1; }
