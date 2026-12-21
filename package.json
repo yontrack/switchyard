@@ -14,6 +14,6 @@
     "e2e": "cargo build -p switchyard-fake-cli -p switchyard-relay && cargo test -p switchyard-fake-cli --test scenarios --test behaviour && cargo test -p switchyard-e2e"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.13.0"
+    "@tauri-apps/cli": "^2.13.1"
   }
 }
